@@ -10,6 +10,7 @@
 //   VultiHarness --fitted       passwords for a site's length limit only
 //   VultiHarness --sites        which site an address is on: the core's rule beside the Swift one, only
 //   VultiHarness --sites-time   what one of those calls costs
+//   VultiHarness --list-time    what a change of the vault and a key press in the list cost, core and Swift
 //   VultiHarness --auto-lock    when an idle vault locks only
 //   VultiHarness --cosigner     Co-signers: added with no key change, help unlock and give a 2FA code
 //   VultiHarness --watch        a watch as a co-signer over its phone's link: joining, the number, unlock, codes, the nearby check
@@ -91,6 +92,10 @@ if CommandLine.arguments.contains("--sites") {
 }
 if CommandLine.arguments.contains("--sites-time") {
     SitesTest.time()
+    exit(0)
+}
+if CommandLine.arguments.contains("--list-time") {
+    try ListModelTest.time()
     exit(0)
 }
 // `--fitted`: passwords for a site's length limit (no devices, no network).
@@ -244,7 +249,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
     }
-    if CommandLine.arguments.contains("--list") { try await ListTest.run() }
+    if CommandLine.arguments.contains("--list") { ListModelTest.run(); try await ListTest.run() }
     if CommandLine.arguments.contains("--health") { try await HealthTest.run() }
     // A vault on the three devices, then "Use retired logins as decoy".
     if CommandLine.arguments.contains("--fetch") { try await setUp(" Main "); try await FetchTest.run() }

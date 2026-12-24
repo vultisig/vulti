@@ -1296,14 +1296,16 @@ enum Sites {
     }
 }
 
-/// Which site rule runs: the core's (`sites.rs`), or the one that was written
-/// here, kept until the core's has shipped. Chosen at build time: `VULTI_RUST`
-/// (Rust.xcconfig).
+/// Which code runs: the core's (`sites.rs`, `list_model.rs`), or the one that
+/// was written here, kept until the core's has shipped. Chosen at build time:
+/// `VULTI_RUST` (Rust.xcconfig).
 enum RustCore {
     #if VULTI_RUST
     static let sites = true
+    static let list = true
     #else
     static let sites = false
+    static let list = false
     #endif
 }
 

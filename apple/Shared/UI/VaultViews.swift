@@ -17,21 +17,10 @@ final class ListCache {
         let mode: ListMode
         let used: [String: UInt64]
     }
-    struct Rows: Redacted {
-        let visible: [Entry]
-        let recent: [Entry]
-        /// A flat list's rows: `recent` first, then the rest of `visible`.
-        let flat: [Entry]
-        /// The ids of `recent`: their rows in a flat list show the clock.
-        let recentIds: Set<String>
-        let sections: [ListSection]
-        let letters: [String]
-        let hasFiles: Bool
-    }
     private var key: Key?
-    private var last: Rows?
+    private var last: ListRows?
 
-    func rows(_ key: Key, _ make: () -> Rows) -> Rows {
+    func rows(_ key: Key, _ make: () -> ListRows) -> ListRows {
         if key == self.key, let last { return last }
         let r = make()
         self.key = key
@@ -79,67 +68,24 @@ struct VaultList: View {
     /// The folder whose Delete is being confirmed.
     @State private var deletingFolder: String?
 
-    /// The filter is only offered while the vault holds a file, a code or an item.
-    private var hasFiles: Bool { list.hasFiles }
-    /// What each filter option would show (the pill applies; the search does not).
-    private func count(_ f: EntryFilter) -> Int {
-        let ids: Set<String>? = switch pill {
+    /// The segment's own entries; nil for the whole vault.
+    private var only: Set<String>? {
+        switch pill {
         case .all: nil
         case .shared: model.sharedIds
         case .decoy: model.decoyIds
         case .withMe: []
         }
-        // Inside a pill's set a retired login counts by its kind (the decoy shows it).
-        return model.listed.filter { e in
-            (pill == .shared || FileTree.folder(e) == nil) && (ids.map { $0.contains(e.id) && f.matches(EntryList.unretired(e)) } ?? f.matches(e))
-        }.count
     }
-    /// The same for one way of 2FA.
-    private func count(_ t: TwoFactor) -> Int {
-        let ids: Set<String>? = switch pill {
-        case .all: nil
-        case .shared: model.sharedIds
-        case .decoy: model.decoyIds
-        case .withMe: []
-        }
-        return model.listed.filter { e in
-            FileTree.folder(e) == nil && (ids.map { $0.contains(e.id) && t.matches(EntryList.unretired(e)) } ?? (e.retiredAt == 0 && t.matches(e)))
-        }.count
-    }
-    private var visible: [Entry] { list.visible }
 
     /// What the list shows, sorted and sectioned once per change of the
     /// vault or of the search, sort, filter and pill: not at every redraw.
-    private var list: ListCache.Rows {
+    private var list: ListRows {
+        let way = filter == .codes ? factor : nil
         let key = ListCache.Key(version: model.contentsVersion, query: query, sort: sort, filter: filter,
-                                factor: filter == .codes ? factor : nil, pill: pill,
-                                mode: mode, used: model.recentUsed)
+                                factor: way, pill: pill, mode: mode, used: model.recentUsed)
         return cache.rows(key) {
-            // Files and notes live in the explorer; this side holds
-            // everything else. A search here still finds notes, and `shared`
-            // lists what other people get of every kind, files and notes too.
-            let searching = !Sites.trim(query).isEmpty
-            let entries = model.listed.filter {
-                pill == .shared || ($0.file == nil && (searching || !FileTree.isNote($0)))
-            }
-            let hasFiles = EntryFilter.offered(entries)
-            let twoFA = hasFiles && filter == .codes ? factor : nil
-            let all = EntryList.visible(entries, query: query, sort: sort, filter: hasFiles ? filter : .all, factor: twoFA)
-            let shown: [Entry] = switch pill {
-            case .all: all
-            case .shared: all.filter { model.sharedIds.contains($0.id) }
-            // With "Use retired logins as decoy" the decoy's retired logins are listed here too.
-            case .decoy: EntryList.visible(entries, query: query, sort: sort, filter: hasFiles ? filter : .all, factor: twoFA, only: model.decoyIds)
-            case .withMe: []
-            }
-            let sections = sectioned ? EntryList.sections(shown) : []
-            let letters = sections.reduce(0) { $0 + $1.rows.count } >= EntryList.indexFrom ? sections.map(\.letter) : []
-            let recent = EntryList.recent(shown, used: model.recentUsed)
-            return ListCache.Rows(visible: shown, recent: recent,
-                                  // Sort Label keeps its order: Recent is not moved first, or the label groups would split.
-                                  flat: sectioned || sort == .label || sort == .username || sort == .retired ? shown : EntryList.recentFirst(shown, recent),
-                                  recentIds: Set(recent.map(\.id)),
-                                  sections: sections, letters: letters, hasFiles: hasFiles)
+            model.list.view(query: query, sort: sort, filter: filter, factor: way, only: only, shared: pill == .shared, used: model.recentUsed)
         }
     }
 
@@ -155,7 +101,7 @@ struct VaultList: View {
     /// What happens to what the folder holds: nothing is deleted.
     private var deleteMessage: String {
         let p = deletingFolder ?? ""
-        let n = FileTree.count(in: p, model.contents.entries)
+        let n = model.list.count(in: p)
         let up = FileTree.parent(p).isEmpty ? tr("Files") : FileTree.name(FileTree.parent(p))
         if n == 0 { return tr("It is empty.") }
         return trn(n, "Its {0} items move to {1}. Nothing is deleted.", up)
@@ -340,7 +286,7 @@ struct VaultList: View {
             }
         }
         if pill == .all { HealthListRow(health: model.health) }
-        if sectioned {
+        if list.long {
             let recent = list.recent
             if !recent.isEmpty {
                 Section {
@@ -381,9 +327,7 @@ struct VaultList: View {
                 // Grouped by label in menu order, No label last, or by username A to Z,
                 // No username last; empty groups not shown.
                 // A group folds and unfolds from its header.
-                let groups = sort == .label
-                    ? EntryList.labelGroups(rows).map { (key: $0.label, name: EntryList.labelText($0.label), entries: $0.entries) }
-                    : EntryList.usernameGroups(rows)
+                let groups = list.groups(first: flatShown)
                 ForEach(groups, id: \.key) { g in
                     let folded = isFolded(g.key)
                     Section {
@@ -537,12 +481,6 @@ struct VaultList: View {
         collapsedLabels = set.sorted().joined(separator: ",")
     }
 
-    /// Long lists (docs/APP-UI.md): Recent, letter sections, site rows and
-    /// the index, with sort Name, no search and the whole vault.
-    private var sectioned: Bool {
-        sort == .name && Sites.trim(query).isEmpty && pill == .all
-    }
-
     /// The rows. The Mac shows them as a grouped form so they sit inset with
     /// margins and rounded corners, like the iPhone's list.
     @ViewBuilder private var plainList: some View {
@@ -625,27 +563,27 @@ struct VaultList: View {
                     if mode == .passwords {
                     Menu {
                         Picker(tr("Sort"), selection: $sort) {
-                            ForEach(EntrySort.shown(model.contents.entries, current: sort)) { Text(say($0.rawValue)).tag($0) }
+                            ForEach(EntrySort.shown(retired: list.retired, current: sort)) { Text(say($0.rawValue)).tag($0) }
                         }
                         .pickerStyle(.inline)
                     } label: { Image(systemName: "arrow.up.arrow.down") }
                     .vultiMenu()
                     .accessibilityLabel(tr("Sort"))
-                    if hasFiles && sort != .retired {
+                    if list.hasFiles && sort != .retired {
                         Menu {
                             Picker(tr("Show"), selection: Binding(get: { filter }, set: { filter = $0; factor = nil })) {
-                                ForEach(EntryFilter.shown(model.contents.entries, current: filter).filter { $0 != .files && $0 != .notes }) {
-                                    Text("\($0.label) (\(count($0)))").tag($0)
+                                ForEach(list.kinds, id: \.kind) {
+                                    Text("\($0.kind.label) (\($0.count))").tag($0.kind)
                                 }
                             }
                             .pickerStyle(.inline)
                             // 2FA by how it goes: Vulti code, each address, each number, Other, None.
-                            let ways = TwoFactor.shown(model.listed)
+                            let ways = model.list.ways(only: only)
                             if !ways.isEmpty {
                                 Menu(tr("2FA by kind")) {
                                     Picker(tr("2FA"), selection: Binding(get: { filter == .codes ? factor : nil },
                                                                      set: { factor = $0; filter = .codes })) {
-                                        ForEach(ways, id: \.self) { Text("\($0.label) (\(count($0)))").tag(Optional($0)) }
+                                        ForEach(ways, id: \.way) { Text("\($0.way.label) (\($0.count))").tag(Optional($0.way)) }
                                     }
                                     .pickerStyle(.inline)
                                 }
@@ -836,18 +774,17 @@ struct FileExplorer<Row: View>: View {
     @ViewBuilder let row: (Entry) -> Row
 
     var body: some View {
-        let entries = model.contents.entries
         if !Sites.trim(query).isEmpty {
-            let found = FileTree.search(entries, query)
+            let found = model.list.filesFound(query)
             Section {
                 if found.isEmpty { Text(tr("None found")).foregroundStyle(.secondary) }
                 ForEach(found, id: \.id) { e in row(e) }
             }
         } else {
             let folders = FileTree.subfolders(of: folder, in: model.fileFolders)
-            let files = FileTree.files(in: folder, entries)
+            let files = model.list.files(in: folder)
             Section {
-                ForEach(folders, id: \.pathBytes) { p in folderRow(p, entries) }
+                ForEach(folders, id: \.pathBytes) { p in folderRow(p) }
                 ForEach(files, id: \.id) { e in row(e) }
                 if folders.isEmpty && files.isEmpty {
                     Text(folder.isEmpty ? tr("No files yet") : tr("This folder is empty")).foregroundStyle(.secondary)
@@ -857,8 +794,8 @@ struct FileExplorer<Row: View>: View {
     }
 
     /// One folder: open it; Rename and Delete from its menu or a swipe.
-    private func folderRow(_ p: String, _ entries: [Entry]) -> some View {
-        let n = FileTree.count(in: p, entries)
+    private func folderRow(_ p: String) -> some View {
+        let n = model.list.count(in: p)
         return Button { folder = p } label: {
             HStack(spacing: 10) {
                 Image(systemName: "folder.fill").foregroundStyle(Palette.primary).frame(width: 22)
@@ -2532,7 +2469,7 @@ struct SitePage: View {
     let site: String
 
     /// Those in Recent first, newest first, then the rest by username.
-    private var logins: [Entry] { EntryList.siteLogins(model.listed, site: site, used: model.recentUsed) }
+    private var logins: [Entry] { model.list.logins(site: site, used: model.recentUsed) }
 
     private var title: String { logins.first.map { Sites.shown($0.host) } ?? site }
 

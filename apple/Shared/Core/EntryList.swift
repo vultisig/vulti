@@ -18,7 +18,10 @@ enum EntrySort: String, CaseIterable, Identifiable, Sendable {
     /// The sorts the menu lists: Retired only while `entries` hold a
     /// retired login (or it is the current choice).
     static func shown(_ entries: [Entry], current: EntrySort) -> [EntrySort] {
-        allCases.filter { $0 != .retired || current == .retired || entries.contains { $0.retiredAt != 0 } }
+        shown(retired: entries.contains { $0.retiredAt != 0 }, current: current)
+    }
+    static func shown(retired: Bool, current: EntrySort) -> [EntrySort] {
+        allCases.filter { $0 != .retired || current == .retired || retired }
     }
 }
 
@@ -42,31 +45,12 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
     /// What the menu says: "Passwords", "Cards", "SSH keys".
     var label: String { say(itemKind?.plural ?? rawValue) }
 
-    /// The kind of `e`: a login with a password (a code alone is 2FA only),
-    /// a file, anything with a 2FA (a one-time code, or a second factor that
-    /// goes elsewhere), or an item of one kind. A
-    /// retired login is none of them: it is listed only by sort Retired.
-    func matches(_ e: Entry) -> Bool {
-        if e.retiredAt != 0 { return false }
-        return switch self {
-        case .all: true
-        case .passwords: e.file == nil && e.item == nil && !(e.password.isEmpty && e.username.isEmpty && e.totp != nil)
-        case .files: e.file != nil
-        case .codes: e.totp != nil || (e.secondFactor != nil && e.file == nil && e.item == nil)
-        default: e.item.map { Items.kind($0.kind)?.group ?? $0.kind } == rawValue
-        }
-    }
-
     /// The filter is offered once there is more than one kind to choose from.
-    static func offered(_ entries: [Entry]) -> Bool {
-        entries.contains { $0.retiredAt == 0 && ($0.file != nil || $0.totp != nil || $0.item != nil) }
-    }
+    static func offered(_ entries: [Entry]) -> Bool { HeldList(entries).view(shared: true).hasFiles }
 
     /// The options the menu lists: the login kinds always, an item kind
     /// only while the vault holds one (or it is the current choice).
-    static func shown(_ entries: [Entry], current: EntryFilter) -> [EntryFilter] {
-        allCases.filter { f in f.itemKind == nil || f == current || entries.contains(where: f.matches) }
-    }
+    static func shown(_ entries: [Entry], current: EntryFilter) -> [EntryFilter] { HeldList(entries).filters(current: current) }
 }
 
 /// The 2FA filter's own choices (docs/APP-UI.md "The list"): how a login's
@@ -93,57 +77,13 @@ enum TwoFactor: Hashable, Sendable {
         }
     }
 
-    static func digits(_ s: String) -> String { String(s.filter(\.isNumber)) }
-
-    /// Whether `e` (not retired) goes this way.
-    func matches(_ e: Entry) -> Bool {
-        let sf = e.secondFactor
-        switch self {
-        case .vulti: return e.totp != nil
-        case .email(let a):
-            return sf?.method == "email" && sf!.detail.trimmingCharacters(in: .whitespaces).lowercased() == a
-        case .number(let d, _): return sf?.method == "sms" && Self.digits(sf!.detail) == d
-        case .other: return sf.map { $0.method != "email" && $0.method != "sms" } ?? false
-        case .none:
-            return e.totp == nil && sf == nil && EntryFilter.passwords.matches(EntryList.unretired(e))
-        }
-    }
-
     /// The choices for these entries, in this order: Vulti code, each
     /// address, each number, Other, None; each only while a login has it.
-    static func shown(_ entries: [Entry]) -> [TwoFactor] {
-        let live = entries.filter { $0.retiredAt == 0 && $0.file == nil && $0.item == nil }
-        var out: [TwoFactor] = []
-        if live.contains(where: { $0.totp != nil }) { out.append(.vulti) }
-        let emails = Set(live.compactMap { e in e.secondFactor.flatMap {
-            $0.method == "email" ? $0.detail.trimmingCharacters(in: .whitespaces).lowercased() : nil } })
-        out += emails.sorted().map { .email($0) }
-        var numbers: [String: String] = [:]
-        for e in live { if let sf = e.secondFactor, sf.method == "sms" {
-            let d = digits(sf.detail)
-            if numbers[d] == nil { numbers[d] = sf.detail.trimmingCharacters(in: .whitespaces) }
-        } }
-        out += numbers.keys.sorted().map { .number(digits: $0, shown: numbers[$0]!) }
-        if live.contains(where: TwoFactor.other.matches) { out.append(.other) }
-        if live.contains(where: TwoFactor.none.matches) { out.append(.none) }
-        return out
-    }
+    static func shown(_ entries: [Entry]) -> [TwoFactor] { HeldList(entries).ways().map(\.way) }
 }
 
 enum EntryList {
-    /// Whether the list shows `e` under `filter` and, with 2FA, `factor`.
-    static func shows(_ e: Entry, _ filter: EntryFilter, _ factor: TwoFactor?) -> Bool {
-        guard filter == .codes, let factor else { return filter.matches(e) }
-        return e.retiredAt == 0 && factor.matches(e)
-    }
-
     /// A retired login's tag in the list: "retired 3 Dec 2026".
-    /// `e` as if not retired (its kind, for a pill's own set).
-    static func unretired(_ e: Entry) -> Entry {
-        guard e.retiredAt != 0 else { return e }
-        var c = e; c.retiredAt = 0; return c
-    }
-
     static func retiredTag(_ at: UInt64) -> String {
         tr("retired {0}", Date(timeIntervalSince1970: TimeInterval(at)).formatted(date: .abbreviated, time: .omitted))
     }
@@ -163,17 +103,14 @@ enum EntryList {
     static func fileSummary(_ f: FileRef) -> String { "\(fileKind(f.name)) · \(fileSize(f.size))" }
 
     static func fileKind(_ name: String) -> String {
-        let ext = (name as NSString).pathExtension
-        return ext.isEmpty ? tr("FILE") : ext.uppercased()
+        let type = RustCore.list ? fileType(name: name) : ListBefore.fileType(name)
+        return type.isEmpty ? tr("FILE") : type
     }
 
     /// "512 B", "340 KB", "1.2 MB" ("1,2 MB" in German): decimal units,
     /// halves up; the same on every platform.
     static func fileSize(_ bytes: UInt64) -> String {
-        if bytes < 1000 { return "\(bytes) B" }
-        if bytes < 999_500 { return "\((bytes + 500) / 1000) KB" }
-        let tenths = (bytes / 50_000 + 1) / 2
-        return "\(tenths / 10)\(Words.decimalPoint)\(tenths % 10) MB"
+        RustCore.list ? coreFileSize(bytes) : ListBefore.fileSize(bytes)
     }
 
     /// Entries of the chosen kind matching `query` (a login's root name,
@@ -189,45 +126,7 @@ enum EntryList {
     /// `factor`: with the 2FA filter, only logins whose second factor goes that way.
     static func visible(_ entries: [Entry], query: String, sort: EntrySort, filter: EntryFilter = .all,
                         factor: TwoFactor? = nil, only: Set<String>? = nil) -> [Entry] {
-        let q = Sites.fold(Sites.trim(query))
-        let pool = only.map { ids in entries.filter { ids.contains($0.id) } } ?? entries
-        let kind = sort == .retired ? pool.filter { $0.retiredAt != 0 }
-            : only != nil ? pool.filter { shows(EntryList.unretired($0), filter, factor) }
-            : pool.filter { shows($0, filter, factor) }
-        // A number searched for matches a 2FA number however it is spaced.
-        let qDigits = TwoFactor.digits(q)
-        let byNumber = qDigits.count >= 4 && q.allSatisfy { $0.isNumber || " +-().".contains($0) }
-        let matching = q.isEmpty ? kind : kind.filter {
-            Sites.rootName($0.host).contains(q) || (Sites.has(q, ".") && Sites.fold(Sites.shown($0.host)).unicodeScalars.starts(with: q.unicodeScalars)) || Sites.fold($0.username).contains(q)
-                || ($0.item != nil && Sites.fold($0.notes).contains(q))
-                || ($0.file.map { Sites.fold($0.label).contains(q) || Sites.fold($0.name).contains(q) } ?? false)
-                || ($0.item.map { Sites.fold(itemSearchText(item: $0)).contains(q) } ?? false)
-                || ($0.secondFactor.map { sf in Sites.fold(sf.detail).contains(q)
-                    || (byNumber && TwoFactor.digits(sf.detail).contains(qDigits)) } ?? false)
-        }
-        // Each entry's lowercased title and user name once, not at every comparison.
-        typealias Keyed = (e: Entry, t: String, u: String)
-        let keyed: [Keyed] = matching.map { ($0, Sites.fold(title($0)), Sites.fold($0.username)) }
-        let byName: (Keyed, Keyed) -> Bool = { a, b in
-            if a.t != b.t { return a.t < b.t }
-            if a.u != b.u { return a.u < b.u }
-            return a.e.id < b.e.id
-        }
-        switch sort {
-        case .name: return keyed.sorted(by: byName).map(\.e)
-        case .newest:
-            return keyed.sorted { $0.e.createdAt != $1.e.createdAt ? $0.e.createdAt > $1.e.createdAt : byName($0, $1) }.map(\.e)
-        case .changed:
-            return keyed.sorted { $0.e.updatedAt != $1.e.updatedAt ? $0.e.updatedAt > $1.e.updatedAt : byName($0, $1) }.map(\.e)
-        case .retired:
-            return keyed.sorted { $0.e.retiredAt != $1.e.retiredAt ? $0.e.retiredAt > $1.e.retiredAt : byName($0, $1) }.map(\.e)
-        case .username:
-            return usernameGroups(keyed.sorted(by: byName).map(\.e)).flatMap(\.entries)
-        case .label:
-            let place = labelPlaces(matching, menu: labelChoices(matching))
-            return keyed.map { ($0, place($0.e)) }
-                .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : byName($0.0, $1.0) }.map(\.0.e)
-        }
+        HeldList(entries).visible(query: query, sort: sort, filter: filter, factor: factor, only: only)
     }
 
     // MARK: labels (SPEC.md 6.29)
@@ -239,25 +138,6 @@ enum EntryList {
     /// built-ins, the user's own A to Z, Other (`labelMenu`).
     static func labelChoices(_ entries: [Entry]) -> [String] {
         labelMenu(inUse: entries.map(labelOf).filter { !$0.isEmpty })
-    }
-
-    /// Each of `rows`' place in `menu`, their menu: its own label, or the one
-    /// the menu kept for it. Which of two labels are one is the core's to say
-    /// (`labelMenu` keeps one of them), never this platform's idea of upper
-    /// and lower case or of equal text: a login under a label the menu does
-    /// not have would be under No label. That, the last place, is for none.
-    private static func labelPlaces(_ rows: [Entry], menu: [String]) -> (Entry) -> Int {
-        // By bytes: two Swift strings are equal when they only look the same.
-        let exact = Dictionary(menu.enumerated().map { (Data($0.element.utf8), $0.offset) }, uniquingKeysWith: { a, _ in a })
-        var places: [Data: Int] = [Data(): menu.count]
-        for e in rows {
-            let l = labelOf(e), k = Data(l.utf8)
-            if places[k] != nil { continue }
-            places[k] = exact[k] ?? menu.firstIndex {
-                !labels.contains($0) && labelMenu(inUse: [$0, l]).count == labels.count + 1
-            } ?? menu.count
-        }
-        return { places[Data(labelOf($0).utf8)] ?? menu.count }
     }
 
     /// A label's words on screen: a built-in's in the device's language, the user's own as typed.
@@ -276,31 +156,19 @@ enum EntryList {
     /// label; one group a label whatever its case, whatever order `rows` is
     /// in (the order inside each kept).
     static func labelGroups(_ rows: [Entry]) -> [(label: String, entries: [Entry])] {
-        let menu = labelChoices(rows)
-        let by = Dictionary(grouping: rows, by: labelPlaces(rows, menu: menu))
-        return (menu + [""]).enumerated().compactMap { i, l in by[i].map { (l, $0) } }
+        RustCore.list ? HeldList(rows).grouped(.label).map { ($0.key, $0.entries) } : ListBefore.labelGroups(rows)
     }
 
     // MARK: usernames
 
     static var noUsername: String { tr("No username") }
 
-    /// The username `e` is grouped under, lowercased and trimmed; "" (No
-    /// username) for a file or an item.
-    static func usernameKey(_ e: Entry) -> String {
-        e.file == nil && e.item == nil ? Sites.fold(Sites.trim(e.username)) : ""
-    }
-
     /// `rows` grouped by username, so the logins on one email, number or
     /// name sit together: one group a username whatever its case, headed
     /// as its first login has it, A to Z, then No username; the order
     /// inside each kept. `key` is "user:" and the lowercased username.
     static func usernameGroups(_ rows: [Entry]) -> [(key: String, name: String, entries: [Entry])] {
-        let by = Dictionary(grouping: rows, by: usernameKey)
-        let named = by.keys.filter { !$0.isEmpty }.sorted().map { k in
-            ("user:" + k, Sites.trim(by[k]![0].username), by[k]!)
-        }
-        return named + (by[""].map { [("user:", noUsername, $0)] } ?? [])
+        RustCore.list ? HeldList(rows).grouped(.username) : ListBefore.usernameGroups(rows)
     }
 
     // MARK: long lists (docs/APP-UI.md "Long lists")
@@ -369,39 +237,12 @@ enum EntryList {
 
     /// The section of a row titled `title`: its first letter, folded, A-Z;
     /// "#" for anything else.
-    static func letter(_ title: String) -> String {
-        let folded = title.trimmingCharacters(in: .whitespaces)
-            .folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).uppercased()
-        guard let c = folded.unicodeScalars.first, c.isASCII, c.properties.isAlphabetic else { return "#" }
-        return String(Character(c))
-    }
-
-    /// A login (not a file or an item) with a site: what site rows group.
-    static func groupable(_ e: Entry) -> Bool { e.file == nil && e.item == nil && !e.host.isEmpty }
+    static func letter(_ title: String) -> String { RustCore.list ? titleLetter(title: title) : ListBefore.letter(title) }
 
     /// `byName` (in name order) as letter sections, "#" first, with logins
     /// of one site (two or more) as one site row, its logins by username.
     static func sections(_ byName: [Entry]) -> [ListSection] {
-        var bySite: [String: [Entry]] = [:]
-        for e in byName where groupable(e) { bySite[rootKey(e.host), default: []].append(e) }
-        var rows: [String: [ListRow]] = [:]
-        var placed = Set<String>()
-        for e in byName {
-            let key = letter(title(e))
-            if groupable(e), let same = bySite[rootKey(e.host)], same.count > 1 {
-                let site = rootKey(e.host)
-                guard placed.insert(site).inserted else { continue }
-                let logins = same.sorted { a, b in
-                    let u = Sites.fold(a.username), v = Sites.fold(b.username)
-                    return u != v ? u < v : a.id < b.id
-                }
-                rows[key, default: []].append(.site(Sites.shown(e.host), logins))
-            } else {
-                rows[key, default: []].append(.entry(e))
-            }
-        }
-        return rows.keys.sorted { a, b in a == "#" ? b != "#" : (b == "#" ? false : a < b) }
-            .map { ListSection(letter: $0, rows: rows[$0]!) }
+        RustCore.list ? HeldList(byName).sections() : ListBefore.sections(byName)
     }
 
     /// Recent: of `shown`, those opened on this device (`used`: id to
@@ -433,7 +274,7 @@ enum EntryList {
     }
 
     /// Whether a last use at `x` comes before one at `y`: the later first, never used last.
-    private static func later(_ x: UInt64?, _ y: UInt64?) -> Bool {
+    static func later(_ x: UInt64?, _ y: UInt64?) -> Bool {
         guard let x else { return false }
         return y.map { x > $0 } ?? true
     }
@@ -442,12 +283,7 @@ enum EntryList {
     /// those in Recent (`used`) first, newest first, then the rest by username.
     /// A retired login is not one of them (it is under sort Retired).
     static func siteLogins(_ entries: [Entry], site: String, used: [String: UInt64] = [:]) -> [Entry] {
-        entries.filter { groupable($0) && $0.retiredAt == 0 && rootKey($0.host) == site }.sorted { a, b in
-            let x = used[a.id], y = used[b.id]
-            if x != y { return later(x, y) }
-            let u = Sites.fold(a.username), v = Sites.fold(b.username)
-            return u != v ? u < v : a.id < b.id
-        }
+        HeldList(entries).logins(site: site, used: used)
     }
 
     /// `used` with `id` opened at `at`: the newest `recentKept`.
@@ -605,13 +441,9 @@ enum FileTree {
     /// The same folder: the same bytes, not only the same look.
     static func same(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
 
-    /// Paths or names in the order shown; two that compare as equal by their bytes.
-    static func before(_ a: String, _ b: String) -> Bool {
-        switch a.localizedStandardCompare(b) {
-        case .orderedAscending: true
-        case .orderedDescending: false
-        case .orderedSame: a.utf8.lexicographicallyPrecedes(b.utf8)
-        }
+    /// `paths` in the order a menu shows them.
+    static func inOrder(_ paths: some Sequence<String>) -> [String] {
+        RustCore.list ? foldersInOrder(paths: Array(paths)) : paths.sorted(by: ListBefore.before)
     }
 
     /// `name` inside `folder`.
@@ -638,73 +470,42 @@ enum FileTree {
         return x
     }
 
-    private static func byLabel(_ a: Entry, _ b: Entry) -> Bool {
-        label(a).localizedStandardCompare(label(b)) == .orderedAscending
-    }
-
-    /// The live files and notes.
-    static func files(_ entries: [Entry]) -> [Entry] {
-        entries.filter { folder($0) != nil && !$0.deleted }
-    }
-
     /// Every folder: those the files and notes sit in, their parents, and `extra`.
     static func folders(_ entries: [Entry], extra: some Sequence<String> = [String]()) -> FolderPaths {
-        var all = FolderPaths()
-        for p in files(entries).map({ folder($0)! }) + Array(extra) {
-            var p = p
-            while !p.isEmpty, all.insert(p) { p = parent(p) }
-        }
-        return all
+        HeldList(entries).folders(extra: extra)
     }
 
     /// The folders right inside `folder`, by name.
     static func subfolders(of folder: String, in folders: some Sequence<String>) -> [String] {
-        folders.filter { !$0.isEmpty && same(parent($0), folder) }.sorted { before(name($0), name($1)) }
+        RustCore.list ? foldersInside(folder: folder, paths: Array(folders)) : ListBefore.subfolders(of: folder, in: folders)
     }
 
     /// The files and notes right inside `folder`, by label.
-    static func files(in folder: String, _ entries: [Entry]) -> [Entry] {
-        files(entries).filter { same(Self.folder($0)!, folder) }.sorted(by: byLabel)
-    }
-
-    /// True when `path` is `folder` or inside it.
-    static func within(_ path: String, _ folder: String) -> Bool {
-        folder.isEmpty || same(path, folder) || path.utf8.starts(with: (folder + "/").utf8)
-    }
+    static func files(in folder: String, _ entries: [Entry]) -> [Entry] { HeldList(entries).files(in: folder) }
 
     /// How many files are in `folder`, at any depth.
-    static func count(in folder: String, _ entries: [Entry]) -> Int {
-        files(entries).filter { within(Self.folder($0)!, folder) }.count
-    }
+    static func count(in folder: String, _ entries: [Entry]) -> Int { HeldList(entries).count(in: folder) }
 
     /// `path` with the folder `from` (and what is in it) renamed to `to`.
     static func moved(_ path: String, from: String, to: String) -> String {
-        guard within(path, from), !from.isEmpty else { return path }
-        return folderPath(folder: to + String(decoding: path.utf8.dropFirst(from.utf8.count), as: UTF8.self))
+        RustCore.list ? folderMoved(path: path, from: from, to: to) : ListBefore.moved(path, from: from, to: to)
+    }
+
+    /// New folder (or a rename) `name` inside `parent`: its path, or nil for a
+    /// name that is empty or one of `taken` (`renaming`: the folder that is
+    /// renamed, which may keep its name). A "/" becomes "-".
+    static func named(_ name: String, in parent: String, taken: FolderPaths, renaming: String? = nil) -> String? {
+        RustCore.list ? folderNamed(parent: parent, name: name, taken: Array(taken), same: renaming)
+            : ListBefore.named(name, in: parent, taken: taken, renaming: renaming)
     }
 
     /// The files to save so that folder `from` becomes `to`: rename it, or,
     /// with `to` its parent, delete it and move what it held up one level.
-    static func movedFiles(_ entries: [Entry], from: String, to: String) -> [Entry] {
-        files(entries).compactMap { e in
-            let old = folder(e)!
-            let new = moved(old, from: from, to: to)
-            return same(new, old) ? nil : placed(e, in: new)
-        }
-    }
+    static func movedFiles(_ entries: [Entry], from: String, to: String) -> [Entry] { HeldList(entries).moved(from: from, to: to) }
 
     /// Files whose label, name or folder matches `query`, and notes whose
     /// title, text or folder does, by label.
-    static func search(_ entries: [Entry], _ query: String) -> [Entry] {
-        let q = Sites.fold(Sites.trim(query))
-        return files(entries).filter { e in
-            guard !q.isEmpty else { return true }
-            let other = e.file?.name ?? e.notes
-            return Sites.fold(label(e)).contains(q) || Sites.fold(other).contains(q)
-                || Sites.fold(folder(e)!).contains(q)
-        }
-        .sorted(by: byLabel)
-    }
+    static func search(_ entries: [Entry], _ query: String) -> [Entry] { HeldList(entries).filesFound(query) }
 }
 
 /// The detail's date line (docs/APP-UI.md "Entry detail"): "Added <day>",
