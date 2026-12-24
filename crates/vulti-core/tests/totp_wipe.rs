@@ -85,9 +85,15 @@ fn nothing_freed_still_holds_the_secret() {
         0,
         "from_secret"
     );
+    let odd = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ-G";
+    assert_eq!(
+        left_behind(|| wipe(Totp::from_secret(odd, "", "").unwrap())),
+        0,
+        "{odd}"
+    );
     for bad in [
-        "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQG",
-        "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ1",
+        "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ8",
+        "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQG!",
     ] {
         assert_eq!(
             left_behind(|| assert!(Totp::from_secret(bad, "", "").is_err())),

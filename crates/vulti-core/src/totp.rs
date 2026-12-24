@@ -157,10 +157,10 @@ impl Totp {
     }
 
     /// Build from a base32 setup key typed by hand, with the usual defaults.
-    /// Validates that the secret decodes, with nothing missing.
+    /// Validates that the secret decodes.
     pub fn from_secret(secret: &str, issuer: &str, account: &str) -> Result<Self> {
         Ok(Self {
-            secret: canonical_secret(secret)?,
+            secret: canonical_secret(secret, true)?,
             issuer: issuer.trim().to_string(),
             account: account.trim().to_string(),
             digits: DEFAULT_DIGITS,
@@ -372,18 +372,25 @@ fn truncate(mac: &[u8], digits: u32) -> String {
     format!("{:0width$}", bin % modulo, width = digits as usize)
 }
 
-/// A setup key as it comes in, typed or scanned, in the one form a new code is
-/// stored in: upper case, with no white space and no padding. Refused if it is
-/// not whole: a length no base32 has, or bits left over in the last letter,
-/// means that letters are missing or wrong.
-fn canonical_secret(entered: &str) -> Result<String> {
-    let mut secret = encode_secret(&decode_secret(entered)?);
-    // What is dropped in decoding does not come back.
-    if !letters(entered).eq(secret.chars()) {
-        secret.zeroize();
-        return Err(Error::BadOtpauth);
-    }
-    Ok(secret)
+/// A setup key as it comes in, in the one form a new code is stored in: upper
+/// case, with no white space, dashes or padding.
+///
+/// Some sites make keys of a length base32 does not have, or with bits left
+/// over in the last letter. They are taken as Google Authenticator takes them,
+/// so that both show the same codes: what makes no whole byte at the end is
+/// dropped. That leaves a key cut short or mistyped to be found out by its
+/// first code, which the site refuses. No other app has a least length for
+/// every key, so the least here is one byte.
+///
+/// `typed`: 1 is I and 0 is O, as in Google Authenticator for a key typed by
+/// hand; base32 has neither digit. Not in a link, there or here.
+fn canonical_secret(entered: &str, typed: bool) -> Result<String> {
+    let cleaned = letters(entered).filter(|c| *c != '-').map(|c| match c {
+        '1' if typed => 'I',
+        '0' if typed => 'O',
+        c => c,
+    });
+    Ok(encode_secret(&decode_letters(cleaned, entered.len())?))
 }
 
 /// The letters of a base32 secret, tolerating whitespace, lowercase and padding,
@@ -395,14 +402,18 @@ fn letters(secret: &str) -> impl Iterator<Item = char> + '_ {
         .map(|c| c.to_ascii_uppercase())
 }
 
-/// Decode a secret as stored, so as earlier versions took it: letters or bits
-/// that make no whole byte at the end are dropped ([`canonical_secret`] refuses
-/// them in a new one).
+/// Decode a secret as stored, by this version or an earlier one: letters or
+/// bits that make no whole byte at the end are dropped.
 fn decode_secret(secret: &str) -> Result<Zeroizing<Vec<u8>>> {
+    decode_letters(letters(secret), secret.len())
+}
+
+/// The bytes of at most `most` letters.
+fn decode_letters(letters: impl Iterator<Item = char>, most: usize) -> Result<Zeroizing<Vec<u8>>> {
     // Room for all of it, so that it never moves and leaves a copy behind.
-    let mut key = Zeroizing::new(Vec::with_capacity(secret.len() * 5 / 8));
+    let mut key = Zeroizing::new(Vec::with_capacity(most * 5 / 8));
     let (mut bits, mut held) = (0u32, 0);
-    for c in letters(secret) {
+    for c in letters {
         let value = match c {
             'A'..='Z' => c as u32 - 'A' as u32,
             '2'..='7' => c as u32 - '2' as u32 + 26,
@@ -487,7 +498,7 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
     }
 
     Ok(Totp {
-        secret: canonical_secret(&secret)?,
+        secret: canonical_secret(&secret, false)?,
         issuer: if issuer.is_empty() {
             label_issuer
         } else {
@@ -760,41 +771,57 @@ mod tests {
     }
 
     #[test]
-    fn a_setup_key_with_letters_missing_is_refused() {
+    fn a_setup_key_of_any_length_gives_google_authenticators_codes() {
         let link = |s: &str| parse_otpauth(&format!("otpauth://totp/x?secret={s}"));
-        // No base32 has 1, 3 or 6 letters in its last group of 8, and the bits
-        // left over in the last letter are zero ("MY", never "MZ").
-        for bad in [
-            "G",
-            "MZX",
-            "MZXW6Y",
-            "GEZDGNBVGY3TQOJQG",
-            "MZ",
-            "GEZDGNBVG5",
-            "JBSWY3DPEHPK3PX",
+        // Google Authenticator's Base32String.decode: floor(5n / 8) bytes, the
+        // bits left over ignored. Its own documentation has the example of 16
+        // and 17 sevens.
+        for (key, whole) in [
+            ("7777777777777777", "7777777777777777"),
+            ("77777777777777777", "7777777777777777"),
+            ("GEZDGNBVGY3TQOJQG", "GEZDGNBVGY3TQOJQ"),
+            ("GEZDGNBVGY3TQOJQGEZ", "GEZDGNBVGY3TQOJQGE"),
+            ("GEZDGNBVGY3TQOJQGEZDGN", "GEZDGNBVGY3TQOJQGEZDG"),
+            ("JBSWY3DPEHPK3PX", "JBSWY3DPEHPK3PQ"),
+            ("MZ", "MY"),
         ] {
-            assert_eq!(
-                Totp::from_secret(bad, "", ""),
-                Err(Error::BadOtpauth),
-                "{bad}"
-            );
-            assert_eq!(link(bad), Err(Error::BadOtpauth), "{bad}");
+            assert_eq!(Totp::from_secret(key, "", "").unwrap().secret, whole);
+            let t = link(key).unwrap();
+            assert_eq!(t.secret, whole);
+            // Stored as entered, by an earlier version: the same codes.
+            let stored = Totp {
+                secret: key.into(),
+                ..t.clone()
+            };
+            assert_eq!(stored.code_at(59).unwrap(), t.code_at(59).unwrap());
         }
-        for good in [
-            "MY",
-            "MZXQ",
-            "MZXW6",
-            "MZXW6YQ",
-            "MZXW6YTB",
-            "mzxw 6yq=",
-            RFC_SECRET,
-        ] {
-            assert!(Totp::from_secret(good, "", "").is_ok(), "{good}");
+        // The codes of 17 letters, from Python's hmac over floor(5n / 8) bytes.
+        let t = link("GEZDGNBVGY3TQOJQG").unwrap();
+        assert_eq!(t.code_at(59).unwrap().0, "263420");
+        let t = link("JBSWY3DPEHPK3PX").unwrap();
+        assert_eq!(t.code_at(1_111_111_109).unwrap().0, "463839");
+        // Not one whole byte, or a letter base32 does not have.
+        for bad in ["", "A", "-", " = ", "MZXW8", "MZXW9", "MZ_W", "MZXWÉ"] {
+            assert_eq!(Totp::from_secret(bad, "", ""), Err(Error::BadOtpauth));
+            assert_eq!(link(bad), Err(Error::BadOtpauth));
         }
-        // One an earlier version stored still gives its codes.
-        let stored = |s: &str| code(s, Algorithm::Sha1, 59);
-        assert_eq!(stored("GEZDGNBVGY3TQOJQG"), stored("GEZDGNBVGY3TQOJQ"));
-        assert_eq!(stored("JBSWY3DPEHPK3PZ"), stored("JBSWY3DPEHPK3PY"));
+    }
+
+    #[test]
+    fn dashes_and_typed_look_alikes_are_as_in_google_authenticator() {
+        let link = |s: &str| parse_otpauth(&format!("otpauth://totp/x?secret={s}"));
+        let secret = |t: Result<Totp>| t.map(|t| t.secret);
+        assert_eq!(
+            secret(Totp::from_secret("gezd-gnbv-gy3t-qojq", "", "")).unwrap(),
+            "GEZDGNBVGY3TQOJQ"
+        );
+        assert_eq!(
+            secret(link("GEZD-GNBV-GY3T-QOJQ")).unwrap(),
+            "GEZDGNBVGY3TQOJQ"
+        );
+        // Typed by hand only.
+        assert_eq!(secret(Totp::from_secret("M10W", "", "")).unwrap(), "MIOQ");
+        assert_eq!(link("M10W"), Err(Error::BadOtpauth));
     }
 
     #[test]
