@@ -2,12 +2,19 @@
 //! the vault is missing, from the watermark in its sync record, and what the
 //! others do about it. One place decides, so every device decides the same.
 
-use crate::DeviceSeen;
+use crate::{DeviceSeen, MEMBERS};
 
 /// A day, in seconds.
 const DAY: u64 = 86_400;
 /// Not seen for this long: ask on the other devices whether it is lost.
 pub const UNSEEN_ASK: u64 = 30 * DAY;
+
+/// Whether member `id` is one of the owner's devices, which sync: not an
+/// emergency key (4, 5) nor a co-signer (6 to 15), which never do
+/// (SPEC.md 6.35).
+fn syncs(id: u8) -> bool {
+    MEMBERS.contains(&id)
+}
 
 /// What one device of the vault is missing, as the vault's records show it.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -49,8 +56,8 @@ pub(crate) fn of_devices(devices: &[DeviceSeen], changes: &[u64]) -> Vec<DeviceB
 /// `VaultContents.behind`: those not seen for `UNSEEN_ASK`, for "<name>
 /// hasn't synced in a month. Still have it?" with Replace device. Every
 /// other device asks the same. `roster`: the vault's device ids now (a
-/// record of a device no longer in the roster is ignored). Sorted by id,
-/// each device once (its newest record counts), whatever order they come in.
+/// record of a device no longer in the roster is ignored); a co-signer or an
+/// emergency key in it is never asked about. Sorted by id, each device once (its newest record counts), whatever order they come in.
 #[uniffi::export]
 pub fn unseen_devices(
     behind: Vec<DeviceBehind>,
@@ -70,7 +77,7 @@ pub fn unseen_devices(
     behind.dedup_by_key(|d| d.id);
     behind
         .into_iter()
-        .filter(|d| d.id != me && roster.contains(&d.id))
+        .filter(|d| d.id != me && syncs(d.id) && roster.contains(&d.id))
         .filter(|d| now.saturating_sub(d.last_seen) >= UNSEEN_ASK)
         .collect()
 }
@@ -202,6 +209,15 @@ mod tests {
         assert_eq!(ask(&[two, older.clone(), three], &[2, 3]), want);
         assert_eq!(ask(&[older.clone(), behind(2, NOW, 0, 0)], &[2, 3]), vec![]);
         assert_eq!(ask(&[behind(2, NOW, 0, 0), older], &[2, 3]), vec![]);
+    }
+
+    #[test]
+    fn a_co_signer_or_a_key_is_never_asked_about() {
+        // An emergency key is 4, a one-device vault's code 5, co-signers 6
+        // to 15 (docs/SPEC.md 6.27, 6.35): none of them syncs.
+        let b: Vec<_> = (0..=255).map(|id| behind(id, 0, 9, 1)).collect();
+        let asked = unseen_devices(b, 1, (0..=255).collect(), NOW);
+        assert_eq!(asked.iter().map(|d| d.id).collect::<Vec<_>>(), vec![2, 3]);
     }
 
     #[test]
