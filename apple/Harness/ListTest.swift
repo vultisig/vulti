@@ -160,6 +160,14 @@ enum ListTest {
         check(EntryList.new(site: "https://WWW.Bank.com/login", username: "u", password: "p").host == "bank.com"
               && Sites.site("www.com") == "www.com" && Sites.site("wwwbank.com") == "wwwbank.com",
               "a new login is kept without a leading www.")
+        // By code point, as Kotlin (the same cases as the desktop's CoreUnitTest): a mark after a dot does not hide it.
+        for (typed, site) in [("www.\u{301}a.b", "\u{301}a.b"), ("https://WWW.\u{200D}.example/x", "\u{200D}.example"),
+                              ("www.a.\u{301}b", "a.\u{301}b"), ("www.\u{301}com", "www.\u{301}com")] {
+            check(Array(Sites.site(typed).utf8) == Array(site.utf8), "a leading www. goes whatever follows it (\(site.debugDescription))")
+        }
+        check(Sites.siteName("bank.\u{301}x.com") == "bank" && Sites.rootName("bank.\u{301}x.\u{301}y") == "bank"
+              && !Sites.isBareName("bank.\u{301}com") && Sites.siteName("10.0.0.1") == nil && Sites.siteName("") == nil,
+              "a site's parts end at its dots, whatever follows them")
         let w1 = Entry(id: "w1", host: "www.bank.com", username: "amy", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
         let w2 = Entry(id: "w2", host: "bank.com", username: "bob", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
         let wSecs = EntryList.sections(EntryList.visible([w1, w2, e1], query: "", sort: .name))

@@ -289,6 +289,10 @@ class PasswordImportTest {
         assertEquals(null, plan("https://a.com,me,pw,,\"GEZDGNBVGY3TQOJQ\u2028not a key!\"\n").entries.single().totp)
         assertEquals("a.com", plan("https://a.com/\u0301x,me,pw,,\n").entries.single().host)
         assertEquals("a.com:\u00BD", plan("https://a.com:\u00BD,me,pw,,\n").entries.single().host)
+        // A leading "www." goes whatever follows it (the same cases as apple/Harness/ListTest.swift).
+        for ((typed, site) in listOf("www.\u0301a.b" to "\u0301a.b", "https://WWW.\u200D.example/x" to "\u200D.example",
+            "www.a.\u0301b" to "a.\u0301b", "www.\u0301com" to "www.\u0301com"))
+            assertEquals(site, plan("$typed,me,pw,,\n").entries.single().host)
     }
 
     /** A site's address, IPv6 too: the port goes, the address stays (the same cases as apple/Harness/ListTest.swift). */

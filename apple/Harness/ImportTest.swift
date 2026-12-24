@@ -28,6 +28,8 @@ enum ImportTest {
                                             existing: [EntryList.new(site: "dup.com", username: "me", password: "pw")], now: 1000)
         check(roots.duplicates == 1 && roots.repeated == 1 && roots.entries.map(\.host) == ["sub.com", "other.com"],
               "a subdomain is its root domain: login.dup.com is already in Vulti, www.sub.com and app.sub.com are one login")
+        let marked = try PasswordImport.plan(Data("url,username,password\nhttps://www.\u{301}a.b,me,pw\nhttps://\u{301}a.b,me,pw\n".utf8), existing: [])
+        check(marked.entries.count == 1 && marked.repeated == 1, "import: www. is no part of a site, whatever follows it")
         check(PasswordImport.oneTimeCode("otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQ", title: "", username: "") == nil
               && PasswordImport.oneTimeCode("gezd gnbv gy3t qojq", title: "Bank", username: "me")?.issuer == "Bank"
               && PasswordImport.oneTimeCode("not a key!", title: "", username: "") == nil,

@@ -410,7 +410,7 @@ actor QuickTier {
         let stores = loadAll()
         let k = key.provider(grant)
         // A bare host ("intranet") is already a name lookup: nothing is exact.
-        let exact = host.contains(".") || host.contains(":") ? try lockedFirst(Self.recentFirst(stores.flatMap { try $0.find(key: k, query: host) }, \.recent)) : []
+        let exact = Sites.has(host, ".") || Sites.has(host, ":") ? try lockedFirst(Self.recentFirst(stores.flatMap { try $0.find(key: k, query: host) }, \.recent)) : []
         guard exact.isEmpty, let name = Sites.siteName(host) else {
             throttle?.record(found: !exact.isEmpty)
             note("fill", host, exact)
@@ -731,7 +731,7 @@ actor QuickTier {
         // browser has checked that the page may use that site's passkeys.
         var hosts: [String] = []
         for h in [Sites.lookupHost(site), Sites.lookupHost(rpId)].compactMap({ $0 })
-        where (h.contains(".") || h.contains(":")) && !hosts.contains(h) { hosts.append(h) }
+        where (Sites.has(h, ".") || Sites.has(h, ":")) && !hosts.contains(h) { hosts.append(h) }
         if !hosts.isEmpty {
             let stores = loadAll()
             var seen = Set<String>()
@@ -1138,8 +1138,24 @@ enum Sites {
     /// "northbank.com.au" -> "northbank", "northbank" -> "northbank". nil for an IP
     /// address.
     static func siteName(_ host: String) -> String? {
-        if host.contains(":") || host.split(separator: ".").allSatisfy({ $0.allSatisfy(\.isNumber) }) { return nil }
-        return host.split(separator: ".").first.map(String.init)
+        isAddress(host) ? nil : firstPart(host)
+    }
+
+    // A site is read by code point, never by visible character, in which a
+    // dot and a mark after it are one: Kotlin (`withoutWww`, `rootName` in
+    // engine/ListModel.kt) and the core read it so.
+
+    /// Whether `c` is in `host`.
+    static func has(_ host: String, _ c: Unicode.Scalar) -> Bool { host.unicodeScalars.contains(c) }
+
+    /// An IP address: a colon, or nothing but digits and dots.
+    static func isAddress(_ host: String) -> Bool {
+        has(host, ":") || host.unicodeScalars.allSatisfy { $0 == "." || ($0.value <= 0xFFFF && $0.properties.generalCategory == .decimalNumber) }
+    }
+
+    /// What stands before the first dot, dots at the start aside.
+    private static func firstPart(_ host: String) -> String? {
+        host.unicodeScalars.split(separator: ".").first.map(String.init)
     }
 
     /// "https://www.Bank.com:443/login" -> "www.bank.com". Keeps the
@@ -1220,9 +1236,9 @@ enum Sites {
     /// A site without a leading "www." (what a new login is stored as, and
     /// what an import tells duplicates by). "www.com" stays as it is.
     static func withoutWww(_ host: String) -> String {
-        let h = host.lowercased()
-        guard h.hasPrefix("www."), h.dropFirst(4).contains(".") else { return host }
-        return String(host.dropFirst(4))
+        let u = host.unicodeScalars, rest = u.dropFirst(4)
+        guard u.count > 4, u.prefix(3).allSatisfy({ $0 == "w" || $0 == "W" }), u.dropFirst(3).first == ".", rest.contains(".") else { return host }
+        return String(rest)
     }
 
     private static let roots = RootCache()
@@ -1246,15 +1262,13 @@ enum Sites {
     /// nor ".com" finds it. An address or "localhost" is matched whole.
     static func rootName(_ host: String) -> String {
         let r = fold(shown(host))
-        guard !r.contains(":"), !r.split(separator: ".").allSatisfy({ $0.allSatisfy(\.isNumber) }),
-              let first = r.split(separator: ".").first else { return r }
-        return String(first)
+        return isAddress(r) ? r : firstPart(r) ?? r
     }
 
     /// True for a bare site name ("github"), false for a host or address.
     static func isBareName(_ asked: String) -> Bool {
         let c = clean(asked)
-        return !c.isEmpty && !c.contains(".") && !c.contains(":")
+        return !c.isEmpty && !has(c, ".") && !has(c, ":")
     }
 
     /// What Add is prefilled with after "None found": a bare name gets

@@ -659,7 +659,7 @@ actor AgentRotations {
         let (s, e0) = try await allowedLogin(loginId)
         var e = e0
         let host = Sites.site(url)
-        guard !host.isEmpty, !host.contains(" "), host.contains(".") || host == "localhost" else {
+        guard !host.isEmpty, !Sites.has(host, " "), Sites.has(host, ".") || host == "localhost" else {
             throw AgentFailure("url is not a site: give an address like https://login.example.com/ or example.com.")
         }
         let old = EntryList.agentPage(e) ?? "https://\(e.host)/"

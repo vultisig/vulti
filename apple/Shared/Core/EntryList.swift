@@ -198,7 +198,7 @@ enum EntryList {
         let qDigits = TwoFactor.digits(q)
         let byNumber = qDigits.count >= 4 && q.allSatisfy { $0.isNumber || " +-().".contains($0) }
         let matching = q.isEmpty ? kind : kind.filter {
-            Sites.rootName($0.host).contains(q) || (q.contains(".") && Sites.fold(Sites.shown($0.host)).hasPrefix(q)) || Sites.fold($0.username).contains(q)
+            Sites.rootName($0.host).contains(q) || (Sites.has(q, ".") && Sites.fold(Sites.shown($0.host)).unicodeScalars.starts(with: q.unicodeScalars)) || Sites.fold($0.username).contains(q)
                 || ($0.item != nil && Sites.fold($0.notes).contains(q))
                 || ($0.file.map { Sites.fold($0.label).contains(q) || Sites.fold($0.name).contains(q) } ?? false)
                 || ($0.item.map { Sites.fold(itemSearchText(item: $0)).contains(q) } ?? false)
@@ -352,7 +352,7 @@ enum EntryList {
     /// What Edit's "Alternate sites" shows, and what it saves from what was typed (commas or spaces between).
     static func altSitesText(_ e: Entry) -> String { e.altHosts.joined(separator: ", ") }
     static func altSites(typed: String, host: String) -> [String] {
-        cleanAltHosts(host: host, alt: typed.split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\n" })
+        cleanAltHosts(host: host, alt: typed.unicodeScalars.split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\n" })
             .compactMap { Sites.lookupHost(String($0)) })
     }
     /// The letter tiles show from this many rows in the sections.
