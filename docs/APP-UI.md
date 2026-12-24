@@ -1805,8 +1805,9 @@ title is its first line with words, without the marks. A note from before
     note that starts with `=`, `+`, `-` or `@` is written as it is and runs
     as a formula there. The question before the export must say so ("Do not
     open it in a spreadsheet."); no app does yet. A one-time code that makes
-    no code on its own (the owner of a shared login has it) is left out;
-    how many should be said with "CSV saved", once the apps get the count.
+    no code on its own (the owner of a shared login has it) is left out,
+    and so is every passkey, which a CSV cannot carry; how many of each
+    should be said with "CSV saved", once the apps get the counts.
     Then "CSV
     saved" / "It holds every password in plain text. Delete it as soon as
     the other app has imported it." with **Move CSV to Trash** (Mac, Windows, Linux),

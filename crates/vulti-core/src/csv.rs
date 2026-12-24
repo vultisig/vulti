@@ -31,6 +31,9 @@ pub struct LoginsCsv {
     /// [`works_alone`]). Their logins are in the text without a code, or not
     /// at all when there is nothing else to sign in with.
     pub codes_left_out: usize,
+    /// Passkeys left out: a CSV cannot carry one. A login with a password or
+    /// a code beside its passkey is in the text without the passkey.
+    pub passkeys_left_out: usize,
     /// Logins with a NUL in a field, each written as U+FFFD: a password
     /// with one is not the login's password any more.
     pub nul_replaced: usize,
@@ -43,6 +46,7 @@ impl core::fmt::Debug for LoginsCsv {
             .field("text", &"<redacted>")
             .field("logins", &self.logins)
             .field("codes_left_out", &self.codes_left_out)
+            .field("passkeys_left_out", &self.passkeys_left_out)
             .field("nul_replaced", &self.nul_replaced)
             .finish()
     }
@@ -167,11 +171,13 @@ pub fn logins_csv(entries: &[Entry]) -> String {
 pub fn export_logins(entries: &[Entry]) -> LoginsCsv {
     let mut logins = 0;
     let mut nul_replaced = 0;
-    let codes_left_out = entries
-        .iter()
-        .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none())
-        .filter(|e| e.totp.is_some() && code(e).is_none())
-        .count();
+    let (mut codes_left_out, mut passkeys_left_out) = (0, 0);
+    for e in entries {
+        if !e.deleted && e.file.is_none() && e.item.is_none() {
+            codes_left_out += usize::from(e.totp.is_some() && code(e).is_none());
+            passkeys_left_out += usize::from(e.passkey.is_some());
+        }
+    }
     let mut out = String::new();
     out.push_str(&HEADER.join(","));
     out.push_str("\r\n");
@@ -203,6 +209,7 @@ pub fn export_logins(entries: &[Entry]) -> LoginsCsv {
         text: out,
         logins,
         codes_left_out,
+        passkeys_left_out,
         nul_replaced,
     }
 }
@@ -552,5 +559,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_export_says_how_many_passkeys_it_left_out() {
+        let passkey =
+            crate::passkey::Passkey::create("a.com", b"u", "u", "", 1, &mut crate::rng::OsRng)
+                .unwrap();
+        let with = |pw: &str| Entry {
+            passkey: Some(passkey.clone()),
+            ..login("a.com", "u", pw, "")
+        };
+        let mut gone = with("p");
+        gone.deleted = true;
+        let x = export_logins(&[with("p"), with(""), gone, login("b.com", "u", "p", "")]);
+        assert_eq!((x.logins, x.passkeys_left_out), (2, 2));
     }
 }
