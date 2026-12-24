@@ -220,17 +220,42 @@ fn label(name: &str) -> (&str, &str) {
 }
 
 /// A base32 secret in the one form a code is stored in: upper case, with no
-/// white space and no padding.
+/// white space and no padding. None unless it is whole: a length no base32
+/// has, or bits left over in the last letter, means that letters are missing
+/// or wrong.
 fn whole_secret(text: &str) -> Option<String> {
     let mut out = Zeroizing::new(String::with_capacity(text.len()));
-    for c in text.chars().filter(|c| !c.is_whitespace() && *c != '=') {
-        match c.to_ascii_uppercase() {
-            c @ ('A'..='Z' | '2'..='7') => out.push(c),
+    let mut padded = false;
+    let mut last = 0;
+    for c in text.chars().filter(|c| !c.is_whitespace()) {
+        let c = c.to_ascii_uppercase();
+        last = match c {
+            '=' => {
+                padded = true;
+                continue;
+            }
+            'A'..='Z' => c as u32 - 'A' as u32,
+            '2'..='7' => c as u32 - '2' as u32 + 26,
             _ => return None,
+        };
+        if padded {
+            return None;
         }
+        out.push(c);
     }
-    // Two letters make a byte.
-    (out.len() > 1).then(|| std::mem::take(&mut *out))
+    // How many of the last letter's bits are past the last byte.
+    let spare = match out.len() % 8 {
+        0 => 0,
+        2 => 2,
+        4 => 4,
+        5 => 1,
+        7 => 3,
+        _ => return None,
+    };
+    if out.is_empty() || last & ((1 << spare) - 1) != 0 {
+        return None;
+    }
+    Some(std::mem::take(&mut *out))
 }
 
 fn encode_base32(bytes: &[u8]) -> Zeroizing<String> {

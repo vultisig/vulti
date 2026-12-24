@@ -538,3 +538,35 @@ fn only_time_based_codes_are_taken_for_time_based() {
     // Steam's letters, in a link that says "totp" (KeePassXC).
     assert_eq!(params("&encoder=steam"), Err(SkipReason::OtherKind));
 }
+
+#[test]
+fn a_secret_with_letters_missing_or_wrong_is_skipped() {
+    let of = |s: &str| read(link(&format!("otpauth://totp/x?secret={s}")));
+    for good in [
+        "MY",
+        "MZXQ",
+        "MZXW6",
+        "MZXW6YQ",
+        "MZXW6YTB",
+        "mzxw%206yq=",
+        "GEZDGNBV",
+    ] {
+        let letters = good.replace("%20", "").replace('=', "").to_uppercase();
+        assert_eq!(of(good).unwrap().secret, letters);
+    }
+    for bad in [
+        "",
+        "=",
+        "M",
+        "MZX",
+        "MZXW6Y",
+        "MZ",
+        "MZXW7",
+        "MZXW6YTBG",
+        "MZXW1YTB",
+        "MY==MY==",
+        "GEZD-GNBV",
+    ] {
+        assert_eq!(of(bad), Err(SkipReason::Unreadable), "{bad}");
+    }
+}
