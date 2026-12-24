@@ -124,7 +124,8 @@ impl Record {
 /// (as said there). An entry whose days all went as over the most stays,
 /// with its last use and no day, until that use is two years old, so the
 /// same use passed again is not counted again. `None` when nothing new was
-/// counted.
+/// counted. A `since` that could not be read ([`NO_DAY`]) becomes the oldest
+/// day kept, today at the latest.
 ///
 /// A last use later than `now` by more than [`CLOCK_SLACK_SECS`] (the clock
 /// was wrong when it was counted) does not hold the entry's next use back:
@@ -190,6 +191,12 @@ pub fn add(prev: Option<Record>, own: &[(String, u64)], now: u64) -> Option<Reco
         for (i, (_, days)) in r.uses.values_mut().enumerate() {
             days.retain(|(d, _)| !gone.contains(&(i, *d)));
         }
+    }
+    // A `since` that could not be read: counting began by the oldest day
+    // still kept, and by today.
+    if r.since == NO_DAY {
+        let first = r.uses.values().filter_map(|(_, d)| d.first()).map(|c| c.0);
+        r.since = first.min().map_or(today, |d| d.min(today));
     }
     // An entry with no day left goes, unless its last use is still within
     // the two years (its days went as the most a record keeps): forgotten,
@@ -605,6 +612,32 @@ mod tests {
         assert_eq!((s.recent["Z"], s.last_used["Z"]), (0, NOW));
         assert_eq!((s.recent["e00029"], s.recent["e00030"]), (2, 1));
         assert_eq!(s, summary(&[recs[1].clone(), recs[0].clone()], NOW));
+    }
+
+    // A record whose `since` could not be read never said since when it
+    // counted, so with only that record health never called a login unused.
+    #[test]
+    fn a_since_that_could_not_be_read_is_set_again() {
+        let notes = format!(
+            r#"{{"v":1,"since":4294967301,"u":{{"a":[{},19800,2,19700,1],"b":[1,20900,1]}}}}"#,
+            NOW - D
+        );
+        let prev = Record::parse(&notes).unwrap();
+        assert_eq!(
+            summary(&[(1, prev.clone())], NOW).since,
+            Some(u32::MAX as u64 * D)
+        );
+        let r = add(Some(prev), &[("a".into(), NOW)], NOW).unwrap();
+        assert_eq!(r.since, 19_700);
+        assert_eq!(summary(&[(1, r)], NOW).since, Some(19_700 * D));
+        // With no older day, today; and a `since` that was read stays.
+        let prev = Record::parse(r#"{"v":1,"u":{"b":[1,20900,1]}}"#);
+        assert_eq!(add(prev, &[("a".into(), NOW)], NOW).unwrap().since, 20_000);
+        let prev = record(20_600, "b", 1, vec![(19_000, 1)]);
+        assert_eq!(
+            add(Some(prev), &[("a".into(), NOW)], NOW).unwrap().since,
+            20_600
+        );
     }
 
     // Days yet to come were never the oldest, so they kept their places
