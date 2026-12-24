@@ -870,6 +870,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.await("retired") { st -> st.entries.any { it.host == "old.example" && it.retiredAt > 0uL } }
         assertEquals("This login is no longer in the vault.", edit("old.example", "x")["error"])
         d.add("old.example", "me", "r-new")
+        d.await("the new one beside it") { now("old.example").size == 2 }
         assertEquals(true, edit("www.old.example", "r-new2")["ok"])
         assertTrue(eventually { now("old.example").map { it.password }.toSet() == setOf("r-old", "r-new2") }, "only the live one changes")
         // Save 2FA code, unlocked, from a page of the site.
