@@ -570,3 +570,45 @@ fn a_secret_with_letters_missing_or_wrong_is_skipped() {
         assert_eq!(of(bad), Err(SkipReason::Unreadable), "{bad}");
     }
 }
+
+#[test]
+fn a_transfer_code_is_strict_base64() {
+    let uri = transfer(&[param(&[])], &[]);
+    let whole = parse_migration(&uri).unwrap();
+    assert_eq!(whole.codes.len(), 1);
+    // 24 bytes, so no padding.
+    assert_eq!(uri.split_once("data=").unwrap().1.len() % 4, 0);
+    for after in ["=", "====", "=x", "=AAAA", "%3D%3D", "A", "AA=A"] {
+        assert_eq!(
+            parse_migration(&format!("{uri}{after}")),
+            Err(Error::NotCodeExport),
+            "{after}"
+        );
+    }
+    // 26: one "=", or none.
+    let one = transfer(&[param(&[(6, 2)])], &[]);
+    assert_eq!(one.split_once("data=").unwrap().1.len() % 4, 3);
+    for (after, ok) in [
+        ("", true),
+        ("=", true),
+        ("%3D", true),
+        ("==", false),
+        ("=A", false),
+    ] {
+        assert_eq!(
+            parse_migration(&format!("{one}{after}")).is_ok(),
+            ok,
+            "{after}"
+        );
+    }
+    // A bit past the last byte.
+    let mut stray = one.clone();
+    let last = stray.pop().unwrap();
+    stray.push((last as u8 + 1) as char);
+    assert_eq!(parse_migration(&stray), Err(Error::NotCodeExport));
+    // Which of the two is meant?
+    assert_eq!(
+        parse_migration(&format!("{one}&data=AAAA")),
+        Err(Error::NotCodeExport)
+    );
+}

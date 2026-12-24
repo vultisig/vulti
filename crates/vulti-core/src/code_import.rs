@@ -304,7 +304,9 @@ fn read_migration(uri: &str, out: &mut Codes) -> Result<()> {
     let rest = after(uri, MIGRATION).ok_or(Error::NotCodeExport)?;
     let query = rest.split_once('?').map_or("", |(_, q)| q);
     let mut data = query.split('&').filter_map(|p| p.strip_prefix("data="));
-    let data = data.next().ok_or(Error::NotCodeExport)?;
+    let (Some(data), None) = (data.next(), data.next()) else {
+        return Err(Error::NotCodeExport);
+    };
     let bytes = base64_decode(&percent_decode(data)).ok_or(Error::NotCodeExport)?;
     decode_payload(&bytes, out)
 }
@@ -462,11 +464,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Standard or URL-safe base64, padding optional, whitespace ignored, except
-/// for a space, which is a "+" that went through a form.
+/// Standard or URL-safe base64. Padding may be left out, but not be wrong,
+/// and nothing may follow it; white space is passed over, except for a space,
+/// which is a "+" that went through a form.
 fn base64_decode(s: &str) -> Option<Zeroizing<Vec<u8>>> {
     let mut out = Zeroizing::new(Vec::with_capacity(s.len().div_ceil(4) * 3));
-    let (mut acc, mut bits) = (0u32, 0u32);
+    let (mut acc, mut letters, mut pads) = (0u32, 0usize, 0usize);
     for c in s.bytes() {
         let v = match c {
             b'A'..=b'Z' => c - b'A',
@@ -474,19 +477,27 @@ fn base64_decode(s: &str) -> Option<Zeroizing<Vec<u8>>> {
             b'0'..=b'9' => c - b'0' + 52,
             b'+' | b'-' | b' ' => 62,
             b'/' | b'_' => 63,
-            b'=' => break,
+            b'=' => {
+                pads += 1;
+                continue;
+            }
             c if c.is_ascii_whitespace() => continue,
             _ => return None,
         };
+        if pads > 0 {
+            return None;
+        }
         acc = (acc << 6) | u32::from(v);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
+        letters += 1;
+        if letters % 4 != 1 {
+            // 4, 2 or 0 bits stay for the next byte.
+            let bits = 6 - 2 * ((letters + 3) % 4);
             out.push((acc >> bits) as u8);
             acc &= (1 << bits) - 1;
         }
     }
-    (!out.is_empty()).then_some(out)
+    let whole = letters % 4 != 1 && acc == 0 && (pads == 0 || pads == (4 - letters % 4) % 4);
+    (whole && letters > 0).then_some(out)
 }
 
 fn percent_decode(s: &str) -> Zeroizing<String> {
