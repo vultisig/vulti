@@ -24,10 +24,19 @@
 //! its Name is empty.
 //!
 //! Nothing here sees the photo itself, and nothing is kept: the fields go
-//! into the form, and the user saves them.
+//! into the form, and the user saves them. The copies made on the way are
+//! wiped; the caller wipes the lines it gave and the [`Item`] it got.
 
 use crate::item::{Item, IDENTITY};
 use std::collections::BTreeMap;
+use std::fmt::Write;
+use zeroize::{Zeroize, Zeroizing};
+
+/// A copy of some of the ID's text, wiped when it is dropped. Made with room
+/// for all of it, so that growing leaves no part behind.
+type Text = Zeroizing<String>;
+/// A zone's line: capitals, digits and `<`.
+type Line = Zeroizing<Vec<u8>>;
 
 /// The ID fields in a photo's text lines (as the platform's text reader
 /// gave them, any order, with whatever else the photo showed), from its
@@ -48,7 +57,7 @@ pub fn from_mrz_lines_at<S: AsRef<str>>(lines: &[S], now: u64) -> Option<Item> {
 
 fn from_mrz_lines_fields<S: AsRef<str>>(lines: &[S], today: Day) -> Option<Item> {
     // Each line as a zone line could be: capitals, digits and fillers only.
-    let zone: Vec<Vec<u8>> = lines
+    let zone: Vec<Line> = lines
         .iter()
         .filter(|l| l.as_ref().len() >= 25)
         .map(|l| clean_line(l.as_ref()))
@@ -60,14 +69,21 @@ fn from_mrz_lines_fields<S: AsRef<str>>(lines: &[S], today: Day) -> Option<Item>
     let printed = printed_numbers(lines);
     for i in 0..zone.len() - 1 {
         let (l1, l2, l3) = (&zone[i], &zone[i + 1], zone.get(i + 2));
-        if let Some(item) = two_line_zone(l1, l2, today).or_else(|| td1(l1, l2, l3?, today)) {
+        if let Some(mut item) = two_line_zone(l1, l2, today).or_else(|| td1(l1, l2, l3?, today)) {
             // G and 6, L and 1 pass the same check digit: when the page has
             // the number the other way, neither is known to be right.
             let number = item.field("number").as_bytes();
-            let contradicted = printed_like(&printed, number)
-                .iter()
-                .any(|w| w != number && check_digit(w) == check_digit(number));
-            return (!contradicted).then_some(item);
+            let mut places = Zeroizing::new([b'<'; 9]);
+            let contradicted = number.len() <= 9 && {
+                places[..number.len()].copy_from_slice(number);
+                printed_like(&printed, &*places)
+                    .any(|w| *w != *places && check_digit(w) == check_digit(&*places))
+            };
+            if contradicted {
+                item.fields.values_mut().for_each(Zeroize::zeroize);
+                return None;
+            }
+            return Some(item);
         }
     }
     // A number that fails its digit is read when the page also has it in
@@ -75,14 +91,14 @@ fn from_mrz_lines_fields<S: AsRef<str>>(lines: &[S], today: Day) -> Option<Item>
     // confuses. (A guess that passes would be a wrong number one time in ten.)
     for i in 0..zone.len() - 1 {
         let (l1, l2) = (&zone[i], &zone[i + 1]);
-        for number in printed_like(&printed, trim_fillers(&l2[..9])) {
+        for number in printed_like(&printed, &l2[..9]) {
             let l2 = with_number(l2, 0, number);
             if let Some(item) = two_line_zone(l1, &l2, today) {
                 return Some(item);
             }
         }
         let Some(l3) = zone.get(i + 2) else { continue };
-        for number in printed_like(&printed, trim_fillers(&l1[5..14])) {
+        for number in printed_like(&printed, &l1[5..14]) {
             if let Some(item) = td1(&with_number(l1, 5, number), l2, l3, today) {
                 return Some(item);
             }
@@ -91,39 +107,53 @@ fn from_mrz_lines_fields<S: AsRef<str>>(lines: &[S], today: Day) -> Option<Item>
     None
 }
 
-/// The page's words that could be a document number (5 to 9 capitals and
-/// digits), by what they are with a reader's confusions evened out; at most
-/// four of each.
-type Printed = BTreeMap<Vec<u8>, Vec<Vec<u8>>>;
+/// A document number in its nine places, fillers after it.
+type Number = [u8; 9];
 
-fn printed_numbers<S: AsRef<str>>(lines: &[S]) -> Printed {
-    let mut out = Printed::new();
-    for word in lines.iter().flat_map(|l| l.as_ref().split_whitespace()) {
-        if !(5..=9).contains(&word.len()) {
-            continue;
-        }
-        let word = clean_line(word);
-        if word.len() >= 5 && !word.contains(&b'<') {
-            let same = out.entry(digits(&word)).or_default();
-            if same.len() < 4 && !same.contains(&word) {
-                same.push(word);
-            }
-        }
-    }
+/// The page's words that could be a document number (5 to 9 letters and
+/// digits), sorted by what they are with a reader's confusions evened out.
+fn printed_numbers<S: AsRef<str>>(lines: &[S]) -> Zeroizing<Vec<Number>> {
+    let words = || {
+        lines
+            .iter()
+            .flat_map(|l| l.as_ref().split_whitespace())
+            .map(|w| w.trim_matches(|c: char| c.is_ascii_punctuation()))
+            .filter(|w| (5..=9).contains(&w.len()))
+            .filter(|w| w.bytes().all(|c| c.is_ascii_alphanumeric()))
+    };
+    let mut out = Zeroizing::new(Vec::with_capacity(words().count()));
+    out.extend(words().map(|w| {
+        let mut number = [b'<'; 9];
+        number[..w.len()].copy_from_slice(w.as_bytes());
+        number.make_ascii_uppercase();
+        number
+    }));
+    out.sort_unstable_by_key(|w| (evened(w), *w));
+    out.dedup();
     out
 }
 
-/// The printed words that a reader could have taken for `number`, or it for one of them.
-fn printed_like<'a>(printed: &'a Printed, number: &[u8]) -> &'a [Vec<u8>] {
-    printed.get(&digits(number)).map_or(&[], Vec::as_slice)
+/// A number with each letter a reader takes for a digit as that digit.
+fn evened(number: &[u8]) -> Number {
+    std::array::from_fn(|i| digit_of(number[i]))
+}
+
+/// The printed numbers that a reader could have taken for `number`, or it
+/// for one of them; four at most.
+fn printed_like<'a>(printed: &'a [Number], number: &[u8]) -> impl Iterator<Item = &'a Number> {
+    let key = evened(number);
+    let from = printed.partition_point(|w| evened(w) < key);
+    printed[from..]
+        .iter()
+        .take(4)
+        .take_while(move |w| evened(*w) == key)
 }
 
 /// `line` with `number` in the nine places from `at`.
-fn with_number(line: &[u8], at: usize, number: &[u8]) -> Vec<u8> {
+fn with_number(line: &[u8], at: usize, number: &Number) -> Line {
     let mut line = line.to_vec();
-    line[at..at + 9].fill(b'<');
-    line[at..at + number.len()].copy_from_slice(number);
-    line
+    line[at..at + 9].copy_from_slice(number);
+    line.into()
 }
 
 /// More than any PDF417 barcode holds: 2,710 characters at most.
@@ -186,7 +216,7 @@ fn from_aamva_fields(text: &str) -> Option<Item> {
             family.unwrap_or(""),
         ),
     };
-    let mut name = String::new();
+    let mut name = room_for(first.len() + middle.len() + last.len() + 2);
     for word in [first, middle, last]
         .iter()
         .flat_map(|p| p.split(|c: char| c == ',' || c.is_whitespace()))
@@ -198,7 +228,7 @@ fn from_aamva_fields(text: &str) -> Option<Item> {
         push_title_case(&mut name, word);
     }
     let issuer = match (get("DAJ"), get("DCG")) {
-        (Some(state), Some(country)) => format!("{state}, {country}"),
+        (Some(state), Some(country)) => [state, country].join(", "),
         (state, country) => state.or(country).unwrap_or("").to_owned(),
     };
     let mut fields = BTreeMap::new();
@@ -246,24 +276,34 @@ fn from_printed_text_fields<S: AsRef<str>>(front: &[S], back: &[S]) -> Option<It
 }
 
 /// A line in capitals, one space between its words; `None` when it has none.
-fn capitals(line: &str) -> Option<String> {
-    let mut out = String::with_capacity(line.len());
+fn capitals(line: &str) -> Option<Text> {
+    let ascii = line.is_ascii();
+    let mut out = Zeroizing::new(if ascii {
+        String::with_capacity(line.len())
+    } else {
+        room_for(line.len())
+    });
     for w in line.split_whitespace() {
         if !out.is_empty() {
             out.push(' ');
         }
-        out.push_str(w);
+        if ascii {
+            out.push_str(w);
+        } else {
+            out.extend(w.chars().flat_map(char::to_uppercase));
+        }
     }
-    if out.is_ascii() {
-        out.make_ascii_uppercase();
-    } else {
-        out = out.to_uppercase();
-    }
+    out.make_ascii_uppercase();
     (!out.is_empty()).then_some(out)
 }
 
+/// Room for `len` bytes in another case: at most three times as many.
+fn room_for(len: usize) -> String {
+    String::with_capacity(len * 3)
+}
+
 /// A driver's licence's printed text ([upper]: both sides, capitals).
-fn licence(front: &[String], upper: &[String]) -> Option<Item> {
+fn licence(front: &[Text], upper: &[Text]) -> Option<Item> {
     let earliest = upper.iter().flat_map(|l| dates(l)).min();
     let latest = upper.iter().flat_map(|l| dates(l)).max();
     let number = labelled(
@@ -307,7 +347,7 @@ fn licence(front: &[String], upper: &[String]) -> Option<Item> {
     fields.insert("document".to_owned(), "Driver's licence".to_owned());
     put(&mut fields, "name", printed_name(front));
     put(&mut fields, "birth", iso(born));
-    put(&mut fields, "number", number.unwrap_or_default());
+    put(&mut fields, "number", take(number));
     put(&mut fields, "issuer", printed_issuer(upper));
     put(&mut fields, "issued", iso(issued));
     put(&mut fields, "expires", iso(expires));
@@ -322,13 +362,14 @@ fn licence(front: &[String], upper: &[String]) -> Option<Item> {
 /// A Medicare card: its 10-digit number (4, 5, 1) with the holder's
 /// reference number ("1234 56789 0, IRN 1"), the name after that reference
 /// number, and "Valid to" (a month: its last day).
-fn medicare(front: &[String], all: &[String]) -> Option<Item> {
-    let number = all.iter().find_map(|l| {
+fn medicare(front: &[Text], all: &[Text]) -> Option<Item> {
+    let mut number = all.iter().find_map(|l| {
         let only_number = l.bytes().all(|c| c.is_ascii_digit() || c == b' ');
         if !only_number || digit_count(l) != 10 {
             return None;
         }
-        let mut out = String::with_capacity(12);
+        // With room for the reference number.
+        let mut out = Zeroizing::new(String::with_capacity(19));
         for c in l.chars().filter(char::is_ascii_digit) {
             if matches!(out.len(), 4 | 10) {
                 out.push(' ');
@@ -357,13 +398,12 @@ fn medicare(front: &[String], all: &[String]) -> Option<Item> {
     }
     let mut fields = BTreeMap::new();
     fields.insert("document".to_owned(), "Medicare card".to_owned());
-    let number = match (&number, &holder) {
-        (Some(n), Some((irn, _))) => format!("{n}, IRN {irn}"),
-        (Some(n), None) => n.clone(),
-        _ => String::new(),
-    };
+    if let (Some(n), Some((irn, _))) = (&mut number, holder) {
+        n.push_str(", IRN ");
+        n.push_str(irn);
+    }
     let name = holder.map(|(_, n)| name_case(n)).unwrap_or_default();
-    put(&mut fields, "number", number);
+    put(&mut fields, "number", take(number));
     put(&mut fields, "name", name);
     put(&mut fields, "issuer", "AUS".to_owned());
     put(&mut fields, "expires", iso(expires));
@@ -378,7 +418,7 @@ fn medicare(front: &[String], all: &[String]) -> Option<Item> {
 /// Any other card (a concession or health card, a membership card): a
 /// labelled number, else the first long run of digits; a labelled expiry
 /// (a date or a month); the name from the front.
-fn other_card(front: &[String], all: &[String]) -> Option<Item> {
+fn other_card(front: &[Text], all: &[Text]) -> Option<Item> {
     let number = labelled(
         all,
         &["CARD NUMBER", "CARD NO", "CRN", "NUMBER", "NO"],
@@ -386,7 +426,7 @@ fn other_card(front: &[String], all: &[String]) -> Option<Item> {
     )
     .or_else(|| front.iter().find_map(|l| card_number(l)));
     // A payment card's number (Card is its own kind): not an ID.
-    if number.as_deref().is_some_and(is_payment_number) {
+    if number.as_ref().is_some_and(|n| is_payment_number(n)) {
         return None;
     }
     let expires = labelled(
@@ -407,7 +447,7 @@ fn other_card(front: &[String], all: &[String]) -> Option<Item> {
     let mut fields = BTreeMap::new();
     fields.insert("document".to_owned(), "ID card".to_owned());
     put(&mut fields, "name", printed_name(front));
-    put(&mut fields, "number", number.unwrap_or_default());
+    put(&mut fields, "number", take(number));
     put(&mut fields, "issuer", printed_issuer(all));
     put(&mut fields, "expires", iso(expires));
     Some(Item {
@@ -434,30 +474,38 @@ fn is_payment_number(n: &str) -> bool {
     sum.is_multiple_of(10)
 }
 
+/// A number found, as the item takes it.
+fn take(number: Option<Text>) -> String {
+    number
+        .map(|mut n| std::mem::take(&mut *n))
+        .unwrap_or_default()
+}
+
 fn digit_count(s: &str) -> usize {
     s.bytes().filter(u8::is_ascii_digit).count()
 }
 
 /// A card number at the start of [s]: digits (in groups, maybe a letter at
 /// the end, as "123 456 789A"), 6 to 20 of them, and not a date.
-fn card_number(s: &str) -> Option<String> {
+fn card_number(s: &str) -> Option<Text> {
     if printed_date(s).is_some() || month_end(s).is_some() {
         return None;
     }
-    let mut out = String::new();
-    for w in s.split_whitespace() {
+    // The words' length, one space after each (as `capitals` leaves them).
+    let mut end = 0;
+    for w in s.split(' ') {
         let number = w
             .strip_suffix(|c: char| c.is_ascii_uppercase())
             .unwrap_or(w);
         if number.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) {
             break;
         }
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(w);
+        end += w.len() + 1;
     }
-    (6..=20).contains(&digit_count(&out)).then_some(out)
+    let out = s.get(..end.saturating_sub(1))?;
+    (6..=20)
+        .contains(&digit_count(out))
+        .then(|| out.to_owned().into())
 }
 
 /// A month at the start of [s] (`MM/YYYY` or `MM/YY`, as a card's "Valid
@@ -493,12 +541,17 @@ fn ymd(y: u32, m: u32, d: u32) -> Option<Day> {
 
 /// A date as YYYY-MM-DD, empty for none.
 fn iso(day: Option<Day>) -> String {
-    day.map_or_else(String::new, |(y, m, d)| format!("{y:04}-{m:02}-{d:02}"))
+    let mut out = String::new();
+    if let Some((y, m, d)) = day {
+        out.reserve_exact(10);
+        let _ = write!(out, "{y:04}-{m:02}-{d:02}");
+    }
+    out
 }
 
 /// The first value [read] finds after one of [labels]: on the label's line
 /// after it, else on the next line.
-fn labelled<T>(lines: &[String], labels: &[&str], read: fn(&str) -> Option<T>) -> Option<T> {
+fn labelled<T>(lines: &[Text], labels: &[&str], read: fn(&str) -> Option<T>) -> Option<T> {
     for label in labels {
         for (i, line) in lines.iter().enumerate() {
             let Some(end) = find_label(line, label) else {
@@ -572,14 +625,18 @@ fn find_word(line: &str, word: &str) -> Option<usize> {
 }
 
 /// A licence number in [s]: its first word of 4–15 letters and digits with at least 4 digits.
-fn licence_number(s: &str) -> Option<String> {
+fn licence_number(s: &str) -> Option<Text> {
     if printed_date(s).is_some() {
         return None;
     }
     // The first word that looks like one: a name's initials ("AJ") may come first on the line.
     s.split_whitespace().find_map(|w| {
         let token = || w.chars().filter(char::is_ascii_alphanumeric);
-        (digit_count(w) >= 4 && token().count() <= 15).then(|| token().collect())
+        (digit_count(w) >= 4 && token().count() <= 15).then(|| {
+            let mut out = String::with_capacity(15);
+            out.extend(token());
+            out.into()
+        })
     })
 }
 
@@ -646,7 +703,7 @@ fn date_of(a: &str, b: &str, c: &str) -> Option<Day> {
 }
 
 /// The state or territory (Australia), as `NSW, AUS`.
-fn printed_issuer(lines: &[String]) -> String {
+fn printed_issuer(lines: &[Text]) -> String {
     const STATES: [(&str, &str); 8] = [
         ("NEW SOUTH WALES", "NSW"),
         ("VICTORIA", "VIC"),
@@ -657,7 +714,13 @@ fn printed_issuer(lines: &[String]) -> String {
         ("AUSTRALIAN CAPITAL TERRITORY", "ACT"),
         ("NORTHERN TERRITORY", "NT"),
     ];
-    let text = lines.join(" ");
+    let mut text = Text::new(String::with_capacity(
+        lines.iter().map(|l| l.len() + 1).sum(),
+    ));
+    for line in lines {
+        text.push_str(line);
+        text.push(' ');
+    }
     for (name, code) in STATES {
         if text.contains(name) {
             return format!("{code}, AUS");
@@ -690,7 +753,7 @@ const STREET: [&str; 18] = [
 
 /// The name: the first line or two of only capital letters (one to four
 /// words each) that is not a heading or a label.
-fn printed_name(lines: &[String]) -> String {
+fn printed_name(lines: &[Text]) -> String {
     const NOT_NAME: [&str; 33] = [
         "PASSPORT",
         "PASSEPORT",
@@ -742,39 +805,40 @@ fn printed_name(lines: &[String]) -> String {
     // codes ("LR MR": licence classes) are not a name, so some word has
     // three letters or more.
     let long = |n: &str| n.split_whitespace().any(|w| w.len() >= 3);
-    let mut name = String::new();
     for (i, line) in lines.iter().enumerate() {
         if !is_name(line) {
             continue;
         }
-        let mut found = line.clone();
-        if let Some(next) = lines.get(i + 1).filter(|l| is_name(l)) {
-            if found.split_whitespace().count() + next.split_whitespace().count() <= 4 {
-                found = format!("{found} {next}");
-            }
-        }
-        if long(&found) {
-            name = found;
-            break;
+        let words = |l: &str| l.split_whitespace().count();
+        let next = lines
+            .get(i + 1)
+            .filter(|l| is_name(l) && words(line) + words(l) <= 4)
+            .map_or("", |l| l.as_str());
+        if long(line) || long(next) {
+            return name_case(&Text::new([line.as_str(), next].join(" ")));
         }
     }
-    name_case(&name)
+    String::new()
 }
 
 /// A name in capitals as written: each word capitalised, initials ("AJ") kept in capitals.
 fn name_case(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
+    let mut out = room_for(name.len());
     for w in name.split_whitespace() {
         if !out.is_empty() {
             out.push(' ');
         }
-        if w.len() <= 3 && !w.chars().any(|c| "AEIOUY".contains(c)) {
-            out.push_str(w);
-        } else {
-            push_title_case(&mut out, w);
-        }
+        push_name(&mut out, w);
     }
     out
+}
+
+fn push_name(out: &mut String, word: &str) {
+    if word.len() <= 3 && !word.chars().any(|c| "AEIOUY".contains(c)) {
+        out.push_str(word);
+    } else {
+        push_title_case(out, word);
+    }
 }
 
 /// [item] with its title: the holder's first name, the kind of document and
@@ -790,7 +854,7 @@ fn is_element(id: &[u8]) -> bool {
     id.len() == 3 && id[0] == b'D' && id[1] != b'L' && id.iter().all(u8::is_ascii_uppercase)
 }
 
-/// An AAMVA date: `MMDDCCYY` (US) or `CCYYMMDD` (Canada), as YYYY-MM-DD.
+/// An AAMVA date: `MMDDCCYY` (US) or `CCYYMMDD` (Canada).
 fn aamva_date(d: &str) -> Option<Day> {
     if digit_count(d) != 8 {
         return None;
@@ -802,21 +866,15 @@ fn aamva_date(d: &str) -> Option<Day> {
 }
 
 fn put(fields: &mut BTreeMap<String, String>, key: &str, value: String) {
-    let kept = value.trim();
-    if !kept.is_empty() {
-        let value = if kept.len() == value.len() {
-            value
-        } else {
-            kept.to_owned()
-        };
+    if !value.is_empty() {
         fields.insert(key.to_owned(), value);
     }
 }
 
 /// A text reader's line as a zone line: capitals, digits and `<`, with the
 /// usual misreadings of `<` mended and spaces dropped.
-fn clean_line(line: &str) -> Vec<u8> {
-    let mut out = Vec::with_capacity(line.len());
+fn clean_line(line: &str) -> Line {
+    let mut out = Line::new(Vec::with_capacity(line.len()));
     out.extend(line.chars().filter_map(|c| {
         match c {
             '«' | '‹' | '〈' | '(' | '[' | '{' | '<' => Some(b'<'),
@@ -830,11 +888,11 @@ fn clean_line(line: &str) -> Vec<u8> {
 
 /// `line` made exactly `len` long: cut, or filled with `<` (a reader often
 /// drops the fillers at the end).
-fn fit(line: &[u8], len: usize) -> Option<Vec<u8>> {
+fn fit(line: &[u8], len: usize) -> Option<Line> {
     if line.len() + 3 < len || line.len() > len + 2 {
         return None;
     }
-    let mut s = Vec::with_capacity(len);
+    let mut s = Line::new(Vec::with_capacity(len));
     s.extend_from_slice(&line[..line.len().min(len)]);
     s.resize(len, b'<');
     Some(s)
@@ -843,20 +901,20 @@ fn fit(line: &[u8], len: usize) -> Option<Vec<u8>> {
 /// What a line that ends in a check digit can have been, `len` long: itself;
 /// or cut; or with the fillers a reader lost or added put right in one run
 /// of them, from `from` on. Its digits say which.
-fn fits(line: &[u8], len: usize, from: usize) -> Vec<Vec<u8>> {
+fn fits(line: &[u8], len: usize, from: usize) -> Vec<Line> {
     let mut out = Vec::new();
     if line.len() + 3 < len || line.len() > len + 2 {
         return out;
     }
     if line.len() >= len {
-        out.push(line[..len].to_vec());
+        out.push(line[..len].to_vec().into());
     }
     let mut at = from;
     while line.len() != len && at < line.len() {
         let run = line[at..].iter().take_while(|&&c| c == b'<').count();
         let rest = line.len() - run;
         if run > 0 && rest <= len {
-            let mut s = Vec::with_capacity(len);
+            let mut s = Line::new(Vec::with_capacity(len));
             s.extend_from_slice(&line[..at]);
             s.resize(at + len - rest, b'<');
             s.extend_from_slice(&line[at + run..]);
@@ -898,10 +956,6 @@ fn digit_of(c: u8) -> u8 {
     }
 }
 
-fn digits(s: &[u8]) -> Vec<u8> {
-    s.iter().map(|&c| digit_of(c)).collect()
-}
-
 /// Mends letters where a zone has only digits (dates and check digits).
 fn mend(s: &mut [u8]) {
     for c in s {
@@ -938,18 +992,19 @@ fn long_number(more: &[u8]) -> &[u8] {
 /// nine places and the digit after them, or a filler there and the rest in
 /// `more`. (So a filler never stands for the digit 0: that would read a long
 /// number's first nine as all of it.) Its letters are not mended.
-fn number(field: &[u8], more: &[u8]) -> Option<String> {
-    let mut whole = trim_fillers(&field[..9]).to_vec();
-    let mut digit = field[9];
-    if digit == b'<' {
-        let (last, rest) = long_number(more).split_last()?;
-        whole = [&field[..9], rest].concat();
-        digit = *last;
-    }
-    if whole.is_empty() || check_digit(&whole) != digit {
+fn number(field: &[u8], more: &[u8]) -> Option<Text> {
+    let (first, rest, digit) = if field[9] == b'<' {
+        let (digit, rest) = long_number(more).split_last()?;
+        (&field[..9], rest, *digit)
+    } else {
+        (trim_fillers(&field[..9]), &[][..], field[9])
+    };
+    if first.is_empty() || check_digit(first.iter().chain(rest)) != digit {
         return None;
     }
-    String::from_utf8(whole).ok()
+    let mut whole = Text::new(String::with_capacity(first.len() + rest.len()));
+    whole.extend(first.iter().chain(rest).map(|&c| c as char));
+    Some(whole)
 }
 
 /// A date's numbers.
@@ -973,17 +1028,17 @@ fn century(y: u32, m: u32, d: u32, limit: Day) -> u32 {
     }
 }
 
-/// An expiry `YYMMDD`: at most 50 years ahead (documents last
-/// ten years, some ID cards for longer), so a later one is a document that
-/// ran out last century.
+/// An expiry `YYMMDD`: at most 50 years ahead (documents last ten years,
+/// some ID cards for longer), so a later one is a document that ran out last
+/// century.
 fn expiry(field: &[u8], today: Day) -> Option<Day> {
     let (y, m, d) = two_digits(field)?;
     ymd(century(y, m, d, (today.0 + 50, 12, 31)), m, d)
 }
 
-/// A birth date `YYMMDD`: a day that would be in the future is
-/// last century's (so someone over a hundred reads as a child: the zone does
-/// not say). `None` when a part is not known or it is not a date.
+/// A birth date `YYMMDD`: a day that would be in the future is last
+/// century's (so someone over a hundred reads as a child: the zone does not
+/// say). `None` when a part is not known or it is not a date.
 fn birth(field: &[u8], today: Day) -> Option<Day> {
     let (y, m, d) = two_digits(field)?;
     ymd(century(y, m, d, today), m, d)
@@ -1018,7 +1073,7 @@ fn mrz_name(field: &[u8]) -> String {
         .position(|w| w == b"<<")
         .unwrap_or(field.len());
     let (surname, given) = field.split_at(at);
-    let mut out = String::with_capacity(field.len());
+    let mut out = room_for(field.len());
     for word in [given, surname]
         .iter()
         .flat_map(|s| s.split(|&c| c == b'<'))
@@ -1027,7 +1082,7 @@ fn mrz_name(field: &[u8]) -> String {
             if !out.is_empty() {
                 out.push(' ');
             }
-            out.push_str(&name_case(word));
+            push_name(&mut out, word);
         }
     }
     out
@@ -1035,7 +1090,7 @@ fn mrz_name(field: &[u8]) -> String {
 
 /// `word` added to `out`, its first letter a capital and the rest small.
 fn push_title_case(out: &mut String, word: &str) {
-    let lower = word.to_lowercase();
+    let lower = Text::new(word.to_lowercase());
     let mut c = lower.chars();
     if let Some(first) = c.next() {
         out.extend(first.to_uppercase());
@@ -1060,12 +1115,12 @@ fn issuer(code: &[u8]) -> String {
 }
 
 /// The item of a zone whose first line is `l1`.
-fn identity(l1: &[u8], name: &[u8], born: Option<Day>, number: String, expires: Day) -> Item {
+fn identity(l1: &[u8], name: &[u8], born: Option<Day>, number: Text, expires: Day) -> Item {
     let mut fields = BTreeMap::new();
     fields.insert("document".to_owned(), document(l1[0]).to_owned());
     put(&mut fields, "name", mrz_name(name));
     put(&mut fields, "birth", iso(born));
-    put(&mut fields, "number", number);
+    put(&mut fields, "number", take(Some(number)));
     put(&mut fields, "issuer", issuer(&l1[2..5]));
     put(&mut fields, "expires", iso(Some(expires)));
     Item {
