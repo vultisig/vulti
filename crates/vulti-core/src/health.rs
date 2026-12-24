@@ -26,9 +26,11 @@
 use crate::genpass::{
     self, PasswordStyle, CARELESS_GUESSES_PER_SEC, PROPER_GUESSES_PER_SEC, SPECIALS,
 };
+use crate::quick::normalize_host;
 use crate::vault::Entry;
 use sha1::{Digest, Sha1};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
 /// A password is weak when guessing it takes less than this (seconds) where
@@ -646,15 +648,92 @@ pub fn analyze_with_usage(
 }
 
 /// Where "Change password on site" goes: the site itself, `https://<host>/`.
-/// `None` for an entry without a usable host.
+/// `host` is a site as an entry has it: a name or an IP address, perhaps
+/// with a port, an IPv6 address perhaps without its brackets. `None` for
+/// what a browser would not open, and for a bare word (`netflix`).
 pub fn change_password_url(host: &str) -> Option<String> {
     let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    let ok = !h.is_empty()
-        && h.len() <= 253
-        && h.contains(['.', ':', '['])
-        && h.bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b".-:[]".contains(&c));
-    ok.then(|| format!("https://{h}/"))
+    if !h.contains(['.', ':']) {
+        return None;
+    }
+    let (name, port) = if h.parse::<Ipv6Addr>().is_ok() {
+        (h.as_str(), "")
+    } else {
+        // After the brackets of an IPv6 address, or after the last colon.
+        let end = h
+            .find(']')
+            .map(|i| i + 1)
+            .or_else(|| h.rfind(':'))
+            .unwrap_or(h.len());
+        h.split_at(end)
+    };
+    let name = url_host(name.trim_end_matches('.'))?;
+    let port = match port.strip_prefix(':') {
+        Some(p) if p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()) => {
+            p.parse::<u16>().ok().filter(|p| *p != 0)?
+        }
+        None if port.is_empty() => 443,
+        _ => return None,
+    };
+    Some(match port {
+        443 => format!("https://{name}/"),
+        _ => format!("https://{name}:{port}/"),
+    })
+}
+
+/// `host` (lowercase) as an address holds it: an IPv6 address in brackets,
+/// an IPv4 one without, in its usual form. `None` for what is not a host
+/// name or an IP address.
+fn url_host(host: &str) -> Option<String> {
+    normalize_host(host).ok()?;
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    let last = host.rsplit('.').next()?;
+    Some(match bare.parse::<IpAddr>() {
+        Ok(IpAddr::V6(_)) => format!("[{bare}]"),
+        Ok(IpAddr::V4(ip)) => ip.to_string(),
+        // A name never ends in a number: browsers read such a host as an
+        // IPv4 address, or refuse it.
+        Err(_) if last.bytes().all(|b| b.is_ascii_digit()) || number(last).is_some() => {
+            ipv4(host)?.to_string()
+        }
+        Err(_) => host.to_owned(),
+    })
+}
+
+/// An IPv4 address as browsers read one: up to four numbers, the last
+/// filling what is left (`127.1`).
+fn ipv4(host: &str) -> Option<Ipv4Addr> {
+    let parts: Vec<u32> = host.split('.').map(number).collect::<Option<_>>()?;
+    let (last, front) = parts.split_last()?;
+    if front.len() > 3 || front.iter().any(|p| *p > 255) {
+        return None;
+    }
+    let mut ip = u64::from(*last);
+    if ip >= 1 << (8 * (4 - front.len())) {
+        return None;
+    }
+    for (i, p) in front.iter().enumerate() {
+        ip |= u64::from(*p) << (8 * (3 - i));
+    }
+    Some(Ipv4Addr::from(ip as u32))
+}
+
+/// A part of an IPv4 address: decimal, octal after `0`, hex after `0x`.
+fn number(s: &str) -> Option<u32> {
+    let (digits, radix) = match s.strip_prefix("0x") {
+        Some("") => return Some(0),
+        Some(hex) => (hex, 16),
+        None if s.len() > 1 && s.starts_with('0') => (&s[1..], 8),
+        None => (s, 10),
+    };
+    // `from_str_radix` alone would take a sign.
+    if digits.starts_with('+') {
+        return None;
+    }
+    u32::from_str_radix(digits, radix).ok()
 }
 
 #[cfg(test)]
@@ -945,5 +1024,63 @@ mod tests {
         assert_eq!(change_password_url("My bank"), None);
         assert_eq!(change_password_url("evil.com/path?x"), None);
         assert_eq!(change_password_url("user@evil.com"), None);
+        for (host, url) in [
+            ("::", "https://[::]/"),
+            ("::1", "https://[::1]/"),
+            ("2001:DB8::1", "https://[2001:db8::1]/"),
+            ("[::1]", "https://[::1]/"),
+            ("[::1]:8443", "https://[::1]:8443/"),
+            ("[1.2.3.4]", "https://1.2.3.4/"),
+            ("127.1", "https://127.0.0.1/"),
+            ("0x7F.1:81", "https://127.0.0.1:81/"),
+            ("bank.com:443", "https://bank.com/"),
+            ("bank.com.:0444", "https://bank.com:444/"),
+            ("localhost:8443", "https://localhost:8443/"),
+            ("xn--mnchen-3ya.de", "https://xn--mnchen-3ya.de/"),
+        ] {
+            assert_eq!(change_password_url(host).as_deref(), Some(url));
+        }
+    }
+
+    // Letters, digits and `.-:[]` in any order used to do.
+    #[test]
+    fn a_host_no_browser_takes_has_no_change_password_url() {
+        for host in [
+            ":",
+            "[",
+            "]",
+            "[]",
+            ".",
+            "...",
+            "a..b",
+            ".a.com",
+            "[a.com]",
+            "[::1",
+            "::1]",
+            "[::1]x",
+            "[::1]:",
+            "[[::1]]",
+            "1::2::3",
+            "a.com:",
+            "a.com:b",
+            "a.com:0",
+            "a.com:65536",
+            "a.com:+80",
+            "a.com:80:80",
+            ":443",
+            "256.1.1.1",
+            "1.2.3.4.5",
+            "a.com.1",
+            "a.0x1",
+            "a_b.com",
+            "netflix",
+            "m\u{FC}nchen.de",
+        ] {
+            assert_eq!(change_password_url(host), None, "{host}");
+        }
+        assert_eq!(
+            change_password_url(&format!("{}.com", "a".repeat(250))),
+            None
+        );
     }
 }

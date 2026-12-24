@@ -1572,9 +1572,11 @@ similar size); the core compares the remaining 35 characters locally. So:
 
 **Change password on site** opens the entry's login page if it has one
 (6.20), otherwise `https://<the entry's host>/`, in the browser; the user
-edits the entry afterwards as usual. Without a login page, a host with
-anything but letters, digits, dots, hyphens, colons and brackets gets no
-button.
+edits the entry afterwards as usual. Without a login page, only a host a
+browser takes gets a button: a name or an IP address (an IPv6 one goes in
+brackets), with a port if the entry has one, and never a bare word. Sites
+have no agreed address for this that Vulti could rely on, so it does not try
+`/.well-known/change-password`.
 
 ### 6.15 Password history
 
