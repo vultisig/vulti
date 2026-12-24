@@ -2333,7 +2333,7 @@ address, a host that is not a host name or an IP address (an IPv6 address
 gets the brackets it lacks, an IPv4 one loses any it has, and a host that
 ends in a number is stored as the IPv4 address browsers read it as,
 `127.1` as `127.0.0.1`), anything but printable ASCII, a backslash, more than 2,048
-characters. `https://<site>/` alone also gives nothing, since it says no
+characters (counted with the scheme). `https://<site>/` alone also gives nothing, since it says no
 more than the site does.
 
 **Where it comes from.** Only from the user, never guessed:

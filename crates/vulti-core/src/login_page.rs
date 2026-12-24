@@ -12,8 +12,18 @@ use crate::quick::normalize_host;
 use crate::vault::Entry;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// Longest address looked at.
+/// Longest address looked at, and longest one stored.
 const MAX_LEN: usize = 2048;
+
+/// Who an address comes from.
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    /// The user, a browser, a file, or a locked device: to be stored.
+    Given,
+    /// The vault, to be opened. A released version may have stored it, and
+    /// what it kept still opens.
+    Stored,
+}
 
 struct Parts {
     https: bool,
@@ -143,12 +153,18 @@ fn is_ipv6(s: &str) -> bool {
     s.parse::<Ipv6Addr>().is_ok()
 }
 
-fn parse(address: &str) -> Option<Parts> {
+fn parse(address: &str, source: Source) -> Option<Parts> {
     let s = address.trim();
+    let max_len = match source {
+        Source::Given => MAX_LEN,
+        // Released versions counted an address typed without a scheme
+        // before they added it.
+        Source::Stored => MAX_LEN + "https://".len(),
+    };
     // Printable ASCII only, as browsers hand addresses over (punycode,
     // percent-encoding). A backslash is read as a slash by browsers.
     if s.is_empty()
-        || s.len() > MAX_LEN
+        || s.len() > max_len
         || !s.bytes().all(|b| b.is_ascii_graphic())
         || s.contains('\\')
     {
@@ -245,7 +261,7 @@ impl Parts {
 /// read as `https`. `None` for anything else, and for `https://<site>/`
 /// alone, which says nothing the site does not.
 pub fn normalize_login_url(address: &str, site: &str) -> Option<String> {
-    let p = parse(address)?;
+    let p = parse(address, Source::Given)?;
     let site = site.trim().trim_end_matches('.').to_ascii_lowercase();
     if p.https
         && p.port.is_none()
@@ -255,14 +271,14 @@ pub fn normalize_login_url(address: &str, site: &str) -> Option<String> {
     {
         return None;
     }
-    Some(p.text())
+    Some(p.text()).filter(|t| t.len() <= MAX_LEN)
 }
 
 /// What "Open site" and "Change password on site" open: the login page if
 /// the login has one, otherwise `https://<host>/`. `None` without either.
 pub fn open_url(host: &str, login_url: Option<&str>) -> Option<String> {
     login_url
-        .and_then(parse)
+        .and_then(|u| parse(u, Source::Stored))
         .map(|p| p.text())
         .or_else(|| site_url(host))
 }
@@ -277,7 +293,7 @@ fn site_url(host: &str) -> Option<String> {
     } else {
         change_password_url(h)?
     };
-    parse(&url).map(|p| p.text())
+    parse(&url, Source::Stored).map(|p| p.text())
 }
 
 /// The login page a locked save may bring into the vault with a new login:
@@ -285,7 +301,7 @@ fn site_url(host: &str) -> Option<String> {
 /// (the same registrable domain). A single locked device can so never point
 /// a login at another site.
 pub(crate) fn of_proposal(entry: &Entry) -> Option<String> {
-    let p = parse(entry.login_url.as_deref()?)?;
+    let p = parse(entry.login_url.as_deref()?, Source::Given)?;
     let site = normalize_host(&entry.host).ok()?;
     if normalize_host(&p.host).ok()? != site {
         return None;
@@ -638,5 +654,20 @@ mod tests {
         ] {
             assert_eq!(of(page, host), None, "{page} for {host}");
         }
+    }
+
+    #[test]
+    fn what_is_stored_can_be_opened() {
+        // As long as an address may be, typed without its scheme: with it,
+        // it would be stored and then never opened.
+        let typed = format!("example.com/{}", "a".repeat(MAX_LEN - 12));
+        assert_eq!(typed.len(), MAX_LEN);
+        assert_eq!(n(&typed), None);
+        let kept = n(&typed[..MAX_LEN - 8]).unwrap();
+        assert_eq!(kept.len(), MAX_LEN);
+        assert_eq!(open_url("a.com", Some(&kept)), Some(kept));
+        // One a released version stored so opens now.
+        let old = format!("https://{typed}");
+        assert_eq!(open_url("a.com", Some(&old)), Some(old));
     }
 }
