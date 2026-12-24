@@ -1395,7 +1395,9 @@ fn accepted_together(id: String, saves: &[Version], now: u64) -> Entry {
 /// The site and username `entry` is a login for, as released versions read
 /// them.
 fn released_key(entry: &Entry) -> Option<(String, String)> {
-    login_key(entry)
+    (entry.passkey.is_none())
+        .then(|| released_site(&entry.host))?
+        .map(|site| (site, entry.username.clone()))
 }
 
 /// Whether released versions take `entry` for the early copy of a login: they
@@ -1608,7 +1610,6 @@ impl UnlockedVault {
         log: &mut VaultLog,
         live: &mut Vec<Entry>,
         deleted: &mut BTreeMap<String, u64>,
-        now: u64,
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
         let mut by_key: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
@@ -1625,8 +1626,12 @@ impl UnlockedVault {
             if ids.len() < 2 {
                 continue;
             }
+            // The copy a released version sees, if there is one; else this
+            // version's own.
             let early_id = accepted_login_id(&key);
-            let Some(&early) = ids.iter().find(|&&i| live[i].id == early_id) else {
+            let released = ids.iter().find(|&&i| released_copy(&live[i]));
+            let own = || ids.iter().find(|&&i| live[i].id == early_id);
+            let Some(&early) = released.or_else(own) else {
                 continue;
             };
             // The login it was for: the newest of the others (then the lowest id).
@@ -1644,7 +1649,7 @@ impl UnlockedVault {
                 continue;
             };
             let (copy, to) = (&live[early], &live[login]);
-            if to.created_at > copy.created_at {
+            if to.created_at > copy.created_at || stays(to) > stays(copy) {
                 continue;
             }
             if copy.updated_at == u64::MAX {
@@ -1680,10 +1685,9 @@ impl UnlockedVault {
                 };
                 log.add(&vault.seal_entry(&edit, rng)?);
             }
-            // Dated by the copy, not by `now`, when it is read: a change to
+            // Dated by the copy, not by when it is read: a change to
             // the copy made on another device meanwhile is newer than its
             // deletion, and folds in turn instead of being lost.
-            let _ = now;
             let tombstone = Entry {
                 updated_at: copy.updated_at + 1,
                 ..marker(copy)
@@ -1917,6 +1921,14 @@ impl UnlockedVault {
                 }
             }
         }
+        // Unless a released version, which reads the logins of a shared host
+        // as one site's, may have deleted it for another of them (it folds
+        // or joins the two): then nobody deleted it, and the Edit can be all
+        // that is left of its password.
+        let one_site: BTreeSet<(String, String)> = live.iter().filter_map(released_key).collect();
+        deletions.retain(|(host, user), _| {
+            released_site(host).is_none_or(|s| !one_site.contains(&(s, user.clone())))
+        });
         // The live entries by login and by id, kept with `live` as saves are
         // taken in: a locked device can leave any number of saves.
         let mut by_login: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
@@ -2112,7 +2124,7 @@ impl UnlockedVault {
                 *e = self.write(vault, log, &entry, rng)?;
             }
         }
-        self.fold_early_logins(vault, log, &mut live, &mut out.deleted, now, rng)?;
+        self.fold_early_logins(vault, log, &mut live, &mut out.deleted, rng)?;
 
         // The same login added apart on two devices (an import on each
         // before they synced): one entry, the oldest, with the newest change
