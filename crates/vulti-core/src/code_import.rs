@@ -49,7 +49,8 @@ const MAX_NAME: usize = 1024;
 /// A code the import leaves out, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Skipped {
-    /// Who the code is for, as the export names it.
+    /// Who the code is for, as the export names it. Never a secret: empty
+    /// where a damaged link has one in its place, or where there is no name.
     pub issuer: String,
     pub account: String,
     pub reason: SkipReason,
@@ -67,7 +68,7 @@ pub enum SkipReason {
 }
 
 /// What an export or one transfer code holds.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Codes {
     pub codes: Vec<Totp>,
     pub skipped: Vec<Skipped>,
@@ -83,6 +84,20 @@ pub struct Codes {
     /// code, the others of its export; for a file, those of every export it
     /// has a part of.
     pub missing_parts: u32,
+}
+
+/// How much is in it: a `Codes` may end up in a log or a test's output.
+impl std::fmt::Debug for Codes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Codes")
+            .field("codes", &format_args!("[{} hidden]", self.codes.len()))
+            .field("skipped", &self.skipped)
+            .field("batch_index", &self.batch_index)
+            .field("batch_size", &self.batch_size)
+            .field("batch_id", &self.batch_id)
+            .field("missing_parts", &self.missing_parts)
+            .finish()
+    }
 }
 
 /// Wipes the secrets, and leaves no codes.
@@ -250,12 +265,33 @@ impl Said<'_> {
     }
 
     fn skip(&self, reason: SkipReason, out: &mut Codes) -> Result<()> {
+        let secret = match self.secret {
+            Setting::Text(s) => s,
+            _ => "",
+        };
         out.skip(
-            self.issuer.trim().to_string(),
-            self.account.trim().to_string(),
+            shown(self.issuer, secret),
+            shown(self.account, secret),
             reason,
         )
     }
+}
+
+/// A name for the list of skipped codes: empty if it has the secret in it, as
+/// a damaged link's may ("Bank:jo&secret=..."), or is no name for its length.
+fn shown(name: &str, secret: &str) -> String {
+    let name = name.trim();
+    if name.len() > MAX_NAME {
+        return String::new();
+    }
+    let lower = Zeroizing::new(name.to_ascii_lowercase());
+    // A few letters may well be in both.
+    let has_it = (8..=MAX_NAME).contains(&secret.len())
+        && lower.contains(Zeroizing::new(secret.to_ascii_lowercase()).as_str());
+    if has_it || lower.contains("secret=") || lower.contains("secret%3d") {
+        return String::new();
+    }
+    name.to_string()
 }
 
 /// "Issuer:account", or the account alone.
@@ -948,7 +984,8 @@ fn missing(mut parts: Vec<(u32, u32, u32)>) -> u32 {
 fn read_link(link: &str, out: &mut Codes) -> Result<()> {
     let (path, query) = link.split_once('?').unwrap_or((link, ""));
     let (kind, name) = path.split_once('/').unwrap_or((path, ""));
-    let name = percent_decode(name);
+    // With no parameters, a secret could be anywhere in the rest.
+    let name = percent_decode(if query.is_empty() { "" } else { name });
     let (label_issuer, account) = label(&name);
 
     const SETTINGS: [&str; 5] = ["secret", "algorithm", "digits", "period", "encoder"];

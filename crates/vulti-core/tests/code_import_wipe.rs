@@ -80,6 +80,8 @@ fn nothing_freed_still_holds_a_secret() {
         one(&format!("{TEXT}&secret={TEXT}")),
         one(&format!("{TEXT}1")),
         one(&format!("%ff{TEXT}")),
+        format!("otpauth://totp/Shop:bob&secret={TEXT}"),
+        format!("otpauth://totp/{TEXT}?secret={TEXT}&digits=9"),
         // Twice, so one is dropped.
         format!("{0}\n{0}", one(TEXT)),
     ];

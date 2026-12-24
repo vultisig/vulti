@@ -803,3 +803,22 @@ fn a_file_no_app_writes_is_refused_at_once() {
         assert_eq!(parse_migration(&uri), Err(Error::NotCodeExport));
     }
 }
+
+#[test]
+fn what_is_shown_or_logged_has_no_secret() {
+    for uri in [
+        "otpauth://totp/Shop:bob&secret=GEZDGNBVGY3TQOJQ",
+        "otpauth://totp/GEZDGNBVGY3TQOJQ",
+        "otpauth://totp/Shop:bob%3FSecret=GEZDGNBVGY3TQOJQ?digits=6",
+        "otpauth://totp/bob?issuer=Shop%26secret%3DGEZDGNBVGY3TQOJQ",
+        "otpauth://totp/bob?issuer=Shop%2526secret%253DGEZDGNBVGY3TQOJQ",
+        "otpauth://hotp/gezdgnbvgy3tqojq:bob?secret=GEZDGNBVGY3TQOJQ",
+    ] {
+        let c = link(uri);
+        assert_eq!(c.skipped.len(), 1, "{uri}");
+        let shown = format!("{:?}", c.skipped).to_uppercase();
+        assert!(!shown.contains(KEY), "{uri}: {shown}");
+    }
+    let c = link(&format!("otpauth://totp/Shop:bob?secret={KEY}"));
+    assert!(!format!("{c:?} {c:#?}").contains(KEY));
+}
