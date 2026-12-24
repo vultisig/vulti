@@ -19,6 +19,9 @@ use std::collections::{BTreeMap, HashMap};
 
 /// Uses of one entry closer than this count once.
 pub const USE_GAP_SECS: u64 = 3_600;
+/// A clock may be this far ahead: a time later than now by more is from the
+/// future, and a last use from the future is no last use.
+pub const CLOCK_SLACK_SECS: u64 = 3_600;
 /// Days of history kept: two years.
 pub const KEEP_DAYS: u32 = 730;
 /// The most (entry, day) counts one record keeps; the oldest days go first.
@@ -116,8 +119,14 @@ impl Record {
 /// at `now`: each use newer than the last counted for its entry counts once,
 /// on its day. Days over two years old go, and the oldest past
 /// [`MAX_CELLS`]. `None` when nothing new was counted.
+///
+/// A last use later than `now` by more than [`CLOCK_SLACK_SECS`] (the clock
+/// was wrong when it was counted) does not hold the entry's next use back:
+/// that use is counted and becomes the last. Nothing else is taken from the
+/// record on the clock's word, since the clock may be the one that is wrong.
 pub fn add(prev: Option<Record>, own: &[(String, u64)], now: u64) -> Option<Record> {
     let today = day(now);
+    let ahead = now.saturating_add(CLOCK_SLACK_SECS);
     let mut r = prev.unwrap_or(Record {
         since: today,
         uses: BTreeMap::new(),
@@ -130,15 +139,14 @@ pub fn add(prev: Option<Record>, own: &[(String, u64)], now: u64) -> Option<Reco
         // The sums here and below saturate: a time or a day at the very end of
         // its range, from a damaged record or a wrong clock, stays the latest
         // there is and never wraps round to the earliest.
-        if *t > now.saturating_add(3_600)
-            || day(*t).saturating_add(KEEP_DAYS) < today
-            || id.is_empty()
-        {
+        if *t > ahead || day(*t).saturating_add(KEEP_DAYS) < today || id.is_empty() {
             continue;
         }
         let (last, days) = r.uses.entry(id.clone()).or_insert((0, Vec::new()));
         // One use an hour at most: opening it again and again is one use.
-        if *last > 0 && *t < last.saturating_add(USE_GAP_SECS) {
+        // A last use from the future is none: it would hold every use back
+        // until its time came.
+        if *last > 0 && *last <= ahead && *t < last.saturating_add(USE_GAP_SECS) {
             continue;
         }
         *last = *t;
@@ -181,7 +189,8 @@ pub struct EntryUsage {
     pub total: u32,
     /// Uses in the last 90 days.
     pub recent: u32,
-    /// Its last use on any device (Unix seconds), 0 for none.
+    /// Its last use on any device (Unix seconds), 0 for none; one from the
+    /// future (later than `now` by more than [`CLOCK_SLACK_SECS`]) is none.
     pub last_used: u64,
     /// Uses per month, [`MONTHS`] of them, the current month (of `now`) last.
     pub months: Vec<u32>,
@@ -206,6 +215,7 @@ fn month_of(day: u32) -> i64 {
 /// `id`'s uses across every device's record, at `now`.
 pub fn entry_usage(records: &[(u8, Record)], id: &str, now: u64) -> EntryUsage {
     let today = day(now);
+    let ahead = now.saturating_add(CLOCK_SLACK_SECS);
     let this_month = month_of(today);
     let mut u = EntryUsage {
         months: vec![0; MONTHS],
@@ -216,7 +226,9 @@ pub fn entry_usage(records: &[(u8, Record)], id: &str, now: u64) -> EntryUsage {
         let Some((last, days)) = r.uses.get(id) else {
             continue;
         };
-        u.last_used = u.last_used.max(*last);
+        if *last <= ahead {
+            u.last_used = u.last_used.max(*last);
+        }
         for (d, c) in days {
             // Older than kept, or from the future: a day near the end of its
             // range is from the future, so the sums must not wrap.
@@ -254,13 +266,16 @@ pub struct Summary {
 
 pub fn summary(records: &[(u8, Record)], now: u64) -> Summary {
     let today = day(now);
+    let ahead = now.saturating_add(CLOCK_SLACK_SECS);
     let mut s = Summary::default();
     for (_, r) in records {
         let start = r.since as u64 * 86_400;
         s.since = Some(s.since.map_or(start, |x| x.min(start)));
         for (id, (last, days)) in &r.uses {
             let l = s.last_used.entry(id.clone()).or_default();
-            *l = (*l).max(*last);
+            if *last <= ahead {
+                *l = (*l).max(*last);
+            }
             // As entry_usage counts them: saturating, a far day being the future.
             let n = days
                 .iter()
@@ -361,10 +376,36 @@ mod tests {
         let recs = vec![(1u8, r)];
         assert_eq!(entry_usage(&recs, "a", u64::MAX).total, 1);
         assert_eq!(summary(&recs, u64::MAX).recent["a"], 1);
-        // A last use at the end of time: every use is within its hour, so
-        // nothing new is counted (wrapped, the hour ended at the start of time).
+        // A last use an hour ahead at the end of time: a use within its hour
+        // is not counted (wrapped, the hour ended at the start of time).
         let prev = record(20_000, "a", u64::MAX - 5, vec![(20_000, 1)]);
-        assert!(add(Some(prev), &[("a".into(), NOW)], NOW).is_none());
+        assert!(add(Some(prev), &[("a".into(), u64::MAX - 9)], u64::MAX - 3_000).is_none());
+    }
+
+    // A device whose clock was once ahead left a last use in the future, and
+    // no use of that entry was counted on it again until that time came.
+    #[test]
+    fn a_last_use_from_the_future_does_not_hold_uses_back() {
+        for far in [NOW + 3_601, NOW + 400 * D, u64::MAX - 5] {
+            let prev = record(19_000, "a", far, vec![(19_990, 2)]);
+            let r = add(Some(prev.clone()), &[("a".into(), NOW)], NOW).unwrap();
+            assert_eq!(r.uses["a"], (NOW, vec![(19_990, 2), (20_000, 1)]), "{far}");
+            // Counted once: the same use again, and one within the hour, add nothing.
+            assert!(add(Some(r.clone()), &[("a".into(), NOW)], NOW).is_none());
+            assert!(add(Some(r), &[("a".into(), NOW + 60)], NOW + 60).is_none());
+            // Read, such a last use is none, on its device only.
+            let recs = vec![
+                (1u8, prev),
+                (2u8, record(19_000, "a", NOW - D, vec![(19_999, 1)])),
+            ];
+            assert_eq!(entry_usage(&recs, "a", NOW).last_used, NOW - D, "{far}");
+            let s = summary(&recs, NOW);
+            assert_eq!((s.last_used["a"], s.recent["a"]), (NOW - D, 3), "{far}");
+        }
+        // Within the hour a clock may be ahead, it still is the last use.
+        let prev = record(19_000, "a", NOW + 3_600, vec![(20_000, 1)]);
+        assert!(add(Some(prev.clone()), &[("a".into(), NOW)], NOW).is_none());
+        assert_eq!(entry_usage(&[(1, prev)], "a", NOW).last_used, NOW + 3_600);
     }
 
     #[test]
