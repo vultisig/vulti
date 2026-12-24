@@ -93,6 +93,12 @@ A later change, on 24 December 2026:
 
 - **V-01 on Windows.** The Windows app now accepts only its own helper, and answers an agent's fill only when a browser installed in Program Files started that helper. This closes the last open part of V-01. Windows releases up to 26.6 do not have it.
 
+Three findings below also describe behaviour that has since changed:
+
+- **B9.** An unlocked vault locks after 15 minutes idle, and there is no setting. The choice of 1, 5 or 15 minutes is gone.
+- **F13 and V-10.** The Android app no longer asks for location.
+- **H1.** The owner picks 1 hour, 1 day or 1 week for a local agent, not 15 minutes to 2 hours.
+
 The fixes were written by the same reviewer and have not been reviewed by anyone else. The rest of release 0.1.10 (one-device vaults, PDFs, the camera and Wi-Fi on Windows and Linux, 2FA codes filling while unlocked, `vulti-agent` for Mac and Windows) and the new Notes page were not reviewed; findings outside the list above stand as first written, and their file and line references are from `848b35b`.
 
 ## Archive · Original review scope
