@@ -303,6 +303,8 @@ sealed class Outcome {
 class EngineConfig(
     /** How long to wait for the host's reply to `hello`, and for a guest's `hello`. */
     val helloTimeoutMs: Int = 15_000,
+    /** Guest: how long, at least, a host on the local network that could not be reached is tried again. */
+    val reachAgainMs: Long = 5_000,
     val pingMs: Long = 20_000,
     val deadMs: Long = 50_000,
     /** Share host: how long to wait for `share_done` after the package (the guest asks for its approval meanwhile). */
@@ -834,6 +836,7 @@ class Engine(
             val results = LinkedBlockingQueue<Any>()
             val findEnded = Any()
             var done = false // guarded by results
+            val searching = java.util.concurrent.atomic.AtomicBoolean(true)
             val tried = java.util.concurrent.ConcurrentHashMap.newKeySet<java.net.InetSocketAddress>()
             val mine = java.util.concurrent.CopyOnWriteArrayList<FrameConnection>()
             val started = java.util.concurrent.atomic.AtomicInteger(0)
@@ -844,13 +847,23 @@ class Engine(
                     started.incrementAndGet()
                 }
                 thread(name = "vulti-hub", isDaemon = true) {
-                    val r: Any = try { tryHub(qr, sid, allowedPeers, candidate, mine) } catch (e: Exception) { e }
+                    var r: Any
+                    while (true) {
+                        r = try { tryHub(qr, sid, allowedPeers, candidate, mine) } catch (e: Exception) { e }
+                        // It never got through, so the host has not seen the `hello`:
+                        // tried again while the search lasts, and for a moment at least,
+                        // since a finder may end with the first host it sees.
+                        val more = searching.get() || System.currentTimeMillis() - t0 < config.reachAgainMs
+                        if (r !is NotReached || !more || cancelled || synchronized(results) { done }) break
+                        Thread.sleep(300)
+                    }
+                    if (r is NotReached) r = r.why
                     synchronized(results) { if (done) (r as? Opened)?.conn?.close() else results.put(r) }
                 }
                 return true
             }
             thread(name = "vulti-find", isDaemon = true) {
-                try { finder.findEach(::attempt) } catch (_: Exception) {} finally { results.put(findEnded) }
+                try { finder.findEach(::attempt) } catch (_: Exception) {} finally { searching.set(false); results.put(findEnded) }
             }
             var alsoWaiting = also.isNotEmpty()
             var finding = true
@@ -904,10 +917,13 @@ class Engine(
             }
         }
 
+        /** No connection to a host came up ([why]): it has heard nothing from this device. */
+        private inner class NotReached(val why: java.io.IOException) : Exception(why.message)
+
         /** One host on the local network: connect, `hello`, and its answer. */
         private fun tryHub(qr: String, sid: String, allowedPeers: List<ByteArray>?, candidate: HubCandidate,
                            mine: MutableList<FrameConnection>): Opened {
-            val c = FrameConnection.connect(candidate.address)
+            val c = try { FrameConnection.connect(candidate.address) } catch (e: java.io.IOException) { throw NotReached(e) }
             opening.add(c)
             mine.add(c)
             try {

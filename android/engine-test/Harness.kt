@@ -527,8 +527,8 @@ fun decoyHub(): InetSocketAddress {
 }
 
 /** TCP proxy in front of a host, so tests can drop or freeze a connection. */
-class Proxy(private val target: InetSocketAddress) {
-    private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+class Proxy(private val target: InetSocketAddress, port: Int = 0) {
+    private val server = ServerSocket(port, 50, InetAddress.getLoopbackAddress())
     val address = InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort)
     private val sockets = mutableListOf<Socket>()
     @Volatile var frozen = false
