@@ -2903,7 +2903,8 @@ class HomeSync internal constructor(
             }?.totp
         } catch (_: Exception) { null } ?: return false
         note("code ask answered by a change grant")
-        return giveCodeOf(ask.id, t) != null
+        // Not held any more: the vault's other device, which the grant lets answer too, was first. Nothing is left to ask here.
+        return giveCodeOf(ask.id, t) != null || synchronized(asksHeld) { ask.id !in asksHeld }
     }
 
     // member side (vulti-agent)

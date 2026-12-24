@@ -31,6 +31,12 @@ jobs:
         run: python3 scripts/i18n.py check
       - name: Every vault colour is the theme's
         run: python3 scripts/colours.py
+      - name: Every test is run by something
+        run: python3 scripts/check-suites.py
+      - name: The claims match the code, and every picture says what it shows
+        run: |
+          python3 scripts/claims.py
+          python3 scripts/pictures.py lint
       - name: Harness unit tests
         run: python3 -m unittest discover -s flows/tests -v
       - name: Agent MCP fake stdio

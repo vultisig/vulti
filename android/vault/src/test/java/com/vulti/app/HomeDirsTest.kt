@@ -392,6 +392,86 @@ class HomeDirsTest {
         assertFalse(File(root, "main.vault").exists() || File(root, "inbox").exists() || File(root, "passkeys.json").exists())
     }
 
+    /** A phone from before homes with something under every name it could have, each with bytes of its own. */
+    private fun everything(root: File) {
+        for (n in HomeNames.PER_HOME) {
+            if (n in setOf("slots", "blobs", "inbox", "member")) {
+                File(root, "$n/deep").mkdirs()
+                for (f in listOf("one", "two", "deep/three")) File(root, "$n/$f").writeText("$n $f")
+            } else {
+                root.mkdirs()
+                File(root, n).writeText("bytes of $n")
+            }
+        }
+        File(root, "tailcat.json").writeText("the device's own")
+    }
+
+    /** Every file under [root], by path, with what it holds. */
+    private fun files(root: File): Map<String, String> =
+        root.walkTopDown().filter { it.isFile }.associate { it.relativeTo(root).invariantSeparatorsPath to it.readText() }
+
+    /** What a move that ran through leaves of [before]. */
+    private fun moved(before: Map<String, String>) =
+        before.mapKeys { if (it.key == "tailcat.json" || it.key.startsWith("homes/")) it.key else "homes/0/${it.key}" } + ("homes/moved" to "")
+
+    /** The move cut after every one of its steps: the next start ends where one that ran through does, and the start after it changes nothing. */
+    @Test fun aMoveCutAfterAnyStepIsFinished() {
+        // The steps of [HomeDirs.moveIn], in its order.
+        fun steps(root: File): List<() -> Unit> {
+            val homes = File(root, "homes")
+            val move = HomeNames.PER_HOME.map { n -> { assertTrue(File(root, n).renameTo(File(homes, "0/$n"))) } }
+            return listOf({ assertTrue(homes.mkdir()) }, { assertTrue(File(homes, "0").mkdir()) }) + move +
+                listOf({ File(homes, "0123.tmp").writeText("") }, { assertTrue(File(homes, "0123.tmp").renameTo(File(homes, "moved"))) })
+        }
+        val count = HomeNames.PER_HOME.size + 4
+        for (cut in 0..count) {
+            val root = File(Files.createTempDirectory("vh").toFile(), "vulti")
+            everything(root)
+            val whole = moved(files(root))
+            val all = steps(root)
+            assertEquals(count, all.size)
+            all.take(cut).forEach { it() }
+            for (start in 1..2) {
+                val h = HomeDirs(root)
+                h.moveIn()
+                assertEquals("cut after step $cut, start $start", whole, files(root))
+                assertTrue("cut after step $cut, start $start", h.has(0) && !h.has(1) && !h.stuck())
+            }
+            root.parentFile!!.deleteRecursively()
+        }
+    }
+
+    /** The real move, its process killed while it runs: thousands of files join the folders homes/0 already has, so each is a step of its own. */
+    @Test fun aMoveWhoseProcessIsKilledIsFinished() {
+        val many = 1500
+        var midway = 0
+        val path = listOf(HomeDirs::class.java, HomeDirsTest::class.java, HomeNames::class.java, Unit::class.java)
+            .map { File(it.protectionDomain.codeSource.location.toURI()).path }.distinct().joinToString(File.pathSeparator)
+        for ((name, part) in listOf("slots" to 0.01, "slots" to 0.5, "blobs" to 0.1, "blobs" to 0.6, "inbox" to 0.2, "inbox" to 0.7)) {
+            val root = File(Files.createTempDirectory("vh").toFile(), "vulti")
+            everything(root)
+            for (n in listOf("slots", "blobs", "inbox")) {
+                for (f in 0 until many) File(root, "$n/f$f").writeText("$n $f")
+                File(root, "homes/0/$n").mkdirs()
+            }
+            val whole = moved(files(root))
+            val child = ProcessBuilder(File(System.getProperty("java.home"), "bin/java").path, "-cp", path, MoveChild::class.java.name, root.path)
+                .redirectErrorStream(true).redirectOutput(File(root.parentFile, "child.log")).start()
+            while (child.isAlive && (File(root, name).list()?.size ?: 0) > many * (1 - part)) { /* until it has moved that much */ }
+            child.destroyForcibly().waitFor()
+            val log = File(root.parentFile, "child.log").readText()
+            assertEquals("the child ran", "", log)
+            if (!File(root, "homes/moved").exists() && files(File(root, "homes/0")).isNotEmpty()) midway++
+            val h = HomeDirs(root)
+            h.moveIn()
+            assertEquals("killed at $part of $name", whole, files(root))
+            assertTrue(h.has(0) && !h.has(1) && !h.stuck())
+            root.parentFile!!.deleteRecursively()
+        }
+        assertTrue("the kill came in the middle of the move at least once", midway > 0)
+        println("killed in the middle of the move in $midway of 6 runs")
+    }
+
     /** A move that failed writes no mark and is run again by the next start; Set aside is not offered for it. */
     @Test fun aMoveThatFailedIsNotMarkedAndIsRunAgain() {
         File(root, "slots").mkdirs()
@@ -415,4 +495,9 @@ class HomeDirsTest {
     }
 
     private companion object { const val REMOVAL = "0123456789abcdef0123456789abcdef" }
+}
+
+/** One start's move, in a process of its own that [HomeDirsTest] kills. */
+object MoveChild {
+    @JvmStatic fun main(args: Array<String>) = HomeDirs(File(args[0])).moveIn()
 }

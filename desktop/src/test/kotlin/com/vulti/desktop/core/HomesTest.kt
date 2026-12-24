@@ -27,6 +27,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+private val WINDOWS = System.getProperty("os.name").startsWith("Windows")
+
 class DesktopHomesTest {
     private val root: Path = Files.createTempDirectory("vh").resolve("store")
     private val key = SoftwareDeviceKey.ephemeral()
@@ -171,14 +173,16 @@ class DesktopHomesTest {
         Files.createDirectories(root.resolve("slots"))
         Files.write(root.resolve("slots/real"), byteArrayOf(7))
         Files.write(root.resolve("main.vault"), byteArrayOf(3))
-        val zero = Files.createDirectories(root.resolve("homes/0"))
-        zero.toFile().setWritable(false)
+        // What cannot be moved to another folder: a folder that is read-only, or on Windows, which has none, one with a file open in it.
+        val slots = root.resolve("slots").toFile()
+        val open = if (WINDOWS) java.io.RandomAccessFile(root.resolve("slots/real").toFile(), "r") else null
+        if (open == null) assertTrue(slots.setWritable(false))
         val h = homes()
         val stuck = h.stuck
         val marked = Files.exists(root.resolve("homes/moved"))
         val aside = h.canSetAside || h.setAside()
-        zero.toFile().setWritable(true)
-        org.junit.jupiter.api.Assumptions.assumeTrue(stuck, "this file system refused the move into a folder that cannot be written")
+        if (open != null) open.close() else slots.setWritable(true)
+        assertTrue(stuck, "the move was refused")
         assertFalse(marked, "not done")
         assertFalse(aside, "nothing to set aside: the move has not run to its end")
         assertContentEquals(byteArrayOf(7), Files.readAllBytes(root.resolve("slots/real")))
@@ -1082,8 +1086,9 @@ class HomesModelTest : LoopbackHarness() {
         assertTrue(piece.piece.toInt() != 0)
         a.auto.start()
         fun asked() {
-            assertTrue(eventually(40_000) { a.approve(); a.auto.sendCodePiece("site.com", "old", piece) }, "the phone's piece is sent")
-            d.await("the code is asked for here", 30_000) { it.codeAsk != null && it.codeAsk?.code == null }
+            // Once: with no session open yet the phone keeps it, and sends it on the first one.
+            a.approve(); a.auto.sendCodePiece("site.com", "old", piece)
+            d.await("the code is asked for here", 60_000) { it.codeAsk != null && it.codeAsk?.code == null }
         }
         fun right(t: uniffi.vulti_ffi.Totp?): Boolean {
             val now = System.currentTimeMillis() / 1000
@@ -1092,8 +1097,16 @@ class HomesModelTest : LoopbackHarness() {
         asked()
         d.model.addAnotherVault(false)
         d.await("the picker") { it.homes.picking }
+        // The same piece again while the check is up (a second Get on the phone): what was approved still shows.
+        var again = false
+        d.platform.userCheck.answer = {
+            again = a.auto.sendCodePiece("site.com", "old", piece)
+            Thread.sleep(2_000); true
+        }
         d.model.showCode()
         val shown = d.await("answered") { it.codeAsk?.code != null || it.codeAsk?.failed == true }
+        d.platform.userCheck.answer = { true }
+        assertTrue(again, "it was sent again, over an open session")
         assertTrue(right(shown.codeAsk?.code), "the first vault's code, with a vault being added: failed=${shown.codeAsk?.failed}")
         d.model.dismissCode()
         d.await("closed") { it.codeAsk == null }
@@ -1114,8 +1127,20 @@ class HomesModelTest : LoopbackHarness() {
         assertNull(d.state.codeAsk?.code, "the home it was asked in went during the check: nothing is done")
         // Asked again, with nothing in the way: shown.
         d.model.showCode()
-        val again = d.await("answered") { it.codeAsk?.code != null || it.codeAsk?.failed == true }
-        assertTrue(right(again.codeAsk?.code), "failed=${again.codeAsk?.failed}")
+        val last = d.await("answered") { it.codeAsk?.code != null || it.codeAsk?.failed == true }
+        assertTrue(right(last.codeAsk?.code), "failed=${last.codeAsk?.failed}")
+        d.model.dismissCode()
+        d.await("closed") { it.codeAsk == null }
+        // Another login's piece while the check is up: its ask shows, and the code approved for the first never does.
+        asked()
+        d.platform.userCheck.answer = { a.auto.sendCodePiece("site.com", "other", piece); Thread.sleep(2_000); true }
+        try {
+            d.model.showCode()
+            d.await("the other login's ask") { it.codeAsk?.username == "other" }
+            Thread.sleep(3_000)
+        } finally { d.platform.userCheck.answer = { true } }
+        assertEquals("other", d.state.codeAsk?.username)
+        assertTrue(d.state.codeAsk?.code == null && d.state.codeAsk?.failed != true, "nothing is shown for a login that was not approved")
         d.model.dismissCode()
         a.auto.stop()
     }
@@ -1162,14 +1187,16 @@ class HomesModelTest : LoopbackHarness() {
         Files.write(left.resolve("slots/kept/file"), byteArrayOf(1))
         Files.writeString(left.resolve("removing"), "00112233445566778899aabbccddeeff")
         Files.writeString(store(d).resolve("homes/removing"), "1 00112233445566778899aabbccddeeff")
+        // Windows has no read-only folder, but refuses to delete a file that is open; elsewhere it is the other way round.
         val locked = left.resolve("slots/kept").toFile()
-        assertTrue(locked.setWritable(false))
+        val open = if (WINDOWS) java.io.RandomAccessFile(left.resolve("slots/kept/file").toFile(), "r") else null
+        if (open == null) assertTrue(locked.setWritable(false))
         try {
             d.model.addAnotherVault(false)
             d.screen<Screen.Home>("(+) refused says so") { it.note == com.vulti.engine.ADD_NOT_CLEARED }
             assertFalse(d.state.homes.picking || d.state.homes.two)
             assertTrue(Files.exists(left.resolve("slots/kept/file")) && !Files.exists(left.resolve("new")), "nothing was made over what is left")
-        } finally { locked.setWritable(true) }
+        } finally { if (open != null) open.close() else locked.setWritable(true) }
         // It can be removed now: (+) makes the new home, with nothing of the old in it.
         d.model.addAnotherVault(false)
         d.await("the picker") { it.homes.picking }

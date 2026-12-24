@@ -221,7 +221,7 @@
       "p": "AutoFill on iPhone and Mac does the same when a login matches. When none does, it lists logins saved for other sites with the same name, each shown with its own site, and fills one only if you pick it. Check the site shown before you pick."
      },
      {
-      "p": "Cards aren't in the quick store, so **Fill card** asks the unlocked app (one user check) and is refused while locked. The PIN is never sent. Card fields go only into frames of the tab's own site."
+      "p": "Cards aren't in the quick store, so **Fill card** asks the unlocked app (one user check) and is refused while locked. The PIN is never sent. Card fields go only into the page's exact address, its frames there and a known payment provider's frames."
      },
      {
       "p": "On Apple platforms and Android, the AutoFill extension shares the quick store and device key with the app but can't reach the unlocked vault."
@@ -244,7 +244,7 @@
       ]
      },
      {
-      "p": "Cards, IDs, Wi-Fi, notes and SSH keys need an unlocked vault."
+      "p": "Cards, IDs, Wi-Fi networks, notes and SSH keys can be added while locked too."
      }
     ],
     "image": null,
@@ -476,7 +476,7 @@
        "The scan's photos stay with the item, in [Files](#files) under Scans. Tap one to see them all. A scan on a locked device keeps its photos too; they join the vault with the item at the next unlock.",
        "On the Wi-Fi form, **Scan** reads a join code from a router sticker or another phone's Share Wi-Fi.",
        "A Wi-Fi network has **Show QR** for another phone to join, and **Join** on iPhone, Android, Windows and Linux.",
-       "[Get](#get) finds items while locked. They can go in the decoy, but can't be shared.",
+       "[Get](#get) finds items while locked. They can go in the decoy, and can be [shared](#sharing) to view.",
        "On a computer, see **Fill card** in [AutoFill](#autofill).",
        "**SSH agent (Mac):** turn on Settings, **SSH agent**, and `ssh` and `git` sign through Vulti. Make a key in this Mac's Secure Enclave (one check per signature), or a key two of your devices sign with together: your other device shows **Sign once**, **Allow for 15 minutes** or **Decline**. No device ever holds that key, and the vault keeps only its public key."
       ]
@@ -520,6 +520,39 @@
      },
      {
       "p": "A record in the real vault lists the decoy's entries, copied over whenever the real vault is unlocked. Exports, backups and activity from the decoy look like real ones."
+     }
+    ]
+   },
+   {
+    "id": "two-vaults",
+    "group": "Protection and recovery",
+    "title": "A second vault",
+    "desc": "A device can hold two vaults, such as yours and your partner's, so each of you backs up the other. Each has its own name, decoy, inbox and colour, and opening one opens nothing of the other.",
+    "use": [
+     {
+      "ul": [
+       "On the locked screen, choose **+** beside the logo, then **Add vault** for a new one or **Scan** to join one. Pick its colour first.",
+       "The large logo is the vault in front. Tap the small one to switch.",
+       "Everything acts on the vault in front: Get, Add and Unlock, and AutoFill, passkeys, sharing from other apps and the browser extension outside Vulti.",
+       "One vault is open at a time. Unlocking the other locks the first.",
+       "To change a colour: Settings, **Colour**. It's kept on that device only.",
+       "**Delete vault** removes one vault, its decoy and the logins shared with it. The other stays."
+      ]
+     },
+     {
+      "p": "Anyone holding the device can see that it has two vaults. After your device check, Get and the inbox work for both. For a vault nobody should know about, keep one vault and use the [decoy](#decoy)."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Each vault has a folder of its own, with its slots, quick store, inbox, files and shared logins. The device's hardware keys and Get limit are shared by both. Key shares of one vault are no help with the other."
+     },
+     {
+      "p": "Two devices that share both vaults sync each in its own session, and every message between them says which vault it is for. If two vaults have the same name, Vulti doesn't say so, because that would show the name is real."
+     },
+     {
+      "p": "The first start of 26.7 moves the vault you have into its folder by renaming. Older versions can't read the new layout, so export a backup before you go back to one."
      }
     ]
    },
@@ -747,7 +780,7 @@
       "p": "The vault log has one sharing record (members and shared entries), writable only while unlocked. Members have a device key but no key share."
      },
      {
-      "p": "The owner seals a package of the shared logins (notes, no files) to the member's hybrid device key. The member builds a quick store from it that can only look up one site at a time."
+      "p": "The owner seals a package of what is shared with them to the member's hybrid device key. The member builds a quick store from it that can only look up one site at a time."
      },
      {
       "p": "Member saves are proposals sealed to `E`, handled like [locked saves](#locked-save). Phones get packages over a QR-code session, then by automatic sync. Other accounts on the computer use a shared folder."
@@ -1140,10 +1173,10 @@
        "**Mac, iPhone and Apple Watch in ten more languages.** They follow the device's language.",
        "An open vault opens its Inbox without asking again on Mac and iPhone.",
        "The decoy vault no longer shows what waits for the real one.",
-       "Declining a 2FA request, stopping a watch, and the end of a share now always reach the other device.",
+       "Declining a 2FA request, stopping a watch or ending a share no longer gets lost on the way to the other device.",
        "A 2FA code you approve is no longer lost when the other device asks again.",
        "Imports keep the spaces at the ends of passwords and notes.",
-       "On Linux, the browser extension now works with the .deb and .rpm.",
+       "On Linux, the browser extension and AI agents now work with the .deb and .rpm.",
        "The browser extension fills a sign-in or card form in a frame only when it is on the page's exact address, on Apple's own sign-in, or, for cards, in a known payment provider's frame.",
        "Settings on the Mac has Done at the top right."
       ]

@@ -147,7 +147,8 @@ every upload, then `xcodegen generate`.
 ## Test
 
 ```sh
-build/Build/Products/Debug/VultiHarness                       # every engine over loopback; -v for a frame log
+build/Build/Products/Debug/VultiHarness                       # most engines over loopback; -v for a frame log
+sh ../scripts/test-apple.sh build/Build/Products/Debug/VultiHarness   # every test, one section after another
 build/Build/Products/Debug/VultiHarness --helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-native-host"
 build/Build/Products/Debug/VultiHarness --agent --mcp-helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-mcp"   # agent rotation, through the real helper
 build/Build/Products/Debug/VultiHarness --probe               # list hosts advertising on this network

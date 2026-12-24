@@ -128,15 +128,12 @@ enum PasswordImport {
                     guard let i, i < row.count else { return "" }
                     return row[i].trimmingCharacters(in: .whitespacesAndNewlines)
                 }
-                // Passwords keep their spaces; only line ends from the export go.
-                let password = cols.password.flatMap { $0 < row.count ? row[$0] : nil }?
-                    .trimmingCharacters(in: .newlines) ?? ""
-                var notes = cell(cols.notes)
+                var notes = kept(row, cols.notes)
                 for i in cols.extras where !cell(i).isEmpty {
                     notes = notes.isEmpty ? cell(i) : "\(notes)\n\(cell(i))"
                 }
                 return ImportRow(title: cell(cols.title), url: cell(cols.url), username: cell(cols.username),
-                                 password: password, notes: notes, otp: cell(cols.otp))
+                                 password: password(row, cols.password), notes: notes, otp: cell(cols.otp))
             }
         } else if Self.keeperShaped(rows) {
             // Keeper exports have no header row: fixed columns, then custom name/value pairs.
@@ -149,6 +146,20 @@ enum PasswordImport {
         return plan
     }
 
+    /// A password as the export has it: its spaces are part of it, and only
+    /// line ends at its ends go.
+    private static func password(_ row: [String], _ i: Int?) -> String {
+        guard let i, i < row.count else { return "" }
+        return row[i].trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+    }
+
+    /// A note or a custom field's value as the export has it (it may hold a
+    /// secret, spaces and all); "" when there is nothing but space.
+    private static func kept(_ row: [String], _ i: Int?) -> String {
+        guard let i, i < row.count, !row[i].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
+        return row[i]
+    }
+
     /// Keeper's headerless CSV: folder, title, login, password, url, notes,
     /// then pairs of custom field name and value. The code is the custom
     /// field named `TFC:Keeper` or `$oneTimeCode`, holding an otpauth URI.
@@ -156,14 +167,14 @@ enum PasswordImport {
         func cell(_ i: Int) -> String {
             i < row.count ? row[i].trimmingCharacters(in: .whitespacesAndNewlines) : ""
         }
-        var notes = cell(5)
+        var notes = kept(row, 5)
         var otp = ""
         // 0 folder, 1 title, 2 login, 3 password, 4 url, 5 notes, 6 shared
         // folder, then pairs of custom field name and value.
         var i = 7
         while i + 1 < row.count {
             let name = cell(i)
-            let value = cell(i + 1)
+            let value = kept(row, i + 1)
             if name.lowercased() == "tfc:keeper" || name.lowercased() == "$onetimecode" {
                 if otp.isEmpty { otp = value }
             } else if !name.isEmpty, !value.isEmpty {
@@ -173,11 +184,8 @@ enum PasswordImport {
         }
         // Title is Keeper's own label, url is the site; plan() folds a label
         // with no site into the notes, as it does for every other export.
-        let password = cols6(row, 3).trimmingCharacters(in: .newlines)
-        return ImportRow(title: cell(1), url: cell(4), username: cell(2), password: password, notes: notes, otp: otp)
+        return ImportRow(title: cell(1), url: cell(4), username: cell(2), password: password(row, 3), notes: notes, otp: otp)
     }
-
-    private static func cols6(_ row: [String], _ i: Int) -> String { i < row.count ? row[i] : "" }
 
     /// Whether rows with no recognised header look like a Keeper export:
     /// every row has at least the six fixed columns, and some row carries a
@@ -186,18 +194,18 @@ enum PasswordImport {
     static func keeperShaped(_ rows: [[String]]) -> Bool {
         !rows.isEmpty && rows.allSatisfy { $0.count >= 6 } && rows.contains { row in
             let title = row[1].trimmingCharacters(in: .whitespaces)
-            let password = row[3].trimmingCharacters(in: .whitespaces)
-            return !title.isEmpty && (!password.isEmpty || row[4].contains("."))
+            return !title.isEmpty && (!kept(row, 3).isEmpty || row[4].contains("."))
         }
     }
 
     /// What makes two logins the same for an import: root domain (what the
     /// list groups by and Get matches on, so beta.example.com is
     /// example.com), username and password. Without a password (a note, or a code alone), the notes and
-    /// code too, so two different notes are both kept.
+    /// code too, so two different notes are both kept (the spaces round a
+    /// note aside: earlier versions imported it without them).
     private static func key(_ e: Entry) -> String {
         let base = "\(EntryList.rootKey(e.host))\u{0}\(e.username.lowercased())\u{0}\(e.password)"
-        return e.password.isEmpty ? "\(base)\u{0}\(e.notes)\u{0}\(e.totp?.secret ?? "")" : base
+        return e.password.isEmpty ? "\(base)\u{0}\(e.notes.trimmingCharacters(in: .whitespacesAndNewlines))\u{0}\(e.totp?.secret ?? "")" : base
     }
 
     private static func keys(_ entries: [Entry]) -> Set<String> {
@@ -232,7 +240,7 @@ enum PasswordImport {
             let page = site.isEmpty ? "" : row.url
             if site.isEmpty, !title.isEmpty, !title.contains(" ") { site = Sites.clean(title) }
 
-            var notes = row.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            var notes = row.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : row.notes
             if site.isEmpty && !title.isEmpty { notes = notes.isEmpty ? title : "\(title)\n\(notes)" }
             // The first one-time-code setup that reads becomes the login's
             // code; any other (a second code, or one that does not parse)

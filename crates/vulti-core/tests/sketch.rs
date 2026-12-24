@@ -139,14 +139,14 @@ fn a_sketch_never_brings_more_than_a_summary_would() {
             .retired
             .keys()
             .all(|id| by_summary.retired.contains_key(id)));
-        // And very nearly all of it (1 in 4,096 is hidden).
+        // And very nearly all of it (1 in 4,096 is hidden, records and retirements alike).
         assert!(
             by_sketch.records.len() + 2 >= by_summary.records.len(),
             "{} of {}",
             by_sketch.records.len(),
             by_summary.records.len()
         );
-        assert_eq!(by_sketch.retired.len(), by_summary.retired.len());
+        assert!(by_sketch.retired.len() + 1 >= by_summary.retired.len());
     }
 }
 

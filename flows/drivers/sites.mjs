@@ -614,7 +614,8 @@ async function runSite(b, server, app, v) {
     const w = await walkLogin(b, server, v, app);
     const detail = { steps: w.steps, said: w.said, errors: w.errors, events: w.events };
     if (v.expect.crossSite) {
-      add("fill", "a frame from another site: the tab's login is not put in it", false, w.filledUser || w.filledPw, detail);
+      add("fill", "a frame from another host: the tab's login is not put in it", false, w.filledUser || w.filledPw, detail);
+      add("said", "the popup says nothing was filled", true, w.said.some((x) => /Nothing to fill/.test(x.filled || "")), detail);
     } else if (v.expect.fill !== undefined) {
       add("fill", "username and password filled", v.expect.fill, w.filledUser && w.filledPw, detail);
     }
@@ -898,12 +899,10 @@ async function runSite(b, server, app, v) {
       return judge(v, checks);
     }
     if (v.layout === "subframe" || v.layout === "xframe") {
-      // The form is in a frame on another host: of this site (filled, as that host), or of another (left alone).
-      const own = v.layout === "subframe";
-      await wait(() => has("pw", ACCOUNT.password), own ? 6000 : 2500);
-      add("frame", own ? "the armed fill reaches a frame on another host of the site" : "a frame from another site gets nothing", own,
+      // The form is in a frame on another host, of this site or of another: left alone.
+      await wait(() => has("pw", ACCOUNT.password), 2500);
+      add("frame", "a frame from another host gets nothing", false,
         (await has("user", ACCOUNT.username)) && (await has("pw", ACCOUNT.password)), { reports: app.agentReports, state: app.agent.state });
-      if (own) add("once", "one password fill ends the arm", true, app.agentReports.filter((r) => r.current_password).length === 1 && app.agent.state === "done", app.agentReports);
       return judge(v, checks);
     }
     let opened = false;
@@ -962,7 +961,7 @@ async function runSite(b, server, app, v) {
     if (offered) { await p.click("fill-card"); await p.waitFor(`txt('status')`); status = await p.text("status"); }
     await p.close();
     const number = (await t.values("number")).some((x) => x.replace(/\s/g, "") === CARD.number);
-    add("fill", v.expect.paid ? "Fill card offered and the card filled" : "a payment provider's frame (another site): the card is not put in it", v.expect.paid, offered && number, { offered, status });
+    add("fill", v.expect.paid ? "Fill card offered and the card filled" : "a frame on another host: the card is not put in it", v.expect.paid, offered && number, { offered, status });
     if (["bank-names", "labels-only"].includes(v.style)) {
       const got = { cvv: await t.values("cvv"), month: await t.values("month"), year: await t.values("year"), holder: await t.values("holder") };
       const [m, y] = CARD.expiry.split("/");
@@ -982,10 +981,8 @@ async function runSite(b, server, app, v) {
       return judge(v, checks);
     }
     if (v.style === "frame-host") {
-      // The page cannot read that frame (another host), so nothing is paid here: the fill is the check.
-      const got = { cvv: await t.values("cvv"), expiry: await t.values("expiry"), holder: await t.values("holder") };
-      add("all", "in the frame on the site's payments host the expiry, CVV and cardholder are filled too", true,
-        got.cvv[0] === CARD.cvv && got.expiry[0] === CARD.expiry && got.holder[0] === CARD.holder, { got, status });
+      const got = [...(await t.values("cvv")), ...(await t.values("expiry")), ...(await t.values("holder"))];
+      add("all", "nothing of the card is in the frame on the payments host, and Fill card is not offered", true, !offered && !got.some((x) => x), { got, status });
       return judge(v, checks);
     }
     await t.click("[data-submit]");

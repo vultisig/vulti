@@ -6,6 +6,13 @@ and once the release is live. Record each run at the end.
 A check that could not be run is written down as not checked, never as
 passed. What only a real device can show says so.
 
+The site waits for the release. Once main holds the new version's changelog
+entry, `pages.yml` publishes nothing until that version is the latest release,
+and then the release runs it. So merge the changelog with, or before, the
+features it describes: without the entry, a merge publishes their help early.
+A fix to the site or the policies that can't wait is published from a branch
+(the top of `pages.yml` says how).
+
 ## Before the tag
 
 `python3 scripts/release-check.py before v26.N` covers the first group. CI
@@ -18,14 +25,22 @@ runs it on the tag too, and nothing is released if it fails.
      the same date.
    - The help and audit pages match their sources, every language is
      complete, and the flow model holds.
+   - No picture is of a screen that has changed (`scripts/pictures.py`), the
+     claims in `docs/claims.json` match the code (`scripts/claims.py`), and
+     every test is run by something (`scripts/check-suites.py`).
    - Store texts fit their limits. Links inside the site and the docs work.
    - No published advisory in what ships that `docs/DEPENDENCIES.md` does
      not answer.
 2. **Tests.** The `desktop` and `flows` runs are green on the commit to be
-   tagged, not on one before it. On a Mac: the Apple harness, the Android
-   engine tests, and Apple with Android.
+   tagged, not on one before it. CI fails if fewer tests ran than last time
+   or one was skipped. Every gallery picture holds a key: `cargo test
+   --release -p vulti-core --lib every_gallery_picture -- --ignored`, too
+   long for CI. On a Mac: `sh scripts/test-apple.sh` with the built
+   `VultiHarness` (with no argument the harness leaves out ten sections),
+   and Apple with Android (`scripts/interop-inbox.sh`).
 3. **Coverage.** `python3 flows/vflows.py status`: nothing failing, and every
-   feature in the changelog has a check that ran since it was written.
+   feature in the changelog has a check that ran since it was written. The
+   ledger holds only what really ran: compare its last days with the runs.
 4. **Bugs.** No open issue or known bug that loses data, exposes a secret or
    stops an unlock.
 5. **Security.** Read the changes since the last release for keys, crypto,
@@ -33,11 +48,19 @@ runs it on the tag too, and nothing is released if it fails.
    true, and names the version a fix arrives in.
 6. **Personal data.** None in the changes, the screenshots or the release
    notes.
-7. **Words.** For each changelog line, read what the site, docs, READMEs,
+7. **Words.** The script knows only the claims on its list. Read the site,
+   docs, store texts and `docs/AUDIT.md` for the rest: is each claim true of
+   this version, and is there a test or a line of code that shows it? Add
+   the ones with a number, a limit or a promise to `docs/claims.json`. For
+   each changelog line, read what the site, docs, READMEs,
    privacy policy, terms and store listings say about it. A change to what
    leaves a device also changes the store privacy answers in
    `docs/store/store-listing.md`.
-8. **Pictures.** Retake the screenshots of any screen that changed.
+8. **Pictures.** `python3 scripts/pictures.py` names each stale one on the
+   site and in the App Store, Play and Chrome listings, and how to retake
+   it. Look at every retaken picture, then record it with `pictures.py
+   taken`. The script sees changes in the code it is told about, so also
+   leaf through them all beside the app.
 9. **Licences.** The script sees that `site/licences.txt` is current. A new
    kind of dependency, such as a model or a font, is added to
    `scripts/build-licences.py` by hand.
@@ -103,7 +126,9 @@ Newest first.
   Android test suites.
 - The Swift side of the same changes, except the browser bridge and
   AutoFill. The AutoFill fix has not been compiled.
-- Screenshots against the current screens.
+- Screenshots against the current screens. Checked later the same day: seven
+  on the site were behind the app and were replaced; Settings, the two
+  picture-key screens, the link preview and one Play picture need retaking.
 - The Windows, macOS, RPM and Arm downloads, beyond that they open.
 - Store listings: not public yet.
 - 109 of 418 feature and platform pairs have never been covered by a check.
