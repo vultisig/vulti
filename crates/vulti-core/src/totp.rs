@@ -323,7 +323,8 @@ fn decode_secret(secret: &str) -> Result<Vec<u8>> {
 /// anything without a valid secret are rejected, and so is a link that asks for
 /// a code Vulti does not make ([`Error::CodeNotSupported`]): with another
 /// algorithm, length or period in its place every code would be wrong, and
-/// nothing would say so. A parameter that is missing or empty is the usual one.
+/// nothing would say so. A parameter that is missing or empty is the usual one;
+/// a link that gives its secret, or what the code depends on, twice is rejected.
 pub fn parse_otpauth(uri: &str) -> Result<Totp> {
     let rest = uri
         .strip_prefix("otpauth://totp/")
@@ -342,11 +343,20 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
     let mut digits = DEFAULT_DIGITS;
     let mut period = DEFAULT_PERIOD;
     let mut algorithm = Algorithm::default();
+    let mut given: Vec<String> = Vec::new();
 
     for pair in query.split('&').filter(|s| !s.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         let value = percent_decode(value);
-        match key.to_ascii_lowercase().as_str() {
+        let key = key.to_ascii_lowercase();
+        // Which of two keys is meant? Another app may take the other one.
+        if matches!(key.as_str(), "secret" | "digits" | "period" | "algorithm") {
+            if given.contains(&key) {
+                return Err(Error::BadOtpauth);
+            }
+            given.push(key.clone());
+        }
+        match key.as_str() {
             "secret" => secret = value,
             "issuer" => issuer = value,
             "digits" => digits = number(&value, DEFAULT_DIGITS)?,
@@ -619,5 +629,23 @@ mod tests {
         assert_eq!(code(0, 30), code(6, 30));
         assert_eq!(code(6, 0), code(6, 30));
         assert!(stored(6, 30, "Sha3").is_err());
+    }
+
+    #[test]
+    fn a_link_that_gives_its_key_twice_is_refused() {
+        for more in [
+            "secret=JBSWY3DPEHPK3PXP",
+            "SECRET=GEZDGNBVGY3TQOJQ",
+            "secret=",
+            "digits=6&digits=8",
+            "period=30&period=60",
+            "algorithm=SHA1&Algorithm=SHA256",
+        ] {
+            let link = format!("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ&{more}");
+            assert_eq!(parse_otpauth(&link), Err(Error::BadOtpauth), "{more}");
+        }
+        // A name given twice changes no code: the last one, as before.
+        let t = parse_otpauth("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ&issuer=A&issuer=B");
+        assert_eq!(t.unwrap().issuer, "B");
     }
 }
