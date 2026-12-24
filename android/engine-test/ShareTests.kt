@@ -1421,6 +1421,17 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     val more = (6..10).map { i ->
         val id = bot.auto.askLogins(listOf(mail.id), "use", "Ask $i", "Auto Bot")!!
         check(eventually { a.auto.loginAsks().any { it.id == id } }, "ask first: ask $i of the hour reaches A")
+        if (i == 10) {
+            // Locked with the ask open, then the decoy: nothing of the real vault's shows there. The real vault again: it does.
+            a.lock(); b.lock()
+            check(a.auto.loginAsks().isEmpty(), "ask first: locked, no ask is listed")
+            val said = a.loginAskList.size
+            check(unlockBoth(a, b, "not home") && a.vault!!.isDecoy && eventually { a.vault!!.ready }, "ask first: the decoy opens")
+            Thread.sleep(2_000)
+            check(a.auto.loginAsks().isEmpty() && a.loginAskList.size == said, "ask first: the real vault's ask is not listed in the decoy, nor said there")
+            a.lock(); b.lock()
+            check(unlockBoth(a, b, "auto") && !a.vault!!.isDecoy && eventually { a.vault!!.ready && a.auto.loginAsks().any { it.id == id } }, "ask first: the real vault again: its ask is back")
+        }
         a.auto.declineLoginAsk(id)
         check(eventually { bot.auto.myLoginAsk(id)?.state == MyLoginAsk.State.DECLINED }, "ask first: and is declined")
         id
