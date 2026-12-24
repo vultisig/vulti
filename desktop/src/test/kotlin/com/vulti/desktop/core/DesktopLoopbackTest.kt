@@ -820,6 +820,30 @@ class DesktopLoopbackTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /** The page a login was saved on stays with it as its login page, as the Mac keeps it: unlocked, locked, and from the decoy vault. */
+    @Test fun aSaveFromTheBrowserKeepsItsPage() {
+        val (d, a, _) = newVault()
+        fun save(host: String, url: String?) = assertEquals(true, BrowserRequests.handle(mapOf("type" to "save", "host" to host,
+            "username" to "me", "password" to "pw") + (url?.let { mapOf("url" to it) } ?: emptyMap()), d.model.browserActions)["ok"], host)
+        fun page(host: String): String? = d.await("saved $host") { login(it.entries, host) != null }.let { login(it.entries, host)!!.loginUrl }
+        save("open.example", "https://open.example/account/login")
+        assertEquals("https://open.example/account/login", page("open.example"))
+        save("www.plain.example", null)
+        assertEquals("https://www.plain.example/", page("plain.example"), "no page given: the host it was saved on, as on the Mac")
+        save("front.example", "https://front.example/")
+        assertNull(page("front.example"), "the site's own front page says nothing")
+        d.lock()
+        save("later.example", "https://accounts.later.example/signin")
+        unlockHosted(d, a, name = "not my vault")
+        save("decoy.example", "https://decoy.example/signin")
+        assertEquals("https://decoy.example/signin", page("decoy.example"))
+        lockBoth(d, a)
+        unlockHosted(d, a)
+        assertEquals("https://accounts.later.example/signin", page("later.example"), "saved while locked")
+        assertEquals("https://decoy.example/signin", page("decoy.example"), "saved in the decoy vault, kept for the main one")
+        lockBoth(d, a)
+    }
+
     @Test fun lockedSave2faCodeAddsOnlyTheCode() {
         val (d, a, _) = newVault()
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)

@@ -2738,7 +2738,7 @@ class DesktopModel(
         io.execute {
             try {
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
-                if (alsoForMain) try { this.quick.saveForMain(host, username, password) } catch (e: Exception) {}
+                if (alsoForMain) try { this.quick.saveForMain(host, username, password, page) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
                 // Edit's Alternate sites as typed (SPEC.md 6.32); null keeps the login's own.
                 val saved = if (old != null) v.edit(old, host, username, password, notes, quick, totp, page, secondFactor, label ?: old.label,
@@ -4624,9 +4624,11 @@ class DesktopModel(
          * check ("Save host"), as its Edit has. Unlocked, the login joins the
          * vault; locked, it is a locked Add. True: saved while locked.
          */
-        override fun save(host: String, username: String, password: String): Result<Boolean> {
+        override fun save(host: String, username: String, password: String, url: String): Result<Boolean> {
             if (!hasMain && vault == null) return Result.failure(BrowserFailure(tr("No vault")))
             val site = siteToHost(host)?.let { withoutWww(it) } ?: return Result.failure(BrowserFailure(tr("Not a site")))
+            // The page it was saved on is its login page, as on the Mac (SPEC.md 6.20): only what normalizeLoginUrl keeps.
+            val page = try { normalizeLoginUrl(url.ifEmpty { host }, site) } catch (e: Exception) { null }
             val wait = quick.waitSeconds()
             if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
             val answer = CompletableFuture<Result<Boolean>>()
@@ -4639,13 +4641,13 @@ class DesktopModel(
                         val v = vault
                         if (v != null) {
                             // Save never uses the decoy vault alone: the login also waits for the main vault.
-                            if (v.isDecoy) try { quick.saveForMain(site, username, password) } catch (e: Exception) {}
-                            v.add(site, username, password, "", true, null, null, null, "")
+                            if (v.isDecoy) try { quick.saveForMain(site, username, password, page) } catch (e: Exception) {}
+                            v.add(site, username, password, "", true, null, page, null, "")
                             Result.success(false)
                         } else {
                             // The one "Save" check covers the save: the quick tier counts it.
                             quick.approved()
-                            quick.saveLocked(site, username, password, null, "", null, toShared = !ownVault, loginUrl = null,
+                            quick.saveLocked(site, username, password, null, "", null, toShared = !ownVault, loginUrl = page,
                                 keepsPassword = false, changes = emptyList())
                             io.execute { checkReminder() }
                             Result.success(true)

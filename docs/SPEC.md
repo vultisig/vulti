@@ -2347,8 +2347,9 @@ more than the site does.
 - the page a save came from, where the full address is given: iOS AutoFill
   Save when the system names a URL, and the browser extension's captured
   login (the page the form was submitted on, sent as `url` with `save`,
-  8.4). Both only prefill the form's field, which the user sees and can
-  clear. Android autofill is given the web domain only, so it has none.
+  8.4). The first only prefills the form's field, which the user sees and
+  can clear; the second is kept with the login, whose form was the
+  extension's own. Android autofill is given the web domain only, so it has none.
 
 **Where it lives.** Only in the vault, and in the decoy for a login chosen
 for it (`mirror` copies it with the login). It is never in the quick store:
@@ -3974,12 +3975,11 @@ The app accepts a connection only if the peer process is validly signed, is
 the helper at its bundled path and, when the app is signed by a team, has the
 same team and the helper's identifier (`PeerCheck`). `query` runs the Get
 flow for exactly that host (one approval, `QuickStore.get`, never a name
-lookup). `save` brings the app forward and opens the Add form prefilled; the
-reply comes when the user saves or closes it. If the Mac is unlocked the save
-is an authenticated entry, otherwise a locked save. `url` is sent only with
+lookup). `save` asks its one user check with no form in the app. If the Mac is
+unlocked the save is an authenticated entry, otherwise a locked save. `url` is sent only with
 a login the extension captured: the page its form was submitted on, without
-query or fragment. The Mac app puts it in the form's Login page field
-(6.20); the dev host and the desktop app ignore it.
+query or fragment. The Mac app and the desktop app keep it as the login's
+login page (6.20); the dev host ignores it.
 
 The dev host is not the product. Its device key is a hex file
 (`~/.vulti-dev/device.key`, mode 0600) with no approval and no hardware. It

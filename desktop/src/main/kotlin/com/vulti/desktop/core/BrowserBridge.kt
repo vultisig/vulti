@@ -11,6 +11,7 @@
 //     ("github", "bank.com"), one user check. Logins only, never codes; the
 //     popup shows them with Copy and never fills them into the page
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
+//     optional "url": the page it was saved on, kept as the login's login page
 //   {"type":"edit","host":H,"username":U,"new_username":N,"password":P,"new_host"?:S} -> {"ok":true,"locked":Bool,"site"?:S}
 //     one user check; the notes and code are kept
 //   {"type":"add-code","host":H,"username":U,"images":["<b64 PNG>",...],"text":T} -> {"ok":true,"locked":Bool,"username":U}
@@ -75,8 +76,8 @@ interface BrowserActions {
     fun query(host: String): Result<List<Credential>>
     /** The popup's search: the locked home's Get for [query], logins only, one user check. Empty: none found. */
     fun find(query: String): Result<List<FoundLogin>> = Result.failure(BrowserFailure("unrecognised request"))
-    /** The Add form prefilled; the answer comes when the user saves or closes it. True: a locked save. */
-    fun save(host: String, username: String, password: String): Result<Boolean>
+    /** A new login, after one user check. [url]: the page the browser saved on (empty: not given). True: a locked save. */
+    fun save(host: String, username: String, password: String, url: String): Result<Boolean>
     /** A login the extension got and filled: noted for Recent, as a Copy from a locked Get is. */
     /**
      * [on]: the page a login the search found was filled on, when it is saved for another site
@@ -223,7 +224,7 @@ object BrowserRequests {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
                 val password = (req["password"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("empty password")
                 val username = req["username"] as? String ?: ""
-                actions.save(host, username, password).fold({ mapOf("ok" to true, "locked" to it) }, ::failure)
+                actions.save(host, username, password, req["url"] as? String ?: "").fold({ mapOf("ok" to true, "locked" to it) }, ::failure)
             }
             "edit" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
