@@ -42,6 +42,7 @@ WHAT IT HOLDS
 • Password history for each login
 
 ALSO
+• Keep a second vault on the same device, with its own name, decoy and colour.
 • Save a login while locked. New entries can join the vault at the next unlock.
 • While locked, showing a 2FA code normally requires another device. Full unlock or the per-login Code on one device option lets one device show both factors.
 • A different valid name opens a decoy after the usual unlock steps. It includes selected logins and, by default, retired logins. Holding Get also searches logins shared with you.
@@ -106,6 +107,8 @@ report (for 2026, due 1 February 2027): confirm with counsel.
 Vulti requires no account, so there is no login to give you. A vault is created on the user's own devices, which each hold part of its key.
 
 To test with one device: Add vault > choose the first setup (this device, a picture key and a QR code) > type a name twice > Create vault, then make the QR code (choose a passphrase) and the picture key, save both off the device (Save image), and check them. Unlock then takes the device and one of the two keys.
+
+The + beside the logo adds a second vault. It is optional.
 
 To test with two devices (two iPhones):
 1. On device A: Add vault > choose two devices and an emergency key > type a name twice (e.g. "review") > Create vault > approve with Face ID/passcode. A QR code appears.

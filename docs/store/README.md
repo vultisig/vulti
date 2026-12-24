@@ -119,8 +119,8 @@ notarized download, not on the Mac App Store.
 | Item | Status | Where |
 |---|---|---|
 | App icon 1024 | ✅ | apple/Phone/Assets.xcassets/AppIcon.appiconset/icon-1024.png (in the build) |
-| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Taken 2026-12-23 from ea9101da with `APPSTORE_ONLY=1 zsh scripts/shots/take.sh`; both light sets are uploaded |
-| Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, uploaded. Retake: `zsh scripts/shots/watch.sh` |
+| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`; what is uploaded is still the 26.6 set |
+| Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, retaken for 26.7; what is uploaded is still the 26.6 set. Retake: `zsh scripts/shots/watch.sh` |
 | Name, subtitle, promo text, description, keywords | ✏️ | store-listing.md |
 | Category, age rating answers | ✏️ | store-listing.md |
 | App Privacy answers | ✅ | store-listing.md ("Data Not Collected", published 2026-12-24) |
@@ -135,7 +135,7 @@ notarized download, not on the Mac App Store.
 | Package name | ✏️ | `org.vulti.app` (android/vault), as on Apple. Permanent after the first upload; a new Play app, since `com.vulti.app` was the internal test's. (`com.vulti.devicetest` is the test module, android/app, never uploaded) |
 | App icon 512 × 512 | ✅ | assets/play/icon-512.png (from the iOS 1024 icon) |
 | Feature graphic 1024 × 500 | ✅ | assets/play/feature-graphic.png (headline is draft copy) |
-| Phone screenshots (2–8, 9:16) | ✅ | assets/play/phone/light (6, 1080 × 1920, captioned; captions are draft copy), dark the same. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
+| Phone screenshots (2–8, 9:16) | ✅ | assets/play/phone/light (6, 1080 × 1920, captioned; captions are draft copy), dark the same. Retaken 2026-12-24 for 26.7; what is uploaded is still the 26.6 set. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
 | Title, short and full description | ✏️ | store-listing.md |
 | Category, content rating (IARC) answers | ✏️ | store-listing.md |
 | Data safety answers | ✏️ | store-listing.md (Device ID, processed ephemerally) |
