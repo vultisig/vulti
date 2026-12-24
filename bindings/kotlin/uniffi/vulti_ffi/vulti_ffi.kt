@@ -3776,7 +3776,7 @@ open class ActivityBox: Disposable, AutoCloseable, ActivityBoxInterface
  */
 public object FfiConverterTypeActivityBox: FfiConverter<ActivityBox, Long> {
     override fun lower(value: ActivityBox): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): ActivityBox {
@@ -4116,7 +4116,7 @@ public object FfiConverterTypeDeviceKeyProvider: FfiConverter<DeviceKeyProvider,
     override fun lower(value: DeviceKeyProvider): Long {
         if (value is DeviceKeyProviderImpl) {
              // Rust-implemented object.  Clone the handle and return it
-            return value.uniffiCloneHandle()
+            return value.callWithHandle { it }
          } else {
             // Kotlin object, generate a new vtable handle and return that.
             return handleMap.insert(value)
@@ -4511,7 +4511,7 @@ open class EmergencyKey: Disposable, AutoCloseable, EmergencyKeyInterface
  */
 public object FfiConverterTypeEmergencyKey: FfiConverter<EmergencyKey, Long> {
     override fun lower(value: EmergencyKey): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): EmergencyKey {
@@ -4896,7 +4896,7 @@ open class HiddenPicture: Disposable, AutoCloseable, HiddenPictureInterface
  */
 public object FfiConverterTypeHiddenPicture: FfiConverter<HiddenPicture, Long> {
     override fun lower(value: HiddenPicture): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): HiddenPicture {
@@ -5314,7 +5314,7 @@ public object FfiConverterTypeIdentityKeyProvider: FfiConverter<IdentityKeyProvi
     override fun lower(value: IdentityKeyProvider): Long {
         if (value is IdentityKeyProviderImpl) {
              // Rust-implemented object.  Clone the handle and return it
-            return value.uniffiCloneHandle()
+            return value.callWithHandle { it }
          } else {
             // Kotlin object, generate a new vtable handle and return that.
             return handleMap.insert(value)
@@ -6026,7 +6026,7 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
  */
 public object FfiConverterTypeKeyShare: FfiConverter<KeyShare, Long> {
     override fun lower(value: KeyShare): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): KeyShare {
@@ -6406,7 +6406,7 @@ open class QuickKeyMemo: Disposable, AutoCloseable, QuickKeyMemoInterface
  */
 public object FfiConverterTypeQuickKeyMemo: FfiConverter<QuickKeyMemo, Long> {
     override fun lower(value: QuickKeyMemo): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): QuickKeyMemo {
@@ -6995,7 +6995,7 @@ open class QuickStore: Disposable, AutoCloseable, QuickStoreInterface
  */
 public object FfiConverterTypeQuickStore: FfiConverter<QuickStore, Long> {
     override fun lower(value: QuickStore): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): QuickStore {
@@ -7301,7 +7301,7 @@ open class ReshareSession: Disposable, AutoCloseable, ReshareSessionInterface
  */
 public object FfiConverterTypeReshareSession: FfiConverter<ReshareSession, Long> {
     override fun lower(value: ReshareSession): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): ReshareSession {
@@ -7649,7 +7649,7 @@ open class SecureSession: Disposable, AutoCloseable, SecureSessionInterface
  */
 public object FfiConverterTypeSecureSession: FfiConverter<SecureSession, Long> {
     override fun lower(value: SecureSession): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): SecureSession {
@@ -7961,7 +7961,7 @@ open class SessionInitiator: Disposable, AutoCloseable, SessionInitiatorInterfac
  */
 public object FfiConverterTypeSessionInitiator: FfiConverter<SessionInitiator, Long> {
     override fun lower(value: SessionInitiator): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): SessionInitiator {
@@ -8271,7 +8271,7 @@ open class SessionResponder: Disposable, AutoCloseable, SessionResponderInterfac
  */
 public object FfiConverterTypeSessionResponder: FfiConverter<SessionResponder, Long> {
     override fun lower(value: SessionResponder): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): SessionResponder {
@@ -8677,7 +8677,7 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
  */
 public object FfiConverterTypeSetupSession: FfiConverter<SetupSession, Long> {
     override fun lower(value: SetupSession): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): SetupSession {
@@ -9044,7 +9044,7 @@ open class SshShare: Disposable, AutoCloseable, SshShareInterface
  */
 public object FfiConverterTypeSshShare: FfiConverter<SshShare, Long> {
     override fun lower(value: SshShare): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): SshShare {
@@ -9349,7 +9349,7 @@ open class SshSignSession: Disposable, AutoCloseable, SshSignSessionInterface
  */
 public object FfiConverterTypeSshSignSession: FfiConverter<SshSignSession, Long> {
     override fun lower(value: SshSignSession): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): SshSignSession {
@@ -10169,7 +10169,7 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
  */
 public object FfiConverterTypeUnlockedVault: FfiConverter<UnlockedVault, Long> {
     override fun lower(value: UnlockedVault): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): UnlockedVault {
@@ -10543,7 +10543,7 @@ open class Vault: Disposable, AutoCloseable, VaultInterface
  */
 public object FfiConverterTypeVault: FfiConverter<Vault, Long> {
     override fun lower(value: Vault): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): Vault {
@@ -11071,7 +11071,7 @@ open class VaultLog: Disposable, AutoCloseable, VaultLogInterface
  */
 public object FfiConverterTypeVaultLog: FfiConverter<VaultLog, Long> {
     override fun lower(value: VaultLog): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): VaultLog {
@@ -11439,7 +11439,7 @@ open class VaultSlot: Disposable, AutoCloseable, VaultSlotInterface
  */
 public object FfiConverterTypeVaultSlot: FfiConverter<VaultSlot, Long> {
     override fun lower(value: VaultSlot): Long {
-        return value.uniffiCloneHandle()
+        return value.callWithHandle { it }
     }
 
     override fun lift(value: Long): VaultSlot {
