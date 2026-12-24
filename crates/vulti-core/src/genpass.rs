@@ -82,13 +82,21 @@ pub(crate) fn word_list() -> Vec<&'static str> {
     (0..WORD_COUNT).map(word).collect()
 }
 
+/// Draws under this are kept and the rest drawn again: the largest
+/// multiple of `n` that is not over `u32::MAX`, so every remainder has
+/// exactly `zone(n) / n` draws. (Where `n` divides 2^32, the words and the
+/// special characters, no draw needs refusing; the last `n` are all the
+/// same, because which draws make which password does not change.)
+const fn zone(n: u32) -> u32 {
+    u32::MAX - (u32::MAX % n)
+}
+
 /// A uniform integer in `0..n` (rejection sampling, so no bias). The draw
 /// is part of the password: it is wiped when dropped.
 fn below(rng: &mut impl CryptoRng, n: u32) -> Zeroizing<u32> {
-    let zone = u32::MAX - (u32::MAX % n);
     loop {
         let x = Zeroizing::new(rng.next_u32());
-        if *x < zone {
+        if *x < zone(n) {
             return Zeroizing::new(*x % n);
         }
     }
@@ -265,6 +273,53 @@ mod tests {
         assert!(list
             .iter()
             .all(|w| (3..=8).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase())));
+    }
+
+    /// Hands out these draws, then panics.
+    struct Draws(std::vec::IntoIter<u32>);
+    impl rand_core::TryRng for Draws {
+        type Error = core::convert::Infallible;
+        fn try_next_u32(&mut self) -> std::result::Result<u32, Self::Error> {
+            Ok(self.0.next().expect("a draw too many"))
+        }
+        fn try_next_u64(&mut self) -> std::result::Result<u64, Self::Error> {
+            unreachable!("draws are 32 bits")
+        }
+        fn try_fill_bytes(&mut self, _: &mut [u8]) -> std::result::Result<(), Self::Error> {
+            unreachable!("draws are 32 bits")
+        }
+    }
+    impl rand_core::TryCryptoRng for Draws {}
+
+    /// No bias, for each choice made, by counting and not by sampling. The
+    /// kept draws are `0..zone`. Those that give `r` are `r`, `r + n`, ...:
+    /// `(zone - 1 - r) / n + 1` of them, which must be one number for all.
+    #[test]
+    fn every_choice_has_the_same_number_of_draws() {
+        for n in [WORD_COUNT as u32, 1000, SPECIALS.len() as u32] {
+            let z = zone(n);
+            for r in 0..n {
+                assert_eq!((z - 1 - r) / n + 1, z / n, "{r} of {n}");
+            }
+            assert_eq!(z % n, 0);
+            // The refused are the few at the top: at most n in 2^32.
+            assert!(u32::MAX - z < n);
+            // `below` refuses from the zone on and keeps the draw before it.
+            let mut draws = Draws(vec![z, u32::MAX, z - 1].into_iter());
+            assert_eq!(*below(&mut draws, n), n - 1);
+        }
+    }
+
+    /// Which draws make which password: words, digits, special character,
+    /// one draw each. This does not change.
+    #[test]
+    fn the_same_draws_make_the_same_password() {
+        let mut draws = Draws(vec![2049, u32::MAX, 0, 2047, 1007, 9].into_iter());
+        assert_eq!(
+            generate_password(PasswordStyle::default(), &mut draws).unwrap(),
+            "AbilityAbandonZoo007@"
+        );
+        assert_eq!(draws.0.len(), 0);
     }
 
     #[test]
