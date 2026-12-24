@@ -2,9 +2,17 @@
 //!
 //! Columns: `Title,URL,Username,Password,Notes,OTPAuth`, the layout Apple
 //! Passwords and Safari export, which Chrome, Firefox, 1Password and
-//! Bitwarden read by column name. Fields are quoted as RFC 4180 says when
-//! they hold a comma, a quote, a line break or a leading or trailing space;
-//! lines end in CRLF. Nothing is encrypted: the file holds every password.
+//! Bitwarden read by column name. Every field with text in it is quoted as
+//! RFC 4180 says, quotes doubled; lines end in CRLF. Nothing is encrypted:
+//! the file holds every password.
+//!
+//! Text is never changed to protect a spreadsheet. A password may start with
+//! `=`, `+`, `-` or `@`, and the usual defence (a `'` or a tab before it)
+//! would import as a wrong password, so other password managers do not use
+//! it either. Quotes keep the text whole for every importer, and let a
+//! spreadsheet that offers it read quoted fields as text, but Excel still
+//! runs a quoted formula: the file is for a password manager, and the apps
+//! should say not to open it in a spreadsheet.
 
 use crate::totp::{Algorithm, Totp};
 use crate::vault::Entry;
@@ -24,10 +32,12 @@ fn is_login(e: &Entry) -> bool {
         && (!e.host.is_empty() || !e.password.is_empty() || e.totp.is_some())
 }
 
+/// One field, quoted whenever it has text: what needs quotes differs from
+/// reader to reader (separators, spaces of any kind at the ends, control
+/// characters, signs a spreadsheet takes for a formula), and quoting all of
+/// them is right for each.
 fn field(out: &mut String, s: &str) {
-    let quote = s.contains([',', '"', '\r', '\n']) || s.starts_with(' ') || s.ends_with(' ');
-    if !quote {
-        out.push_str(s);
+    if s.is_empty() {
         return;
     }
     out.push('"');
@@ -230,5 +240,48 @@ mod tests {
             logins_csv(&[f]),
             "Title,URL,Username,Password,Notes,OTPAuth\r\n"
         );
+    }
+
+    /// A login whose username, password and notes are all `s`.
+    fn of(s: &str) -> Entry {
+        login("a.com", s, s, s)
+    }
+
+    #[test]
+    fn every_field_with_text_is_quoted_and_none_is_changed() {
+        for s in [
+            "=1+1",
+            "+1",
+            "-1",
+            "@SUM(A1)",
+            "\u{ff1d}1",
+            "=1,\"x\"",
+            "\ttab",
+            "tab\t",
+            "\rcr",
+            "\nlf",
+            "\u{a0}nbsp\u{a0}",
+            "\u{3000}wide",
+            "\u{85}nel",
+            " space ",
+            "\u{1b}[31m",
+            "\u{7f}",
+            "\u{1}",
+            "\u{2028}",
+            "\u{feff}bom",
+            "'x",
+            "plain",
+            "\"",
+        ] {
+            let csv = logins_csv(&[of(s)]);
+            let quoted = format!("\"{}\"", s.replace('"', "\"\""));
+            assert!(
+                csv.contains(&format!(",{quoted},{quoted},{quoted},")),
+                "{s:?}"
+            );
+            assert_eq!(parse(&csv)[1][2..5], [s, s, s], "{s:?}");
+        }
+        // An empty field stays empty.
+        assert!(logins_csv(&[login("a.com", "", "p", "")]).ends_with(",,\"p\",,\r\n"));
     }
 }

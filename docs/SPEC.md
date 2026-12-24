@@ -1890,10 +1890,12 @@ vault it is from to whoever has another of its backups. Sources:
 Bitwarden import it by column name), one row per login: every entry that is
 not a file, not deleted and has a site, a password or a one-time code (a
 note alone is left out). Title is the site, URL `https://<site>`, OTPAuth
-an `otpauth://totp/` URI. Fields with a comma, quote, line break or a
-leading or trailing space are quoted (RFC 4180), quotes doubled; lines end
-in CRLF; UTF-8 without a BOM. Formula-looking fields (`=`, `+`, `-`, `@`)
-are not altered, so passwords survive. The apps put it behind a warning
+an `otpauth://totp/` URI. Every field with text in it is quoted (RFC 4180),
+quotes doubled; lines end in CRLF; UTF-8 without a BOM. Formula-looking
+fields (`=`, `+`, `-`, `@`) are not altered, so passwords survive: a `'` or
+a tab put before one would import as a wrong password. Quotes do not stop
+Excel from running a formula, so the file is not safe to open in a
+spreadsheet. The apps put it behind a warning
 that the file holds every password in plain text and then offer to delete
 it, as the CSV import does. The Apple CSV import reads it back unchanged
 (harness).
