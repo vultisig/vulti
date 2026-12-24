@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Vulti
+GenericName=Password Manager
+Comment=Passwords and codes, kept across your devices
+# jpackage installs the app image to /opt/vulti (packageName "Vulti").
+# %u: an otpauth:// setup link, as the Mac (Info.plist CFBundleURLSchemes)
+# and Android (intent filter, scheme otpauth) apps receive them.
+Exec=/opt/vulti/bin/Vulti %u
+Icon=vulti
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;passwords;vault;2fa;otp;authenticator;
+MimeType=x-scheme-handler/otpauth;
+# AWT names the window after the main class (com.vulti.desktop.MainKt).
+StartupWMClass=com-vulti-desktop-MainKt
+StartupNotify=true

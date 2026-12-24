@@ -1,0 +1,35 @@
+# User-flow harness: model check, ledger merge, visual parity, agent MCP
+# unit tests. Does not boot an emulator or drive a live vulti-agent.
+name: flows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: No real personal data or keys
+        run: |
+          python3 scripts/check-personal.py --test
+          python3 scripts/check-personal.py
+      - name: Model check
+        run: python3 flows/vflows.py check
+      - name: Status merges every ledger file
+        run: python3 flows/vflows.py status
+      - name: Every language has every text
+        run: python3 scripts/i18n.py check
+      - name: Harness unit tests
+        run: python3 -m unittest discover -s flows/tests -v
+      - name: Agent MCP fake stdio
+        run: python3 flows/agent_mcp.py

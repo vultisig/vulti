@@ -1,0 +1,344 @@
+{
+ "lang": {
+  "message": "nl"
+ },
+ "description": {
+  "message": "Haal logins op en voeg ze toe met Vulti. Eén site per goedkeuring."
+ },
+ "command_fill": {
+  "message": "Haal de login voor deze site op"
+ },
+ "m061f8627": {
+  "message": "(geen gebruikersnaam)"
+ },
+ "m0dd0084d": {
+  "message": "2FA-code"
+ },
+ "md301d7c1": {
+  "message": "2FA-code bewaard bij {0}."
+ },
+ "m48509625": {
+  "message": "2FA-code bewaard bij {0}. Keur hem goed bij de volgende ontgrendeling."
+ },
+ "m9dc3aa14": {
+  "message": "Voeg toe"
+ },
+ "m75afe364": {
+  "message": "Alle"
+ },
+ "mca8dd5d3": {
+  "message": "Keur goed in Vulti…"
+ },
+ "md47f9247": {
+  "message": "Vraag eigenaar om code"
+ },
+ "md131e24c": {
+  "message": "Gevraagd. Druk op Deel in Vulti op je andere apparaat."
+ },
+ "mf2ecd82d": {
+  "message": "Apparaten van de eigenaar worden gevraagd…"
+ },
+ "mc2954bc2": {
+  "message": "Terug"
+ },
+ "m892a070e": {
+  "message": "CVV"
+ },
+ "m0855387f": {
+  "message": "Kaart"
+ },
+ "m2a273ae4": {
+  "message": "Kaarten"
+ },
+ "m86691bed": {
+  "message": "Code staat klaar op je andere apparaat"
+ },
+ "m12baa4aa": {
+  "message": "Code: {0}."
+ },
+ "m826bac69": {
+  "message": "Kopieer code"
+ },
+ "me14f94bd": {
+  "message": "Kopieer wachtwoord"
+ },
+ "m71c0906c": {
+  "message": "Kopieer gebruikersnaam"
+ },
+ "m13a233a5": {
+  "message": "Geweigerd op je andere apparaat."
+ },
+ "mfd284feb": {
+  "message": "Geweigerd."
+ },
+ "m975c1619": {
+  "message": "Ontwikkelversie: logins worden zonder biometrische beveiliging bewaard."
+ },
+ "mc2c76cb1": {
+  "message": "Wijzig"
+ },
+ "mfb8b15b4": {
+  "message": "Verlopen."
+ },
+ "m5579c3d4": {
+  "message": "Mislukt"
+ },
+ "m3432d623": {
+  "message": "Minder woorden"
+ },
+ "m32184168": {
+  "message": "Vul in"
+ },
+ "mc73982d6": {
+  "message": "Vul kaart in"
+ },
+ "m28a72e2b": {
+  "message": "Vul kaart in ({0})"
+ },
+ "ma441218a": {
+  "message": "Vul in op deze site"
+ },
+ "mcb52ad7f": {
+  "message": "Vul in op {0}"
+ },
+ "me0150dcb": {
+  "message": "2FA-code ingevuld"
+ },
+ "md35819e3": {
+  "message": "Kaart ingevuld: {0}"
+ },
+ "mc9217959": {
+  "message": "Ingevuld op deze pagina."
+ },
+ "m9b7b00d1": {
+  "message": "Ingevuld op deze pagina. Bewaar om het te houden."
+ },
+ "me753fbc7": {
+  "message": "Ingevuld: {0}"
+ },
+ "m3f4d1f45": {
+  "message": "Ingevuld."
+ },
+ "m867a6ea6": {
+  "message": "Genereer een wachtwoord"
+ },
+ "mb6973ef7": {
+  "message": "Haal op"
+ },
+ "ma710a85d": {
+  "message": "Haal 2FA-code op"
+ },
+ "mb953c0f6": {
+  "message": "Ophalen en toevoegen werken alleen op https-pagina’s."
+ },
+ "mcacc80e3": {
+  "message": "Haal op vanaf elke pagina: {0}"
+ },
+ "mb1d1e409": {
+  "message": "Haal op: {0}"
+ },
+ "mcd577cde": {
+  "message": "Verberg wachtwoord"
+ },
+ "me689ee73": {
+  "message": "Logins"
+ },
+ "m6100f455": {
+  "message": "Maximaal"
+ },
+ "m58523a59": {
+  "message": "Meer woorden"
+ },
+ "md71cf592": {
+  "message": "Nieuw wachtwoord ingevuld op deze pagina."
+ },
+ "m49ada91d": {
+  "message": "Nieuwe gebruikersnaam en nieuw wachtwoord ingevuld op deze pagina."
+ },
+ "mb48a0935": {
+  "message": "Nieuwe gebruikersnaam ingevuld op deze pagina."
+ },
+ "m352f630d": {
+  "message": "Geen QR-code op deze pagina die Vulti kan lezen. Plak de instelsleutel die de site toont onder ‘Kun je de QR-code niet scannen?’."
+ },
+ "m99fddb68": {
+  "message": "Geen antwoord. Vraag de eigenaar Vulti te openen en probeer het opnieuw."
+ },
+ "m1a298718": {
+  "message": "Geen kaarten in Vulti"
+ },
+ "m4420eee2": {
+  "message": "Er kwam geen code. Open Vulti op je andere apparaat en haal hem opnieuw op."
+ },
+ "ma6113159": {
+  "message": "Geen code voor deze login."
+ },
+ "m7b5c0e1e": {
+  "message": "Geen inlogvelden gevonden op deze pagina."
+ },
+ "m7bb2c2ab": {
+  "message": "Niets gevonden"
+ },
+ "m15867056": {
+  "message": "Niets gevonden voor {0}"
+ },
+ "m2c3d6fce": {
+  "message": "Niet nu"
+ },
+ "mf8f5312a": {
+  "message": "Niets gewijzigd"
+ },
+ "m09730324": {
+  "message": "Niets om in te vullen"
+ },
+ "m2405a36e": {
+  "message": "Niets om in te vullen op deze pagina"
+ },
+ "m35e6a0ec": {
+  "message": "Niets om te bewaren"
+ },
+ "md63c77c9": {
+  "message": "Cijfers"
+ },
+ "m2cc30838": {
+  "message": "Wachtwoord"
+ },
+ "m1b41d16e": {
+  "message": "Haal opnieuw op."
+ },
+ "m50e888fe": {
+  "message": "Recent"
+ },
+ "m4d2d5d68": {
+  "message": "Bewaar"
+ },
+ "m77dbe298": {
+  "message": "Bewaar 2FA-code"
+ },
+ "m0ca19e3d": {
+  "message": "De zojuist gebruikte login als {0} bewaren?"
+ },
+ "m191d84cf": {
+  "message": "De zojuist gebruikte login bewaren?"
+ },
+ "mcf9c4219": {
+  "message": "Bewaard, maar de site is nog steeds {0}. Werk de Vulti-app bij om een site te wijzigen."
+ },
+ "mae0ab8fe": {
+  "message": "Bewaard."
+ },
+ "m919290cc": {
+  "message": "Bewaard. Keur het goed bij de volgende ontgrendeling."
+ },
+ "me202aa90": {
+  "message": "Bewaard. Komt bij de volgende ontgrendeling in de kluis."
+ },
+ "m2eca3025": {
+  "message": "Zoek in Vulti"
+ },
+ "mab3d0d48": {
+  "message": "Zoek een site of app"
+ },
+ "m02c18229": {
+  "message": "Instelsleutel"
+ },
+ "m500e3555": {
+  "message": "Toon wachtwoord"
+ },
+ "mba38a36e": {
+  "message": "Site"
+ },
+ "mf15d4eaf": {
+  "message": "Speciaal teken"
+ },
+ "m2fb418c2": {
+  "message": "Dat is geen instelsleutel."
+ },
+ "mbd71d1b0": {
+  "message": "Dat duurde te lang. Haal opnieuw op."
+ },
+ "mfa8634a4": {
+  "message": "De Vulti-app is niet bereikbaar. Open of installeer de app en probeer het opnieuw."
+ },
+ "m16d04385": {
+  "message": "De lijst is gewijzigd. Haal opnieuw op."
+ },
+ "m5b67fee0": {
+  "message": "De pagina is gewijzigd; er is niets ingevuld"
+ },
+ "m4333ab57": {
+  "message": "Deze login is niet meer bewaard voor deze site."
+ },
+ "m053c6489": {
+  "message": "Dit tabblad ging naar een andere site. Sluit Vulti en open het opnieuw."
+ },
+ "m4340291c": {
+  "message": "Ontgrendel Vulti om een kaart in te vullen."
+ },
+ "m80746368": {
+  "message": "Werk de Vulti-app bij om wachtwoorden te genereren."
+ },
+ "me124eea3": {
+  "message": "Werk de Vulti-app bij om te zoeken."
+ },
+ "m1c08d4d9": {
+  "message": "Gebruikersnaam"
+ },
+ "mdddcafb2": {
+  "message": "De Vulti-app gaf geen antwoord"
+ },
+ "m7acacfa3": {
+  "message": "Vulti werkt alleen op https-pagina’s"
+ },
+ "md312722a": {
+  "message": "Vulti is bijgewerkt. Open het opnieuw."
+ },
+ "mc55afb5b": {
+  "message": "Voor welke login is deze 2FA-code?"
+ },
+ "m2c29f04d": {
+  "message": "geen limiet"
+ },
+ "m7445853e": {
+  "message": "vervaldatum"
+ },
+ "m8d39bde6": {
+  "message": "naam"
+ },
+ "m1bd670a0": {
+  "message": "nummer"
+ },
+ "m364b5f18": {
+  "message": "wachtwoord"
+ },
+ "m4eaf15b9": {
+  "message": "gebruikersnaam"
+ },
+ "m9855f617": {
+  "message": "{0} eindigend op {1}"
+ },
+ "m380b8ded": {
+  "message": "{0} is nu een alternatieve site van deze login."
+ },
+ "m67beb618": {
+  "message": "{0} s"
+ },
+ "mcb035b31_one": {
+  "message": "{0} login"
+ },
+ "mcb035b31_other": {
+  "message": "{0} logins"
+ },
+ "mcb035b31": {
+  "message": "{0} logins"
+ },
+ "m5258ad5c_one": {
+  "message": "{0} woord"
+ },
+ "m5258ad5c_other": {
+  "message": "{0} woorden"
+ },
+ "m5258ad5c": {
+  "message": "{0} woorden"
+ }
+}

@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["5BP27CHH4Y.org.vulti.app", "5BP27CHH4Y.org.vulti.phone"],
+        "components": [
+          { "/": "/c", "comment": "A Vulti code: https://vulti.org/c#VULTI1:... (the code is the fragment)" }
+        ]
+      }
+    ]
+  }
+}

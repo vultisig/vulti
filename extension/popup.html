@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Vulti</title>
+    <style>
+      /* The apps' colours (desktop Theme.kt): warm paper, gold actions. */
+      :root {
+        color-scheme: light dark;
+        --bg: #fff8f4; --fg: #3a3125; --muted: #695d4f; --line: #e9dccb;
+        --card: #f7ecdf; --field: #ffffff;
+        --gold: #7d581d; --on-gold: #fff8f2; --tonal: #ffdeb4; --on-tonal: #644206;
+        --error: #a73b21;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #120d08; --fg: #f3e3d1; --muted: #b7a998; --line: #2d2419;
+          --card: #1f1810; --field: #18120b;
+          --gold: #e9c088; --on-gold: #3f2c0a; --tonal: #4a3820; --on-tonal: #ffdeb4;
+          --error: #f97758;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; width: 320px; background: var(--bg); color: var(--fg);
+             font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+      svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+            stroke-linecap: round; stroke-linejoin: round; }
+
+      header { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
+      header img { width: 22px; height: 22px; }
+      header b { font-size: 15px; font-weight: 600; }
+      #host { margin-left: auto; max-width: 190px; padding: 3px 10px; border-radius: 999px;
+              background: var(--card); color: var(--muted); font-size: 12px;
+              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      main { padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+      .card { background: var(--card); border-radius: 14px; padding: 12px; }
+      .card p { margin: 0 0 10px; }
+      .card .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      button { font: inherit; cursor: pointer; border: 0; }
+      button:disabled { cursor: default; opacity: 0.6; }
+      .pill { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+              height: 44px; border-radius: 22px; font-size: 15px; font-weight: 600; }
+      .primary { background: var(--gold); color: var(--on-gold); }
+      .tonal { background: var(--tonal); color: var(--on-tonal); }
+      /* A less used action under the others: no fill, smaller, muted. */
+      .quiet { background: none; color: var(--muted); height: 34px; font-size: 13px; font-weight: 500; }
+      .quiet svg { width: 15px; height: 15px; }
+      .quiet:not(:disabled):hover { color: var(--gold); filter: none; }
+      .pill .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pill { padding: 0 16px; }
+      .pill:not(:disabled):hover { filter: brightness(1.06); }
+      .pill:focus-visible, .row:focus-visible, .word:focus-visible {
+        outline: 2px solid var(--gold); outline-offset: 2px; }
+      .pair { display: flex; gap: 8px; }
+      .pair .pill { height: 36px; font-size: 14px; }
+      /* The apps' own icons (filled), for Copy, Show and Generate. */
+      svg.glyph { fill: currentColor; stroke: none; }
+      .word.copy, .word.icon { padding: 6px; line-height: 0; }
+      .word.copy svg, .word.icon svg { width: 18px; height: 18px; }
+      .word { background: none; color: var(--gold); font-weight: 600; padding: 6px 8px; border-radius: 8px; }
+
+      .hint { margin: 0; color: var(--muted); text-align: center; font-size: 12px; }
+      /* Generate's options, under the password once Generate is used. */
+      .gen-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--muted); }
+      .gen-opts label { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-size: 12px; color: var(--muted); }
+      .gen-opts button { padding: 2px 8px; }
+      .gen-opts input[type="number"] { width: 52px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); font: inherit; }
+      .status { margin: 0; text-align: center; }
+      /* A found login: its fields, the button and the status, spaced as the page's own parts. */
+      #found-one:not([hidden]) { display: flex; flex-direction: column; gap: 14px; }
+      .status.error { color: var(--error); }
+      kbd { font: inherit; padding: 1px 6px; margin-left: 4px; border: 1px solid var(--line); border-radius: 4px; }
+      #shortcut { margin-top: 12px; }
+
+      .list { display: flex; flex-direction: column; background: var(--card); border-radius: 14px; overflow: hidden; }
+      #list-page .list { max-height: 380px; overflow-y: auto; }
+      .row .chev { width: 16px; height: 16px; color: var(--muted); }
+      .row .recent { width: 14px; height: 14px; color: var(--gold); }
+      .bar b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .done { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 14px;
+              background: var(--card); font-weight: 600; }
+      .done::before { content: "✓"; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+                      background: var(--gold); color: var(--on-gold); font-size: 12px; flex: none; }
+      .done.none { font-weight: 400; color: var(--muted); }
+      .done.none::before { content: "–"; background: var(--line); color: var(--muted); }
+      .detail { display: flex; align-items: center; gap: 2px; padding: 8px 6px 8px 12px; }
+      .detail + .detail { border-top: 1px solid var(--line); }
+      .detail > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .detail small { font-size: 11px; color: var(--muted); }
+      .detail span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+      .detail span:not(.masked) { user-select: all; }
+      #d-pass:not(.masked) { font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: normal; word-break: break-all; }
+      .center { display: flex; justify-content: center; padding: 16px 0; color: var(--gold); }
+      .list h2 { margin: 0; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+      .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left;
+             background: none; color: var(--fg); }
+      .row + .row { border-top: 1px solid var(--line); }
+      .row:hover { background: var(--tonal); color: var(--on-tonal); }
+      .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      .code-top { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+      /* A heading here, a noun inside "Filled …": some languages write the noun in lower case. */
+      .code-top span:first-child { display: inline-block; }
+      .code-top span:first-child::first-letter { text-transform: uppercase; }
+      .code-row { display: flex; align-items: center; gap: 10px; }
+      .digits { flex: 1; font: 600 26px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em;
+                font-variant-numeric: tabular-nums; }
+      .code-row .pill { width: auto; height: 34px; padding: 0 16px; font-size: 14px; }
+      .meter { height: 3px; border-radius: 2px; background: var(--line); margin-top: 10px; overflow: hidden; }
+      .meter i { display: block; height: 100%; background: var(--gold); transition: width 1s linear; }
+      .card.expired .digits { color: var(--muted); text-decoration: line-through; }
+      .card.renewing .digits { color: var(--muted); }
+      .card.elsewhere .digits { font: 500 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; letter-spacing: 0; padding: 4px 0; }
+      .card.elsewhere .code-row .pill, .card.elsewhere .meter { display: none; }
+      .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor;
+              border-right-color: transparent; animation: spin 0.8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      .bar { display: flex; align-items: center; gap: 4px; margin: -4px 0 0 -8px; }
+      .bar b { font-size: 15px; }
+      .bar-end { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; }
+      .bar-end .word { white-space: nowrap; }
+      label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px 4px; }
+      /* A field: one box whose border and soft ring show focus (no second outline inside it). */
+      .field { display: flex; align-items: center; gap: 4px; height: 42px; background: var(--field);
+               border: 1px solid var(--line); border-radius: 12px; padding: 0 5px 0 12px;
+               transition: border-color 0.15s, box-shadow 0.15s; }
+      .field:focus-within { border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 18%, transparent); }
+      input { font: inherit; font-size: 14px; flex: 1; min-width: 0; height: 100%; border: 0; padding: 0;
+              background: none; color: var(--fg); outline: none; }
+      input::placeholder { color: var(--muted); opacity: 0.8; }
+      /* The site a form is for: shown, not typed. */
+      .field:has(input[readonly]) { background: var(--card); border-color: transparent; box-shadow: none; }
+      input[readonly] { color: var(--muted); }
+      /* Generate, Show (icons), Get inside a field: small tonal chips, the same height, centred. */
+      .field .word { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+                     height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+                     background: var(--card); color: var(--gold); }
+      .field .word:not(:disabled):hover { background: var(--tonal); color: var(--on-tonal); }
+      .field .word.icon { width: 30px; padding: 0; }
+      .field .word .spin { width: 13px; height: 13px; border-width: 2px; }
+      form { display: flex; flex-direction: column; gap: 10px; }
+      [hidden] { display: none !important; }
+      /* The search field above Get and Add: anything, not only this page's site. */
+      /* A search bar, as tall and round as the buttons under it; Get is a small gold pill inside. */
+      #search-box { height: 44px; border-radius: 22px; padding: 0 6px 0 14px; gap: 8px; background: var(--card); border-color: transparent; }
+      #search-box:focus-within { background: var(--field); }
+      #search-box > svg { color: var(--muted); width: 16px; height: 16px; }
+      #search::-webkit-search-cancel-button { display: none; }
+      #search-box .word { height: 32px; padding: 0 14px; border-radius: 16px; background: var(--gold); color: var(--on-gold); font-size: 13px; }
+      #search-box .word:not(:disabled):hover { background: var(--gold); color: var(--on-gold); filter: brightness(1.08); }
+      .row small { display: block; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .row .two { flex: 1; min-width: 0; }
+      /* Every button answers the click: it sinks a little and darkens while held. */
+      button { transition: transform 0.12s ease-out, filter 0.12s ease-out, background-color 0.12s ease-out; }
+      button:not(:disabled):active { transform: scale(0.96); filter: brightness(0.85); transition-duration: 0.04s; }
+      .row:not(:disabled):active { transform: scale(0.985); background: var(--tonal); }
+      .word:not(:disabled):active, .quiet:not(:disabled):active { background: var(--tonal); }
+    </style>
+  </head>
+  <body>
+    <header><img src="icons/icon-32.png" alt="" /><b>Vulti</b><span id="host" hidden></span></header>
+
+    <main id="home">
+      <p class="status error" id="notice" hidden></p>
+
+      <div class="card" id="pending" hidden>
+        <p id="pending-text">Save the login you just used?</p>
+        <div class="pair">
+          <button id="pending-dismiss" class="pill tonal">Not now</button>
+          <button id="pending-save" class="pill primary">Save</button>
+        </div>
+      </div>
+
+      <!-- Search anything in Vulti: the locked home's Get for what is typed. Shown here with Copy, never filled. -->
+      <div class="field" id="search-box" hidden>
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+        <input id="search" type="search" placeholder="Search any site or app" aria-label="Search Vulti"
+               autocomplete="off" spellcheck="false" enterkeyhint="search" />
+        <button id="search-go" class="word" hidden><span class="label">Get</span><span class="spin" hidden></span></button>
+      </div>
+
+      <div id="actions">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <button id="get" class="pill primary">
+            <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3M17 6l3 3M15 8l2 2" /></svg>
+            <span class="label" id="get-label">Get</span><span class="spin" hidden></span>
+          </button>
+          <button id="fill-card" class="pill tonal" hidden>
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h4" /></svg>
+            <span class="label">Fill card</span><span class="spin" hidden></span>
+          </button>
+          <button id="add" class="pill tonal">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+            <span>Add</span>
+          </button>
+        </div>
+        <p class="hint" id="shortcut" hidden></p>
+      </div>
+
+      <p class="status" id="status" hidden></p>
+    </main>
+
+    <!-- Get found several logins: one page for the list, one for the login picked. -->
+    <main id="list-page" hidden>
+      <div class="bar">
+        <button id="list-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b id="list-title">Logins</b>
+      </div>
+      <div class="list" id="logins"></div>
+    </main>
+
+    <!-- What the search field found: a list when there are several, then the one picked: Copy, and Edit. Never filled. -->
+    <main id="found-page" hidden>
+      <div class="bar">
+        <button id="found-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b id="found-title"></b>
+        <div class="bar-end">
+          <button id="found-edit" class="word" hidden>Edit</button>
+        </div>
+      </div>
+      <div class="list" id="found-list"></div>
+      <div id="found-one" hidden>
+        <div class="list">
+          <div class="detail"><div><small>Site</small><span id="f-site"></span></div></div>
+          <div class="detail"><div><small>Username</small><span id="f-user"></span></div>
+            <button class="word copy" id="f-user-copy" aria-label="Copy username" title="Copy username"><svg class="glyph" viewBox="0 0 24 24"><path d="M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7C21,5.9 20.1,5 19,5zM19,21H8V7h11V21z" /></svg></button></div>
+          <div class="detail"><div><small>Password</small><span id="f-pass" class="masked"></span></div>
+            <button class="word icon" id="f-pass-show" aria-label="Show password" title="Show password"><svg class="glyph" viewBox="0 0 24 24"><path d="M12,4.5C7,4.5 2.73,7.61 1,12c1.73,4.39 6,7.5 11,7.5s9.27,-3.11 11,-7.5c-1.73,-4.39 -6,-7.5 -11,-7.5zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5zM12,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z" /></svg></button><button class="word copy" id="f-pass-copy" aria-label="Copy password" title="Copy password"><svg class="glyph" viewBox="0 0 24 24"><path d="M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7C21,5.9 20.1,5 19,5zM19,21H8V7h11V21z" /></svg></button></div>
+        </div>
+        <button id="found-fill" class="pill primary" hidden><span class="label">Fill on this site</span><span class="spin" hidden></span></button>
+        <p class="status" id="found-status" hidden></p>
+      </div>
+    </main>
+
+    <main id="cards-page" hidden>
+      <div class="bar">
+        <button id="cards-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b>Cards</b>
+      </div>
+      <div class="list" id="cards"></div>
+      <p class="status" id="cards-status" hidden></p>
+    </main>
+
+    <main id="account-page" hidden>
+      <div class="bar">
+        <button id="account-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b id="account-name"></b>
+        <!-- Edit, and under it Get 2FA code when the login has a code and none shows. -->
+        <div class="bar-end">
+          <button id="account-edit" class="word" hidden>Edit</button>
+          <button id="account-code-get" class="word" hidden>
+            <span class="label">Get 2FA code</span><span class="spin" hidden></span>
+          </button>
+        </div>
+      </div>
+      <div class="center" id="account-busy" hidden><span class="spin"></span></div>
+      <p class="done" id="account-filled" hidden></p>
+      <div class="list" id="details" hidden>
+        <div class="detail"><div><small>Username</small><span id="d-user"></span></div>
+          <button class="word copy" id="d-user-copy" aria-label="Copy username" title="Copy username"><svg class="glyph" viewBox="0 0 24 24"><path d="M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7C21,5.9 20.1,5 19,5zM19,21H8V7h11V21z" /></svg></button></div>
+        <div class="detail"><div><small>Password</small><span id="d-pass" class="masked"></span></div>
+          <button class="word icon" id="d-pass-show" aria-label="Show password" title="Show password"><svg class="glyph" viewBox="0 0 24 24"><path d="M12,4.5C7,4.5 2.73,7.61 1,12c1.73,4.39 6,7.5 11,7.5s9.27,-3.11 11,-7.5c-1.73,-4.39 -6,-7.5 -11,-7.5zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5zM12,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z" /></svg></button><button class="word copy" id="d-pass-copy" aria-label="Copy password" title="Copy password"><svg class="glyph" viewBox="0 0 24 24"><path d="M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7C21,5.9 20.1,5 19,5zM19,21H8V7h11V21z" /></svg></button></div>
+      </div>
+      <div class="card" id="code" hidden>
+        <div class="code-top"><span>2FA code</span><span id="code-left"></span></div>
+        <div class="code-row">
+          <span class="digits" id="code-text"></span>
+          <button id="code-copy" class="word copy" aria-label="Copy code" title="Copy code"><svg class="glyph" viewBox="0 0 24 24"><path d="M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7C21,5.9 20.1,5 19,5zM19,21H8V7h11V21z" /></svg></button>
+        </div>
+        <div class="meter"><i id="code-bar"></i></div>
+      </div>
+
+      <!-- A login shared with this device whose code its owner keeps: ask the owner's devices for it (docs/SPEC.md 6.30). -->
+      <button id="ask-code" class="pill tonal" hidden>
+        <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+        <span class="label">Ask owner for code</span><span class="spin" hidden></span>
+      </button>
+
+      <p class="status" id="account-status" hidden></p>
+      <button id="account-fill" class="pill primary" hidden><span class="label">Fill</span><span class="spin" hidden></span></button>
+      <button id="account-get" class="pill primary">
+        <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3M17 6l3 3M15 8l2 2" /></svg>
+        <span class="label" id="account-get-label">Get</span><span class="spin" hidden></span>
+      </button>
+    </main>
+
+    <main id="edit-page" hidden>
+      <div class="bar">
+        <button id="edit-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b>Edit</b>
+      </div>
+      <form id="edit-form">
+        <div><label for="edit-site">Site</label><div class="field"><input id="edit-site" autocomplete="off" spellcheck="false" autocapitalize="off" required /></div></div>
+        <div><label for="edit-user">Username</label>
+          <div class="field"><input id="edit-user" autocomplete="off" spellcheck="false" /></div></div>
+        <div><label for="edit-pass">Password</label>
+          <div class="field">
+            <input id="edit-pass" type="password" autocomplete="new-password" required />
+            <button type="button" id="edit-gen" class="word icon" aria-label="Generate a password" title="Generate a password"><svg class="glyph" viewBox="0 0 24 24"><path d="M7.5,5.6L10,7 8.6,4.5 10,2 7.5,3.4 5,2l1.4,2.5L5,7zM19.5,15.4L17,14l1.4,2.5L17,19l2.5,-1.4L22,19l-1.4,-2.5L22,14zM22,2l-2.5,1.4L17,2l1.4,2.5L17,7l2.5,-1.4L22,7l-1.4,-2.5zM14.37,7.29c-0.39,-0.39 -1.02,-0.39 -1.41,0L1.29,18.96c-0.39,0.39 -0.39,1.02 0,1.41l2.34,2.34c0.39,0.39 1.02,0.39 1.41,0L16.7,11.05c0.39,-0.39 0.39,-1.02 0,-1.41l-2.33,-2.35zM13.34,12.78l-2.12,-2.12 2.44,-2.44 2.12,2.12 -2.44,2.44z" /></svg></button>
+            <button type="button" id="edit-reveal" class="word icon" aria-label="Show password" title="Show password"><svg class="glyph" viewBox="0 0 24 24"><path d="M12,4.5C7,4.5 2.73,7.61 1,12c1.73,4.39 6,7.5 11,7.5s9.27,-3.11 11,-7.5c-1.73,-4.39 -6,-7.5 -11,-7.5zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5zM12,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z" /></svg></button>
+          </div></div>
+        <div class="gen-opts" id="edit-gen-opts" hidden></div>
+        <button class="pill primary" id="edit-save">Save</button>
+        <!-- Save 2FA code onto this login: the page's QR, or a setup key typed in. -->
+        <button type="button" id="add-code" class="pill quiet">
+          <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2" /></svg>
+          <span class="label">Save 2FA code</span><span class="spin" hidden></span>
+        </button>
+        <p class="status" id="edit-status" hidden></p>
+      </form>
+    </main>
+
+    <main id="add-page" hidden>
+      <div class="bar">
+        <button id="back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b>Add</b>
+      </div>
+      <form id="add-form">
+        <div><label for="add-site">Site</label><div class="field"><input id="add-site" readonly tabindex="-1" /></div></div>
+        <div><label for="add-user">Username</label>
+          <div class="field"><input id="add-user" autocomplete="off" spellcheck="false" /></div></div>
+        <div><label for="add-pass">Password</label>
+          <div class="field">
+            <input id="add-pass" type="password" autocomplete="new-password" required />
+            <button type="button" id="add-gen" class="word icon" aria-label="Generate a password" title="Generate a password"><svg class="glyph" viewBox="0 0 24 24"><path d="M7.5,5.6L10,7 8.6,4.5 10,2 7.5,3.4 5,2l1.4,2.5L5,7zM19.5,15.4L17,14l1.4,2.5L17,19l2.5,-1.4L22,19l-1.4,-2.5L22,14zM22,2l-2.5,1.4L17,2l1.4,2.5L17,7l2.5,-1.4L22,7l-1.4,-2.5zM14.37,7.29c-0.39,-0.39 -1.02,-0.39 -1.41,0L1.29,18.96c-0.39,0.39 -0.39,1.02 0,1.41l2.34,2.34c0.39,0.39 1.02,0.39 1.41,0L16.7,11.05c0.39,-0.39 0.39,-1.02 0,-1.41l-2.33,-2.35zM13.34,12.78l-2.12,-2.12 2.44,-2.44 2.12,2.12 -2.44,2.44z" /></svg></button>
+            <button type="button" id="reveal" class="word icon" aria-label="Show password" title="Show password"><svg class="glyph" viewBox="0 0 24 24"><path d="M12,4.5C7,4.5 2.73,7.61 1,12c1.73,4.39 6,7.5 11,7.5s9.27,-3.11 11,-7.5c-1.73,-4.39 -6,-7.5 -11,-7.5zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5zM12,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z" /></svg></button>
+          </div></div>
+        <div class="gen-opts" id="add-gen-opts" hidden></div>
+        <button class="pill primary" id="add-save">Save</button>
+        <p class="status" id="add-status" hidden></p>
+      </form>
+    </main>
+
+    <!-- Save 2FA code: no QR on the page that reads, so the setup key by hand. -->
+    <main id="code-page" hidden>
+      <div class="bar">
+        <button id="code-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b>Save 2FA code</b>
+      </div>
+      <form id="code-form">
+        <p class="hint" id="code-why">No QR code on this page that Vulti can read. Paste the setup key the site shows under "Can't scan the QR code?".</p>
+        <div><label for="code-key">Setup key</label>
+          <div class="field"><input id="code-key" autocomplete="off" spellcheck="false" required /></div></div>
+        <button class="pill primary" id="code-save">Save</button>
+        <p class="status" id="code-status" hidden></p>
+      </form>
+      <div id="code-pick" hidden>
+        <p class="hint">Which login is this 2FA code for?</p>
+        <div class="list" id="code-logins"></div>
+      </div>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

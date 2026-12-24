@@ -1,0 +1,8 @@
+#!/bin/sh
+# vulti-agent: Vulti for an AI agent on its own server (docs/REMOTE-AGENT.md).
+case $0 in
+    */*) bin=${0%/*} ;;
+    *) bin=. ;;
+esac
+here=$(CDPATH= cd -P "$bin/.." && pwd) || exit 1
+exec "${JAVA:-$here/runtime/bin/java}" -Xmx256m $JAVA_OPTS -cp "$here/lib/*" com.vulti.desktop.agent.AgentMainKt "$@"

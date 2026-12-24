@@ -1,0 +1,834 @@
+//! Typed items: payment cards, IDs, Wi-Fi networks, secure notes, secret
+//! keys (private keys, API keys, seed phrases) and SSH keys, carried on an ordinary entry as [`crate::vault::Entry::item`].
+//!
+//! An item is a kind, a title and a map of named text fields. The kinds and
+//! their fields are defined once here ([`kinds`]) so every app shows the
+//! same form, hides the same secrets and searches the same text. The map
+//! keeps the format open: a field or kind this version does not know is
+//! kept as it is, read back unchanged and never makes a record fail to
+//! parse (a record that fails to parse is retired at the next reconcile, so
+//! a strict format here would let an older device delete a newer one's
+//! items).
+//!
+//! An item entry has an empty host, username and password, `quick = false`
+//! and no file. Its notes are the entry's notes; a secure note's text is
+//! the entry's notes. Items are full tier only: they never reach the quick
+//! store, cannot be saved by a locked device and are never shared with
+//! members (see `SPEC.md` 6.16).
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub const CARD: &str = "card";
+pub const IDENTITY: &str = "identity";
+pub const WIFI: &str = "wifi";
+pub const NOTE: &str = "note";
+pub const SSH: &str = "ssh";
+/// A private key, API key or seed phrase (`SPEC.md` 6.16). SSH keys are
+/// offered and listed with them ([`Kind::group`]) but keep their own kind,
+/// which the SSH agent signs with.
+pub const SECRET: &str = "secret";
+
+/// A secret key's types: picked from the + menu, kept in its `type` field
+/// (not a row of the form), and its name when it has no title.
+pub const SECRET_TYPES: &[&str] = &["Private key", "API key"];
+
+/// What an item entry carries.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Item {
+    /// One of [`CARD`], [`IDENTITY`], [`WIFI`], [`NOTE`], [`SSH`]; any other
+    /// value is an item of a kind this version does not know, shown by its
+    /// title and notes only.
+    pub kind: String,
+    /// What the user calls it ("Visa", "Passport", "Home"). May be empty;
+    /// see [`Item::display_title`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// The kind's fields by key (see [`kinds`]). Empty fields may be left
+    /// out. Unknown keys are kept.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, String>,
+    /// The folder a note sits in on the Files side, as a file's
+    /// ([`crate::blob::FileRef::folder`]): names joined by "/", empty for the
+    /// top level. Only arranges the explorer. Absent on older records.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+}
+
+/// One field of a kind, as the forms show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Field {
+    /// The key in [`Item::fields`].
+    pub key: &'static str,
+    pub label: &'static str,
+    /// Hidden until revealed, copied as a secret (cleared from the
+    /// clipboard), never searched.
+    pub secret: bool,
+    /// Several lines (keys).
+    pub multiline: bool,
+    /// Placeholder text for the form.
+    pub hint: &'static str,
+    /// When not empty, the value is one of these (the form offers a picker).
+    pub choices: &'static [&'static str],
+    /// A date, stored as YYYY-MM-DD (the form offers a date picker).
+    pub date: bool,
+}
+
+/// A kind of item and its fields, in form order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kind {
+    pub kind: &'static str,
+    /// "Card", "ID": the add menu, the filter and the row's type.
+    pub name: &'static str,
+    /// The filter's plural, "Cards".
+    pub plural: &'static str,
+    pub fields: &'static [Field],
+    /// The kind it is offered and filtered under: its own, or another's
+    /// (an SSH key is a type of [`SECRET`] in the + menu and the filter).
+    pub group: &'static str,
+    /// The form has a Title the user types (a note, a secret key); other
+    /// kinds are named from their fields ([`Item::auto_title`]).
+    pub titled: bool,
+    /// The types the + menu offers under this kind, kept in its `type`
+    /// field ([`SECRET_TYPES`]); empty for most kinds.
+    pub types: &'static [&'static str],
+}
+
+const fn field(key: &'static str, label: &'static str, hint: &'static str) -> Field {
+    Field {
+        key,
+        label,
+        secret: false,
+        multiline: false,
+        hint,
+        choices: &[],
+        date: false,
+    }
+}
+
+const fn secret(key: &'static str, label: &'static str, hint: &'static str) -> Field {
+    Field {
+        key,
+        label,
+        secret: true,
+        multiline: false,
+        hint,
+        choices: &[],
+        date: false,
+    }
+}
+
+const fn date(key: &'static str, label: &'static str) -> Field {
+    Field {
+        key,
+        label,
+        secret: false,
+        multiline: false,
+        hint: "YYYY-MM-DD",
+        choices: &[],
+        date: true,
+    }
+}
+
+/// A card's network field's choices ([`card_network`] picks one from the
+/// number).
+pub const CARD_NETWORKS: &[&str] = &[
+    "Visa",
+    "Mastercard",
+    "Amex",
+    "Discover",
+    "UnionPay",
+    "JCB",
+    "Diners Club",
+];
+
+/// The network a card number belongs to, from its first digits; None when
+/// they match none of [`CARD_NETWORKS`]. Spaces and dashes are ignored.
+pub fn card_network(number: &str) -> Option<&'static str> {
+    let d: String = number.chars().filter(char::is_ascii_digit).collect();
+    let n = |len: usize| d.get(..len).and_then(|p| p.parse::<u32>().ok());
+    let within = |len: usize, lo: u32, hi: u32| n(len).is_some_and(|v| (lo..=hi).contains(&v));
+    if d.starts_with('4') {
+        Some("Visa")
+    } else if within(2, 51, 55) || within(4, 2221, 2720) {
+        Some("Mastercard")
+    } else if within(2, 34, 34) || within(2, 37, 37) {
+        Some("Amex")
+    } else if d.starts_with("6011") || within(2, 65, 65) || within(3, 644, 649) {
+        Some("Discover")
+    } else if within(2, 62, 62) {
+        Some("UnionPay")
+    } else if within(4, 3528, 3589) {
+        Some("JCB")
+    } else if within(2, 36, 36) || within(3, 300, 305) || within(2, 38, 39) {
+        Some("Diners Club")
+    } else {
+        None
+    }
+}
+
+const KINDS: &[Kind] = &[
+    Kind {
+        kind: CARD,
+        name: "Card",
+        plural: "Cards",
+        group: CARD,
+        titled: false,
+        types: &[],
+        fields: &[
+            field("issuer", "Bank or issuer", "ANZ, Chase…"),
+            Field {
+                key: "network",
+                label: "Network",
+                secret: false,
+                multiline: false,
+                hint: "",
+                choices: CARD_NETWORKS,
+                date: false,
+            },
+            field("cardholder", "Cardholder", "Name on card"),
+            secret("number", "Number", "Card number"),
+            field("expiry", "Expiry", "MM/YY"),
+            secret("cvv", "CVV", "Security code"),
+            secret("pin", "PIN", "Optional"),
+        ],
+    },
+    Kind {
+        kind: IDENTITY,
+        name: "ID",
+        plural: "IDs",
+        group: IDENTITY,
+        titled: false,
+        types: &[],
+        fields: &[
+            field("document", "Kind", "Passport, driver's licence…"),
+            field("name", "Name", "Full name"),
+            date("birth", "Date of birth"),
+            field("number", "Number", "Document number"),
+            field("issuer", "Issuer or country", ""),
+            date("issued", "Issued"),
+            date("expires", "Expires"),
+        ],
+    },
+    Kind {
+        kind: WIFI,
+        name: "Wi-Fi",
+        plural: "Wi-Fi",
+        group: WIFI,
+        titled: false,
+        types: &[],
+        fields: &[
+            field("ssid", "Network name", "SSID"),
+            secret("password", "Password", ""),
+        ],
+    },
+    Kind {
+        kind: NOTE,
+        name: "Secure note",
+        plural: "Notes",
+        fields: &[],
+        group: NOTE,
+        titled: true,
+        types: &[],
+    },
+    Kind {
+        kind: SECRET,
+        name: "Secret key",
+        plural: "Secret keys",
+        fields: &[
+            Field {
+                key: "public",
+                label: "Public key or address",
+                secret: false,
+                multiline: true,
+                hint: "Optional",
+                choices: &[],
+                date: false,
+            },
+            Field {
+                key: "secret",
+                label: "Private key or mnemonic",
+                secret: true,
+                multiline: true,
+                hint: "The private key, seed phrase or API key",
+                choices: &[],
+                date: false,
+            },
+            secret("passphrase", "Passphrase", "Optional"),
+        ],
+        group: SECRET,
+        titled: true,
+        types: SECRET_TYPES,
+    },
+    Kind {
+        kind: SSH,
+        name: "SSH key",
+        plural: "SSH keys",
+        group: SECRET,
+        titled: false,
+        types: &[],
+        fields: &[
+            Field {
+                key: "private_key",
+                label: "Private key",
+                secret: true,
+                multiline: true,
+                hint: "-----BEGIN OPENSSH PRIVATE KEY-----",
+                choices: &[],
+                date: false,
+            },
+            Field {
+                key: "public_key",
+                label: "Public key",
+                secret: false,
+                multiline: true,
+                hint: "ssh-ed25519 AAAA…",
+                choices: &[],
+                date: false,
+            },
+            secret("passphrase", "Passphrase", "Optional"),
+        ],
+    },
+];
+
+/// Every kind this version knows, in menu order.
+pub fn kinds() -> &'static [Kind] {
+    KINDS
+}
+
+/// The kind named `kind`, if this version knows it.
+pub fn kind(kind: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|k| k.kind == kind)
+}
+
+/// The field a card or ID keeps its photos in (`SPEC.md` 6.16): the entry
+/// ids of the photo file entries taken when it was scanned, comma
+/// separated, oldest first. Not one of the kind's fields, so no form shows
+/// it, and an older version keeps it as any unknown field.
+pub const PHOTOS: &str = "photos";
+
+impl Item {
+    pub fn field(&self, key: &str) -> &str {
+        self.fields.get(key).map(String::as_str).unwrap_or("")
+    }
+
+    /// The entry ids of its photos ([`PHOTOS`]), oldest first.
+    pub fn photos(&self) -> Vec<String> {
+        self.field(PHOTOS)
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The same item with these photos (none: the field goes).
+    pub fn with_photos(mut self, ids: &[String]) -> Self {
+        let ids: Vec<&str> = ids
+            .iter()
+            .map(|id| id.trim())
+            .filter(|id| !id.is_empty() && !id.contains(','))
+            .collect();
+        if ids.is_empty() {
+            self.fields.remove(PHOTOS);
+        } else {
+            self.fields.insert(PHOTOS.to_owned(), ids.join(","));
+        }
+        self
+    }
+
+    /// An ID's name from its own fields: "<first name> <document> <issuer>"
+    /// ("AJ Driver's licence NT"), the issuer up to its first comma; empty
+    /// when none of them has a value. What a scan names an ID.
+    pub fn id_name(&self) -> String {
+        let first = self.field("name").split_whitespace().next().unwrap_or("");
+        let issuer = self.field("issuer").split(',').next().unwrap_or("").trim();
+        [first, self.field("document").trim(), issuer]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The label of a photo kept with this item: an ID's `id_name` (so the
+    /// photos of two IDs never share a label, whatever their titles), else
+    /// what the row is called; then " photo".
+    pub fn photo_label(&self) -> String {
+        let id = if self.kind == IDENTITY {
+            self.id_name()
+        } else {
+            String::new()
+        };
+        format!(
+            "{} photo",
+            if id.is_empty() {
+                self.display_title()
+            } else {
+                id
+            }
+        )
+    }
+
+    /// What a row is called: the title; without one a name from the
+    /// item's own fields ([`Item::auto_title`]).
+    pub fn display_title(&self) -> String {
+        let title = self.title.trim();
+        if !title.is_empty() {
+            return title.to_owned();
+        }
+        self.auto_title()
+    }
+
+    /// The name an item gets when its title is empty, so the user rarely
+    /// needs to type one:
+    /// - a card: bank, network and last four digits ("ANZ Visa •• 4242"),
+    ///   the network read from the number when not picked;
+    /// - an ID: its [`Item::id_name`] ("AJ Passport AUS");
+    /// - an SSH key: the comment at the end of its public key
+    ///   ("me@laptop"), else its type ("ed25519 key");
+    /// - otherwise the first non-secret field that has a value (a Wi-Fi
+    ///   network's name);
+    ///
+    /// then the kind's name.
+    pub fn auto_title(&self) -> String {
+        let own = match self.kind.as_str() {
+            CARD => self.card_name(),
+            IDENTITY => self.id_name(),
+            SSH => self.ssh_name(),
+            SECRET => self.field("type").trim().to_owned(),
+            _ => String::new(),
+        };
+        if !own.is_empty() {
+            return own;
+        }
+        let known = kind(&self.kind);
+        known
+            .and_then(|k| {
+                k.fields
+                    .iter()
+                    .filter(|f| !f.secret)
+                    .map(|f| self.field(f.key).trim())
+                    .find(|v| !v.is_empty())
+            })
+            .map(str::to_owned)
+            .unwrap_or_else(|| known.map_or("Item", |k| k.name).to_owned())
+    }
+
+    fn card_name(&self) -> String {
+        let number = self.field("number");
+        let network = match self.field("network").trim() {
+            "" => card_network(number).unwrap_or(""),
+            n => n,
+        };
+        let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+        let last = if digits.len() >= 4 {
+            format!("•• {}", &digits[digits.len() - 4..])
+        } else {
+            String::new()
+        };
+        [self.field("issuer").trim(), network, last.as_str()]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn ssh_name(&self) -> String {
+        let mut parts = self.field("public_key").split_whitespace();
+        let kind = parts.next().unwrap_or("");
+        let comment = parts.skip(1).collect::<Vec<_>>().join(" ");
+        if !comment.is_empty() {
+            return comment;
+        }
+        match kind
+            .strip_prefix("ssh-")
+            .or_else(|| kind.split('-').next().filter(|k| k.starts_with("ecdsa")))
+        {
+            Some(k) if !k.is_empty() => format!("{k} key"),
+            _ => String::new(),
+        }
+    }
+
+    /// What search looks in, lowercased: the title, the kind's name and
+    /// every non-secret field. Secrets (a card number, a key) are never
+    /// searched. Unknown fields are not searched either, since this version
+    /// cannot tell whether they are secret.
+    pub fn search_text(&self) -> String {
+        let mut parts = vec![self.title.clone()];
+        if let Some(k) = kind(&self.kind) {
+            parts.push(k.name.to_owned());
+            parts.extend(
+                k.fields
+                    .iter()
+                    .filter(|f| !f.secret)
+                    .map(|f| self.field(f.key).to_owned()),
+            );
+        }
+        parts.retain(|p| !p.trim().is_empty());
+        parts.join("\n").to_lowercase()
+    }
+
+    /// For a Wi-Fi item: the text of a join-network QR code,
+    /// `WIFI:T:WPA;S:<ssid>;P:<password>;;` (`T:nopass` and no `P` when it
+    /// has no password: an open network), with `\ ; , : "` escaped. `None`
+    /// for another kind or a network without a name.
+    pub fn wifi_qr(&self) -> Option<String> {
+        if self.kind != WIFI || self.field("ssid").is_empty() {
+            return None;
+        }
+        // No type to keep: a password means WPA (WPA2 and WPA3 join from it too), none an open network.
+        let security = if self.field("password").is_empty() {
+            "nopass"
+        } else {
+            "WPA"
+        };
+        let mut out = format!("WIFI:T:{security};S:{};", escape(self.field("ssid")));
+        if security != "nopass" {
+            out.push_str(&format!("P:{};", escape(self.field("password"))));
+        }
+        out.push(';');
+        Some(out)
+    }
+}
+
+impl Item {
+    /// A Wi-Fi item from a join-network QR code's text (`WIFI:T:WPA;S:<ssid>;
+    /// P:<password>;H:true;;`, fields in any order, `\` escapes, `T` any case;
+    /// what a router's sticker, Android's and iOS's "Share Wi-Fi" show).
+    /// Titled by the network name, with its password (none for `T:nopass`);
+    /// the type itself is not kept. `None` for other text or no network
+    /// name.
+    pub fn from_wifi_qr(text: &str) -> Option<Item> {
+        let body = text.trim();
+        let body = body
+            .get(..5)
+            .filter(|p| p.eq_ignore_ascii_case("WIFI:"))
+            .map(|_| &body[5..])?;
+        let mut parts: BTreeMap<String, String> = BTreeMap::new();
+        let (mut key, mut value, mut in_value, mut chars) =
+            (String::new(), String::new(), false, body.chars());
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' if in_value => {
+                    if let Some(n) = chars.next() {
+                        value.push(n);
+                    }
+                }
+                ':' if !in_value => in_value = true,
+                ';' => {
+                    if in_value && !key.is_empty() {
+                        parts
+                            .entry(key.trim().to_ascii_uppercase())
+                            .or_insert(std::mem::take(&mut value));
+                    }
+                    key.clear();
+                    value.clear();
+                    in_value = false;
+                }
+                c if in_value => value.push(c),
+                c => key.push(c),
+            }
+        }
+        if in_value && !key.is_empty() {
+            parts
+                .entry(key.trim().to_ascii_uppercase())
+                .or_insert(value);
+        }
+        let ssid = parts.get("S").filter(|s| !s.is_empty())?.clone();
+        let password = parts.get("P").cloned().unwrap_or_default();
+        let open = parts
+            .get("T")
+            .is_some_and(|t| t.is_empty() || t.eq_ignore_ascii_case("nopass"));
+        let mut fields = BTreeMap::new();
+        fields.insert("ssid".to_owned(), ssid.clone());
+        if !open && !password.is_empty() {
+            fields.insert("password".to_owned(), password);
+        }
+        Some(Item {
+            kind: WIFI.to_owned(),
+            title: ssid,
+            fields,
+            folder: String::new(),
+        })
+    }
+}
+
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | ';' | ',' | ':' | '"') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(kind: &str, title: &str, fields: &[(&str, &str)]) -> Item {
+        Item {
+            folder: String::new(),
+            kind: kind.into(),
+            title: title.into(),
+            fields: fields
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn an_item_without_a_title_is_named_from_its_own_fields() {
+        let named = |kind: &str, fields: &[(&str, &str)]| item(kind, "", fields).display_title();
+        assert_eq!(
+            named(
+                CARD,
+                &[
+                    ("issuer", "ANZ"),
+                    ("number", "4111 1111 1111 4242"),
+                    ("cardholder", "JO")
+                ]
+            ),
+            "ANZ Visa •• 4242",
+            "the network from the number"
+        );
+        assert_eq!(
+            named(
+                CARD,
+                &[
+                    ("issuer", "Chase"),
+                    ("network", "Mastercard"),
+                    ("number", "4111")
+                ]
+            ),
+            "Chase Mastercard •• 4111",
+            "a picked network wins"
+        );
+        assert_eq!(named(CARD, &[("cardholder", "JO SMITH")]), "JO SMITH");
+        assert_eq!(named(CARD, &[]), "Card");
+        assert_eq!(
+            named(
+                IDENTITY,
+                &[
+                    ("document", "Passport"),
+                    ("name", "Jo Smith"),
+                    ("issuer", "AUS")
+                ]
+            ),
+            "Jo Passport AUS"
+        );
+        assert_eq!(
+            named(SSH, &[("public_key", "ssh-ed25519 AAAAC3 me@laptop")]),
+            "me@laptop"
+        );
+        assert_eq!(
+            named(SSH, &[("public_key", "ssh-ed25519 AAAAC3")]),
+            "ed25519 key"
+        );
+        assert_eq!(named(SSH, &[]), "SSH key");
+        assert_eq!(named(WIFI, &[("ssid", "Home")]), "Home");
+        assert_eq!(
+            item(CARD, "Visa Gold", &[("issuer", "ANZ")]).display_title(),
+            "Visa Gold"
+        );
+    }
+
+    #[test]
+    fn a_card_number_names_its_network() {
+        for (number, network) in [
+            ("4111 1111 1111 1111", Some("Visa")),
+            ("5500 0000 0000 0004", Some("Mastercard")),
+            ("2221 0000 0000 0009", Some("Mastercard")),
+            ("3782 822463 10005", Some("Amex")),
+            ("6011 0000 0000 0004", Some("Discover")),
+            ("6200 0000 0000 0005", Some("UnionPay")),
+            ("3530 1113 3330 0000", Some("JCB")),
+            ("3056 9309 0259 04", Some("Diners Club")),
+            ("9999", None),
+            ("", None),
+        ] {
+            assert_eq!(card_network(number), network, "{number}");
+        }
+    }
+
+    #[test]
+    fn a_wifi_qr_reads_back_into_an_item() {
+        let home = item(
+            WIFI,
+            "Home;5G",
+            &[("ssid", "Home;5G"), ("password", r#"a:b\c,"d"#)],
+        );
+        let back = Item::from_wifi_qr(&home.wifi_qr().unwrap()).unwrap();
+        assert_eq!(back, home);
+        let open = Item::from_wifi_qr("WIFI:S:Cafe;T:nopass;P:ignored;;").unwrap();
+        assert_eq!(open.fields.keys().collect::<Vec<_>>(), ["ssid"]);
+        assert_eq!(open.title, "Cafe");
+        // Android's and iOS's share codes: any order, lower case, WPA3 and hidden.
+        let shared = Item::from_wifi_qr("wifi:P:pw123;S:Office;T:SAE;H:true;;").unwrap();
+        assert_eq!(
+            (
+                shared.field("ssid"),
+                shared.field("password"),
+                shared.fields.len()
+            ),
+            ("Office", "pw123", 2)
+        );
+        assert!(Item::from_wifi_qr("WIFI:T:WPA;P:x;;").is_none());
+        assert!(Item::from_wifi_qr("https://example.com").is_none());
+        assert!(Item::from_wifi_qr("").is_none());
+    }
+
+    #[test]
+    fn photos_are_kept_beside_the_fields() {
+        let id = item(IDENTITY, "Passport", &[("number", "X1")]);
+        let with = id
+            .clone()
+            .with_photos(&["a".into(), " ".into(), "b".into()]);
+        assert_eq!(with.photos(), ["a", "b"]);
+        assert_eq!(with.field(PHOTOS), "a,b");
+        // Not a field the form shows or search reads.
+        assert!(!kind(IDENTITY)
+            .unwrap()
+            .fields
+            .iter()
+            .any(|f| f.key == PHOTOS));
+        assert!(!with.search_text().contains("a,b"));
+        assert_eq!(with.with_photos(&[]), id);
+    }
+
+    #[test]
+    fn wifi_qr_escapes_and_knows_open_networks() {
+        let home = item(WIFI, "", &[("ssid", "Home;5G"), ("password", "a:b\\c,\"d")]);
+        assert_eq!(
+            home.wifi_qr().unwrap(),
+            r#"WIFI:T:WPA;S:Home\;5G;P:a\:b\\c\,\"d;;"#
+        );
+        let open = item(WIFI, "Cafe", &[("ssid", "Cafe")]);
+        assert_eq!(open.wifi_qr().unwrap(), "WIFI:T:nopass;S:Cafe;;");
+        // An older item's stored type is not read: the password decides.
+        let old = item(
+            WIFI,
+            "",
+            &[("ssid", "Old"), ("password", "x"), ("security", "WEP")],
+        );
+        assert_eq!(old.wifi_qr().unwrap(), "WIFI:T:WPA;S:Old;P:x;;");
+        assert_eq!(item(WIFI, "No name", &[]).wifi_qr(), None);
+        assert_eq!(item(CARD, "Visa", &[("ssid", "x")]).wifi_qr(), None);
+    }
+
+    #[test]
+    fn titles_and_search_skip_secrets() {
+        let card = item(
+            CARD,
+            "",
+            &[
+                ("cardholder", "A Smith"),
+                ("number", "4111111111111111"),
+                ("cvv", "123"),
+            ],
+        );
+        assert_eq!(
+            card.display_title(),
+            "Visa •• 1111",
+            "only the last four of the number"
+        );
+        let text = card.search_text();
+        assert!(text.contains("a smith") && text.contains("card"));
+        assert!(!text.contains("4111") && !text.contains("123"));
+        assert_eq!(item(WIFI, "", &[("ssid", "Home")]).display_title(), "Home");
+        assert_eq!(
+            item(SSH, " ", &[("private_key", "secret")]).display_title(),
+            "SSH key"
+        );
+        assert_eq!(item("bank", "", &[("iban", "x")]).display_title(), "Item");
+        assert_eq!(
+            item("bank", "Savings", &[("iban", "x")]).search_text(),
+            "savings"
+        );
+    }
+
+    #[test]
+    fn every_kind_is_listed_once_with_unique_keys() {
+        let names: Vec<&str> = kinds().iter().map(|k| k.kind).collect();
+        assert_eq!(names, [CARD, IDENTITY, WIFI, NOTE, SECRET, SSH]);
+        for k in kinds() {
+            // A group is a kind that is its own group.
+            assert_eq!(kind(k.group).map(|g| g.group), Some(k.group), "{}", k.kind);
+            let mut keys: Vec<&str> = k.fields.iter().map(|f| f.key).collect();
+            keys.sort();
+            keys.dedup();
+            assert_eq!(keys.len(), k.fields.len(), "{}", k.kind);
+        }
+    }
+
+    #[test]
+    fn a_secret_key_is_titled_and_its_type_is_not_a_row() {
+        let k = kind(SECRET).unwrap();
+        assert!(k.titled && kind(NOTE).unwrap().titled && !kind(SSH).unwrap().titled);
+        assert_eq!(k.types, SECRET_TYPES);
+        let keys: Vec<&str> = k.fields.iter().map(|f| f.key).collect();
+        assert_eq!(keys, ["public", "secret", "passphrase"]);
+        let mut it = Item {
+            kind: SECRET.into(),
+            fields: [("type".to_owned(), "Private key".to_owned())].into(),
+            ..Item::default()
+        };
+        assert_eq!(it.display_title(), "Private key");
+        it.title = "Ledger".into();
+        assert_eq!(it.display_title(), "Ledger");
+    }
+
+    #[test]
+    fn unknown_kinds_and_fields_survive_a_round_trip() {
+        let json =
+            r#"{"kind":"bank","title":"Savings","fields":{"iban":"DE00","new":"x"},"later":1}"#;
+        let i: Item = serde_json::from_str(json).unwrap();
+        assert_eq!(i.kind, "bank");
+        assert_eq!(i.field("iban"), "DE00");
+        let back: Item = serde_json::from_str(&serde_json::to_string(&i).unwrap()).unwrap();
+        assert_eq!(back, i);
+        // Only a kind is required.
+        assert_eq!(
+            serde_json::from_str::<Item>(r#"{"kind":"note"}"#).unwrap(),
+            item(NOTE, "", &[])
+        );
+    }
+
+    #[test]
+    fn a_notes_folder_is_kept_and_left_out_when_empty() {
+        let mut note = item(NOTE, "Plan", &[]);
+        assert!(!serde_json::to_string(&note).unwrap().contains("folder"));
+        note.folder = "Taxes/2025".into();
+        let json = serde_json::to_string(&note).unwrap();
+        assert!(json.contains(r#""folder":"Taxes/2025""#));
+        assert_eq!(serde_json::from_str::<Item>(&json).unwrap(), note);
+    }
+
+    #[test]
+    fn a_photo_label_names_the_id() {
+        let mut id = Item {
+            kind: IDENTITY.into(),
+            title: "Licence".into(),
+            fields: BTreeMap::new(),
+            ..Default::default()
+        };
+        id.fields
+            .insert("document".into(), "Driver's licence".into());
+        id.fields.insert("name".into(), "Sam Lee".into());
+        id.fields.insert("issuer".into(), "NT, AUS".into());
+        assert_eq!(id.id_name(), "Sam Driver's licence NT");
+        assert_eq!(id.photo_label(), "Sam Driver's licence NT photo");
+        id.fields.clear();
+        assert_eq!(id.photo_label(), "Licence photo");
+        let card = Item {
+            kind: CARD.into(),
+            title: "Travel card".into(),
+            fields: BTreeMap::new(),
+            ..Default::default()
+        };
+        assert_eq!(card.photo_label(), "Travel card photo");
+    }
+}

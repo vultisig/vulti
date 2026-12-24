@@ -1,0 +1,2 @@
+/* Written by scripts/i18n.py. */
+NSFaceIDUsageDescription = "Vulti sprawdza przed pokazaniem konta, czy to Ty.";

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vulti user flows</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --fg: #1d1d1f; --mut: #6e6e73; --line: #e3e3e8; --card: #f6f6f8;
+          --ok: #1f7a3a; --okbg: #e3f4e8; --bad: #b3261e; --badbg: #fbe7e5; --warn: #8a5a00; --warnbg: #fdf1d6; --acc: #0b63ce; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --fg: #f2f2f4; --mut: #9a9aa2; --line: #2e2e33; --card: #1f1f23;
+            --ok: #6fd08c; --okbg: #183424; --bad: #ff8a80; --badbg: #3a1d1b; --warn: #f0c060; --warnbg: #3a2e12; --acc: #6aa8ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  header { padding: 20px 28px 0; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--mut); }
+  nav { display: flex; gap: 4px; padding: 14px 28px 0; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+  nav button { border: 0; background: none; color: var(--mut); font: inherit; padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--fg); border-color: var(--acc); font-weight: 600; }
+  main { padding: 20px 28px 60px; }
+  section { display: none; } section.on { display: block; }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .stat { background: var(--card); border-radius: 10px; padding: 10px 14px; min-width: 120px; }
+  .stat b { font-size: 20px; display: block; }
+  .stat span { color: var(--mut); font-size: 12px; }
+  .personas { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+  .p { background: var(--card); border-radius: 12px; padding: 14px 16px; }
+  .p h3 { margin: 0; font-size: 15px; } .p .seg { color: var(--mut); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+  .chip { font-size: 11px; padding: 2px 7px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); }
+  ol.j { margin: 8px 0 0; padding-left: 20px; font-size: 13px; }
+  ol.j li.bad { color: var(--bad); }
+  .st { color: var(--mut); font-size: 11px; }
+  .row { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  select, input { font: inherit; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  .tree details { margin-left: 16px; }
+  .tree summary { cursor: pointer; padding: 1px 0; list-style: none; }
+  .tree summary::-webkit-details-marker { display: none; }
+  .tree summary::before { content: "▸ "; color: var(--mut); }
+  .tree details[open] > summary::before { content: "▾ "; }
+  .tree .leaf { margin-left: 16px; padding: 1px 0 1px 14px; }
+  .k-happy { color: var(--ok); } .k-bad { color: var(--bad); }
+  .state { font-size: 11px; padding: 0 6px; border-radius: 5px; background: var(--card); color: var(--mut); margin-left: 4px; }
+  .seen { color: var(--mut); font-size: 12px; }
+  .seen a { color: var(--acc); }
+  table.cov { border-collapse: collapse; font-size: 12px; }
+  table.cov th, table.cov td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; white-space: nowrap; }
+  table.cov th { position: sticky; top: 46px; background: var(--bg); }
+  .c-engine, .c-ui, .c-logic, .c-device { background: var(--okbg); color: var(--ok); }
+  .c-GAP, .c-NOT { background: var(--badbg); color: var(--bad); font-weight: 600; }
+  .c-manual { background: var(--warnbg); color: var(--warn); }
+  .c-dash { color: var(--line); }
+  .legend span { margin-right: 12px; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+  pre { background: var(--card); padding: 12px; border-radius: 10px; overflow: auto; font-size: 12px; }
+  svg text { fill: var(--fg); font: 12px -apple-system, system-ui, sans-serif; }
+  .hl { outline: 2px solid var(--acc); border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Vulti user flows</h1>
+  <div class="sub" id="sub"></div>
+</header>
+<nav id="nav"></nav>
+<main>
+  <section id="s-personas"></section>
+  <section id="s-tree"></section>
+  <section id="s-coverage"></section>
+  <section id="s-graph"></section>
+</main>
+<script>
+const D = /*DATA*/null;
+const A = Object.fromEntries(D.actions.map((a) => [a.id, a]));
+const $ = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstElementChild; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const happy = D.actions.filter((a) => a.kind === "happy").length;
+document.getElementById("sub").textContent =
+  `${D.actions.length} actions (${happy} happy, ${D.actions.length - happy} bad) · ${D.personas.length} personas · ` +
+  `${Object.keys(D.platforms).length} platforms · ${Object.keys(D.checks).length} checks · generated ${D.generated}`;
+
+const tabs = [["personas", "Personas"], ["tree", "Action tree"], ["coverage", "Coverage"], ["graph", "State graph"]];
+const nav = document.getElementById("nav");
+function show(id) {
+  for (const [t] of tabs) {
+    document.getElementById("s-" + t).classList.toggle("on", t === id);
+    nav.querySelector(`[data-t=${t}]`).classList.toggle("on", t === id);
+  }
+}
+for (const [t, label] of tabs) {
+  const b = $(`<button data-t="${t}">${label}</button>`); b.onclick = () => show(t); nav.append(b);
+}
+
+// ---------- personas
+{
+  const s = document.getElementById("s-personas");
+  const grid = $(`<div class="personas"></div>`);
+  for (const p of D.personas) {
+    const steps = p.steps.map(([id, st]) =>
+      `<li class="${A[id].kind}">${esc(A[id].label)} <span class="st">→ ${st}</span></li>`).join("");
+    grid.append($(`<div class="p">
+      <div class="seg">${esc(p.id)} · ${esc(p.segment)}</div><h3>${esc(p.name)}</h3>
+      <div>${esc(p.summary)}</div>
+      <div class="chips">${p.platforms.map((x) => `<span class="chip">${esc(D.platforms[x].name)}</span>`).join("")}
+        <span class="chip">${p.devices} device${p.devices > 1 ? "s" : ""}</span></div>
+      <div class="st">${p.reach.nodes} reachable situations · ${p.reach.edges.toLocaleString()} possible actions in them ·
+        ${p.reach.paths6.toLocaleString()} sequences of up to 6 steps</div>
+      <ol class="j">${steps}</ol>
+      <div class="row" style="margin-top:8px"><button data-p="${p.id}">Explore every action ›</button></div>
+    </div>`));
+  }
+  grid.addEventListener("click", (e) => { const id = e.target.dataset?.p; if (id) { treeSel.value = id; drawTree(); show("tree"); } });
+  s.append(grid);
+}
+
+// ---------- tree (grown on demand from the user's graph of situations)
+const ts = document.getElementById("s-tree");
+ts.append($(`<p class="sub">Start from "not installed" and open any action to see everything the user could do next, happy (✓)
+  and bad (✗). It goes as deep as you open it. A step that returns to a situation already on the path says so and stops there.</p>`));
+const bar = $(`<div class="row"><label>User <select id="tp"></select></label>
+  <label><input type="checkbox" id="tbad"> bad actions only</label>
+  <input id="tq" placeholder="filter actions (e.g. ext_, unlock)" size="28">
+  <button id="tj">Open their journey</button> <span class="st" id="tstat"></span></div>`);
+ts.append(bar);
+const treeSel = bar.querySelector("#tp");
+for (const p of D.personas) treeSel.append(new Option(`${p.id} ${p.name} (${p.segment})`, p.id));
+const holder = $(`<div class="tree"></div>`); ts.append(holder);
+const ACTS = D.actions;
+function visible(ai) {
+  const bad = bar.querySelector("#tbad").checked, q = bar.querySelector("#tq").value.trim().toLowerCase();
+  const a = ACTS[ai];
+  return (!bad || a.kind === "bad") && (!q || a.id.includes(q) || a.label.toLowerCase().includes(q));
+}
+function label(ai, t, g) {
+  const a = ACTS[ai], [st, ctx] = g.nodes[t];
+  return `<span class="k-${a.kind}" title="${esc(a.expect)}">${a.kind === "happy" ? "✓" : "✗"} ${esc(a.label)}</span>` +
+    `<span class="state" title="${esc(ctx || "nothing yet")}">${D.states[st]}</span>`;
+}
+// One level of children for node `i`, reached by `path` (node indexes from the start).
+function children(g, i, path) {
+  const out = g.out[i], frag = document.createDocumentFragment();
+  for (let k = 0; k < out.length; k += 2) {
+    const ai = out[k], t = out[k + 1];
+    if (!visible(ai)) continue;
+    const back = path.indexOf(t);
+    if (back >= 0) {
+      frag.append($(`<div class="leaf" data-a="${ACTS[ai].id}" data-back="${back}">${label(ai, t, g)} <span class="seen">— ${t === i ? "stays here" : "back to step " + back}</span></div>`));
+    } else if (!g.out[t].length) {
+      frag.append($(`<div class="leaf" data-a="${ACTS[ai].id}">${label(ai, t, g)} <span class="seen">— the end</span></div>`));
+    } else {
+      const d = $(`<details data-a="${ACTS[ai].id}"><summary>${label(ai, t, g)} <span class="st">(${g.out[t].length / 2})</span></summary></details>`);
+      const p2 = path.concat(t);
+      d.build = () => { if (!d.dataset.built) { d.dataset.built = 1; d.append(children(g, t, p2)); } };
+      d.addEventListener("toggle", () => { if (d.open) d.build(); });
+      frag.append(d);
+    }
+  }
+  return frag;
+}
+function drawTree() {
+  const g = D.trees[treeSel.value];
+  const edges = g.out.reduce((n, o) => n + o.length / 2, 0);
+  bar.querySelector("#tstat").textContent = `${g.nodes.length.toLocaleString()} situations · ${edges.toLocaleString()} actions in them`;
+  holder.innerHTML = "";
+  holder.append($(`<div class="st">not installed</div>`));
+  holder.append(children(g, 0, [0]));
+}
+bar.querySelector("#tj").onclick = () => {
+  // Open the persona's journey, step by step.
+  const p = D.personas.find((x) => x.id === treeSel.value);
+  bar.querySelector("#tbad").checked = false; bar.querySelector("#tq").value = ""; drawTree();
+  // stack[k]: the element holding step k's choices (stack[0] the start).
+  const stack = [holder];
+  let last = null;
+  for (const [id] of p.steps) {
+    const box = stack[stack.length - 1];
+    const el = [...box.children].find((c) => c.dataset.a === id);
+    if (!el) break;
+    last = el; el.classList.add("hl");
+    if (el.tagName === "DETAILS") { el.build(); el.open = true; stack.push(el); continue; }
+    if (el.dataset.back === undefined) break; // the end
+    stack.length = Number(el.dataset.back) + 1; // a loop: carry on from where it went back to
+  }
+  last?.scrollIntoView({ block: "center" });
+};
+treeSel.onchange = drawTree; bar.querySelector("#tbad").onchange = drawTree; bar.querySelector("#tq").oninput = drawTree;
+drawTree();
+
+// ---------- coverage
+{
+  const s = document.getElementById("s-coverage");
+  s.append($(`<p class="sub">Which kind of check exercises each action on each platform. <b>engine</b>: the platform's real
+    engine in a loopback harness; <b>ui</b>: its real UI headless; <b>logic</b>: the extension worker with the app faked;
+    <b>+m</b>: also a manual device step. Mapping is by harness section, so treat green as "a check exists", not "proved".</p>`));
+  const bar = $(`<div class="row"><label>User <select></select></label><span class="legend">
+    <span class="c-engine">automated</span><span class="c-manual">manual only</span><span class="c-GAP">GAP / not built</span></span></div>`);
+  const sel = bar.querySelector("select"); sel.append(new Option("Every platform", "ALL"));
+  for (const p of D.personas) sel.append(new Option(`${p.id} ${p.name}`, p.id));
+  s.append(bar);
+  const box = $(`<div></div>`); s.append(box);
+  const draw = () => {
+    const c = D.coverage[sel.value];
+    const totals = c.platforms.map((p) => {
+      const cells = c.rows.map(([, r]) => r[p]).filter((v) => v !== "-");
+      const auto = cells.filter((v) => !["GAP", "manual", "NOT BUILT"].includes(v)).length;
+      return `<div class="stat"><b>${auto}/${cells.length}</b><span>${esc(D.platforms[p].name)} · ${D.platforms[p].status}</span></div>`;
+    }).join("");
+    const head = `<tr><th>action</th>${c.platforms.map((p) => `<th title="${esc(D.platforms[p].note)}">${p}</th>`).join("")}</tr>`;
+    const rows = c.rows.map(([id, r]) => `<tr><td class="k-${A[id].kind}" title="${esc(A[id].expect)}">${A[id].kind === "happy" ? "✓" : "✗"} ${id}</td>${
+      c.platforms.map((p) => { const v = r[p]; const cls = v === "-" ? "c-dash" : "c-" + v.split(/[ +]/)[0]; return `<td class="${cls}">${v}</td>`; }).join("")}</tr>`).join("");
+    box.innerHTML = `<div class="stats">${totals}</div><table class="cov">${head}${rows}</table>`;
+  };
+  sel.onchange = draw; draw();
+}
+
+// ---------- graph
+{
+  const s = document.getElementById("s-graph");
+  const pos = { start: [80, 260], fresh: [260, 260], locked: [520, 260], unlocked: [520, 120], decoy: [760, 260], gone: [260, 410] };
+  const loopDown = { locked: true };
+  const edges = {};
+  for (const a of D.actions) for (const f of a.from) {
+    const t = a.to === "(same)" ? f : a.to; const k = f + ">" + t;
+    (edges[k] ||= { f, t, happy: 0, bad: 0, ids: [] })[a.kind]++; edges[k].ids.push(a.id);
+  }
+  let svg = `<svg viewBox="0 0 860 460" width="100%" style="max-width:900px"><defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker></defs>`;
+  for (const e of Object.values(edges)) {
+    const [x1, y1] = pos[e.f], [x2, y2] = pos[e.t];
+    const tip = esc(e.ids.join(", "));
+    const lbl = `<tspan fill="var(--ok)">${e.happy}✓</tspan> <tspan fill="var(--bad)">${e.bad}✗</tspan>`;
+    if (e.f === e.t) {
+      const s = loopDown[e.f] ? -1 : 1;
+      svg += `<g><title>${tip}</title><path d="M${x1 - 18},${y1 - 22 * s} C${x1 - 40},${y1 - 90 * s} ${x1 + 40},${y1 - 90 * s} ${x1 + 18},${y1 - 22 * s}" fill="none" stroke="#999" marker-end="url(#ar)"/>
+        <text x="${x1}" y="${y1 - 78 * s + (s < 0 ? 10 : 0)}" text-anchor="middle">${lbl}</text></g>`;
+    } else {
+      // A pair of opposite edges bows apart, each to its own side of the line.
+      const back = edges[e.t + ">" + e.f] ? 16 : 0;
+      const len = Math.hypot(x2 - x1, y2 - y1), nx = -(y2 - y1) / len, ny = (x2 - x1) / len;
+      const cx = (x1 + x2) / 2 + nx * back * 2, cy = (y1 + y2) / 2 + ny * back * 2;
+      const lx = (x1 + x2) / 2 + nx * (back + 10), ly = (y1 + y2) / 2 + ny * (back + 10);
+      svg += `<g><title>${tip}</title><path d="M${x1},${y1} Q${cx},${cy} ${x2},${y2}" fill="none" stroke="#999" marker-end="url(#ar)"/>
+        <text x="${lx}" y="${ly + 4}" text-anchor="middle">${lbl}</text></g>`;
+    }
+  }
+  for (const [st, [x, y]] of Object.entries(pos))
+    svg += `<g><rect x="${x - 46}" y="${y - 20}" width="92" height="40" rx="10" fill="var(--card)" stroke="var(--line)"/>
+      <text x="${x}" y="${y + 4}" text-anchor="middle" style="font-weight:600">${st}</text></g>`;
+  svg += `</svg>`;
+  s.append($(`<p class="sub">States the user sees, and how many happy (✓) and bad (✗) actions lead between them. Hover an edge for its actions.</p>`));
+  s.append($(svg));
+  s.append($(`<h3>Mermaid</h3>`));
+  s.append($(`<pre>${esc(D.mermaid)}</pre>`));
+}
+show("personas");
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+/* Written by scripts/i18n.py. */
+NSBluetoothAlwaysUsageDescription = "Vultiは、ウォッチがロック解除を手伝うときに、近くにあることを確認します。";
+NSCameraUsageDescription = "Vultiは、もう一方のデバイスのコードをスキャンし、写真から追加するカードや身分証を読み取り、保管庫に追加する写真を撮影します。";
+NSFaceIDUsageDescription = "Vultiは、ロックを解除する前やログイン情報を表示する前に本人確認を行います。";
+NSLocalNetworkUsageDescription = "Vultiは、このネットワーク上のほかのデバイスと通信します。";
+NSNearbyInteractionUsageDescription = "Vultiはウォッチとの距離を測り、手元にあるときだけロック解除を手伝うようにします。";
+NSPhotoLibraryAddUsageDescription = "「画像を保存」を選ぶと、Vultiは緊急キーの画像を「写真」に保存します。";

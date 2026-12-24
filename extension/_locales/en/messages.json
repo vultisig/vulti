@@ -1,0 +1,29 @@
+{
+ "lang": {
+  "message": "en"
+ },
+ "description": {
+  "message": "Get and add logins with Vulti. One site per approval."
+ },
+ "command_fill": {
+  "message": "Get the login for this site"
+ },
+ "mcb035b31_one": {
+  "message": "{0} login"
+ },
+ "mcb035b31_other": {
+  "message": "{0} logins"
+ },
+ "mcb035b31": {
+  "message": "{0} logins"
+ },
+ "m5258ad5c_one": {
+  "message": "{0} word"
+ },
+ "m5258ad5c_other": {
+  "message": "{0} words"
+ },
+ "m5258ad5c": {
+  "message": "{0} words"
+ }
+}

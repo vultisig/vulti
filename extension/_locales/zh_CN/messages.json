@@ -1,0 +1,338 @@
+{
+ "lang": {
+  "message": "zh-Hans"
+ },
+ "description": {
+  "message": "使用 Vulti 获取和添加登录信息。每次批准仅限一个网站。"
+ },
+ "command_fill": {
+  "message": "获取此网站的登录信息"
+ },
+ "m061f8627": {
+  "message": "（无用户名）"
+ },
+ "m0dd0084d": {
+  "message": "两步验证码"
+ },
+ "md301d7c1": {
+  "message": "两步验证码已保存到 {0}。"
+ },
+ "m48509625": {
+  "message": "两步验证码已保存到 {0}。请在下次解锁时批准。"
+ },
+ "m9dc3aa14": {
+  "message": "添加"
+ },
+ "m75afe364": {
+  "message": "全部"
+ },
+ "mca8dd5d3": {
+  "message": "请在 Vulti 中批准…"
+ },
+ "md47f9247": {
+  "message": "向所有者索取验证码"
+ },
+ "md131e24c": {
+  "message": "已请求。请在另一台设备的 Vulti 中点按“共享”。"
+ },
+ "mf2ecd82d": {
+  "message": "正在向所有者的设备请求…"
+ },
+ "mc2954bc2": {
+  "message": "返回"
+ },
+ "m892a070e": {
+  "message": "CVV"
+ },
+ "m0855387f": {
+  "message": "银行卡"
+ },
+ "m2a273ae4": {
+  "message": "银行卡"
+ },
+ "m86691bed": {
+  "message": "验证码已在另一台设备上就绪"
+ },
+ "m12baa4aa": {
+  "message": "验证码：{0}。"
+ },
+ "m826bac69": {
+  "message": "拷贝验证码"
+ },
+ "me14f94bd": {
+  "message": "拷贝密码"
+ },
+ "m71c0906c": {
+  "message": "拷贝用户名"
+ },
+ "m13a233a5": {
+  "message": "已在另一台设备上拒绝。"
+ },
+ "mfd284feb": {
+  "message": "已拒绝。"
+ },
+ "m975c1619": {
+  "message": "开发版本：登录信息的保存没有生物识别保护。"
+ },
+ "mc2c76cb1": {
+  "message": "编辑"
+ },
+ "mfb8b15b4": {
+  "message": "已过期。"
+ },
+ "m5579c3d4": {
+  "message": "失败"
+ },
+ "m3432d623": {
+  "message": "减少单词"
+ },
+ "m32184168": {
+  "message": "填充"
+ },
+ "mc73982d6": {
+  "message": "填充银行卡"
+ },
+ "m28a72e2b": {
+  "message": "填充银行卡（{0}）"
+ },
+ "ma441218a": {
+  "message": "在此网站填充"
+ },
+ "mcb52ad7f": {
+  "message": "在 {0} 填充"
+ },
+ "me0150dcb": {
+  "message": "已填充两步验证码"
+ },
+ "md35819e3": {
+  "message": "已填充银行卡：{0}"
+ },
+ "mc9217959": {
+  "message": "已在此页面填充。"
+ },
+ "m9b7b00d1": {
+  "message": "已在此页面填充。保存后才会保留。"
+ },
+ "me753fbc7": {
+  "message": "已填充：{0}"
+ },
+ "m3f4d1f45": {
+  "message": "已填充。"
+ },
+ "m867a6ea6": {
+  "message": "生成密码"
+ },
+ "mb6973ef7": {
+  "message": "获取"
+ },
+ "ma710a85d": {
+  "message": "获取两步验证码"
+ },
+ "mb953c0f6": {
+  "message": "“获取”和“添加”仅适用于 https 页面。"
+ },
+ "mcacc80e3": {
+  "message": "在任意页面获取：{0}"
+ },
+ "mb1d1e409": {
+  "message": "获取：{0}"
+ },
+ "mcd577cde": {
+  "message": "隐藏密码"
+ },
+ "me689ee73": {
+  "message": "登录信息"
+ },
+ "m6100f455": {
+  "message": "最大长度"
+ },
+ "m58523a59": {
+  "message": "增加单词"
+ },
+ "md71cf592": {
+  "message": "已在此页面填充新密码。"
+ },
+ "m49ada91d": {
+  "message": "已在此页面填充新用户名和新密码。"
+ },
+ "mb48a0935": {
+  "message": "已在此页面填充新用户名。"
+ },
+ "m352f630d": {
+  "message": "此页面上没有 Vulti 能读取的二维码。请粘贴网站在“无法扫描二维码？”下显示的设置密钥。"
+ },
+ "m99fddb68": {
+  "message": "没有回应。请让所有者打开 Vulti，然后重试。"
+ },
+ "m1a298718": {
+  "message": "Vulti 中没有银行卡"
+ },
+ "m4420eee2": {
+  "message": "未收到验证码。请在另一台设备上打开 Vulti，然后重新获取。"
+ },
+ "ma6113159": {
+  "message": "此登录信息没有验证码。"
+ },
+ "m7b5c0e1e": {
+  "message": "在此页面未找到登录栏。"
+ },
+ "m7bb2c2ab": {
+  "message": "未找到"
+ },
+ "m15867056": {
+  "message": "未找到与 {0} 相关的内容"
+ },
+ "m2c3d6fce": {
+  "message": "以后再说"
+ },
+ "mf8f5312a": {
+  "message": "没有更改"
+ },
+ "m09730324": {
+  "message": "没有可填充的内容"
+ },
+ "m2405a36e": {
+  "message": "此页面没有可填充的内容"
+ },
+ "m35e6a0ec": {
+  "message": "没有可保存的内容"
+ },
+ "md63c77c9": {
+  "message": "数字"
+ },
+ "m2cc30838": {
+  "message": "密码"
+ },
+ "m1b41d16e": {
+  "message": "请重新点按“获取”。"
+ },
+ "m50e888fe": {
+  "message": "最近使用"
+ },
+ "m4d2d5d68": {
+  "message": "保存"
+ },
+ "m77dbe298": {
+  "message": "保存两步验证码"
+ },
+ "m0ca19e3d": {
+  "message": "要保存刚才以 {0} 使用的登录信息吗？"
+ },
+ "m191d84cf": {
+  "message": "要保存刚才使用的登录信息吗？"
+ },
+ "mcf9c4219": {
+  "message": "已保存，但网站仍为 {0}。请更新 Vulti App 以更改网站。"
+ },
+ "mae0ab8fe": {
+  "message": "已保存。"
+ },
+ "m919290cc": {
+  "message": "已保存。请在下次解锁时批准。"
+ },
+ "me202aa90": {
+  "message": "已保存。将在下次解锁时加入保险库。"
+ },
+ "m2eca3025": {
+  "message": "搜索 Vulti"
+ },
+ "mab3d0d48": {
+  "message": "搜索任意网站或 App"
+ },
+ "m02c18229": {
+  "message": "设置密钥"
+ },
+ "m500e3555": {
+  "message": "显示密码"
+ },
+ "mba38a36e": {
+  "message": "网站"
+ },
+ "mf15d4eaf": {
+  "message": "特殊字符"
+ },
+ "m2fb418c2": {
+  "message": "这不是设置密钥。"
+ },
+ "mbd71d1b0": {
+  "message": "用时过长。请重新点按“获取”。"
+ },
+ "mfa8634a4": {
+  "message": "无法连接 Vulti App。请打开或安装它，然后重试。"
+ },
+ "m16d04385": {
+  "message": "列表已更改。请重新点按“获取”。"
+ },
+ "m5b67fee0": {
+  "message": "页面已更改；未填充任何内容"
+ },
+ "m4333ab57": {
+  "message": "此登录信息已不再为此网站保存。"
+ },
+ "m053c6489": {
+  "message": "此标签页已转到其他网站。请关闭 Vulti 后重新打开。"
+ },
+ "m4340291c": {
+  "message": "请解锁 Vulti 以填充银行卡。"
+ },
+ "m80746368": {
+  "message": "请更新 Vulti App 以生成密码。"
+ },
+ "me124eea3": {
+  "message": "请更新 Vulti App 以进行搜索。"
+ },
+ "m1c08d4d9": {
+  "message": "用户名"
+ },
+ "mdddcafb2": {
+  "message": "Vulti App 没有回应"
+ },
+ "m7acacfa3": {
+  "message": "Vulti 仅适用于 https 页面"
+ },
+ "md312722a": {
+  "message": "Vulti 已更新。请重新打开。"
+ },
+ "mc55afb5b": {
+  "message": "此两步验证码用于哪个登录信息？"
+ },
+ "m2c29f04d": {
+  "message": "不限"
+ },
+ "m7445853e": {
+  "message": "有效期"
+ },
+ "m8d39bde6": {
+  "message": "姓名"
+ },
+ "m1bd670a0": {
+  "message": "卡号"
+ },
+ "m364b5f18": {
+  "message": "密码"
+ },
+ "m4eaf15b9": {
+  "message": "用户名"
+ },
+ "m9855f617": {
+  "message": "{0}（尾号 {1}）"
+ },
+ "m380b8ded": {
+  "message": "{0} 现已成为此登录信息的备用网站。"
+ },
+ "m67beb618": {
+  "message": "{0} 秒"
+ },
+ "mcb035b31_other": {
+  "message": "{0} 个登录信息"
+ },
+ "mcb035b31": {
+  "message": "{0} 个登录信息"
+ },
+ "m5258ad5c_other": {
+  "message": "{0} 个单词"
+ },
+ "m5258ad5c": {
+  "message": "{0} 个单词"
+ }
+}

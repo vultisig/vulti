@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: the demo screens (made-up data, no vault, keys or network), and the test browser. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The debug build's test browser (BuildConfig.TEST_BROWSER): visible so its
+         signing certificate can be checked, as the listed browsers are in main. -->
+    <queries>
+        <package android:name="org.chromium.chrome" />
+    </queries>
+    <application>
+        <activity
+            android:name=".DemoActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.vulti.app.demo"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Vulti" />
+    </application>
+</manifest>

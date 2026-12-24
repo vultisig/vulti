@@ -1,0 +1,474 @@
+//! vulti-relay: the browser's native-messaging host for the Vulti desktop
+//! app (Windows, Linux), like `apple/NativeHost/main.swift` on the Mac. It
+//! holds no keys and makes no decisions: it relays each frame from the
+//! browser (stdin) to the running app over a Unix domain socket, and the
+//! app's reply back (stdout), starting the app first if it is not running.
+//!
+//! `vulti-relay mcp` is the local agent's MCP server (docs/SPEC.md 6.22), as
+//! `apple/MCP/main.swift` on the Mac: an MCP client starts it over stdio,
+//! each JSON-RPC line goes to the app as one frame over `agent.sock` (beside
+//! `browser.sock`), and the app's reply frame comes back as one line; an
+//! empty reply (a notification's) writes nothing. It starts the app too.
+//!
+//! Otherwise arguments are not read. Chrome passes the caller's origin
+//! (`chrome-extension://<id>/`, plus `--parent-window=<n>` on Windows);
+//! Firefox passes this host's manifest path and the add-on id. Neither is a
+//! check: any local program can start the relay with any arguments. Which
+//! extension may start it is the browser's check, against the registered
+//! manifest (`allowed_origins` for Chromium browsers, `allowed_extensions`
+//! for Firefox: the desktop app's NativeHost.kt). The socket is this
+//! account's only (the app's BrowserBridge and PeerCheck).
+//!
+//! Frames, both sides: a 4-byte length in native byte order, then that many
+//! bytes of UTF-8 JSON, at most 1 MiB (docs/SPEC.md 8.4).
+//!
+//! The socket (the app's `Platform.browserSocket`):
+//! - Linux: `$XDG_RUNTIME_DIR/vulti/browser.sock`; without XDG_RUNTIME_DIR,
+//!   `browser.sock` in the app's data folder (`$XDG_DATA_HOME/vulti`, else
+//!   `~/.local/share/vulti`).
+//! - Windows: `%LOCALAPPDATA%\Vulti\browser.sock` (AF_UNIX, Windows 10 1803+).
+//! - macOS (development only): `~/Library/Application Support/Vulti-Desktop/browser.sock`.
+//! - Debug builds only: `VULTI_BROWSER_SOCKET` overrides it (tests).
+//!
+//! Starting the app: the relay ships inside the app's resources folder
+//! (jpackage: `<install>/lib/app/resources` on Linux, `<install>\app\resources`
+//! on Windows). It looks in its own folder and up to four folders above it
+//! for the launcher: `bin/Vulti` or `Vulti` (Linux), `Vulti.exe` (Windows).
+//! Debug builds only: `VULTI_APP` names the launcher instead. Then it retries
+//! the socket for up to 20 seconds.
+
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use uds_windows::UnixStream;
+
+const MAX_FRAME: usize = 1 << 20;
+const START_WAIT: Duration = Duration::from_secs(20);
+
+/// Reads one frame; `Ok(None)` at a clean end of input.
+fn read_frame(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
+    let mut header = [0u8; 4];
+    let mut got = 0;
+    while got < 4 {
+        match r.read(&mut header[got..]) {
+            Ok(0) if got == 0 => return Ok(None),
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => got += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let n = u32::from_ne_bytes(header) as usize;
+    if n > MAX_FRAME {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "frame too large",
+        ));
+    }
+    let mut body = vec![0u8; n];
+    r.read_exact(&mut body)?;
+    Ok(Some(body))
+}
+
+fn write_frame(w: &mut impl Write, body: &[u8]) -> io::Result<()> {
+    if body.len() > MAX_FRAME {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "frame too large",
+        ));
+    }
+    w.write_all(&(body.len() as u32).to_ne_bytes())?;
+    w.write_all(body)?;
+    w.flush()
+}
+
+/// `{"ok":false,"error":...}`; the messages are fixed strings without quotes.
+fn failure(message: &str) -> Vec<u8> {
+    format!("{{\"ok\":false,\"error\":\"{message}\"}}").into_bytes()
+}
+
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn socket_path() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(p) = env_path("VULTI_BROWSER_SOCKET") {
+        return Some(p);
+    }
+    default_socket_path()
+}
+
+#[cfg(target_os = "linux")]
+fn default_socket_path() -> Option<PathBuf> {
+    if let Some(run) = env_path("XDG_RUNTIME_DIR") {
+        return Some(run.join("vulti").join("browser.sock"));
+    }
+    let data = env_path("XDG_DATA_HOME")
+        .or_else(|| env_path("HOME").map(|h| h.join(".local").join("share")))?;
+    Some(data.join("vulti").join("browser.sock"))
+}
+
+#[cfg(windows)]
+fn default_socket_path() -> Option<PathBuf> {
+    Some(env_path("LOCALAPPDATA")?.join("Vulti").join("browser.sock"))
+}
+
+#[cfg(target_os = "macos")]
+fn default_socket_path() -> Option<PathBuf> {
+    Some(env_path("HOME")?.join("Library/Application Support/Vulti-Desktop/browser.sock"))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn default_socket_path() -> Option<PathBuf> {
+    None
+}
+
+/// The app's launcher near this executable (see the module comment).
+fn launcher() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(p) = env_path("VULTI_APP") {
+        return Some(p);
+    }
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let names: &[&str] = if cfg!(windows) {
+        &["Vulti.exe"]
+    } else {
+        &["bin/Vulti", "Vulti"]
+    };
+    let mut dir: Option<&Path> = exe.parent();
+    for _ in 0..5 {
+        let d = dir?;
+        for n in names {
+            let candidate = d.join(n);
+            if candidate.is_file() && candidate != exe {
+                return Some(candidate);
+            }
+        }
+        dir = d.parent();
+    }
+    None
+}
+
+/// Starts the app in the background, detached from the browser.
+fn start_app(app: &Path) -> bool {
+    let mut cmd = Command::new(app);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Its own process group, so the browser closing this host does not take the app with it.
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        // Chrome and Firefox run native hosts in a job object that is closed with
+        // them: break away from it where the job allows that (Firefox's sets
+        // JOB_OBJECT_LIMIT_BREAKAWAY_OK, subprocess_worker_win.js), else start inside it.
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
+        if cmd.spawn().is_ok() {
+            return true;
+        }
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    cmd.spawn().is_ok()
+}
+
+/// Connects to the app, starting it if needed.
+/// The extension asks for an agent fill on every page with a password
+/// field (docs/SPEC.md 6.22): never a reason to start the app. A plain
+/// byte search (the relay parses no JSON); it only decides whether to start
+/// the app, which the app's answer does not depend on.
+fn starts_app(message: &[u8]) -> bool {
+    // Nor does the popup's poll for a member's asked code (6.30): the ask
+    // itself was made with the app running.
+    let has = |needle: &[u8]| message.windows(needle.len()).any(|w| w == needle);
+    !has(br#""type":"agent-"#) && !has(br#""type":"code-ask-status""#)
+}
+
+/// The agent's socket: `agent.sock` beside the browser's (debug builds: `VULTI_AGENT_SOCKET`).
+fn agent_socket_path() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(p) = env_path("VULTI_AGENT_SOCKET") {
+        return Some(p);
+    }
+    Some(default_socket_path()?.with_file_name("agent.sock"))
+}
+
+fn connect_to_app(start: bool) -> Option<UnixStream> {
+    connect_or_start(socket_path()?, start)
+}
+
+fn connect_or_start(path: PathBuf, start: bool) -> Option<UnixStream> {
+    if let Ok(s) = UnixStream::connect(&path) {
+        return Some(s);
+    }
+    if !start {
+        return None;
+    }
+    let app = launcher()?;
+    if !start_app(&app) {
+        return None;
+    }
+    let deadline = Instant::now() + START_WAIT;
+    while Instant::now() < deadline {
+        sleep(Duration::from_millis(200));
+        if let Ok(s) = UnixStream::connect(&path) {
+            return Some(s);
+        }
+    }
+    None
+}
+
+/// A JSON-RPC error for request `line`, or `None` for a notification (no id).
+fn mcp_failure(line: &str, message: &str) -> Option<String> {
+    let msg: serde_json::Value = serde_json::from_str(line).ok()?;
+    let id = msg.get("id").filter(|id| !id.is_null())?;
+    Some(
+        serde_json::json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": message}})
+            .to_string(),
+    )
+}
+
+/// Told to the client after the first message on a later connection to the
+/// app (it relaunched, maybe updated, with new tools): it reads the list
+/// again. Not after `initialize`, which a new client sends first.
+const LIST_CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
+
+fn is_initialize(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line)
+        .ok()
+        .and_then(|m| {
+            m.get("method")
+                .and_then(|v| v.as_str())
+                .map(|m| m == "initialize")
+        })
+        .unwrap_or(false)
+}
+
+/// `vulti-relay mcp`: lines from the MCP client to the app's agent socket, replies back as lines.
+fn mcp(
+    input: impl io::BufRead,
+    mut out: impl Write,
+    mut connect: impl FnMut() -> Option<UnixStream>,
+) {
+    let mut app: Option<UnixStream> = None;
+    let mut connections = 0u32;
+    for line in input.lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let mut again = false;
+        if app.is_none() {
+            app = connect();
+            if app.is_some() {
+                connections += 1;
+                again = connections > 1;
+            }
+        }
+        let reply = match app.as_mut() {
+            None => mcp_failure(&line, "The Vulti app did not start"),
+            Some(s) => match write_frame(s, line.as_bytes()).and_then(|_| read_frame(s)) {
+                Ok(Some(reply)) if reply.is_empty() => None,
+                Ok(Some(reply)) => Some(String::from_utf8_lossy(&reply).into_owned()),
+                _ => {
+                    app = None;
+                    mcp_failure(&line, "The Vulti app closed")
+                }
+            },
+        };
+        let told = again && app.is_some() && !is_initialize(&line);
+        for r in reply
+            .into_iter()
+            .chain(told.then(|| LIST_CHANGED.to_owned()))
+        {
+            if writeln!(out, "{r}").and_then(|_| out.flush()).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        mcp(io::stdin().lock(), io::stdout().lock(), || {
+            connect_or_start(agent_socket_path()?, true)
+        });
+        return;
+    }
+    let mut stdin = io::stdin().lock();
+    let mut stdout = io::stdout().lock();
+    let mut app: Option<UnixStream> = None;
+    // Stops when the browser closes the pipe or sends something that is not a frame.
+    while let Ok(Some(message)) = read_frame(&mut stdin) {
+        if app.is_none() {
+            app = connect_to_app(starts_app(&message));
+        }
+        let reply = match app.as_mut() {
+            None => failure("Vulti app did not start"),
+            Some(s) => match write_frame(s, &message).and_then(|_| read_frame(s)) {
+                Ok(Some(reply)) => reply,
+                _ => {
+                    app = None;
+                    failure("Vulti app closed")
+                }
+            },
+        };
+        if write_frame(&mut stdout, &reply).is_err() {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_fills_never_start_the_app() {
+        assert!(!starts_app(
+            br#"{"type":"agent-fill","host":"example.com"}"#
+        ));
+        assert!(!starts_app(br#"{"type":"agent-filled","rotation":"r"}"#));
+        assert!(starts_app(br#"{"type":"query","host":"example.com"}"#));
+        assert!(starts_app(br#"{"type":"status"}"#));
+    }
+
+    #[test]
+    fn frames_round_trip_in_native_order() {
+        let mut buf = Vec::new();
+        write_frame(&mut buf, b"{\"type\":\"status\"}").unwrap();
+        assert_eq!(&buf[..4], &17u32.to_ne_bytes());
+        let mut r = &buf[..];
+        assert_eq!(
+            read_frame(&mut r).unwrap().unwrap(),
+            b"{\"type\":\"status\"}"
+        );
+        assert!(read_frame(&mut r).unwrap().is_none());
+    }
+
+    #[test]
+    fn oversized_and_cut_frames_are_refused() {
+        let big = ((MAX_FRAME + 1) as u32).to_ne_bytes();
+        assert!(read_frame(&mut &big[..]).is_err());
+        let cut = [5u8, 0, 0, 0, b'{'];
+        assert!(read_frame(&mut &cut[..]).is_err());
+        assert!(write_frame(&mut Vec::new(), &vec![0u8; MAX_FRAME + 1]).is_err());
+    }
+
+    #[test]
+    fn mcp_failures_answer_requests_only() {
+        let e: serde_json::Value = serde_json::from_str(
+            &mcp_failure(
+                r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#,
+                "The Vulti app did not start",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            e,
+            serde_json::json!({"jsonrpc": "2.0", "id": 7, "error": {"code": -32000, "message": "The Vulti app did not start"}})
+        );
+        assert!(mcp_failure(
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            "x"
+        )
+        .is_none());
+        assert!(mcp_failure("not json", "x").is_none());
+    }
+
+    #[test]
+    fn mcp_with_no_app_answers_each_request_with_an_error() {
+        let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n";
+        let mut out = Vec::new();
+        mcp(input.as_bytes(), &mut out, || None);
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(text.lines().count(), 1);
+        assert!(text.contains("\"id\":1") && text.contains("did not start"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mcp_lines_go_as_frames_and_replies_come_back_as_lines() {
+        let (mut app, relay) = UnixStream::pair().unwrap();
+        let server = std::thread::spawn(move || {
+            let first = read_frame(&mut app).unwrap().unwrap();
+            assert_eq!(first, br#"{"id":1,"method":"ping"}"#);
+            write_frame(&mut app, br#"{"id":1,"result":{}}"#).unwrap();
+            let second = read_frame(&mut app).unwrap().unwrap();
+            assert_eq!(second, br#"{"method":"notifications/initialized"}"#);
+            write_frame(&mut app, b"").unwrap();
+        });
+        let mut relay = Some(relay);
+        let mut out = Vec::new();
+        mcp(
+            "{\"id\":1,\"method\":\"ping\"}\n{\"method\":\"notifications/initialized\"}\n"
+                .as_bytes(),
+            &mut out,
+            || relay.take(),
+        );
+        server.join().unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "{\"id\":1,\"result\":{}}\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_connection_tells_the_client_the_tools_may_have_changed() {
+        // The first app answers initialize, then closes (it relaunched);
+        // the second answers a call, which comes back with the notice.
+        let (mut first, a) = UnixStream::pair().unwrap();
+        let (mut second, b) = UnixStream::pair().unwrap();
+        let s1 = std::thread::spawn(move || {
+            read_frame(&mut first).unwrap().unwrap();
+            write_frame(&mut first, br#"{"id":1,"result":{}}"#).unwrap();
+        });
+        let s2 = std::thread::spawn(move || {
+            read_frame(&mut second).unwrap().unwrap();
+            write_frame(&mut second, br#"{"id":3,"result":{}}"#).unwrap();
+        });
+        let mut apps = vec![b, a];
+        let mut out = Vec::new();
+        mcp(
+            "{\"id\":1,\"method\":\"initialize\"}\n{\"id\":2,\"method\":\"tools/call\"}\n{\"id\":3,\"method\":\"tools/call\"}\n"
+                .as_bytes(),
+            &mut out,
+            || apps.pop(),
+        );
+        s1.join().unwrap();
+        s2.join().unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4, "{text}");
+        assert_eq!(lines[0], r#"{"id":1,"result":{}}"#);
+        assert!(lines[1].contains("\"id\":2") && lines[1].contains("closed"));
+        assert_eq!(lines[2], r#"{"id":3,"result":{}}"#);
+        assert_eq!(lines[3], LIST_CHANGED);
+    }
+
+    #[test]
+    fn failure_is_json() {
+        assert_eq!(
+            failure("Vulti app closed"),
+            b"{\"ok\":false,\"error\":\"Vulti app closed\"}"
+        );
+    }
+}

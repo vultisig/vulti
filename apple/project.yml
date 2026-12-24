@@ -1,0 +1,614 @@
+name: Vulti
+options:
+  bundleIdPrefix: org.vulti
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+    watchOS: "10.0"
+  createIntermediateGroups: true
+# The signing team is not in git: Signing.xcconfig includes Local.xcconfig
+# (ignored), which sets DEVELOPMENT_TEAM. See Local.xcconfig.example.
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "26.6"
+    CURRENT_PROJECT_VERSION: "6"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+
+# The generated bindings (../bindings/swift/vulti_ffi.swift) are referenced
+# in place, not copied, and the Rust core is linked from the xcframework
+# built by scripts/build-ios.sh.
+
+targets:
+  Vulti:
+    type: application
+    platform: macOS
+    sources:
+      - path: Shared
+        excludes: ["Extension"]   # the iPhone extensions' own views
+      - path: Mac
+        excludes: ["*.entitlements"]
+      # The app's text in ten languages (i18n/README.md; Shared/Core/Words.swift).
+      - path: ../i18n/words
+        type: folder
+        buildPhase: resources
+      - path: ../i18n/core.json
+        buildPhase: resources
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      # tailcat: what its Go runtime needs (the library itself: settings below).
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: libresolv.tbd
+      # vulti-net (iroh): what it needs to watch the network.
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
+      # Registers Vulti for Passwords > Export to app (macOS 26+).
+      - target: VultiMacAutoFill
+      # The browser extension for Safari (Settings, AutoFill: Add to Safari).
+      - target: VultiSafari
+      # Chrome's native-messaging helper, in Contents/MacOS.
+      - target: VultiNativeHost
+        embed: true
+        # Signed again on copy (its identifier is kept), so an exported app
+        # carries one identity throughout: notarization needs that.
+        codeSign: true
+        copy:
+          destination: executables
+      # The MCP server for AI agents (Shared/Core/AgentMCP.swift), in Contents/MacOS.
+      - target: VultiMCP
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+    info:
+      path: Mac/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The languages of i18n/words: the system's own buttons and dates follow the app's.
+        CFBundleLocalizations: [en, de, es, fr, it, ja, ko, nl, pl, pt-BR, zh-Hans]
+        CFBundleDisplayName: Vulti
+        LSApplicationCategoryType: public.app-category.utilities
+        NSLocalNetworkUsageDescription: Vulti talks to your phones on this network.
+        # Scan: another device's code (unlock, Add device). Photos come
+        # from the system photo picker or Continuity Camera (the iPhone's
+        # camera), which need no permission of the Mac's.
+        NSCameraUsageDescription: Vulti scans the code on your other device.
+        NSBonjourServices: [_vulti._tcp]
+        NSHumanReadableCopyright: "© 2026 The Vulti contributors"
+        # Passwords > Export to app launches the app with this activity.
+        NSUserActivityTypes: [ASCredentialExchangeActivity]
+        # Any file: "Open With" and a drop on the Dock icon. Launch Services
+        # leaves an app that claims only public.item / public.data out of
+        # Open With, so the common families are claimed by name; the
+        # catch-all keeps the rest for "Other…" and Dock drops. Alternate:
+        # Vulti is never the default. Opening a file with Vulti adds it to
+        # the vault (AppDelegate, AppModel.receiveFiles).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: File
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image, public.audiovisual-content, public.text, public.archive, com.adobe.pdf, public.composite-content, public.spreadsheet, public.presentation, public.font, public.executable, public.disk-image, public.database, public.calendar-event, public.contact]
+          - CFBundleTypeName: Any file
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.item, public.data, public.content]
+        # otpauth:// setup links: lists Vulti under "Set Up Codes In"
+        # (System Settings > AutoFill & Passwords > Verification Codes).
+        CFBundleURLTypes:
+          - CFBundleURLName: org.vulti.otpauth
+            CFBundleTypeRole: Editor
+            CFBundleURLSchemes: [otpauth]
+        # Shared with the AutoFill extension (Shared/Core/MacShared.swift).
+        # Never renamed with the app: this Mac's keys and files are in them.
+        VultiAppGroup: $(AppIdentifierPrefix)org.vulti.shared
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.app
+        # vulti-net (../bindings/ios/CVultiNet, scripts/build-vulti-net.sh: iroh,
+        # on trial beside tailcat) is linked the same way, here, in the
+        # iPhone app and in the harness.
+        # tailcat (../bindings/ios/CTailcat.xcframework, scripts/build-tailcat.sh
+        # apple), linked from its slice directly: as a framework dependency its
+        # module.modulemap and VultiFFI's would both be copied to include/.
+        # Not in the extensions, which build without it (canImport).
+        LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos
+        SWIFT_INCLUDE_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos/Headers
+        OTHER_LDFLAGS: $(inherited) -ltailcat_macos -lvulti_net
+        PRODUCT_NAME: Vulti
+        # The containing app needs the AutoFill entitlement too, or System
+        # Settings does not list the extension.
+        CODE_SIGN_ENTITLEMENTS: Mac/Vulti.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # scripts/make-icons.swift
+        # The extension copy below writes a folder, which a sandboxed script cannot.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # The browser extension (extension/) inside the app, for Chrome, Edge,
+    # Brave, Arc, Vivaldi and Firefox to load with no download
+    # (Mac/ExtensionInstall.swift).
+    postCompileScripts:
+      - name: Bundle the browser extension
+        basedOnDependencyAnalysis: false
+        # Without an output Xcode does not see that the copy changed, and keeps the old signature.
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BrowserExtension/manifest.json
+        script: |
+          dst="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/BrowserExtension"
+          mkdir -p "$dst"
+          # By content, so the output is newer only when something in the folder changed.
+          changed=$(rsync -rlpci --delete --exclude .DS_Store "${SRCROOT}/../extension/" "$dst/")
+          if [ -n "$changed" ]; then touch "$dst/manifest.json"; fi
+
+  VultiPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shared
+        excludes: ["Extension"]   # built into the extensions only
+      - path: Phone
+        excludes: ["*.entitlements"]
+      # The link to the watch app and the radios of the nearby check, as in VultiWatch.
+      - PhoneWatch
+      # Required-reason APIs; nothing collected (PrivacyInfo.xcprivacy).
+      - path: Privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      # The app's text in ten languages (i18n/README.md; Shared/Core/Words.swift).
+      - path: ../i18n/words
+        type: folder
+        buildPhase: resources
+      - path: ../i18n/core.json
+        buildPhase: resources
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      # tailcat: what its Go runtime needs (the library itself: settings below).
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: libresolv.tbd
+      # vulti-net (iroh): what it needs to watch the network.
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
+      - target: VultiAutoFill
+      - target: VultiShare
+      # The watch app, installed with this one (Watch/).
+      - target: VultiWatch
+    info:
+      path: Phone/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The languages of i18n/words: the system's own buttons and dates follow the app's.
+        CFBundleLocalizations: [en, de, es, fr, it, ja, ko, nl, pl, pt-BR, zh-Hans]
+        ITSAppUsesNonExemptEncryption: false
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.app.shared
+        CFBundleDisplayName: Vulti
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocalNetworkUsageDescription: Vulti talks to your other devices on this network.
+        NSBonjourServices: [_vulti._tcp]
+        # Scan: another device's code; + Take Photo: a photo into the vault;
+        # Scan card / Scan ID: a photo of a card or an ID, read on the phone and kept with it.
+        # Picking photos needs no key (the system photo picker). Saving does:
+        # the share sheet on the emergency key picture offers Save Image.
+        NSPhotoLibraryAddUsageDescription: Vulti saves your emergency key picture to Photos when you choose Save Image.
+        NSCameraUsageDescription: Vulti scans the code on your other device, reads a card or an ID you add from a photo, and takes photos you add to the vault.
+        NSFaceIDUsageDescription: Vulti checks it is you before unlocking or showing a login.
+        # A co-signer helps only from close by (docs/SPEC.md 6.35 "The nearby check").
+        NSNearbyInteractionUsageDescription: Vulti measures how near your watch is, so it helps you unlock only when it's with you.
+        NSBluetoothAlwaysUsageDescription: Vulti checks that your watch is near when it helps you unlock.
+        NSUserActivityTypes: [ASCredentialExchangeActivity]
+        # Any file: "Open With" and a drop on the Dock icon (Mac), the share
+        # sheet and Files (iPhone). Alternate: Vulti is never the default.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Any file
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.item, public.data, public.content]
+        # A file opened from elsewhere is copied in (Documents/Inbox), read,
+        # then deleted.
+        LSSupportsOpeningDocumentsInPlace: false
+        # otpauth:// setup links: lists Vulti under "Set Up Codes In"
+        # (Settings > General > AutoFill & Passwords > Verification Codes).
+        CFBundleURLTypes:
+          - CFBundleURLName: org.vulti.otpauth
+            CFBundleTypeRole: Editor
+            CFBundleURLSchemes: [otpauth]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.app
+        # tailcat: as for the Mac (see the Vulti target), per SDK.
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios
+        "SWIFT_INCLUDE_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios/Headers
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -ltailcat_ios -lvulti_net
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator
+        "SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator/Headers
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": $(inherited) -ltailcat_iossim -lvulti_net
+        PRODUCT_NAME: VultiPhone
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # scripts/make-icons.swift
+        # Also Hotspot Configuration: Join on a Wi-Fi network's detail.
+        CODE_SIGN_ENTITLEMENTS: Phone/VultiPhone.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+
+  # The watch app: a co-signer for its phone's vault (docs/SPEC.md 6.35). It
+  # holds a key share and never the vault, so it gets only the files it
+  # needs of Shared/Core, and neither tailcat nor iroh.
+  VultiWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+      - PhoneWatch
+      - Shared/Core/Async.swift
+      - Shared/Core/Connection.swift
+      - Shared/Core/Cosigner.swift
+      - Shared/Core/CosignLink.swift
+      - Shared/Core/CosignWatch.swift
+      - Shared/Core/Identity.swift
+      - Shared/Core/TotpWire.swift
+      - Shared/Core/Wire.swift
+      - Shared/Core/Words.swift
+      - path: Privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      # The app's text in ten languages (i18n/README.md; Shared/Core/Words.swift).
+      - path: ../i18n/words
+        type: folder
+        buildPhase: resources
+      - path: ../i18n/core.json
+        buildPhase: resources
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The languages of i18n/words: the system's own buttons and dates follow the app's.
+        CFBundleLocalizations: [en, de, es, fr, it, ja, ko, nl, pl, pt-BR, zh-Hans]
+        CFBundleDisplayName: Vulti
+        ITSAppUsesNonExemptEncryption: false
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: org.vulti.app
+        NSNearbyInteractionUsageDescription: Vulti measures how near your iPhone is, so it helps unlock only when it's with you.
+        NSBluetoothAlwaysUsageDescription: Vulti checks that your iPhone is near when it helps unlock.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.app.watch
+        PRODUCT_NAME: VultiWatch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # scripts/make-icons.swift
+        TARGETED_DEVICE_FAMILY: "4"
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        # arm64 and arm64_32 (Series 6 to 8, SE 2, Ultra): App Store Connect
+        # refuses a watch app without arm64_32 below watchOS 27, so
+        # scripts/build-ios.sh needs rust-src (rustup component add rust-src).
+        "EXCLUDED_ARCHS[sdk=watchsimulator*]": x86_64
+
+  # AutoFill Credential Provider: Fill (Get flow) and, on iOS 26.2+, Save.
+  VultiAutoFill:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Shared/Core
+      - Shared/Extension
+      - path: AutoFill
+        excludes: ["*.entitlements"]
+      # Required-reason APIs; nothing collected (PrivacyInfo.xcprivacy).
+      - path: Privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      # The app's text in ten languages (i18n/README.md; Shared/Core/Words.swift).
+      - path: ../i18n/words
+        type: folder
+        buildPhase: resources
+      - path: ../i18n/core.json
+        buildPhase: resources
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      - sdk: AuthenticationServices.framework
+      # What tailcat and iroh need, as for the app.
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: libresolv.tbd
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
+    info:
+      path: AutoFill/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The languages of i18n/words: the system's own buttons and dates follow the app's.
+        CFBundleLocalizations: [en, de, es, fr, it, ja, ko, nl, pl, pt-BR, zh-Hans]
+        CFBundleDisplayName: Vulti
+        NSFaceIDUsageDescription: Vulti checks it is you before filling a login.
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.app.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
+              # One-time-code fields (iOS 18+): fills the current TOTP code.
+              ProvidesOneTimeCodes: true
+              # Passkeys: save and sign in; the only thing listed with the system.
+              ProvidesPasskeys: true
+              SupportsSavePasswordCredentials: true
+              # Passwords > Export to app (iOS 26+); the app gets the import.
+              SupportsCredentialExchange: true
+              SupportedCredentialExchangeVersions: ["1.0"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.app.autofill
+        PRODUCT_NAME: VultiAutoFill
+        # tailcat and iroh, as for the app: the code sheet dials the vault's
+        # other devices itself to send a code piece (ExtensionPiece.swift).
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios
+        "SWIFT_INCLUDE_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios/Headers
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -ltailcat_ios -lvulti_net
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator
+        "SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator/Headers
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": $(inherited) -ltailcat_iossim -lvulti_net
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: AutoFill/AutoFill.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+
+  # The share sheet's Vulti action (iPhone): for one shared web address,
+  # Get (AutoFill's Get, with the login shown to copy from) or New login
+  # (the locked Add form with the address as the login page). It shares
+  # the quick store, the inbox and the quick device key with the app, as
+  # the AutoFill extension does.
+  VultiShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Shared/Core
+      - Shared/Extension
+      - path: ShareAction
+        excludes: ["*.entitlements"]
+      # Required-reason APIs; nothing collected (PrivacyInfo.xcprivacy).
+      - path: Privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      # The app's text in ten languages (i18n/README.md; Shared/Core/Words.swift).
+      - path: ../i18n/words
+        type: folder
+        buildPhase: resources
+      - path: ../i18n/core.json
+        buildPhase: resources
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+    info:
+      path: ShareAction/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The languages of i18n/words: the system's own buttons and dates follow the app's.
+        CFBundleLocalizations: [en, de, es, fr, it, ja, ko, nl, pl, pt-BR, zh-Hans]
+        CFBundleDisplayName: Vulti
+        NSFaceIDUsageDescription: Vulti checks it is you before showing a login.
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.app.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # Offered for exactly one web address (https or http), nothing else.
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.app.share
+        PRODUCT_NAME: VultiShare
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: ShareAction/ShareAction.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+
+  # Mac AutoFill Credential Provider: Fill in Safari and apps (the Get flow:
+  # Touch ID, one quick-store lookup), and credential exchange (with it
+  # enabled, Passwords > Export to app lists Vulti and launches the app,
+  # which does the import). macOS has no Save for third-party providers.
+  VultiMacAutoFill:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Shared/Core
+      - path: MacAutoFill
+        excludes: ["*.entitlements"]
+      # The app's text in ten languages (i18n/README.md; Shared/Core/Words.swift).
+      - path: ../i18n/words
+        type: folder
+        buildPhase: resources
+      - path: ../i18n/core.json
+        buildPhase: resources
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+      # The app's icon, so System Settings shows it beside the provider.
+      - path: Mac/Assets.xcassets
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      - sdk: AuthenticationServices.framework
+    info:
+      path: MacAutoFill/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The languages of i18n/words: the system's own buttons and dates follow the app's.
+        CFBundleLocalizations: [en, de, es, fr, it, ja, ko, nl, pl, pt-BR, zh-Hans]
+        CFBundleDisplayName: Vulti
+        VultiAppGroup: $(AppIdentifierPrefix)org.vulti.shared
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
+              # One-time-code fields (macOS 15+): fills the current TOTP code.
+              ProvidesOneTimeCodes: true
+              # Passkeys: save and sign in; the only thing listed with the system.
+              ProvidesPasskeys: true
+              SupportsCredentialExchange: true
+              SupportedCredentialExchangeVersions: ["1.0"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.app.autofill
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_NAME: VultiMacAutoFill
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: MacAutoFill/MacAutoFill.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+
+  # The browser extension (extension/) wrapped for Safari, in Vulti.app's
+  # PlugIns. Its handler relays to the app over the App Group socket.
+  VultiSafari:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: SafariExtension
+        excludes: ["*.entitlements"]
+    dependencies:
+      - sdk: SafariServices.framework
+    info:
+      path: SafariExtension/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDisplayName: Vulti
+        VultiAppGroup: $(AppIdentifierPrefix)org.vulti.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    postCompileScripts:
+      - name: Bundle the browser extension
+        basedOnDependencyAnalysis: false
+        # Without an output Xcode does not see that the copy changed, and keeps the old signature.
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/manifest.json
+        script: |
+          dst="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          mkdir -p "$dst"
+          # By content, so the output is newer only when something in the folder changed.
+          changed=$(rsync -rlpci --exclude .DS_Store "${SRCROOT}/../extension/" "$dst/")
+          if [ -n "$changed" ]; then touch "$dst/manifest.json"; fi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.app.safari
+        PRODUCT_NAME: VultiSafari
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: SafariExtension/SafariExtension.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+  # Relays Chrome's native messages to the running app (bundled in Vulti.app).
+  VultiNativeHost:
+    type: tool
+    platform: macOS
+    sources:
+      - NativeHost
+    settings:
+      base:
+        PRODUCT_NAME: vulti-native-host
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.native-host
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+
+  # The agents' MCP server: relays stdio JSON-RPC to the running app (bundled in Vulti.app).
+  VultiMCP:
+    type: tool
+    platform: macOS
+    sources:
+      - MCP
+    settings:
+      base:
+        PRODUCT_NAME: vulti-mcp
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.mcp
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+
+  # Loopback protocol test (hub + two companions in one process).
+  VultiHarness:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Shared/Core
+      - Harness
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      # tailcat: what its Go runtime needs (the library itself: settings below).
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: libresolv.tbd
+      # vulti-net (iroh): what it needs to watch the network.
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
+    settings:
+      base:
+        PRODUCT_NAME: VultiHarness
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.harness
+        # tailcat: as for the Mac app.
+        LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos
+        SWIFT_INCLUDE_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos/Headers
+        OTHER_LDFLAGS: $(inherited) -ltailcat_macos -lvulti_net
+        DEVELOPMENT_TEAM: ""   # signed to run locally, whatever Local.xcconfig says
+        CODE_SIGN_STYLE: Automatic
+
+schemes:
+  Vulti:
+    build:
+      targets:
+        Vulti: all
+    run:
+      config: Debug
+  VultiPhone:
+    build:
+      targets:
+        VultiPhone: all
+    run:
+      config: Debug
+  VultiWatch:
+    build:
+      targets:
+        VultiWatch: all
+    run:
+      config: Debug
+  VultiHarness:
+    build:
+      targets:
+        VultiHarness: all
+    run:
+      config: Debug

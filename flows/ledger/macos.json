@@ -1,0 +1,450 @@
+{
+ "checks": {
+  "apple.add_device": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 1.4
+  },
+  "apple.agent": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 0.9
+  },
+  "apple.full": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 483.0
+  },
+  "apple.health": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "apple.id_scan": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 3.8
+  },
+  "apple.import": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 3.1
+  },
+  "apple.items": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 25.4
+  },
+  "apple.locked_inbox": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 15.1
+  },
+  "apple.share": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 19.8
+  },
+  "ext.dismiss_save": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 4.7
+  },
+  "ext.search": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 4.7
+  }
+ },
+ "days": [
+  {
+   "date": "2026-12-21",
+   "manual": [
+    [
+     "install",
+     "mac"
+    ],
+    [
+     "ext_reset_password",
+     "safari-ext-mac"
+    ],
+    [
+     "install_no_biometrics",
+     "mac"
+    ],
+    [
+     "ext_add_code",
+     "safari-ext-mac"
+    ],
+    [
+     "copy_password",
+     "mac"
+    ]
+   ],
+   "pairs": [
+    [
+     "add_wifi",
+     "mac",
+     "apple.items"
+    ],
+    [
+     "agent_rotate",
+     "mac",
+     "apple.agent"
+    ],
+    [
+     "add_id_scan",
+     "iphone",
+     "apple.id_scan"
+    ],
+    [
+     "create_peer_drops",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "share_with_member",
+     "mac",
+     "apple.share"
+    ],
+    [
+     "import_passwords",
+     "mac",
+     "apple.import"
+    ],
+    [
+     "locked_add",
+     "mac",
+     "apple.locked_inbox"
+    ],
+    [
+     "member_asks_code",
+     "iphone",
+     "apple.share"
+    ],
+    [
+     "add_second_vault",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "add_device",
+     "mac",
+     "apple.add_device"
+    ],
+    [
+     "unlock_peer_offline",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "ext_search",
+     "safari-ext-mac",
+     "ext.search"
+    ],
+    [
+     "health_review",
+     "mac",
+     "apple.health"
+    ],
+    [
+     "member_asks_code",
+     "mac",
+     "apple.share"
+    ],
+    [
+     "add_passkey",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "ext_save_dismiss",
+     "safari-ext-mac",
+     "ext.dismiss_save"
+    ],
+    [
+     "add_second_vault",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "unlock_peer_offline",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "share_wrong_code",
+     "mac",
+     "apple.share"
+    ],
+    [
+     "add_note",
+     "iphone",
+     "apple.items"
+    ],
+    [
+     "switch_main_vault",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "unlock_peer_denies",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "add_passkey",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "unlock_typo_name",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "add_device",
+     "iphone",
+     "apple.add_device"
+    ],
+    [
+     "unlock_merges_pending",
+     "mac",
+     "apple.locked_inbox"
+    ],
+    [
+     "add_card_scan",
+     "mac",
+     "apple.items"
+    ],
+    [
+     "locked_add",
+     "iphone",
+     "apple.locked_inbox"
+    ],
+    [
+     "lose_device",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "add_id_scan",
+     "mac",
+     "apple.id_scan"
+    ],
+    [
+     "create_three_device",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "auto_lock",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "lock",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "create_three_device",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "share_wrong_code",
+     "iphone",
+     "apple.share"
+    ],
+    [
+     "unlock_pair",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "lock",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "import_bad_file",
+     "mac",
+     "apple.import"
+    ],
+    [
+     "create_cancel_auth",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "unlock_pair",
+     "iphone",
+     "apple.full"
+    ]
+   ],
+   "results": {
+    "apple.add_device": "pass",
+    "apple.agent": "pass",
+    "apple.full": "pass",
+    "apple.health": "pass",
+    "apple.id_scan": "pass",
+    "apple.import": "pass",
+    "apple.items": "pass",
+    "apple.locked_inbox": "pass",
+    "apple.share": "pass",
+    "ext.dismiss_save": "pass",
+    "ext.search": "pass"
+   }
+  }
+ ],
+ "manual": {
+  "copy_password|mac": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "note": "Unlocked atlas with picture key; added example.com login; Copy put the password on the clipboard; login marked Recent/Used once; clipboard cleared after 60s.",
+   "result": "pass"
+  },
+  "ext_add_code|safari-ext-mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ],
+    [
+     "2026-12-21",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-21",
+   "note": "Blocked by the same Safari extension gap: unsigned Debug appex never appears in Safari Extensions.",
+   "result": "skipped"
+  },
+  "ext_reset_password|safari-ext-mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ],
+    [
+     "2026-12-21",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-21",
+   "note": "Unsigned Debug VultiSafari.appex is not registered; Safari Settings > Extensions does not list Vulti even with Allow unsigned extensions on. No Apple development team on this VM.",
+   "result": "skipped"
+  },
+  "install_no_biometrics|mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ],
+    [
+     "2026-12-21",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-21",
+   "note": "This Mac has a login password, so the no-lock path could not be exercised. First launch showed Scan and Add vault.",
+   "result": "skipped"
+  },
+  "install|mac": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "note": "Fresh unsigned Debug Mac app opened to locked home with Scan (join) and Add vault (create); How Vulti works sheet dismissed.",
+   "result": "pass"
+  }
+ },
+ "version": 1
+}

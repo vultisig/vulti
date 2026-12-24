@@ -1,0 +1,109 @@
+# Release check
+
+Everything a release touches, checked top to bottom, twice: before the tag,
+and once the release is live. Record each run at the end.
+
+A check that could not be run is written down as not checked, never as
+passed. What only a real device can show says so.
+
+## Before the tag
+
+`python3 scripts/release-check.py before v26.N` covers the first group. CI
+runs it on the tag too, and nothing is released if it fails.
+
+1. **By script**
+   - One version and build in every app and the extension, the app ID, and a
+     changelog entry.
+   - Both privacy policies explain every permission the apps ask for, with
+     the same date.
+   - The help and audit pages match their sources, every language is
+     complete, and the flow model holds.
+   - Store texts fit their limits. Links inside the site and the docs work.
+   - No published advisory in what ships that `docs/DEPENDENCIES.md` does
+     not answer.
+2. **Tests.** The `desktop` and `flows` runs are green on the commit to be
+   tagged, not on one before it. On a Mac: the Apple harness, the Android
+   engine tests, and Apple with Android.
+3. **Coverage.** `python3 flows/vflows.py status`: nothing failing, and every
+   feature in the changelog has a check that ran since it was written.
+4. **Bugs.** No open issue or known bug that loses data, exposes a secret or
+   stops an unlock.
+5. **Security.** Read the changes since the last release for keys, crypto,
+   IPC, permissions and what is logged or kept in a plain file. `docs/AUDIT.md` still says what is
+   true, and names the version a fix arrives in.
+6. **Personal data.** None in the changes, the screenshots or the release
+   notes.
+7. **Words.** For each changelog line, read what the site, docs, READMEs,
+   privacy policy, terms and store listings say about it. A change to what
+   leaves a device also changes the store privacy answers in
+   `docs/store/store-listing.md`.
+8. **Pictures.** Retake the screenshots of any screen that changed.
+9. **Licences.** The script sees that `site/licences.txt` is current. A new
+   kind of dependency, such as a model or a font, is added to
+   `scripts/build-licences.py` by hand.
+10. **Devices.** Update over the last release, never a fresh install only, on
+    a Mac, an iPhone, an Android phone and a watch: unlock, sync, fill, a
+    2FA code. The extension in Chrome and in Safari.
+
+## Once it is live
+
+`python3 scripts/release-check.py after v26.N` covers the first item. Use a
+checkout of what the site was deployed from.
+
+1. **By script.** It is the latest release, every download opens under both
+   addresses, the site shows the version, and every page is the one in the
+   repo.
+2. **The files themselves.** Download them. `vulti-agent --version` and the
+   installers' own version say 26.N, and each carries the runtime's licences.
+3. **Stores.** Each listing that is live shows 26.N, the right pictures and
+   the right privacy answers. The site links the listings that are live, and
+   no others.
+4. **An update** from the last release on each device keeps the vault and
+   syncs.
+
+## Runs
+
+Newest first.
+
+### 26.6 (24 December 2026, checked after its release)
+
+**Wrong, and fixed for 26.7**
+
+- No app or download carried its open-source licence notices. Now
+  `site/licences.txt`, in Docs, in the Windows and Linux apps and beside
+  vulti-agent.
+- Neither privacy policy said why the apps ask for Bluetooth and nearby
+  devices.
+- The iPhone AutoFill extension wrote the address of each site it was opened
+  on to a plain-text file on the phone. It was never sent anywhere. The file
+  now names no site, and the old one is deleted when AutoFill next opens.
+- `scripts/build-audit.py` would have brought old links back to the audit
+  page.
+- Three published advisories in serde_json. None could reach Vulti; updated
+  to 1.0.157.
+- The extension on the 168 test sites: 165 passed. s104 is a fault in the
+  extension: after an agent signs in, it sometimes never reports that the
+  page left the form. s099 and s128 were faults in the test. All three pass
+  with the change "Fix the agent sign-in report", four runs of four.
+
+**Right**
+
+- Versions, builds, app IDs, changelog, store text lengths, links, ten
+  languages, flow model. All 11 downloads open under both addresses, and
+  every page of vulti.org is the one in the repo.
+- 301 Rust tests, and the extension checks. The Linux x64 agent and `.deb`
+  opened and report 26.6.
+- Read for security: the changes since 0.1.25 to the Rust core, the agent,
+  the browser bridge, the extension, permissions, entitlements, and the
+  Android co-signer, app fill and bot grants. Found: the AutoFill file above.
+
+**Not checked**
+
+- An update on a real Mac, iPhone, Android phone or watch, and the Apple and
+  Android test suites.
+- The Swift side of the same changes, except the browser bridge and
+  AutoFill. The AutoFill fix has not been compiled.
+- Screenshots against the current screens.
+- The Windows, macOS, RPM and Arm downloads, beyond that they open.
+- Store listings: not public yet.
+- 109 of 418 feature and platform pairs have never been covered by a check.

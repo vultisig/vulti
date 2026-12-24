@@ -1,0 +1,7 @@
+/* Written by scripts/i18n.py. */
+NSBluetoothAlwaysUsageDescription = "Vulti 会在手表协助你解锁时检查它是否在附近。";
+NSCameraUsageDescription = "Vulti 会扫描另一台设备上的二维码，读取你通过照片添加的卡片或证件，并拍摄你添加到保险库的照片。";
+NSFaceIDUsageDescription = "Vulti 会在解锁或显示登录信息前确认是你本人。";
+NSLocalNetworkUsageDescription = "Vulti 会在此网络上与你的其他设备通信。";
+NSNearbyInteractionUsageDescription = "Vulti 会测量你的手表有多近，仅当它在你身边时才协助你解锁。";
+NSPhotoLibraryAddUsageDescription = "当你选取“存储图像”时，Vulti 会将应急密钥图片保存到“照片”。";

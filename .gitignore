@@ -1,0 +1,28 @@
+# Rust (cargo) output; also scripts/build-extension.sh's target/extension.
+target/
+
+# Built by scripts/build-android.sh and scripts/build-ios.sh.
+bindings/android/
+bindings/ios/
+# Fetched JNA jar and old smoke-test output (scripts/build-bindings.sh).
+bindings/kotlin-smoke/lib/
+bindings/kotlin-smoke/out/
+
+# Per-project build output lives in each app's own .gitignore
+# (android/, apple/, desktop/).
+
+# Xcode build output from a build run at the repo root.
+/build/
+
+# Finished builds to upload or hand out, all in one place in the main
+# checkout: the current ones at the top, replaced ones in old/.
+/releases/
+
+# Editors, OS and local tool state.
+.DS_Store
+.idea/
+*.iml
+.vscode/
+*.swp
+.claude/worktrees/
+.claude/settings.local.json

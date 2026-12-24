@@ -1,0 +1,7 @@
+/* Written by scripts/i18n.py. */
+NSBluetoothAlwaysUsageDescription = "O Vulti confirma que o seu relógio está perto quando ele ajuda a desbloquear.";
+NSCameraUsageDescription = "O Vulti escaneia o código no outro dispositivo, lê um cartão ou documento que você adiciona por foto e tira fotos que você adiciona ao cofre.";
+NSFaceIDUsageDescription = "O Vulti confirma que é você antes de desbloquear ou mostrar um login.";
+NSLocalNetworkUsageDescription = "O Vulti se comunica com os seus outros dispositivos nesta rede.";
+NSNearbyInteractionUsageDescription = "O Vulti mede a que distância está o seu relógio, para que ele ajude a desbloquear só quando está com você.";
+NSPhotoLibraryAddUsageDescription = "O Vulti salva a imagem da sua chave de emergência em Fotos quando você escolhe Salvar Imagem.";

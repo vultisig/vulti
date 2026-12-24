@@ -1,0 +1,2496 @@
+{
+ "checks": {
+  "android.add": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 46.4
+  },
+  "android.backup": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 44.4
+  },
+  "android.codes": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 37.7
+  },
+  "android.emergency": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 196.4
+  },
+  "android.full": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 916.8
+  },
+  "android.history": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 41.3
+  },
+  "android.item": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 39.6
+  },
+  "android.link": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 44.0
+  },
+  "android.list": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 36.1
+  },
+  "android.one": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 155.8
+  },
+  "android.picture": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 163.7
+  },
+  "android.quickrace": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 43.7
+  },
+  "android.records": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 62.1
+  },
+  "android.rename": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 46.5
+  },
+  "android.retireddecoy": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 45.1
+  },
+  "apple.backup": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 6.0
+  },
+  "apple.browser_relay": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 27.9
+  },
+  "apple.decoy_retired": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 45.0
+  },
+  "apple.emergency": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 83.5
+  },
+  "apple.join_steps": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "apple.list": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "apple.one_device": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 32.7
+  },
+  "apple.rename": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 2.6
+  },
+  "apple.ssh": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 2.1
+  },
+  "desktop.agent_rotation": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.decoy_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.dropped_files": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.features": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.id_scan_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.long_list": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.loopback": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.one_device": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.pending": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.remote_agent": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.share_code_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.two_device": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.ui_flow": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "desktop.wifi_scan_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 1432.8
+  },
+  "ext.agent_fill": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.app_missing": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.change_password": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.choice_timeout": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.dismiss_save": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "ext.fill_card": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.generate_and_save_new": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.get_many_then_choose": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "ext.get_none": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.get_single": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.http_page": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.page_cannot_ask": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "ext.save_captured": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.search": {
+   "history": [
+    [
+     "2026-12-20",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-20",
+   "last_pass": "2026-12-20",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "ext.shortcut_many_opens_popup": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.tab_moved": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "sites.device": {
+   "history": [
+    [
+     "2026-12-20",
+     "fail"
+    ],
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 17.5
+  },
+  "sites.login": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 285.5
+  },
+  "sites.otp-setup": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 285.5
+  },
+  "sites.reset": {
+   "history": [
+    [
+     "2026-12-20",
+     "fail"
+    ],
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "result": "pass",
+   "seconds": 17.5
+  }
+ },
+ "days": [
+  {
+   "date": "2026-12-19",
+   "manual": [
+    [
+     "ext_install",
+     "safari-ext-mac"
+    ],
+    [
+     "ext_add_code",
+     "safari-ext-mac"
+    ],
+    [
+     "install_no_biometrics",
+     "mac"
+    ],
+    [
+     "restore_retired",
+     "iphone"
+    ],
+    [
+     "ext_reset_password",
+     "safari-ext-mac"
+    ]
+   ],
+   "pairs": [
+    [
+     "create_two_device",
+     "mac",
+     "apple.join_steps"
+    ],
+    [
+     "ext_fill_card_locked",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "export_backup",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "ext_fill_choose",
+     "safari-ext-mac",
+     "ext.shortcut_many_opens_popup"
+    ],
+    [
+     "ssh_sign",
+     "mac",
+     "apple.ssh"
+    ],
+    [
+     "retire_login",
+     "iphone",
+     "apple.decoy_retired"
+    ],
+    [
+     "ext_install",
+     "safari-ext-mac",
+     "apple.browser_relay"
+    ],
+    [
+     "rename_vault",
+     "iphone",
+     "apple.rename"
+    ],
+    [
+     "create_one_device",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "lose_only_device",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "add_login",
+     "iphone",
+     "apple.list"
+    ],
+    [
+     "unlock_emergency",
+     "mac",
+     "apple.emergency"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "restore_one_device_without_device",
+     "mac",
+     "apple.backup"
+    ],
+    [
+     "unlock_wrong_picture",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "join_words_mismatch",
+     "mac",
+     "apple.join_steps"
+    ],
+    [
+     "unlock_qr",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "restore_one_device_without_device",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "lose_everything_two_device",
+     "iphone",
+     "apple.emergency"
+    ],
+    [
+     "lose_everything_two_device",
+     "mac",
+     "apple.emergency"
+    ],
+    [
+     "ext_fill_one",
+     "safari-ext-mac",
+     "ext.get_single"
+    ],
+    [
+     "rename_vault",
+     "mac",
+     "apple.rename"
+    ],
+    [
+     "unlock_qr",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "retire_login",
+     "mac",
+     "apple.decoy_retired"
+    ],
+    [
+     "ext_fill_none",
+     "safari-ext-mac",
+     "ext.get_none"
+    ],
+    [
+     "unlock_wrong_picture",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "ext_app_missing",
+     "safari-ext-mac",
+     "ext.app_missing"
+    ],
+    [
+     "ext_save_new",
+     "safari-ext-mac",
+     "ext.save_captured"
+    ],
+    [
+     "ext_fill_card",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "create_bad_name",
+     "iphone",
+     "apple.rename"
+    ],
+    [
+     "restore_bad_backup",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "ext_change_password",
+     "safari-ext-mac",
+     "ext.change_password"
+    ],
+    [
+     "join_vault",
+     "iphone",
+     "apple.join_steps"
+    ],
+    [
+     "ext_tab_moved",
+     "safari-ext-mac",
+     "ext.tab_moved"
+    ],
+    [
+     "rename_peer_offline",
+     "mac",
+     "apple.rename"
+    ],
+    [
+     "lose_only_device",
+     "mac",
+     "apple.backup"
+    ],
+    [
+     "ext_fill_2fa",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "make_emergency_key",
+     "iphone",
+     "apple.emergency"
+    ],
+    [
+     "create_two_device",
+     "iphone",
+     "apple.join_steps"
+    ]
+   ],
+   "results": {
+    "apple.backup": "pass",
+    "apple.browser_relay": "pass",
+    "apple.decoy_retired": "pass",
+    "apple.emergency": "pass",
+    "apple.join_steps": "pass",
+    "apple.list": "pass",
+    "apple.one_device": "pass",
+    "apple.rename": "pass",
+    "apple.ssh": "pass",
+    "ext.app_missing": "pass",
+    "ext.change_password": "pass",
+    "ext.fill_card": "pass",
+    "ext.get_many_then_choose": "pass",
+    "ext.get_none": "pass",
+    "ext.get_single": "pass",
+    "ext.save_captured": "pass",
+    "ext.shortcut_many_opens_popup": "pass",
+    "ext.tab_moved": "pass"
+   }
+  },
+  {
+   "date": "2026-12-19",
+   "manual": [
+    [
+     "install_no_biometrics",
+     "iphone"
+    ],
+    [
+     "install_no_biometrics",
+     "mac"
+    ],
+    [
+     "add_file",
+     "android"
+    ],
+    [
+     "ext_install",
+     "android-browser"
+    ],
+    [
+     "import_bad_file",
+     "linux"
+    ]
+   ],
+   "pairs": [
+    [
+     "agent_rotate",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "ext_http_page",
+     "safari-ext-mac",
+     "ext.http_page"
+    ],
+    [
+     "add_login",
+     "linux",
+     "desktop.ui_flow"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "edit_login",
+     "linux",
+     "desktop.features"
+    ],
+    [
+     "unlock_picture_key",
+     "linux",
+     "desktop.one_device"
+    ],
+    [
+     "ext_save_new",
+     "chrome-ext",
+     "ext.save_captured"
+    ],
+    [
+     "ext_fill_2fa",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "decoy_from_retired",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "agent_rotation_refused",
+     "linux",
+     "desktop.agent_rotation"
+    ],
+    [
+     "ext_generate",
+     "chrome-ext",
+     "ext.generate_and_save_new"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "locked_add",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "agent_rotate",
+     "chrome-ext",
+     "ext.agent_fill"
+    ],
+    [
+     "add_file",
+     "linux",
+     "desktop.dropped_files"
+    ],
+    [
+     "unlock_merges_pending",
+     "linux",
+     "desktop.pending"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "ext_app_missing",
+     "safari-ext-mac",
+     "ext.app_missing"
+    ],
+    [
+     "ext_fill_card",
+     "chrome-ext",
+     "ext.fill_card"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "unlock_pair",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "ext_tab_moved",
+     "safari-ext-mac",
+     "ext.tab_moved"
+    ],
+    [
+     "unlock_decoy",
+     "linux",
+     "desktop.decoy_ui"
+    ],
+    [
+     "ext_fill_choose",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "ext_fill_card",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "ext_change_password",
+     "chrome-ext",
+     "ext.change_password"
+    ],
+    [
+     "ext_choice_slow",
+     "chrome-ext",
+     "ext.choice_timeout"
+    ],
+    [
+     "create_one_device",
+     "linux",
+     "desktop.one_device"
+    ],
+    [
+     "add_wifi",
+     "windows",
+     "desktop.wifi_scan_ui"
+    ],
+    [
+     "unlock_decoy",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "ext_fill_card_locked",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "create_three_device",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "lock",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "ext_fill_one",
+     "safari-ext-mac",
+     "ext.get_single"
+    ],
+    [
+     "create_one_device",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "ext_choice_slow",
+     "safari-ext-mac",
+     "ext.choice_timeout"
+    ],
+    [
+     "locked_get",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "search_list",
+     "linux",
+     "desktop.long_list"
+    ],
+    [
+     "ext_fill_2fa",
+     "chrome-ext",
+     "ext.get_many_then_choose"
+    ]
+   ],
+   "results": {
+    "desktop.agent_rotation": "pass",
+    "desktop.decoy_ui": "pass",
+    "desktop.dropped_files": "pass",
+    "desktop.features": "pass",
+    "desktop.long_list": "pass",
+    "desktop.loopback": "pass",
+    "desktop.one_device": "pass",
+    "desktop.pending": "pass",
+    "desktop.share_code_ui": "pass",
+    "desktop.two_device": "pass",
+    "desktop.ui_flow": "pass",
+    "desktop.wifi_scan_ui": "pass",
+    "ext.agent_fill": "pass",
+    "ext.app_missing": "pass",
+    "ext.change_password": "pass",
+    "ext.choice_timeout": "pass",
+    "ext.fill_card": "pass",
+    "ext.generate_and_save_new": "pass",
+    "ext.get_many_then_choose": "pass",
+    "ext.get_single": "pass",
+    "ext.http_page": "pass",
+    "ext.save_captured": "pass",
+    "ext.tab_moved": "pass"
+   }
+  },
+  {
+   "date": "2026-12-19",
+   "manual": [
+    [
+     "create_cancel_auth",
+     "windows"
+    ],
+    [
+     "unlock_cancel_auth",
+     "windows"
+    ],
+    [
+     "add_file_too_big",
+     "windows"
+    ],
+    [
+     "add_second_vault",
+     "windows"
+    ],
+    [
+     "health_review",
+     "windows"
+    ]
+   ],
+   "pairs": [
+    [
+     "add_id_scan",
+     "windows",
+     "desktop.id_scan_ui"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.remote_agent"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "lock",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "share_wrong_code",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "add_wifi",
+     "windows",
+     "desktop.wifi_scan_ui"
+    ],
+    [
+     "add_login",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "search_list",
+     "windows",
+     "desktop.long_list"
+    ],
+    [
+     "create_one_device",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "agent_rotation_refused",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "decoy_from_retired",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "unlock_decoy",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "locked_get",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "unlock_merges_pending",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "unlock_pair",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "edit_login",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "locked_add",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "unlock_picture_key",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "create_three_device",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "add_file",
+     "windows",
+     "desktop.dropped_files"
+    ],
+    [
+     "agent_rotate",
+     "windows",
+     "desktop.agent_rotation"
+    ]
+   ],
+   "results": {
+    "desktop.agent_rotation": "pass",
+    "desktop.decoy_ui": "pass",
+    "desktop.dropped_files": "pass",
+    "desktop.features": "pass",
+    "desktop.id_scan_ui": "pass",
+    "desktop.long_list": "pass",
+    "desktop.loopback": "pass",
+    "desktop.one_device": "pass",
+    "desktop.pending": "pass",
+    "desktop.remote_agent": "pass",
+    "desktop.share_code_ui": "pass",
+    "desktop.two_device": "pass",
+    "desktop.ui_flow": "pass",
+    "desktop.wifi_scan_ui": "pass"
+   }
+  },
+  {
+   "date": "2026-12-19",
+   "manual": [
+    [
+     "install_no_biometrics",
+     "iphone"
+    ],
+    [
+     "install_no_biometrics",
+     "mac"
+    ],
+    [
+     "add_file",
+     "android"
+    ],
+    [
+     "ext_install",
+     "android-browser"
+    ],
+    [
+     "import_bad_file",
+     "linux"
+    ],
+    [
+     "unlock_cancel_auth",
+     "linux"
+    ],
+    [
+     "add_wifi",
+     "android"
+    ],
+    [
+     "auto_lock",
+     "iphone"
+    ],
+    [
+     "unlock_cancel_auth",
+     "windows"
+    ],
+    [
+     "share_wrong_code",
+     "android"
+    ],
+    [
+     "health_review",
+     "android"
+    ],
+    [
+     "auto_lock",
+     "linux"
+    ],
+    [
+     "restore_retired",
+     "mac"
+    ],
+    [
+     "install",
+     "android"
+    ],
+    [
+     "ext_reset_password",
+     "safari-ext-mac"
+    ],
+    [
+     "import_passwords",
+     "windows"
+    ],
+    [
+     "import_passwords",
+     "android"
+    ],
+    [
+     "add_file_too_big",
+     "linux"
+    ],
+    [
+     "add_second_vault",
+     "android"
+    ],
+    [
+     "restore_retired",
+     "iphone"
+    ]
+   ],
+   "pairs": [
+    [
+     "agent_rotate",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "restore_one_device_without_device",
+     "android",
+     "android.backup"
+    ],
+    [
+     "ext_http_page",
+     "safari-ext-mac",
+     "ext.http_page"
+    ],
+    [
+     "add_login",
+     "linux",
+     "android.list"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "lose_device",
+     "android",
+     "android.add"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "unlock_wrong_emergency",
+     "windows",
+     "android.emergency"
+    ],
+    [
+     "add_note",
+     "windows",
+     "android.item"
+    ],
+    [
+     "add_otp",
+     "linux",
+     "android.codes"
+    ],
+    [
+     "edit_login",
+     "linux",
+     "android.history"
+    ],
+    [
+     "unlock_picture_key",
+     "linux",
+     "desktop.one_device"
+    ],
+    [
+     "ext_save_new",
+     "chrome-ext",
+     "sites.login"
+    ],
+    [
+     "ext_fill_2fa",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "agent_rotation_refused",
+     "linux",
+     "desktop.agent_rotation"
+    ],
+    [
+     "ext_generate",
+     "chrome-ext",
+     "ext.generate_and_save_new"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "agent_rotate",
+     "chrome-ext",
+     "ext.agent_fill"
+    ],
+    [
+     "replace_lost_device",
+     "android",
+     "android.add"
+    ],
+    [
+     "add_file",
+     "linux",
+     "desktop.dropped_files"
+    ],
+    [
+     "unlock_emergency",
+     "android",
+     "android.emergency"
+    ],
+    [
+     "add_login",
+     "android",
+     "android.list"
+    ],
+    [
+     "restore_bad_backup",
+     "linux",
+     "android.backup"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "add_note",
+     "android",
+     "android.item"
+    ],
+    [
+     "ext_app_missing",
+     "safari-ext-mac",
+     "ext.app_missing"
+    ],
+    [
+     "ext_fill_card",
+     "chrome-ext",
+     "ext.fill_card"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "add_device",
+     "windows",
+     "android.add"
+    ],
+    [
+     "ext_tab_moved",
+     "safari-ext-mac",
+     "ext.tab_moved"
+    ],
+    [
+     "add_otp",
+     "android",
+     "android.codes"
+    ],
+    [
+     "add_card_scan",
+     "windows",
+     "android.item"
+    ],
+    [
+     "lose_device",
+     "linux",
+     "android.add"
+    ],
+    [
+     "unlock_wrong_emergency",
+     "android",
+     "android.emergency"
+    ],
+    [
+     "unlock_decoy",
+     "linux",
+     "desktop.decoy_ui"
+    ],
+    [
+     "ext_fill_choose",
+     "safari-ext-mac",
+     "ext.shortcut_many_opens_popup"
+    ],
+    [
+     "export_backup",
+     "android",
+     "android.backup"
+    ],
+    [
+     "ext_fill_card",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "ext_add_code",
+     "chrome-ext",
+     "sites.otp-setup"
+    ],
+    [
+     "add_note",
+     "linux",
+     "android.item"
+    ]
+   ],
+   "results": {
+    "android.add": "pass",
+    "android.backup": "pass",
+    "android.codes": "pass",
+    "android.emergency": "pass",
+    "android.history": "pass",
+    "android.item": "pass",
+    "android.list": "pass",
+    "desktop.agent_rotation": "pass",
+    "desktop.decoy_ui": "pass",
+    "desktop.dropped_files": "pass",
+    "desktop.loopback": "pass",
+    "desktop.one_device": "pass",
+    "desktop.share_code_ui": "pass",
+    "desktop.two_device": "pass",
+    "ext.agent_fill": "pass",
+    "ext.app_missing": "pass",
+    "ext.fill_card": "pass",
+    "ext.generate_and_save_new": "pass",
+    "ext.get_many_then_choose": "pass",
+    "ext.http_page": "pass",
+    "ext.shortcut_many_opens_popup": "pass",
+    "ext.tab_moved": "pass",
+    "sites.login": "pass",
+    "sites.otp-setup": "pass"
+   }
+  },
+  {
+   "date": "2026-12-20",
+   "manual": [
+    [
+     "import_bad_file",
+     "android"
+    ],
+    [
+     "add_file",
+     "android"
+    ],
+    [
+     "install",
+     "linux"
+    ],
+    [
+     "ext_save_new",
+     "android-browser"
+    ],
+    [
+     "share_wrong_code",
+     "android"
+    ]
+   ],
+   "pairs": [
+    [
+     "locked_get_none",
+     "android",
+     "android.records"
+    ],
+    [
+     "unlock_typo_name",
+     "linux",
+     "android.full"
+    ],
+    [
+     "join_unreachable",
+     "android",
+     "android.link"
+    ],
+    [
+     "ext_save_dismiss",
+     "chrome-ext",
+     "ext.dismiss_save"
+    ],
+    [
+     "create_one_device",
+     "android",
+     "android.picture"
+    ],
+    [
+     "switch_main_vault",
+     "linux",
+     "android.quickrace"
+    ],
+    [
+     "join_unreachable",
+     "linux",
+     "android.link"
+    ],
+    [
+     "ext_search",
+     "chrome-ext",
+     "ext.search"
+    ],
+    [
+     "unlock_decoy",
+     "android",
+     "android.retireddecoy"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "android",
+     "android.one"
+    ],
+    [
+     "rename_peer_offline",
+     "linux",
+     "android.rename"
+    ],
+    [
+     "ext_code_from_device",
+     "chrome-ext",
+     "sites.device"
+    ],
+    [
+     "rename_vault",
+     "linux",
+     "android.rename"
+    ],
+    [
+     "rename_vault",
+     "android",
+     "android.rename"
+    ],
+    [
+     "unlock_qr",
+     "android",
+     "android.one"
+    ],
+    [
+     "ext_reset_password",
+     "chrome-ext",
+     "sites.reset"
+    ],
+    [
+     "locked_get_none",
+     "linux",
+     "android.records"
+    ],
+    [
+     "switch_main_vault",
+     "android",
+     "android.quickrace"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "linux",
+     "android.one"
+    ],
+    [
+     "decoy_browse",
+     "android",
+     "android.retireddecoy"
+    ],
+    [
+     "ext_hostile_page",
+     "chrome-ext",
+     "ext.page_cannot_ask"
+    ],
+    [
+     "unlock_typo_name",
+     "android",
+     "android.full"
+    ],
+    [
+     "join_words_mismatch",
+     "android",
+     "android.link"
+    ],
+    [
+     "locked_get",
+     "android",
+     "android.records"
+    ],
+    [
+     "decoy_browse",
+     "linux",
+     "android.retireddecoy"
+    ],
+    [
+     "join_vault",
+     "android",
+     "android.link"
+    ],
+    [
+     "unlock_wrong_picture",
+     "linux",
+     "android.picture"
+    ],
+    [
+     "unlock_picture_key",
+     "android",
+     "android.picture"
+    ],
+    [
+     "rename_peer_offline",
+     "android",
+     "android.rename"
+    ],
+    [
+     "unlock_wrong_picture",
+     "android",
+     "android.picture"
+    ],
+    [
+     "ext_code_declined",
+     "chrome-ext",
+     "sites.device"
+    ],
+    [
+     "decoy_from_retired",
+     "android",
+     "android.retireddecoy"
+    ],
+    [
+     "create_three_device",
+     "android",
+     "android.link"
+    ],
+    [
+     "create_bad_name",
+     "android",
+     "android.rename"
+    ],
+    [
+     "add_passkey",
+     "android",
+     "android.full"
+    ],
+    [
+     "create_bad_name",
+     "linux",
+     "android.rename"
+    ],
+    [
+     "join_words_mismatch",
+     "linux",
+     "android.link"
+    ],
+    [
+     "ext_fill_choose",
+     "chrome-ext",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "join_vault",
+     "linux",
+     "android.link"
+    ],
+    [
+     "unlock_picture_key",
+     "linux",
+     "android.picture"
+    ]
+   ],
+   "rerun": {
+    "date": "2026-12-21",
+    "note": "sites harness loads the extension on branded Chrome 157 via Extensions.loadUnpacked"
+   },
+   "results": {
+    "android.full": "pass",
+    "android.link": "pass",
+    "android.one": "pass",
+    "android.picture": "pass",
+    "android.quickrace": "pass",
+    "android.records": "pass",
+    "android.rename": "pass",
+    "android.retireddecoy": "pass",
+    "ext.dismiss_save": "pass",
+    "ext.get_many_then_choose": "pass",
+    "ext.page_cannot_ask": "pass",
+    "ext.search": "pass",
+    "sites.device": "pass",
+    "sites.reset": "pass"
+   }
+  },
+  {
+   "date": "2026-12-20",
+   "manual": [
+    [
+     "health_review",
+     "windows"
+    ],
+    [
+     "import_passwords",
+     "windows"
+    ],
+    [
+     "install_no_biometrics",
+     "windows"
+    ],
+    [
+     "add_file_too_big",
+     "windows"
+    ],
+    [
+     "unlock_cancel_auth",
+     "windows"
+    ]
+   ],
+   "pairs": [
+    [
+     "unlock_pair",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "create_three_device",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "agent_rotate",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "locked_add",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "add_id_scan",
+     "windows",
+     "desktop.id_scan_ui"
+    ],
+    [
+     "lock",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "decoy_from_retired",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "agent_rotation_refused",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "unlock_merges_pending",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "add_wifi",
+     "windows",
+     "desktop.wifi_scan_ui"
+    ],
+    [
+     "unlock_decoy",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "add_login",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "share_wrong_code",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "add_file",
+     "windows",
+     "desktop.dropped_files"
+    ],
+    [
+     "create_one_device",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "search_list",
+     "windows",
+     "desktop.long_list"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "locked_get",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.remote_agent"
+    ],
+    [
+     "edit_login",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "unlock_picture_key",
+     "windows",
+     "desktop.one_device"
+    ]
+   ],
+   "results": {
+    "desktop.agent_rotation": "pass",
+    "desktop.decoy_ui": "pass",
+    "desktop.dropped_files": "pass",
+    "desktop.features": "pass",
+    "desktop.id_scan_ui": "pass",
+    "desktop.long_list": "pass",
+    "desktop.loopback": "pass",
+    "desktop.one_device": "pass",
+    "desktop.pending": "pass",
+    "desktop.remote_agent": "pass",
+    "desktop.share_code_ui": "pass",
+    "desktop.two_device": "pass",
+    "desktop.ui_flow": "pass",
+    "desktop.wifi_scan_ui": "pass"
+   }
+  }
+ ],
+ "manual": {
+  "add_file_too_big|linux": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Linux UI: 17 MB file refused with 'Too large. 16 MB at most.' Files list stayed empty.",
+   "result": "pass"
+  },
+  "add_file_too_big|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ],
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "note": "VULTI_DEV=1 Windows UI: adding 17 MB too-big.bin showed Too large. 16 MB at most. Files list stayed empty.",
+   "result": "pass"
+  },
+  "add_file|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ],
+    [
+     "2026-12-21",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-21",
+   "note": "No /dev/kvm; cannot boot emulator for Android UI Add file walk. Engine tests passed.",
+   "result": "skipped"
+  },
+  "add_second_vault|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "skipped"
+  },
+  "add_second_vault|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Vault cannot be created or unlocked without Windows Hello on this Server VM.",
+   "result": "skipped"
+  },
+  "add_wifi|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "skipped"
+  },
+  "auto_lock|linux": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Linux UI: auto-lock 1 minute; decoy vault locked itself after 70s idle and returned to the locked home.",
+   "result": "pass"
+  },
+  "create_cancel_auth|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Windows Server 2022 has no Windows Hello PIN. Unlock never reached Create; after the fix the app shows Set up a Windows Hello PIN.",
+   "result": "skipped"
+  },
+  "ext_add_code|safari-ext-mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Blocked: Safari extension cannot be enabled on this unsigned Debug build (see ext_install@safari-ext-mac).",
+   "result": "skipped"
+  },
+  "ext_install|android-browser": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so Chrome on Android / the autofill service could not be opened.",
+   "result": "skipped"
+  },
+  "ext_install|chrome-ext": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Chrome UI: unpacked Vulti extension popup on https://example.com found the Linux app and offered Search, Get and Add. Get returned None found on the empty vault.",
+   "result": "pass"
+  },
+  "ext_install|safari-ext-mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Mac Settings > AutoFill shows Safari extension Add steps, but unsigned Debug VultiSafari.appex is not listed in Safari Settings > Extensions, so the extension never finds the app. No Apple development team on this VM.",
+   "result": "skipped"
+  },
+  "ext_reset_password|safari-ext-mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Blocked: Safari extension cannot be enabled on this unsigned Debug build (see ext_install@safari-ext-mac).",
+   "result": "skipped"
+  },
+  "ext_save_new|android-browser": {
+   "history": [
+    [
+     "2026-12-21",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-21",
+   "note": "No /dev/kvm; Chrome on Android autofill walk needs an emulator or device.",
+   "result": "skipped"
+  },
+  "health_review|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "skipped"
+  },
+  "health_review|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ],
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "note": "VULTI_DEV=1 Windows UI: created one-device vault e2ewindev, locked-added example.com/alice, unlocked with picture key. Password health listed Weak and No one-time code; clicking the row opened the login.",
+   "result": "pass"
+  },
+  "import_bad_file|android": {
+   "history": [
+    [
+     "2026-12-21",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-21",
+   "note": "No /dev/kvm and CPU has no vmx/svm; Android emulator cannot boot. Engine/JVM tests passed.",
+   "result": "skipped"
+  },
+  "import_bad_file|linux": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Linux UI: importing a non-CSV showed 'That CSV has no URL, Username or Password column.' Vault stayed empty.",
+   "result": "pass"
+  },
+  "import_passwords|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "skipped"
+  },
+  "import_passwords|windows": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "note": "VULTI_DEV=1 Windows UI: Import passwords preview showed New 1 login and Already in Vulti 1; Import saved shop.example.com/bob and skipped duplicate example.com/alice.",
+   "result": "pass"
+  },
+  "install_no_biometrics|mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Could not exercise: this Mac has a login password. First launch showed How Vulti works, then the normal locked/Add vault home; no 'device lock is needed' path was reachable.",
+   "result": "skipped"
+  },
+  "install_no_biometrics|windows": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "note": "Real Windows UI on Server 2022: locked home showed Set up a Windows Hello PIN to use Vulti. Unlock with name e2ewinhello showed the same dialog; no vault was created.",
+   "result": "pass"
+  },
+  "install|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "skipped"
+  },
+  "install|linux": {
+   "history": [
+    [
+     "2026-12-21",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-21",
+   "last_pass": "2026-12-21",
+   "note": "VULTI_DEV=1 live app: first-run How Vulti works, then Unlock/Scan home. Unlock + vault name reached No vault on this device with Create vault and Scan instead. Cancel returned home. GL fallback warning, UI rendered.",
+   "result": "pass"
+  },
+  "restore_retired|iphone": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Simulator iPhone 18 Pro, ad-hoc signed build. Created one-device vault e2ephone, added example.com/alice while locked, unlocked with picture key, retired the login, restored it; it returned to the list.",
+   "result": "pass"
+  },
+  "share_wrong_code|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ],
+    [
+     "2026-12-21",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-21",
+   "note": "No /dev/kvm; cannot boot emulator for Android share-code walk. Engine tests passed.",
+   "result": "skipped"
+  },
+  "unlock_cancel_auth|linux": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Could not cancel: this VM has no logind session, so polkit never showed a dialog. Real Linux platform returned to locked home. VULTI_DEV auto-approves, so cancel could not be exercised.",
+   "result": "skipped"
+  },
+  "unlock_cancel_auth|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "skipped"
+    ],
+    [
+     "2026-12-21",
+     "skipped"
+    ]
+   ],
+   "last": "2026-12-21",
+   "note": "No Windows Hello on this Server VM, so there is no Hello prompt to cancel. VULTI_DEV=1 auto-approves the user check; Unlock only asks for the picture key.",
+   "result": "skipped"
+  }
+ },
+ "version": 1
+}

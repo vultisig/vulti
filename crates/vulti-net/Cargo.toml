@@ -1,0 +1,33 @@
+[package]
+name = "vulti-net"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Vulti's 'any network' transport on iroh, on trial beside tailcat"
+
+# Its own workspace and lock file: iroh's dependency tree stays out of the
+# core's Cargo.lock.
+[workspace]
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[dependencies]
+# Left out: `metrics`, and `portmapper` (asking the router for a port over
+# UPnP and NAT-PMP). Kept: ML-KEM in the key exchange.
+iroh = { version = "1.7.0", default-features = false, features = ["tls-ring-ml-kem", "fast-apple-datapath"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "macros", "io-util", "sync", "net"] }
+
+# A panic unwinds (no `panic = "abort"`): one in a task ends that task,
+# and one in a call is caught at the C boundary, not the app.
+[profile.release]
+lto = true
+opt-level = "s"
+strip = true
+codegen-units = 1
+
+# Android: the hook the app calls once so the name servers of the phone's
+# current network can be read (src/android.rs).
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.3"
+ndk-context = "0.1"

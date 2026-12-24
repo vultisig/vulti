@@ -1,0 +1,7 @@
+/* Written by scripts/i18n.py. */
+NSBluetoothAlwaysUsageDescription = "Vulti comprueba que tu reloj está cerca cuando te ayuda a desbloquear.";
+NSCameraUsageDescription = "Vulti escanea el código de tu otro dispositivo, lee una tarjeta o un documento que añades desde una foto y toma fotos que añades a la bóveda.";
+NSFaceIDUsageDescription = "Vulti comprueba que eres tú antes de desbloquear o mostrar un acceso.";
+NSLocalNetworkUsageDescription = "Vulti se comunica con tus otros dispositivos en esta red.";
+NSNearbyInteractionUsageDescription = "Vulti mide lo cerca que está tu reloj, para que te ayude a desbloquear solo cuando lo llevas contigo.";
+NSPhotoLibraryAddUsageDescription = "Vulti guarda la imagen de tu llave de emergencia en Fotos cuando eliges Guardar imagen.";

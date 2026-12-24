@@ -1,0 +1,2536 @@
+{
+ "checks": {
+  "android.add": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 9.0
+  },
+  "android.auto": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 60.0
+  },
+  "android.backup": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 7.0
+  },
+  "android.carry": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 14.0
+  },
+  "android.codes": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "android.drop": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 3.0
+  },
+  "android.emergency": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 166.0
+  },
+  "android.fetch": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 103.0
+  },
+  "android.full": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ],
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 903.0
+  },
+  "android.health": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "android.history": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 6.0
+  },
+  "android.item": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 4.0
+  },
+  "android.link": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 3.0
+  },
+  "android.list": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "android.one": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 142.0
+  },
+  "android.picture": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 192.0
+  },
+  "android.pq": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 4.0
+  },
+  "android.prev": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 52.0
+  },
+  "android.quickrace": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 3.0
+  },
+  "android.recent": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 20.0
+  },
+  "android.records": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 23.0
+  },
+  "android.relay": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 16.0
+  },
+  "android.rename": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 7.0
+  },
+  "android.retireddecoy": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 5.0
+  },
+  "android.setupfail": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 5.0
+  },
+  "android.share": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 63.0
+  },
+  "android.two": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass",
+   "seconds": 130.0
+  },
+  "desktop.agent_rotation": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.browser_bridge": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.decoy_ui": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.dropped_files": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.features": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.id_scan_ui": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.long_list": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.loopback": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.native_host": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.one_device": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.password_import": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.pending": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.remote_agent": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.share_code_ui": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.two_device": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.ui_flow": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.wifi_scan_ui": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.agent_fill": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.app_missing": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.change_password": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.choice_timeout": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.code_ask_owner": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.code_ran_out": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.dismiss_save": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.fill_card": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.generate_and_save_new": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.get_many_then_choose": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.get_none": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.get_single": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.http_page": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.page_cannot_ask": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.save_after_fill_suppressed": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.save_captured": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.save_expires": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.search": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.shortcut_many_opens_popup": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.shortcut_single": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "ext.tab_moved": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.2fa": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.agent": {
+   "history": [
+    [
+     "2026-12-24",
+     "fail"
+    ],
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.change": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.checkout": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.device": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.login": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.otp-setup": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.reset": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.rules": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "sites.signup": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  }
+ },
+ "days": [
+  {
+   "date": "2026-12-24",
+   "manual": [],
+   "pairs": [
+    [
+     "create_one_device",
+     "android",
+     "android.one"
+    ],
+    [
+     "create_one_device",
+     "android",
+     "android.picture"
+    ],
+    [
+     "create_one_device",
+     "windows",
+     "android.one"
+    ],
+    [
+     "create_one_device",
+     "windows",
+     "android.picture"
+    ],
+    [
+     "create_one_device",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "create_one_device",
+     "linux",
+     "android.one"
+    ],
+    [
+     "create_one_device",
+     "linux",
+     "android.picture"
+    ],
+    [
+     "create_one_device",
+     "linux",
+     "desktop.one_device"
+    ],
+    [
+     "create_two_device",
+     "android",
+     "android.two"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "android.two"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "create_two_device",
+     "linux",
+     "android.two"
+    ],
+    [
+     "create_two_device",
+     "linux",
+     "desktop.two_device"
+    ],
+    [
+     "create_three_device",
+     "android",
+     "android.link"
+    ],
+    [
+     "create_three_device",
+     "windows",
+     "android.link"
+    ],
+    [
+     "create_three_device",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "create_three_device",
+     "linux",
+     "android.link"
+    ],
+    [
+     "create_three_device",
+     "linux",
+     "desktop.loopback"
+    ],
+    [
+     "join_vault",
+     "android",
+     "android.link"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "android.link"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "join_vault",
+     "linux",
+     "android.link"
+    ],
+    [
+     "join_vault",
+     "linux",
+     "desktop.loopback"
+    ],
+    [
+     "create_peer_drops",
+     "android",
+     "android.setupfail"
+    ],
+    [
+     "create_peer_drops",
+     "windows",
+     "android.setupfail"
+    ],
+    [
+     "create_peer_drops",
+     "linux",
+     "android.setupfail"
+    ],
+    [
+     "create_bad_name",
+     "android",
+     "android.rename"
+    ],
+    [
+     "create_bad_name",
+     "windows",
+     "android.rename"
+    ],
+    [
+     "create_bad_name",
+     "linux",
+     "android.rename"
+    ],
+    [
+     "join_unreachable",
+     "android",
+     "android.setupfail"
+    ],
+    [
+     "join_unreachable",
+     "windows",
+     "android.setupfail"
+    ],
+    [
+     "join_unreachable",
+     "linux",
+     "android.setupfail"
+    ],
+    [
+     "unlock_pair",
+     "android",
+     "android.two"
+    ],
+    [
+     "unlock_pair",
+     "android",
+     "android.fetch"
+    ],
+    [
+     "unlock_pair",
+     "windows",
+     "android.two"
+    ],
+    [
+     "unlock_pair",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "unlock_pair",
+     "windows",
+     "android.fetch"
+    ],
+    [
+     "unlock_pair",
+     "linux",
+     "android.two"
+    ],
+    [
+     "unlock_pair",
+     "linux",
+     "desktop.two_device"
+    ],
+    [
+     "unlock_pair",
+     "linux",
+     "android.fetch"
+    ],
+    [
+     "unlock_picture_key",
+     "android",
+     "android.picture"
+    ],
+    [
+     "unlock_picture_key",
+     "windows",
+     "android.picture"
+    ],
+    [
+     "unlock_picture_key",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "unlock_picture_key",
+     "linux",
+     "android.picture"
+    ],
+    [
+     "unlock_picture_key",
+     "linux",
+     "desktop.one_device"
+    ],
+    [
+     "unlock_qr",
+     "android",
+     "android.one"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "android.one"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "unlock_qr",
+     "linux",
+     "android.one"
+    ],
+    [
+     "unlock_qr",
+     "linux",
+     "desktop.one_device"
+    ],
+    [
+     "unlock_emergency",
+     "android",
+     "android.emergency"
+    ],
+    [
+     "unlock_emergency",
+     "windows",
+     "android.emergency"
+    ],
+    [
+     "unlock_emergency",
+     "linux",
+     "android.emergency"
+    ],
+    [
+     "unlock_decoy",
+     "android",
+     "android.retireddecoy"
+    ],
+    [
+     "unlock_decoy",
+     "windows",
+     "android.retireddecoy"
+    ],
+    [
+     "unlock_decoy",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "unlock_decoy",
+     "linux",
+     "android.retireddecoy"
+    ],
+    [
+     "unlock_decoy",
+     "linux",
+     "desktop.decoy_ui"
+    ],
+    [
+     "unlock_peer_offline",
+     "android",
+     "android.full"
+    ],
+    [
+     "unlock_peer_offline",
+     "windows",
+     "android.full"
+    ],
+    [
+     "unlock_peer_offline",
+     "linux",
+     "android.full"
+    ],
+    [
+     "unlock_peer_denies",
+     "android",
+     "android.full"
+    ],
+    [
+     "unlock_peer_denies",
+     "windows",
+     "android.full"
+    ],
+    [
+     "unlock_peer_denies",
+     "linux",
+     "android.full"
+    ],
+    [
+     "unlock_wrong_picture",
+     "android",
+     "android.picture"
+    ],
+    [
+     "unlock_wrong_picture",
+     "windows",
+     "android.picture"
+    ],
+    [
+     "unlock_wrong_picture",
+     "linux",
+     "android.picture"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "android",
+     "android.one"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "windows",
+     "android.one"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "linux",
+     "android.one"
+    ],
+    [
+     "unlock_wrong_emergency",
+     "android",
+     "android.emergency"
+    ],
+    [
+     "unlock_wrong_emergency",
+     "windows",
+     "android.emergency"
+    ],
+    [
+     "unlock_wrong_emergency",
+     "linux",
+     "android.emergency"
+    ],
+    [
+     "unlock_typo_name",
+     "android",
+     "android.full"
+    ],
+    [
+     "unlock_typo_name",
+     "windows",
+     "android.full"
+    ],
+    [
+     "unlock_typo_name",
+     "linux",
+     "android.full"
+    ],
+    [
+     "locked_get",
+     "android",
+     "android.records"
+    ],
+    [
+     "locked_get",
+     "windows",
+     "android.records"
+    ],
+    [
+     "locked_get",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "locked_get",
+     "linux",
+     "android.records"
+    ],
+    [
+     "locked_get",
+     "linux",
+     "desktop.features"
+    ],
+    [
+     "locked_get_none",
+     "android",
+     "android.records"
+    ],
+    [
+     "locked_get_none",
+     "windows",
+     "android.records"
+    ],
+    [
+     "locked_get_none",
+     "linux",
+     "android.records"
+    ],
+    [
+     "locked_add",
+     "android",
+     "android.carry"
+    ],
+    [
+     "locked_add",
+     "android",
+     "android.item"
+    ],
+    [
+     "locked_add",
+     "windows",
+     "android.carry"
+    ],
+    [
+     "locked_add",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "locked_add",
+     "windows",
+     "android.item"
+    ],
+    [
+     "locked_add",
+     "linux",
+     "android.carry"
+    ],
+    [
+     "locked_add",
+     "linux",
+     "desktop.pending"
+    ],
+    [
+     "locked_add",
+     "linux",
+     "android.item"
+    ],
+    [
+     "locked_drop_file",
+     "android",
+     "android.drop"
+    ],
+    [
+     "locked_sync_other_device",
+     "android",
+     "android.relay"
+    ],
+    [
+     "locked_sync_other_device",
+     "android",
+     "android.auto"
+    ],
+    [
+     "locked_sync_other_device",
+     "windows",
+     "android.relay"
+    ],
+    [
+     "locked_sync_other_device",
+     "windows",
+     "android.auto"
+    ],
+    [
+     "locked_sync_other_device",
+     "linux",
+     "android.relay"
+    ],
+    [
+     "locked_sync_other_device",
+     "linux",
+     "android.auto"
+    ],
+    [
+     "lose_device",
+     "android",
+     "android.add"
+    ],
+    [
+     "lose_device",
+     "windows",
+     "android.add"
+    ],
+    [
+     "lose_device",
+     "linux",
+     "android.add"
+    ],
+    [
+     "lose_everything_two_device",
+     "android",
+     "android.emergency"
+    ],
+    [
+     "lose_everything_two_device",
+     "windows",
+     "android.emergency"
+    ],
+    [
+     "lose_everything_two_device",
+     "linux",
+     "android.emergency"
+    ],
+    [
+     "lose_only_device",
+     "android",
+     "android.backup"
+    ],
+    [
+     "lose_only_device",
+     "windows",
+     "android.backup"
+    ],
+    [
+     "lose_only_device",
+     "linux",
+     "android.backup"
+    ],
+    [
+     "restore_one_device_without_device",
+     "android",
+     "android.backup"
+    ],
+    [
+     "restore_one_device_without_device",
+     "windows",
+     "android.backup"
+    ],
+    [
+     "restore_one_device_without_device",
+     "linux",
+     "android.backup"
+    ],
+    [
+     "add_login",
+     "android",
+     "android.list"
+    ],
+    [
+     "add_login",
+     "windows",
+     "android.list"
+    ],
+    [
+     "add_login",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "add_login",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "add_login",
+     "linux",
+     "android.list"
+    ],
+    [
+     "add_login",
+     "linux",
+     "desktop.features"
+    ],
+    [
+     "add_login",
+     "linux",
+     "desktop.ui_flow"
+    ],
+    [
+     "edit_login",
+     "android",
+     "android.history"
+    ],
+    [
+     "edit_login",
+     "windows",
+     "android.history"
+    ],
+    [
+     "edit_login",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "edit_login",
+     "linux",
+     "android.history"
+    ],
+    [
+     "edit_login",
+     "linux",
+     "desktop.features"
+    ],
+    [
+     "retire_login",
+     "android",
+     "android.history"
+    ],
+    [
+     "retire_login",
+     "windows",
+     "android.history"
+    ],
+    [
+     "retire_login",
+     "linux",
+     "android.history"
+    ],
+    [
+     "restore_retired",
+     "android",
+     "android.history"
+    ],
+    [
+     "restore_retired",
+     "windows",
+     "android.history"
+    ],
+    [
+     "restore_retired",
+     "linux",
+     "android.history"
+    ],
+    [
+     "search_list",
+     "android",
+     "android.list"
+    ],
+    [
+     "search_list",
+     "windows",
+     "android.list"
+    ],
+    [
+     "search_list",
+     "windows",
+     "desktop.long_list"
+    ],
+    [
+     "search_list",
+     "linux",
+     "android.list"
+    ],
+    [
+     "search_list",
+     "linux",
+     "desktop.long_list"
+    ],
+    [
+     "copy_password",
+     "android",
+     "android.recent"
+    ],
+    [
+     "copy_password",
+     "windows",
+     "android.recent"
+    ],
+    [
+     "copy_password",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "copy_password",
+     "linux",
+     "android.recent"
+    ],
+    [
+     "copy_password",
+     "linux",
+     "desktop.loopback"
+    ],
+    [
+     "add_otp",
+     "android",
+     "android.codes"
+    ],
+    [
+     "add_otp",
+     "windows",
+     "android.codes"
+    ],
+    [
+     "add_otp",
+     "linux",
+     "android.codes"
+    ],
+    [
+     "add_bad_otp",
+     "android",
+     "android.codes"
+    ],
+    [
+     "add_bad_otp",
+     "windows",
+     "android.codes"
+    ],
+    [
+     "add_bad_otp",
+     "linux",
+     "android.codes"
+    ],
+    [
+     "add_card_scan",
+     "android",
+     "android.item"
+    ],
+    [
+     "add_card_scan",
+     "windows",
+     "android.item"
+    ],
+    [
+     "add_card_scan",
+     "linux",
+     "android.item"
+    ],
+    [
+     "add_id_scan",
+     "windows",
+     "desktop.id_scan_ui"
+    ],
+    [
+     "add_id_scan",
+     "linux",
+     "desktop.id_scan_ui"
+    ],
+    [
+     "add_wifi",
+     "windows",
+     "desktop.wifi_scan_ui"
+    ],
+    [
+     "add_wifi",
+     "linux",
+     "desktop.wifi_scan_ui"
+    ],
+    [
+     "add_note",
+     "android",
+     "android.item"
+    ],
+    [
+     "add_note",
+     "windows",
+     "android.item"
+    ],
+    [
+     "add_note",
+     "linux",
+     "android.item"
+    ],
+    [
+     "add_file",
+     "android",
+     "android.full"
+    ],
+    [
+     "add_file",
+     "windows",
+     "desktop.dropped_files"
+    ],
+    [
+     "add_file",
+     "windows",
+     "android.full"
+    ],
+    [
+     "add_file",
+     "linux",
+     "desktop.dropped_files"
+    ],
+    [
+     "add_file",
+     "linux",
+     "android.full"
+    ],
+    [
+     "add_file_too_big",
+     "android",
+     "android.full"
+    ],
+    [
+     "add_file_too_big",
+     "windows",
+     "android.full"
+    ],
+    [
+     "add_file_too_big",
+     "linux",
+     "android.full"
+    ],
+    [
+     "add_passkey",
+     "android",
+     "android.full"
+    ],
+    [
+     "import_passwords",
+     "android",
+     "desktop.password_import"
+    ],
+    [
+     "import_passwords",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "import_passwords",
+     "windows",
+     "desktop.password_import"
+    ],
+    [
+     "import_passwords",
+     "linux",
+     "desktop.loopback"
+    ],
+    [
+     "import_passwords",
+     "linux",
+     "desktop.password_import"
+    ],
+    [
+     "import_bad_file",
+     "android",
+     "desktop.password_import"
+    ],
+    [
+     "import_bad_file",
+     "windows",
+     "desktop.password_import"
+    ],
+    [
+     "import_bad_file",
+     "linux",
+     "desktop.password_import"
+    ],
+    [
+     "import_codes",
+     "android",
+     "android.codes"
+    ],
+    [
+     "import_codes",
+     "windows",
+     "android.codes"
+    ],
+    [
+     "import_codes",
+     "linux",
+     "android.codes"
+    ],
+    [
+     "health_review",
+     "android",
+     "android.health"
+    ],
+    [
+     "health_review",
+     "windows",
+     "android.health"
+    ],
+    [
+     "health_review",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "health_review",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "health_review",
+     "linux",
+     "android.health"
+    ],
+    [
+     "health_review",
+     "linux",
+     "desktop.features"
+    ],
+    [
+     "health_review",
+     "linux",
+     "desktop.ui_flow"
+    ],
+    [
+     "lock",
+     "android",
+     "android.two"
+    ],
+    [
+     "lock",
+     "windows",
+     "android.two"
+    ],
+    [
+     "lock",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "lock",
+     "linux",
+     "android.two"
+    ],
+    [
+     "lock",
+     "linux",
+     "desktop.ui_flow"
+    ],
+    [
+     "auto_lock",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "auto_lock",
+     "linux",
+     "desktop.loopback"
+    ],
+    [
+     "unlock_merges_pending",
+     "android",
+     "android.carry"
+    ],
+    [
+     "unlock_merges_pending",
+     "android",
+     "android.drop"
+    ],
+    [
+     "unlock_merges_pending",
+     "windows",
+     "android.carry"
+    ],
+    [
+     "unlock_merges_pending",
+     "windows",
+     "android.drop"
+    ],
+    [
+     "unlock_merges_pending",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "unlock_merges_pending",
+     "linux",
+     "android.carry"
+    ],
+    [
+     "unlock_merges_pending",
+     "linux",
+     "android.drop"
+    ],
+    [
+     "unlock_merges_pending",
+     "linux",
+     "desktop.pending"
+    ],
+    [
+     "rename_vault",
+     "android",
+     "android.rename"
+    ],
+    [
+     "rename_vault",
+     "windows",
+     "android.rename"
+    ],
+    [
+     "rename_vault",
+     "linux",
+     "android.rename"
+    ],
+    [
+     "rename_peer_offline",
+     "android",
+     "android.rename"
+    ],
+    [
+     "rename_peer_offline",
+     "windows",
+     "android.rename"
+    ],
+    [
+     "rename_peer_offline",
+     "linux",
+     "android.rename"
+    ],
+    [
+     "switch_main_vault",
+     "android",
+     "android.quickrace"
+    ],
+    [
+     "switch_main_vault",
+     "windows",
+     "android.quickrace"
+    ],
+    [
+     "switch_main_vault",
+     "linux",
+     "android.quickrace"
+    ],
+    [
+     "add_device",
+     "android",
+     "android.add"
+    ],
+    [
+     "add_device",
+     "windows",
+     "android.add"
+    ],
+    [
+     "add_device",
+     "linux",
+     "android.add"
+    ],
+    [
+     "replace_lost_device",
+     "android",
+     "android.prev"
+    ],
+    [
+     "replace_lost_device",
+     "android",
+     "android.add"
+    ],
+    [
+     "replace_lost_device",
+     "windows",
+     "android.prev"
+    ],
+    [
+     "replace_lost_device",
+     "windows",
+     "android.add"
+    ],
+    [
+     "replace_lost_device",
+     "linux",
+     "android.prev"
+    ],
+    [
+     "replace_lost_device",
+     "linux",
+     "android.add"
+    ],
+    [
+     "key_change_interrupted",
+     "android",
+     "android.prev"
+    ],
+    [
+     "key_change_interrupted",
+     "windows",
+     "android.prev"
+    ],
+    [
+     "key_change_interrupted",
+     "linux",
+     "android.prev"
+    ],
+    [
+     "share_with_member",
+     "android",
+     "android.share"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "android.share"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "share_with_member",
+     "linux",
+     "android.share"
+    ],
+    [
+     "share_with_member",
+     "linux",
+     "desktop.share_code_ui"
+    ],
+    [
+     "share_revoke",
+     "android",
+     "android.share"
+    ],
+    [
+     "share_revoke",
+     "windows",
+     "android.share"
+    ],
+    [
+     "share_revoke",
+     "linux",
+     "android.share"
+    ],
+    [
+     "share_wrong_code",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "share_wrong_code",
+     "linux",
+     "desktop.share_code_ui"
+    ],
+    [
+     "member_asks_code",
+     "android",
+     "android.share"
+    ],
+    [
+     "member_asks_code",
+     "windows",
+     "android.share"
+    ],
+    [
+     "member_asks_code",
+     "linux",
+     "android.share"
+    ],
+    [
+     "export_backup",
+     "android",
+     "android.backup"
+    ],
+    [
+     "export_backup",
+     "windows",
+     "android.backup"
+    ],
+    [
+     "export_backup",
+     "linux",
+     "android.backup"
+    ],
+    [
+     "restore_bad_backup",
+     "android",
+     "android.backup"
+    ],
+    [
+     "restore_bad_backup",
+     "windows",
+     "android.backup"
+    ],
+    [
+     "restore_bad_backup",
+     "linux",
+     "android.backup"
+    ],
+    [
+     "make_emergency_key",
+     "android",
+     "android.emergency"
+    ],
+    [
+     "make_emergency_key",
+     "windows",
+     "android.emergency"
+    ],
+    [
+     "make_emergency_key",
+     "linux",
+     "android.emergency"
+    ],
+    [
+     "decoy_from_retired",
+     "android",
+     "android.retireddecoy"
+    ],
+    [
+     "decoy_from_retired",
+     "windows",
+     "android.retireddecoy"
+    ],
+    [
+     "decoy_from_retired",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "decoy_from_retired",
+     "linux",
+     "android.retireddecoy"
+    ],
+    [
+     "decoy_from_retired",
+     "linux",
+     "desktop.decoy_ui"
+    ],
+    [
+     "decoy_browse",
+     "android",
+     "android.retireddecoy"
+    ],
+    [
+     "decoy_browse",
+     "windows",
+     "android.retireddecoy"
+    ],
+    [
+     "decoy_browse",
+     "linux",
+     "android.retireddecoy"
+    ],
+    [
+     "ext_app_missing",
+     "chrome-ext",
+     "ext.app_missing"
+    ],
+    [
+     "ext_app_missing",
+     "safari-ext-mac",
+     "ext.app_missing"
+    ],
+    [
+     "ext_fill_one",
+     "chrome-ext",
+     "ext.get_single"
+    ],
+    [
+     "ext_fill_one",
+     "chrome-ext",
+     "ext.shortcut_single"
+    ],
+    [
+     "ext_fill_one",
+     "chrome-ext",
+     "desktop.browser_bridge"
+    ],
+    [
+     "ext_fill_one",
+     "chrome-ext",
+     "sites.login"
+    ],
+    [
+     "ext_fill_one",
+     "safari-ext-mac",
+     "ext.get_single"
+    ],
+    [
+     "ext_fill_one",
+     "safari-ext-mac",
+     "ext.shortcut_single"
+    ],
+    [
+     "ext_fill_choose",
+     "chrome-ext",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "ext_fill_choose",
+     "chrome-ext",
+     "ext.shortcut_many_opens_popup"
+    ],
+    [
+     "ext_fill_choose",
+     "chrome-ext",
+     "sites.login"
+    ],
+    [
+     "ext_fill_choose",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "ext_fill_choose",
+     "safari-ext-mac",
+     "ext.shortcut_many_opens_popup"
+    ],
+    [
+     "ext_choice_slow",
+     "chrome-ext",
+     "ext.choice_timeout"
+    ],
+    [
+     "ext_choice_slow",
+     "chrome-ext",
+     "ext.code_ran_out"
+    ],
+    [
+     "ext_choice_slow",
+     "safari-ext-mac",
+     "ext.choice_timeout"
+    ],
+    [
+     "ext_choice_slow",
+     "safari-ext-mac",
+     "ext.code_ran_out"
+    ],
+    [
+     "ext_fill_none",
+     "chrome-ext",
+     "ext.get_none"
+    ],
+    [
+     "ext_fill_none",
+     "safari-ext-mac",
+     "ext.get_none"
+    ],
+    [
+     "ext_http_page",
+     "chrome-ext",
+     "ext.http_page"
+    ],
+    [
+     "ext_http_page",
+     "chrome-ext",
+     "sites.rules"
+    ],
+    [
+     "ext_http_page",
+     "safari-ext-mac",
+     "ext.http_page"
+    ],
+    [
+     "ext_tab_moved",
+     "chrome-ext",
+     "ext.tab_moved"
+    ],
+    [
+     "ext_tab_moved",
+     "chrome-ext",
+     "sites.rules"
+    ],
+    [
+     "ext_tab_moved",
+     "safari-ext-mac",
+     "ext.tab_moved"
+    ],
+    [
+     "ext_hostile_page",
+     "chrome-ext",
+     "ext.page_cannot_ask"
+    ],
+    [
+     "ext_hostile_page",
+     "safari-ext-mac",
+     "ext.page_cannot_ask"
+    ],
+    [
+     "ext_save_new",
+     "chrome-ext",
+     "ext.save_captured"
+    ],
+    [
+     "ext_save_new",
+     "chrome-ext",
+     "ext.save_after_fill_suppressed"
+    ],
+    [
+     "ext_save_new",
+     "chrome-ext",
+     "sites.login"
+    ],
+    [
+     "ext_save_new",
+     "chrome-ext",
+     "sites.signup"
+    ],
+    [
+     "ext_save_new",
+     "safari-ext-mac",
+     "ext.save_captured"
+    ],
+    [
+     "ext_save_new",
+     "safari-ext-mac",
+     "ext.save_after_fill_suppressed"
+    ],
+    [
+     "ext_save_dismiss",
+     "chrome-ext",
+     "ext.dismiss_save"
+    ],
+    [
+     "ext_save_dismiss",
+     "chrome-ext",
+     "ext.save_expires"
+    ],
+    [
+     "ext_save_dismiss",
+     "safari-ext-mac",
+     "ext.dismiss_save"
+    ],
+    [
+     "ext_save_dismiss",
+     "safari-ext-mac",
+     "ext.save_expires"
+    ],
+    [
+     "ext_search",
+     "chrome-ext",
+     "ext.search"
+    ],
+    [
+     "ext_search",
+     "safari-ext-mac",
+     "ext.search"
+    ],
+    [
+     "ext_generate",
+     "chrome-ext",
+     "ext.generate_and_save_new"
+    ],
+    [
+     "ext_generate",
+     "chrome-ext",
+     "sites.signup"
+    ],
+    [
+     "ext_generate",
+     "safari-ext-mac",
+     "ext.generate_and_save_new"
+    ],
+    [
+     "ext_change_password",
+     "chrome-ext",
+     "ext.change_password"
+    ],
+    [
+     "ext_change_password",
+     "chrome-ext",
+     "sites.change"
+    ],
+    [
+     "ext_change_password",
+     "safari-ext-mac",
+     "ext.change_password"
+    ],
+    [
+     "ext_fill_card",
+     "chrome-ext",
+     "ext.fill_card"
+    ],
+    [
+     "ext_fill_card",
+     "chrome-ext",
+     "sites.checkout"
+    ],
+    [
+     "ext_fill_card",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "ext_fill_card_locked",
+     "chrome-ext",
+     "ext.fill_card"
+    ],
+    [
+     "ext_fill_card_locked",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "ext_fill_2fa",
+     "chrome-ext",
+     "sites.2fa"
+    ],
+    [
+     "ext_fill_2fa",
+     "chrome-ext",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "ext_fill_2fa",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "ext_code_from_device",
+     "chrome-ext",
+     "sites.device"
+    ],
+    [
+     "ext_code_declined",
+     "chrome-ext",
+     "sites.device"
+    ],
+    [
+     "ext_reset_password",
+     "chrome-ext",
+     "sites.reset"
+    ],
+    [
+     "ext_add_code",
+     "chrome-ext",
+     "sites.otp-setup"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.remote_agent"
+    ],
+    [
+     "agent_allow",
+     "linux",
+     "desktop.agent_rotation"
+    ],
+    [
+     "agent_allow",
+     "linux",
+     "desktop.remote_agent"
+    ],
+    [
+     "agent_rotate",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "agent_rotate",
+     "linux",
+     "desktop.agent_rotation"
+    ],
+    [
+     "agent_rotate",
+     "chrome-ext",
+     "ext.agent_fill"
+    ],
+    [
+     "agent_rotate",
+     "chrome-ext",
+     "sites.agent"
+    ],
+    [
+     "agent_rotation_refused",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "agent_rotation_refused",
+     "linux",
+     "desktop.agent_rotation"
+    ],
+    [
+     "agent_need_logins_concurrent",
+     "windows",
+     "desktop.remote_agent"
+    ],
+    [
+     "agent_need_logins_concurrent",
+     "linux",
+     "desktop.remote_agent"
+    ]
+   ],
+   "results": {
+    "android.add": "pass",
+    "android.auto": "pass",
+    "android.backup": "pass",
+    "android.carry": "pass",
+    "android.codes": "pass",
+    "android.drop": "pass",
+    "android.emergency": "pass",
+    "android.fetch": "pass",
+    "android.full": "pass",
+    "android.health": "pass",
+    "android.history": "pass",
+    "android.item": "pass",
+    "android.link": "pass",
+    "android.list": "pass",
+    "android.one": "pass",
+    "android.picture": "pass",
+    "android.pq": "pass",
+    "android.prev": "pass",
+    "android.quickrace": "pass",
+    "android.recent": "pass",
+    "android.records": "pass",
+    "android.relay": "pass",
+    "android.rename": "pass",
+    "android.retireddecoy": "pass",
+    "android.setupfail": "pass",
+    "android.share": "pass",
+    "android.two": "pass",
+    "desktop.agent_rotation": "pass",
+    "desktop.browser_bridge": "pass",
+    "desktop.decoy_ui": "pass",
+    "desktop.dropped_files": "pass",
+    "desktop.features": "pass",
+    "desktop.id_scan_ui": "pass",
+    "desktop.long_list": "pass",
+    "desktop.loopback": "pass",
+    "desktop.native_host": "pass",
+    "desktop.one_device": "pass",
+    "desktop.password_import": "pass",
+    "desktop.pending": "pass",
+    "desktop.remote_agent": "pass",
+    "desktop.share_code_ui": "pass",
+    "desktop.two_device": "pass",
+    "desktop.ui_flow": "pass",
+    "desktop.wifi_scan_ui": "pass",
+    "ext.agent_fill": "pass",
+    "ext.app_missing": "pass",
+    "ext.change_password": "pass",
+    "ext.choice_timeout": "pass",
+    "ext.code_ask_owner": "pass",
+    "ext.code_ran_out": "pass",
+    "ext.dismiss_save": "pass",
+    "ext.fill_card": "pass",
+    "ext.generate_and_save_new": "pass",
+    "ext.get_many_then_choose": "pass",
+    "ext.get_none": "pass",
+    "ext.get_single": "pass",
+    "ext.http_page": "pass",
+    "ext.page_cannot_ask": "pass",
+    "ext.save_after_fill_suppressed": "pass",
+    "ext.save_captured": "pass",
+    "ext.save_expires": "pass",
+    "ext.search": "pass",
+    "ext.shortcut_many_opens_popup": "pass",
+    "ext.shortcut_single": "pass",
+    "ext.tab_moved": "pass",
+    "sites.2fa": "pass",
+    "sites.agent": "pass",
+    "sites.change": "pass",
+    "sites.checkout": "pass",
+    "sites.device": "pass",
+    "sites.login": "pass",
+    "sites.otp-setup": "pass",
+    "sites.reset": "pass",
+    "sites.rules": "pass",
+    "sites.signup": "pass"
+   }
+  }
+ ],
+ "manual": {},
+ "version": 1
+}

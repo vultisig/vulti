@@ -1,0 +1,7 @@
+/* Written by scripts/i18n.py. */
+NSBluetoothAlwaysUsageDescription = "Vulti controleert of je horloge dichtbij is als het je helpt ontgrendelen.";
+NSCameraUsageDescription = "Vulti scant de code op je andere apparaat, leest een kaart of identiteitsbewijs dat je met een foto toevoegt en maakt foto's die je aan de kluis toevoegt.";
+NSFaceIDUsageDescription = "Vulti controleert of jij het bent voordat er wordt ontgrendeld of een login wordt getoond.";
+NSLocalNetworkUsageDescription = "Vulti communiceert met je andere apparaten op dit netwerk.";
+NSNearbyInteractionUsageDescription = "Vulti meet hoe dichtbij je horloge is, zodat het je alleen helpt ontgrendelen als je het bij je hebt.";
+NSPhotoLibraryAddUsageDescription = "Vulti bewaart de afbeelding van je noodsleutel in Foto's als je ‘Bewaar afbeelding’ kiest.";

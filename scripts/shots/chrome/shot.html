@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- One Chrome Web Store screenshot, 1280 x 800: a browser window on a
+     sign-in page, the real Vulti popup open under its toolbar button (in an
+     iframe, with demo replies: stub.js), and a caption. Filled in by
+     chrome-shots.sh: CAPTION, SUB, HOST, SCENE, POPUP, H. -->
+<html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; }
+  body { background: #f6ead6; font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; position: relative; color: #231c13; }
+  .glow { position: absolute; left: -200px; top: -300px; width: 900px; height: 900px; border-radius: 50%; background: radial-gradient(closest-side, #fcfaf6, rgba(252,250,246,0)); }
+  .text { position: absolute; left: 72px; top: 250px; width: 380px; }
+  h1 { margin: 0; font-size: 50px; line-height: 1.08; letter-spacing: -1px; font-weight: 750; }
+  p { margin: 20px 0 0; font-size: 22px; line-height: 1.4; color: #6b5f50; }
+  .win { position: absolute; left: 500px; top: 70px; width: 740px; height: 660px; background: #fff; border-radius: 14px; box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 30px 70px -20px rgba(60,40,10,.35); overflow: hidden; }
+  .bar { height: 46px; background: #ebe6df; display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+  .dots i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; background: #d6cfc5; }
+  .url { flex: 1; height: 28px; border-radius: 14px; background: #fff; display: flex; align-items: center; padding: 0 14px; font-size: 14px; color: #4a4036; }
+  .url b { font-weight: 500; }
+  .ext { width: 28px; height: 28px; border-radius: 7px; background: #d9cdbb; display: flex; align-items: center; justify-content: center; }
+  .ext img { width: 18px; height: 18px; }
+  .page { padding: 70px 0 0 110px; }
+  .page .logo { width: 44px; height: 44px; border-radius: 50%; background: #e7e2db; margin-bottom: 18px; }
+  .page .t { width: 220px; height: 18px; border-radius: 6px; background: #e7e2db; margin-bottom: 26px; }
+  .page .f { width: 300px; height: 38px; border-radius: 8px; border: 1.5px solid #ddd5ca; margin-bottom: 14px; }
+  .page .b { width: 300px; height: 40px; border-radius: 8px; background: #cfc6b8; }
+  .pop { position: absolute; right: 12px; top: 52px; width: 320px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.1), 0 16px 40px -8px rgba(0,0,0,.3); background: #fff; }
+  .pop iframe { display: block; width: 320px; height: Hpx; border: 0; }
+</style></head>
+<body><div class="glow"></div>
+  <div class="text"><h1>CAPTION</h1><p>SUB</p></div>
+  <div class="win">
+    <div class="bar"><span class="dots"><i></i><i></i><i></i></span><div class="url"><b>HOST</b>/login</div><div class="ext"><img src="POPUP/icons/icon-32.png" alt=""></div></div>
+    <div class="page"><div class="logo"></div><div class="t"></div><div class="f"></div><div class="f"></div><div class="b"></div></div>
+    <div class="pop"><iframe src="POPUP/popup.html?scene=SCENE"></iframe></div>
+  </div>
+</body></html>

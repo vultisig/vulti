@@ -1,0 +1,2 @@
+/* Written by scripts/i18n.py. */
+NSFaceIDUsageDescription = "Vulti vérifie que c’est bien vous avant de remplir un identifiant.";

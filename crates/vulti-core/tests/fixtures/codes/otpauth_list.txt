@@ -1,0 +1,5 @@
+otpauth://totp/GitHub:octo%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub
+
+otpauth://totp/Bank:jo?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm=SHA256&digits=8&period=60
+otpauth://hotp/Old%20VPN:me?secret=MFRGGZDFMZTWQ2LK&counter=7&issuer=Old%20VPN
+not a link, ignored

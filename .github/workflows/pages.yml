@@ -1,0 +1,42 @@
+# Publishes site/ to GitHub Pages (vulti.org), on site changes and after
+# every release (desktop.yml runs it), with the latest version in the banner.
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Latest release in the banner
+        # index.html's <span class="release"> shows the latest GitHub release.
+        # desktop.yml's installers job runs this workflow once a release is latest.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName) || exit 0
+          sed -i "s#<span class=\"release\">[^<]*</span>#<span class=\"release\">$v</span>#" site/index.html
+          grep -o '<span class="release">[^<]*</span>' site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

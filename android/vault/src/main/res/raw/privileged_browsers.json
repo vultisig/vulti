@@ -1,0 +1,15 @@
+{
+  "apps": [
+    {"type": "android", "info": {"package_name": "app.vanadium.browser", "signatures": [
+      {"build": "release", "cert_fingerprint_sha256": "C6:AD:B8:B8:3C:6D:4C:17:D2:92:AF:DE:56:FD:48:8A:51:D3:16:FF:8F:2C:11:C5:41:02:23:BF:F8:A7:DB:B3"}]}},
+    {"type": "android", "info": {"package_name": "com.android.chrome", "signatures": [
+      {"build": "release", "cert_fingerprint_sha256": "F0:FD:6C:5B:41:0F:25:CB:25:C3:B5:33:46:C8:97:2F:AE:30:F8:EE:74:11:DF:91:04:80:AD:6B:2D:60:DB:83"}]}},
+    {"type": "android", "info": {"package_name": "com.chrome.beta", "signatures": [
+      {"build": "release", "cert_fingerprint_sha256": "DA:63:3D:34:B6:9E:63:AE:21:03:B4:9D:53:CE:05:2F:C5:F7:F3:C5:3A:AB:94:FD:C2:A2:08:BD:FD:14:24:9C"},
+      {"build": "release", "cert_fingerprint_sha256": "3D:7A:12:23:01:9A:A3:9D:9E:A0:E3:43:6A:B7:C0:89:6B:FB:4F:B6:79:F4:DE:5F:E7:C2:3F:32:6C:8F:99:4A"}]}},
+    {"type": "android", "info": {"package_name": "org.mozilla.firefox", "signatures": [
+      {"build": "release", "cert_fingerprint_sha256": "A7:8B:62:A5:16:5B:44:94:B2:FE:AD:9E:76:A2:80:D2:2D:93:7F:EE:62:51:AE:CE:59:94:46:B2:EA:31:9B:04"}]}},
+    {"type": "android", "info": {"package_name": "com.brave.browser", "signatures": [
+      {"build": "release", "cert_fingerprint_sha256": "9C:2D:B7:05:13:51:5F:DB:FB:BC:58:5B:3E:DF:3D:71:23:D4:DC:67:C9:4F:FD:30:63:61:C1:D7:9B:BF:18:AC"}]}}
+  ]
+}

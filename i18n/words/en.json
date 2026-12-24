@@ -1,0 +1,254 @@
+{
+ "Add {0} files": {
+  "one": "Add {0} file",
+  "other": "Add {0} files"
+ },
+ "Also used on {0} other logins": {
+  "one": "Also used on {0} other login",
+  "other": "Also used on {0} other logins"
+ },
+ "An agent may change {0} passwords until {1}.": {
+  "one": "An agent may change {0} password until {1}.",
+  "other": "An agent may change {0} passwords until {1}."
+ },
+ "At least {0} characters": {
+  "one": "At least {0} character",
+  "other": "At least {0} characters"
+ },
+ "Backup of {1}: {0} items added.": {
+  "one": "Backup of {1}: {0} item added.",
+  "other": "Backup of {1}: {0} items added."
+ },
+ "Changed {0} days ago": {
+  "one": "Changed {0} day ago",
+  "other": "Changed {0} days ago"
+ },
+ "Changed {0} months ago": {
+  "one": "Changed {0} month ago",
+  "other": "Changed {0} months ago"
+ },
+ "Changed {0} years ago": {
+  "one": "Changed {0} year ago",
+  "other": "Changed {0} years ago"
+ },
+ "Decoy now shows {0} logins": {
+  "one": "Decoy now shows {0} login",
+  "other": "Decoy now shows {0} logins"
+ },
+ "Gathered {0} codes": {
+  "one": "Gathered {0} code",
+  "other": "Gathered {0} codes"
+ },
+ "Imported {0} codes": {
+  "one": "Imported {0} code",
+  "other": "Imported {0} codes"
+ },
+ "Imported {0} logins": {
+  "one": "Imported {0} login",
+  "other": "Imported {0} logins"
+ },
+ "Its {0} items move to {1}. Nothing is deleted.": {
+  "one": "Its {0} item moves to {1}. Nothing is deleted.",
+  "other": "Its {0} items move to {1}. Nothing is deleted."
+ },
+ "Let {1} use {0} logins": {
+  "one": "Let {1} use {0} login",
+  "other": "Let {1} use {0} logins"
+ },
+ "Let {1} use {0} secret keys": {
+  "one": "Let {1} use {0} secret key",
+  "other": "Let {1} use {0} secret keys"
+ },
+ "Reused on {0} logins": {
+  "one": "Reused on {0} login",
+  "other": "Reused on {0} logins"
+ },
+ "Same password on {0} logins": {
+  "one": "Same password on {0} login",
+  "other": "Same password on {0} logins"
+ },
+ "Seen {0} times in leaked password lists": {
+  "one": "Seen once in leaked password lists",
+  "other": "Seen {0} times in leaked password lists"
+ },
+ "Too many tries. Wait {0} minutes.": {
+  "one": "Too many tries. Wait {0} minute.",
+  "other": "Too many tries. Wait {0} minutes."
+ },
+ "Used {0} times": {
+  "one": "Used once",
+  "other": "Used {0} times"
+ },
+ "Used {0} times · mostly on {1}": {
+  "one": "Used once · mostly on {1}",
+  "other": "Used {0} times · mostly on {1}"
+ },
+ "Using {0} logins until {1}": {
+  "one": "Using {0} login until {1}",
+  "other": "Using {0} logins until {1}"
+ },
+ "Using {0} secret keys until {1}": {
+  "one": "Using {0} secret key until {1}",
+  "other": "Using {0} secret keys until {1}"
+ },
+ "{0} accounts": {
+  "one": "{0} account",
+  "other": "{0} accounts"
+ },
+ "{0} changes from your other devices": {
+  "one": "{0} change from your other devices",
+  "other": "{0} changes from your other devices"
+ },
+ "{0} days": {
+  "one": "{0} day",
+  "other": "{0} days"
+ },
+ "{0} days old": {
+  "one": "{0} day old",
+  "other": "{0} days old"
+ },
+ "{0} files added": {
+  "one": "{0} file added",
+  "other": "{0} files added"
+ },
+ "{0} files are not on this device yet and not in it.": {
+  "one": "{0} file is not on this device yet and not in it.",
+  "other": "{0} files are not on this device yet and not in it."
+ },
+ "{0} files are not on this device yet and not in the backup.": {
+  "one": "{0} file is not on this device yet and not in the backup.",
+  "other": "{0} files are not on this device yet and not in the backup."
+ },
+ "{0} files restored.": {
+  "one": "{0} file restored.",
+  "other": "{0} files restored."
+ },
+ "{0} files saved. They join the vault at next unlock": {
+  "one": "Saved. Joins the vault at next unlock",
+  "other": "{0} files saved. They join the vault at next unlock"
+ },
+ "{0} files saved. They join the vault at next unlock.": {
+  "one": "{0} file saved. It joins the vault at next unlock.",
+  "other": "{0} files saved. They join the vault at next unlock."
+ },
+ "{0} files were not added": {
+  "one": "{0} file was not added",
+  "other": "{0} files were not added"
+ },
+ "{0} files were not saved": {
+  "one": "{0} file was not saved",
+  "other": "{0} files were not saved"
+ },
+ "{0} files, {1}": {
+  "one": "{0} file, {1}",
+  "other": "{0} files, {1}"
+ },
+ "{0} hours": {
+  "one": "{0} hour",
+  "other": "{0} hours"
+ },
+ "{0} items": {
+  "one": "{0} item",
+  "other": "{0} items"
+ },
+ "{0} logins": {
+  "one": "{0} login",
+  "other": "{0} logins"
+ },
+ "{0} logins allowed for {1} for {2}": {
+  "one": "{0} login allowed for {1} for {2}",
+  "other": "{0} logins allowed for {1} for {2}"
+ },
+ "{0} minutes": {
+  "one": "{0} minute",
+  "other": "{0} minutes"
+ },
+ "{0} months": {
+  "one": "{0} month",
+  "other": "{0} months"
+ },
+ "{0} more left out: {1} at most at a time": {
+  "one": "{0} more left out: {1} at most at a time",
+  "other": "{0} more left out: {1} at most at a time"
+ },
+ "{0} not saved.": {
+  "one": "{0} not saved.",
+  "other": "{0} not saved."
+ },
+ "{0} of {1} logins need a new password.": {
+  "one": "{0} of {1} logins needs a new password.",
+  "other": "{0} of {1} logins need a new password."
+ },
+ "{0} passwords": {
+  "one": "{0} password",
+  "other": "{0} passwords"
+ },
+ "{0} passwords saved on this Mac haven't synced yet. Open Vulti near your other devices to sync them.": {
+  "one": "{0} password saved on this Mac hasn't synced yet. Open Vulti near your other devices to sync them.",
+  "other": "{0} passwords saved on this Mac haven't synced yet. Open Vulti near your other devices to sync them."
+ },
+ "{0} passwords saved on this computer haven't synced yet. Open Vulti near your other devices to sync them.": {
+  "one": "{0} password saved on this computer hasn't synced yet. Open Vulti near your other devices to sync them.",
+  "other": "{0} passwords saved on this computer haven't synced yet. Open Vulti near your other devices to sync them."
+ },
+ "{0} passwords saved on this phone haven't synced yet. Open Vulti near your other devices to sync them.": {
+  "one": "{0} password saved on this phone hasn't synced yet. Open Vulti near your other devices to sync them.",
+  "other": "{0} passwords saved on this phone haven't synced yet. Open Vulti near your other devices to sync them."
+ },
+ "{0} people · {1} shared": {
+  "one": "{0} person · {1} shared",
+  "other": "{0} people · {1} shared"
+ },
+ "{0} photos added": {
+  "one": "{0} photo added",
+  "other": "{0} photos added"
+ },
+ "{0} photos could not be read": {
+  "one": "{0} photo could not be read",
+  "other": "{0} photos could not be read"
+ },
+ "{0} saved logins to review": {
+  "one": "{0} saved login to review",
+  "other": "{0} saved logins to review"
+ },
+ "{0} seconds": {
+  "one": "{0} second",
+  "other": "{0} seconds"
+ },
+ "{0} seconds left": {
+  "one": "{0} second left",
+  "other": "{0} seconds left"
+ },
+ "{0} secret keys": {
+  "one": "{0} secret key",
+  "other": "{0} secret keys"
+ },
+ "{0} unsynced changes": {
+  "one": "{0} unsynced change",
+  "other": "{0} unsynced changes"
+ },
+ "{0} words": {
+  "one": "{0} word",
+  "other": "{0} words"
+ },
+ "{0} years": {
+  "one": "{0} year",
+  "other": "{0} years"
+ },
+ "{1} asked for {0} logins": {
+  "one": "{1} asked for {0} login",
+  "other": "{1} asked for {0} logins"
+ },
+ "{1} of {0} changes": {
+  "one": "{1} of {0} changes",
+  "other": "{1} of {0} changes"
+ },
+ "{1} wants {0} logins": {
+  "one": "{1} wants {0} login",
+  "other": "{1} wants {0} logins"
+ },
+ "{1} wants {0} secret keys": {
+  "one": "{1} wants {0} secret key",
+  "other": "{1} wants {0} secret keys"
+ }
+}

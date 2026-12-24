@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- Google Play feature graphic, 1024 x 500 (docs/store/assets/play/feature-graphic.png):
+     swift scripts/shots/render-html.swift scripts/shots/feature-graphic.html docs/store/assets/play/feature-graphic.png 1024 500
+     Same look as the site's share image (scripts/og-image.html). Play may
+     crop the edges or lay its play button over the middle: the words stay
+     left of centre, nothing important at the edges. -->
+<html><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1024px; height: 500px; overflow: hidden; }
+  body { background: #fcfaf6; color: #231c13; font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; position: relative; }
+  .glow { position: absolute; right: -140px; top: -170px; width: 700px; height: 700px; border-radius: 50%; background: radial-gradient(closest-side, #f3e2c4, rgba(252,250,246,0)); }
+  .text { position: absolute; left: 64px; top: 70px; width: 520px; }
+  .brand { display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 700; }
+  .brand img { width: 56px; height: 56px; border-radius: 13px; }
+  h1 { margin: 40px 0 0; font-size: 54px; line-height: 1.06; letter-spacing: -1.2px; font-weight: 750; }
+  p { margin: 20px 0 0; font-size: 24px; line-height: 1.4; color: #6b5f50; }
+  .phone { position: absolute; width: 210px; background: #0c0c0e; border: 1px solid #3a3a40; border-radius: 11% / 5%; box-shadow: 0 0 0 2px #1b1b1f, 0 26px 50px -16px rgba(0,0,0,.5); }
+  .phone img { display: block; width: 94%; margin: 3%; border-radius: 9% / 4%; }
+  .p1 { left: 640px; top: 46px; transform: rotate(-4deg); }
+  .p2 { left: 780px; top: 96px; transform: rotate(5deg); }
+</style></head>
+<body>
+  <div class="glow"></div>
+  <div class="text">
+    <div class="brand"><img src="../../site/logo.png" alt="">Vulti</div>
+    <h1>A vault that opens with two of your devices.</h1>
+    <p>No master password. No Vulti account.</p>
+  </div>
+  <div class="phone p1"><img src="../../docs/store/assets/play/raw/get-light.png" alt=""></div>
+  <div class="phone p2"><img src="../../docs/store/assets/play/raw/list-light.png" alt=""></div>
+</body></html>

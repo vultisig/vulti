@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "header": { "slots": null, "params": null },
+  "db": {
+    "version": 3,
+    "entries": [
+      { "type": "totp", "uuid": "3ae6f1ad-2e65-4ed2-a953-1ec0dff2386d", "name": "octo@example.com", "issuer": "GitHub", "note": "", "favorite": false, "icon": null,
+        "info": { "secret": "JBSWY3DPEHPK3PXP", "algo": "SHA1", "digits": 6, "period": 30 }, "groups": [] },
+      { "type": "totp", "uuid": "8e6d9a6c-5c9e-4b49-9b0e-33f1c5f41f2b", "name": "jo", "issuer": "Bank", "note": "", "favorite": false, "icon": null,
+        "info": { "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "algo": "SHA256", "digits": 8, "period": 60 }, "groups": [] },
+      { "type": "hotp", "uuid": "c9b3e0f8-2f4a-4b8e-8f63-0a0f8a5c1e11", "name": "me", "issuer": "Old VPN", "note": "", "favorite": false, "icon": null,
+        "info": { "secret": "MFRGGZDFMZTWQ2LK", "algo": "SHA1", "digits": 6, "counter": 7 }, "groups": [] },
+      { "type": "steam", "uuid": "0f1e2d3c-4b5a-4968-8776-655443322110", "name": "gamer", "issuer": "Steam", "note": "", "favorite": false, "icon": null,
+        "info": { "secret": "MFRGGZDFMZTWQ2LK", "algo": "SHA1", "digits": 5, "period": 30 }, "groups": [] }
+    ],
+    "groups": []
+  }
+}

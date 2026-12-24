@@ -1,0 +1,10 @@
+name = "VultiProofs"
+defaultTargets = ["VultiProofs"]
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.21.0"
+
+[[lean_lib]]
+name = "VultiProofs"

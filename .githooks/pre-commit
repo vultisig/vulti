@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stops real card numbers, keys and home folder paths before they are committed.
+# Turn the hooks on once per clone: git config core.hooksPath .githooks
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check-personal.py" --staged

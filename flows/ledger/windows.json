@@ -1,0 +1,390 @@
+{
+ "checks": {
+  "desktop.agent_rotation": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.browser_bridge": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.decoy_ui": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.dropped_files": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.features": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.id_scan_ui": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.long_list": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.loopback": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.native_host": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.one_device": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.password_import": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.pending": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.remote_agent": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.share_code_ui": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.two_device": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.ui_flow": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  },
+  "desktop.wifi_scan_ui": {
+   "history": [
+    [
+     "2026-12-24",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-24",
+   "last_pass": "2026-12-24",
+   "result": "pass"
+  }
+ },
+ "days": [
+  {
+   "date": "2026-12-24",
+   "manual": [],
+   "pairs": [
+    [
+     "create_one_device",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "create_three_device",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "unlock_pair",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "unlock_picture_key",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "unlock_decoy",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "locked_get",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "locked_add",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "add_login",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "add_login",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "edit_login",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "search_list",
+     "windows",
+     "desktop.long_list"
+    ],
+    [
+     "copy_password",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "add_id_scan",
+     "windows",
+     "desktop.id_scan_ui"
+    ],
+    [
+     "add_wifi",
+     "windows",
+     "desktop.wifi_scan_ui"
+    ],
+    [
+     "add_file",
+     "windows",
+     "desktop.dropped_files"
+    ],
+    [
+     "import_passwords",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "import_passwords",
+     "windows",
+     "desktop.password_import"
+    ],
+    [
+     "import_bad_file",
+     "windows",
+     "desktop.password_import"
+    ],
+    [
+     "health_review",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "health_review",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "lock",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "auto_lock",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "unlock_merges_pending",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "share_wrong_code",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "decoy_from_retired",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.remote_agent"
+    ],
+    [
+     "agent_rotate",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "agent_rotation_refused",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "agent_need_logins_concurrent",
+     "windows",
+     "desktop.remote_agent"
+    ]
+   ],
+   "results": {
+    "desktop.agent_rotation": "pass",
+    "desktop.browser_bridge": "pass",
+    "desktop.decoy_ui": "pass",
+    "desktop.dropped_files": "pass",
+    "desktop.features": "pass",
+    "desktop.id_scan_ui": "pass",
+    "desktop.long_list": "pass",
+    "desktop.loopback": "pass",
+    "desktop.native_host": "pass",
+    "desktop.one_device": "pass",
+    "desktop.password_import": "pass",
+    "desktop.pending": "pass",
+    "desktop.remote_agent": "pass",
+    "desktop.share_code_ui": "pass",
+    "desktop.two_device": "pass",
+    "desktop.ui_flow": "pass",
+    "desktop.wifi_scan_ui": "pass"
+   }
+  }
+ ],
+ "manual": {},
+ "version": 1
+}

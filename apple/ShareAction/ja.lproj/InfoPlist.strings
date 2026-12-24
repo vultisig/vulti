@@ -1,0 +1,2 @@
+/* Written by scripts/i18n.py. */
+NSFaceIDUsageDescription = "Vultiは、ログイン情報を表示する前に本人確認を行います。";

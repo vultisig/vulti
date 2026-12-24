@@ -1,0 +1,349 @@
+# Vulti for Windows and Linux (desktop/): native core and relay, tests, and
+# installers, each built on its own OS (jpackage cannot cross-package).
+# Locally on a Mac, scripts/build-desktop.sh cross-builds the same native
+# parts with zig instead.
+name: desktop
+
+on:
+  push:
+    branches: [main]
+    # A v* tag also publishes a GitHub release with vulti-agent (the release
+    # job, below).
+    tags: ["v*"]
+    # A change to only the site or docs builds nothing here, so it can't replace
+    # or hold up a real build. The desktop tests read site/help.json.
+    paths: ["**", "!site/**", "!docs/**", "!**/*.md", "site/help.json"]
+  pull_request:
+    paths: ["**", "!site/**", "!docs/**", "!**/*.md", "site/help.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request supersedes the running checks.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            jna: linux-x86-64
+            res: linux-x64
+            lib: libvulti_ffi.so
+            relay: vulti-relay
+            package: packageDeb packageRpm
+          - os: ubuntu-24.04-arm
+            jna: linux-aarch64
+            res: linux-arm64
+            lib: libvulti_ffi.so
+            relay: vulti-relay
+            package: packageDeb packageRpm
+          - os: windows-2025
+            jna: win32-x86-64
+            res: windows-x64
+            lib: vulti_ffi.dll
+            relay: vulti-relay.exe
+            package: packageMsi packageExe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # desktop/gradlew pins the Gradle version; this adds caching.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Linux packaging tools
+        if: runner.os == 'Linux'
+        # rpm, rpm2cpio and cpio: packaging/linux/repack.sh rebuilds the .rpm with its scripts.
+        # libegl1 / libgl1: Skia (skiko) needs libEGL.so.1, which the arm64 image lacks; the UI tests load it.
+        run: sudo apt-get update && sudo apt-get install -y rpm rpm2cpio cpio fakeroot xvfb libegl1 libgl1
+
+      - name: Rust format and lints
+        if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Rust tests
+        # vulti-host (the macOS/Linux dev host) is Unix-only.
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then cargo test --workspace --exclude vulti-host; else cargo test --workspace; fi
+
+      - name: Native core and relay
+        # Debug for the tests (they load target/debug), release for the app.
+        run: |
+          cargo build -p vulti-ffi -p vulti-relay
+          cargo build --release -p vulti-ffi -p vulti-relay
+          mkdir -p "desktop/native/${{ matrix.jna }}" "desktop/appResources/${{ matrix.res }}"
+          cp "target/release/${{ matrix.lib }}" "desktop/native/${{ matrix.jna }}/"
+          cp "target/release/${{ matrix.relay }}" "desktop/appResources/${{ matrix.res }}/"
+
+      # libtailcat for this OS (docs/APP-PROTOCOL.md "Over tailcat"): target/tailcat/lib,
+      # which the desktop build bundles beside libvulti_ffi. cgo: MinGW gcc on Windows.
+      # Go's toolchain directive fetches the version tailcat's go.mod asks for.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: libtailcat
+        run: sh scripts/build-tailcat.sh host
+
+      # iroh, on trial beside tailcat (docs/APP-PROTOCOL.md "Over iroh"): target/vulti-net/lib,
+      # bundled the same way. The app works without it, so a failure here does not stop the build.
+      - name: libvulti_net
+        continue-on-error: true
+        run: sh scripts/build-vulti-net.sh host
+
+      - name: Bindings match the core
+        # A UniFFI checksum mismatch would only show at run time.
+        if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'
+        run: |
+          cargo run -q -p vulti-ffi --features cli --bin uniffi-bindgen -- generate --library target/debug/libvulti_ffi.so \
+            --language kotlin --out-dir "$RUNNER_TEMP/kt" --no-format
+          diff -q "$RUNNER_TEMP/kt/uniffi/vulti_ffi/vulti_ffi.kt" bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt
+
+      - name: Desktop tests
+        working-directory: desktop
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a ./gradlew test --no-daemon; else ./gradlew test --no-daemon; fi
+
+      - name: Android engine test (desktop JVM)
+        if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'
+        run: |
+          mkdir -p bindings/kotlin-smoke/lib
+          curl -fsSL -o bindings/kotlin-smoke/lib/jna-5.17.0.jar \
+            https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.17.0/jna-5.17.0.jar
+          echo "33d12735bef894440780fce64f9758d420c7bae2  bindings/kotlin-smoke/lib/jna-5.17.0.jar" | sha1sum -c -
+          out=$(mktemp -d)
+          curl -fsSL -o "$RUNNER_TEMP/kotlinc.zip" \
+            https://github.com/JetBrains/kotlin/releases/download/v2.4.21/kotlin-compiler-2.4.21.zip
+          unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/kotlinc/bin/kotlinc" bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt \
+            android/vault/src/main/java/com/vulti/engine/*.kt android/engine-test/*.kt \
+            -cp bindings/kotlin-smoke/lib/jna-5.17.0.jar -include-runtime -d "$out/test.jar" 2>&1 | grep -v '^warning:' || true
+          java -Djna.library.path=target/debug -cp "$out/test.jar:bindings/kotlin-smoke/lib/jna-5.17.0.jar:i18n" LoopbackTestKt
+
+      - name: Installers
+        working-directory: desktop
+        run: ./gradlew ${{ matrix.package }} --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vulti-${{ matrix.res }}
+          path: |
+            desktop/build/compose/binaries/main/msi/*.msi
+            desktop/build/compose/binaries/main/exe/*.exe
+            desktop/build/compose/binaries/main/deb/*.deb
+            desktop/build/compose/binaries/main/rpm/*.rpm
+          if-no-files-found: error
+
+      - name: Package scripts (install, reinstall, remove)
+        # The .deb on this runner, the .rpm in Fedora: postinst / postrm did their work.
+        if: runner.os == 'Linux'
+        run: |
+          deb=$(ls "$PWD"/desktop/build/compose/binaries/main/deb/*.deb)
+          rpm=$(ls desktop/build/compose/binaries/main/rpm/*.rpm)
+          sudo sh desktop/packaging/linux/test-packages.sh deb "$deb"
+          docker run --rm -v "$PWD:/w:ro" -w /w fedora:41 sh desktop/packaging/linux/test-packages.sh rpm "/w/$rpm"
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ matrix.res }}
+          path: desktop/build/reports/tests/
+
+  # vulti-agent (docs/REMOTE-AGENT.md) for AI agents on their own machine,
+  # apart from the desktop job so a release does not wait on the app's tests:
+  # the release asset vulti-agent-<os>-<arch>.tar.gz with the core and
+  # libtailcat and a linked Java runtime for that OS. Test the extracted
+  # launchers with no system Java on PATH.
+  agent:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            jna: linux-x86-64
+            res: linux-x64
+            lib: libvulti_ffi.so
+          - os: ubuntu-24.04-arm
+            jna: linux-aarch64
+            res: linux-arm64
+            lib: libvulti_ffi.so
+          - os: macos-15
+            jna: darwin-aarch64
+            res: macos-arm64
+            lib: libvulti_ffi.dylib
+          - os: macos-15-intel
+            jna: darwin-x86-64
+            res: macos-x64
+            lib: libvulti_ffi.dylib
+          - os: windows-2025
+            jna: win32-x86-64
+            res: windows-x64
+            lib: vulti_ffi.dll
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Native core and libtailcat
+        # Debug for the test (it loads target/debug), release in the tarball.
+        run: |
+          cargo build -p vulti-ffi
+          cargo build --release -p vulti-ffi
+          mkdir -p "desktop/native/${{ matrix.jna }}"
+          cp "target/release/${{ matrix.lib }}" "desktop/native/${{ matrix.jna }}/"
+          sh scripts/build-tailcat.sh host
+          sh scripts/build-vulti-net.sh host || echo "no libvulti_net: the agent uses tailcat alone"
+
+      - name: Test and pack
+        working-directory: desktop
+        run: |
+          ./gradlew test --tests com.vulti.desktop.core.RemoteAgentTest agentTar -PagentRes=${{ matrix.res }} --no-daemon
+          t=$(mktemp -d)
+          mkdir "$t/agent release"
+          tar xzf build/dist/vulti-agent-${{ matrix.res }}.tar.gz -C "$t/agent release"
+          if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
+          "$py" packaging/agent/check-runtime.py "$t/agent release/vulti-agent"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vulti-agent-${{ matrix.res }}
+          path: desktop/build/dist/vulti-agent-${{ matrix.res }}.tar.gz
+          if-no-files-found: error
+
+  # On a v* tag, in this order:
+  #   1. release: once every agent build passed, the release is published with
+  #      the vulti-agent tarballs, but not as latest.
+  #   2. installers: once every desktop build passed too, the installers are
+  #      attached, and only then is the release marked latest.
+  # So releases/latest always has every file. If a desktop build fails, the
+  # release before stays latest, and the new one has its tarballs under its tag;
+  # re-run the failed jobs to finish it.
+  # The Mac app's remote-agent prompt downloads
+  # releases/latest/download/vulti-agent-linux-<x64|arm64>.tar.gz, so those
+  # names must stay as they are and the release must not be a prerelease.
+  # Nothing is released unless the source agrees with the tag: every version
+  # number, the entry in the docs' Changelog (site/docs.html #changelog,
+  # <h3 id="v26.7">), the privacy policy, links (docs/RELEASE-CHECK.md).
+  changelog:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/release-check.py before "${{ github.ref_name }}"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [agent, changelog]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: vulti-agent-*
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -la dist
+          test -f dist/vulti-agent-linux-x64.tar.gz
+          test -f dist/vulti-agent-linux-arm64.tar.gz
+          test -f dist/vulti-agent-macos-arm64.tar.gz
+          test -f dist/vulti-agent-macos-x64.tar.gz
+          test -f dist/vulti-agent-windows-x64.tar.gz
+          python3 src/scripts/changelog-entry.py "$TAG" > notes.md
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Vulti $TAG" --notes-file notes.md --generate-notes --latest=false
+
+  # On a v* tag, once every desktop build passed: the Windows and Linux
+  # installers join the release, which then becomes latest. They are named the
+  # same in every release so releases/latest/download/<name> always works:
+  # vulti-windows-x64.msi and .exe, vulti-linux-<x64|arm64>.deb and .rpm.
+  installers:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: vulti-linux-*
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: vulti-windows-*
+      - name: Attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          mkdir out
+          for a in linux-x64 linux-arm64; do
+            cp dist/vulti-$a/deb/*.deb out/vulti-$a.deb
+            cp dist/vulti-$a/rpm/*.rpm out/vulti-$a.rpm
+          done
+          cp dist/vulti-windows-x64/msi/*.msi out/vulti-windows-x64.msi
+          cp dist/vulti-windows-x64/exe/*.exe out/vulti-windows-x64.exe
+          ls -la out
+          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Mark latest
+        # Not over a newer version: a slow or re-run build of an older tag can end after it.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          latest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          newest=$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -n 1)
+          if [ "$newest" = "$TAG" ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest
+          else
+            echo "$latest is newer than $TAG and stays latest"
+          fi
+      - name: Update vulti.org
+        # The site's banner shows the latest release; the Site workflow fills it in.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

@@ -1,0 +1,161 @@
+# Store submission kit
+
+Everything App Store Connect and Google Play Console ask for at the
+store launch, and where each piece is. Copy is in
+[store-listing.md](store-listing.md); legal text is in
+[privacy-policy.md](privacy-policy.md) (live at vulti.org/privacy.html) and
+[third-party-notices.md](third-party-notices.md).
+
+## Launch to-do
+
+Published by Vulti Holdings Limited. Order: Google Play, the Apple App
+Store, then the Chrome Web Store. Every app is `org.vulti.app`. iPhone
+and Android 26.6 (6) were sent for review 2026-12-24; both wait for the
+owner to release them after approval. Chrome is a draft. Versions go by
+year and build (26.N is always build N, on every app): the stores launch on
+26.6 (6). A build number is spent once a file is uploaded to a store, even in
+a draft.
+
+### Apple App Store (iPhone)
+
+You (Vulti Holdings):
+1. App record: created 2026-12-23 (Apple ID 6851315119, bundle ID and SKU
+   `org.vulti.app`, "Vulti Password Manager"). Saved as a draft: text,
+   links, categories, age rating (4+), review notes, manual release.
+   Price free; every country but France (encryption declaration,
+   see store-listing.md) and China mainland, which asks for a security
+   assessment report. Content rights saved 2026-12-24. App Privacy
+   ("Data Not Collected") published the same day. Build 26.1 (1) was
+   uploaded 2026-12-24 and is not used; 26.6 (6) was submitted for review
+   the same day. The review notes need no Mac: one or two iPhones.
+2. Review video: done, attached to the review information 2026-12-24
+   (assets/app-store/review-video.mp4). Recorded in the iOS Simulator, so
+   the camera scan is not shown.
+3. App Privacy answers, export compliance (exempt, without France; ask counsel
+   whether the yearly US self-classification report is due), EU trader status under the DSA
+   (the address, phone and email shown on EU listings).
+4. Approve the copy in store-listing.md.
+
+App review (release owner): archive the tagged release and upload it. It is
+submitted only on the owner's word.
+
+### Chrome Web Store (browser extension)
+
+The extension needs the Vulti app on the same computer (Mac, Windows or
+Linux), so the Mac app's notarized download must be live first.
+
+You (Vulti Holdings):
+5. Chrome Web Store developer account for Vulti Holdings (one-off $5,
+   2-step verification on the Google account; a group publisher lets more
+   than one person manage it), with trader status for the EU.
+6. The extension's ID: `lpoabbcehnneneflmhfkmfahdhieedgm`. Done 2026-12-22: the
+   store item (a draft, not published) has it, extension/manifest.json's
+   `key` is the item's public key, and the apps allow it. The private key
+   is the owner's, never in this repo.
+   - Publish only once apps that allow this ID are out.
+   - The real upload is build-extension.sh's zip, with no `key.pem`.
+7. Privacy practices tab: single purpose, permission reasons and data
+   use are drafted in store-listing.md; confirm them.
+8. Approve the screenshot captions (assets/chrome-web-store).
+
+Ready: icon 128, four 1280 × 800 screenshots, the 440 × 280 promo tile
+(assets/chrome-web-store, made by scripts/shots/chrome/chrome-shots.sh
+from the real popup with demo data), listing text and permission
+justifications (store-listing.md), privacy policy URL.
+
+App review: `sh scripts/build-extension.sh` at the release tag, upload
+the `vulti-chromium-<version>.zip` it makes. extension/manifest.json
+carries the same version as the apps.
+
+### Google Play
+
+An app's ID is fixed on Play, so `org.vulti.app` is a new Play app. The
+first one, `com.vulti.app`, only ever had an internal test (0.1.25, one
+tester). That test was paused 2026-12-24; don't upload to it again.
+
+Done 2026-12-24: the app is created, its listing and setup forms are filled
+in. 0.1.25 (version code 3) is live in internal testing, for the owner
+only: https://play.google.com/apps/internaltest/4699785822352708338
+Version code 5 (26.1) was discarded unsent; it stays in Play's library, so
+the number is spent. 26.6 (6) was sent for review 2026-12-24 with managed
+publishing on. Uploaded builds are in `releases/` in the
+main checkout.
+
+Google signs with three certificates (the first key, its upgraded key and a
+post-quantum one). All three SHA-256s are in
+`site/.well-known/assetlinks.json`, or vulti.org/c links open the site.
+Raise `versionCode` for every later upload. A phone with a build signed by
+another key cannot update to Play's: it joins the vault again.
+
+### For every store
+
+- Public contact email: info@vultisig.com (as on the site) or a vulti.org
+  address.
+- iroh relays: the apps use n0's free public relays; your own or paid ones
+  before launch (SPEC limit 33).
+
+Status: ✅ ready · ✏️ drafted, owner to confirm · ❌ missing
+
+## Both stores
+
+| Item | Status | Where / value |
+|---|---|---|
+| Publisher | ✅ | Vulti Holdings Limited, Intershore Chambers, Road Town, Tortola, BVI (from site/privacy.html) |
+| Copyright line | ✅ | `2026 Vulti Holdings Limited` |
+| Privacy policy URL | ✅ | https://vulti.org/privacy.html |
+| Terms URL | ✅ | https://vulti.org/terms.html |
+| Marketing / website URL | ✅ | https://vulti.org/ |
+| Support URL | ✅ | https://vulti.org/docs.html |
+| Contact email (public on Play) | ✏️ | info@vultisig.com, as on the site; a vulti.org address may be wanted |
+| Review demo video (two-device flow) | ✅ | assets/app-store/review-video.mp4 (1920 × 1080, 1 min 51 s, 4.5 MB, no sound): setup, joining, emergency key, a login, AutoFill, unlock. iOS Simulator, demo vault. Attached at Apple |
+| Version | ✏️ | 26.6 (build 6) at launch, the same on every store; Apple's version page says so |
+
+## Apple App Store (iPhone app only)
+
+The iPhone app is iPhone-only (`TARGETED_DEVICE_FAMILY 1`), so no iPad
+screenshots are needed. The Mac app has no sandbox and ships as a
+notarized download, not on the Mac App Store.
+
+| Item | Status | Where |
+|---|---|---|
+| App icon 1024 | ✅ | apple/Phone/Assets.xcassets/AppIcon.appiconset/icon-1024.png (in the build) |
+| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Taken 2026-12-23 from ea9101da with `APPSTORE_ONLY=1 zsh scripts/shots/take.sh`; both light sets are uploaded |
+| Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, uploaded. Retake: `zsh scripts/shots/watch.sh` |
+| Name, subtitle, promo text, description, keywords | ✏️ | store-listing.md |
+| Category, age rating answers | ✏️ | store-listing.md |
+| App Privacy answers | ✅ | store-listing.md ("Data Not Collected", published 2026-12-24) |
+| Export compliance | ✅ | store-listing.md; exempt (`ITSAppUsesNonExemptEncryption` false), so not offered in France |
+| App Review notes | ✏️ | store-listing.md; saved in App Store Connect; they need no Mac download |
+| Bundle ID / team | ✅ | org.vulti.app, team 5BP27CHH4Y |
+
+## Google Play (Android)
+
+| Item | Status | Where |
+|---|---|---|
+| Package name | ✏️ | `org.vulti.app` (android/vault), as on Apple. Permanent after the first upload; a new Play app, since `com.vulti.app` was the internal test's. (`com.vulti.devicetest` is the test module, android/app, never uploaded) |
+| App icon 512 × 512 | ✅ | assets/play/icon-512.png (from the iOS 1024 icon) |
+| Feature graphic 1024 × 500 | ✅ | assets/play/feature-graphic.png (headline is draft copy) |
+| Phone screenshots (2–8, 9:16) | ✅ | assets/play/phone/light (6, 1080 × 1920, captioned; captions are draft copy), dark the same. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
+| Title, short and full description | ✏️ | store-listing.md |
+| Category, content rating (IARC) answers | ✏️ | store-listing.md |
+| Data safety answers | ✏️ | store-listing.md (Device ID, processed ephemerally) |
+| App access instructions | ✏️ | store-listing.md (same as Apple review notes) |
+| Release AAB signed with the upload key | ✅ | `:vault:bundleRelease` with android/keystore.properties (App review builds it) |
+| Developer account type | ✏️ | An organization account (Vulti Holdings) skips the 12-tester / 14-day closed test that new personal accounts need |
+
+## Screenshots
+
+All are of a demo vault (alex@morgan.example), never a real one; the
+recipe and scripts are in [scripts/shots](../../scripts/shots/README.md).
+The site's own images (site/img) come from the same iPhone and Mac run.
+
+| App Store (6.9") | Play |
+|---|---|
+| 01 locked home (Get) | 01 a lookup while locked |
+| 02 the vault | 02 the vault |
+| 03 a login with its 2FA code | 03 a login with its 2FA code |
+| 04 a 2FA code asked from another device | 04 the picture key |
+| 05 setup: scan with your other device | 05 password health |
+| 06 password health | 06 files |
+| 07 files | |
+| 08 a card | |

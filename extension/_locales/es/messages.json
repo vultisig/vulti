@@ -1,0 +1,344 @@
+{
+ "lang": {
+  "message": "es"
+ },
+ "description": {
+  "message": "Obtén y añade accesos con Vulti. Un sitio por aprobación."
+ },
+ "command_fill": {
+  "message": "Obtener el acceso de este sitio"
+ },
+ "m061f8627": {
+  "message": "(sin nombre de usuario)"
+ },
+ "m0dd0084d": {
+  "message": "código 2FA"
+ },
+ "md301d7c1": {
+  "message": "Código 2FA guardado en {0}."
+ },
+ "m48509625": {
+  "message": "Código 2FA guardado en {0}. Apruébalo la próxima vez que desbloquees."
+ },
+ "m9dc3aa14": {
+  "message": "Añadir"
+ },
+ "m75afe364": {
+  "message": "Todos"
+ },
+ "mca8dd5d3": {
+  "message": "Aprueba en Vulti…"
+ },
+ "md47f9247": {
+  "message": "Pedir el código al propietario"
+ },
+ "md131e24c": {
+  "message": "Solicitado. Pulsa Compartir en Vulti en tu otro dispositivo."
+ },
+ "mf2ecd82d": {
+  "message": "Preguntando a los dispositivos del propietario…"
+ },
+ "mc2954bc2": {
+  "message": "Atrás"
+ },
+ "m892a070e": {
+  "message": "CVV"
+ },
+ "m0855387f": {
+  "message": "Tarjeta"
+ },
+ "m2a273ae4": {
+  "message": "Tarjetas"
+ },
+ "m86691bed": {
+  "message": "Código listo en tu otro dispositivo"
+ },
+ "m12baa4aa": {
+  "message": "Código: {0}."
+ },
+ "m826bac69": {
+  "message": "Copiar código"
+ },
+ "me14f94bd": {
+  "message": "Copiar contraseña"
+ },
+ "m71c0906c": {
+  "message": "Copiar nombre de usuario"
+ },
+ "m13a233a5": {
+  "message": "Rechazado en tu otro dispositivo."
+ },
+ "mfd284feb": {
+  "message": "Rechazado."
+ },
+ "m975c1619": {
+  "message": "Versión de desarrollo: los accesos se guardan sin protección biométrica."
+ },
+ "mc2c76cb1": {
+  "message": "Editar"
+ },
+ "mfb8b15b4": {
+  "message": "Caducado."
+ },
+ "m5579c3d4": {
+  "message": "Error"
+ },
+ "m3432d623": {
+  "message": "Menos palabras"
+ },
+ "m32184168": {
+  "message": "Rellenar"
+ },
+ "mc73982d6": {
+  "message": "Rellenar tarjeta"
+ },
+ "m28a72e2b": {
+  "message": "Rellenar tarjeta ({0})"
+ },
+ "ma441218a": {
+  "message": "Rellenar en este sitio"
+ },
+ "mcb52ad7f": {
+  "message": "Rellenar en {0}"
+ },
+ "me0150dcb": {
+  "message": "Código 2FA rellenado"
+ },
+ "md35819e3": {
+  "message": "Tarjeta rellenada: {0}"
+ },
+ "mc9217959": {
+  "message": "Rellenado en esta página."
+ },
+ "m9b7b00d1": {
+  "message": "Rellenado en esta página. Guárdalo para conservarlo."
+ },
+ "me753fbc7": {
+  "message": "Rellenado: {0}"
+ },
+ "m3f4d1f45": {
+  "message": "Rellenado."
+ },
+ "m867a6ea6": {
+  "message": "Generar una contraseña"
+ },
+ "mb6973ef7": {
+  "message": "Obtener"
+ },
+ "ma710a85d": {
+  "message": "Obtener código 2FA"
+ },
+ "mb953c0f6": {
+  "message": "Obtener y Añadir solo funcionan en páginas https."
+ },
+ "mcacc80e3": {
+  "message": "Obtener en cualquier página: {0}"
+ },
+ "mb1d1e409": {
+  "message": "Obtener: {0}"
+ },
+ "mcd577cde": {
+  "message": "Ocultar contraseña"
+ },
+ "me689ee73": {
+  "message": "Accesos"
+ },
+ "m6100f455": {
+  "message": "Máximo"
+ },
+ "m58523a59": {
+  "message": "Más palabras"
+ },
+ "md71cf592": {
+  "message": "Contraseña nueva rellenada en esta página."
+ },
+ "m49ada91d": {
+  "message": "Nombre de usuario y contraseña nuevos rellenados en esta página."
+ },
+ "mb48a0935": {
+  "message": "Nombre de usuario nuevo rellenado en esta página."
+ },
+ "m352f630d": {
+  "message": "En esta página no hay ningún código QR que Vulti pueda leer. Pega la clave de configuración que el sitio muestra en «¿No puedes escanear el código QR?»."
+ },
+ "m99fddb68": {
+  "message": "Sin respuesta. Pide al propietario que abra Vulti e inténtalo de nuevo."
+ },
+ "m1a298718": {
+  "message": "No hay tarjetas en Vulti"
+ },
+ "m4420eee2": {
+  "message": "No llegó ningún código. Abre Vulti en tu otro dispositivo y vuelve a pulsar Obtener."
+ },
+ "ma6113159": {
+  "message": "Este acceso no tiene código."
+ },
+ "m7b5c0e1e": {
+  "message": "No se encontraron campos de inicio de sesión en esta página."
+ },
+ "m7bb2c2ab": {
+  "message": "No se encontró ninguno"
+ },
+ "m15867056": {
+  "message": "No se encontró ninguno para {0}"
+ },
+ "m2c3d6fce": {
+  "message": "Ahora no"
+ },
+ "mf8f5312a": {
+  "message": "No hay cambios"
+ },
+ "m09730324": {
+  "message": "Nada que rellenar"
+ },
+ "m2405a36e": {
+  "message": "Nada que rellenar en esta página"
+ },
+ "m35e6a0ec": {
+  "message": "Nada que guardar"
+ },
+ "md63c77c9": {
+  "message": "Números"
+ },
+ "m2cc30838": {
+  "message": "Contraseña"
+ },
+ "m1b41d16e": {
+  "message": "Vuelve a pulsar Obtener."
+ },
+ "m50e888fe": {
+  "message": "Recientes"
+ },
+ "m4d2d5d68": {
+  "message": "Guardar"
+ },
+ "m77dbe298": {
+  "message": "Guardar código 2FA"
+ },
+ "m0ca19e3d": {
+  "message": "¿Guardar el acceso que acabas de usar como {0}?"
+ },
+ "m191d84cf": {
+  "message": "¿Guardar el acceso que acabas de usar?"
+ },
+ "mcf9c4219": {
+  "message": "Guardado, pero el sitio sigue siendo {0}. Actualiza la app Vulti para cambiar un sitio."
+ },
+ "mae0ab8fe": {
+  "message": "Guardado."
+ },
+ "m919290cc": {
+  "message": "Guardado. Apruébalo la próxima vez que desbloquees."
+ },
+ "me202aa90": {
+  "message": "Guardado. Se añadirá a la bóveda la próxima vez que desbloquees."
+ },
+ "m2eca3025": {
+  "message": "Buscar en Vulti"
+ },
+ "mab3d0d48": {
+  "message": "Busca un sitio o una app"
+ },
+ "m02c18229": {
+  "message": "Clave de configuración"
+ },
+ "m500e3555": {
+  "message": "Mostrar contraseña"
+ },
+ "mba38a36e": {
+  "message": "Sitio"
+ },
+ "mf15d4eaf": {
+  "message": "Carácter especial"
+ },
+ "m2fb418c2": {
+  "message": "Eso no es una clave de configuración."
+ },
+ "mbd71d1b0": {
+  "message": "Ha tardado demasiado. Vuelve a pulsar Obtener."
+ },
+ "mfa8634a4": {
+  "message": "No se puede acceder a la app Vulti. Ábrela o instálala e inténtalo de nuevo."
+ },
+ "m16d04385": {
+  "message": "La lista ha cambiado. Vuelve a pulsar Obtener."
+ },
+ "m5b67fee0": {
+  "message": "La página ha cambiado; no se ha rellenado nada"
+ },
+ "m4333ab57": {
+  "message": "Este acceso ya no está guardado para este sitio."
+ },
+ "m053c6489": {
+  "message": "Esta pestaña ha pasado a otro sitio. Cierra Vulti y vuelve a abrirlo."
+ },
+ "m4340291c": {
+  "message": "Desbloquea Vulti para rellenar una tarjeta."
+ },
+ "m80746368": {
+  "message": "Actualiza la app Vulti para generar contraseñas."
+ },
+ "me124eea3": {
+  "message": "Actualiza la app Vulti para buscar."
+ },
+ "m1c08d4d9": {
+  "message": "Nombre de usuario"
+ },
+ "mdddcafb2": {
+  "message": "La app Vulti no ha respondido"
+ },
+ "m7acacfa3": {
+  "message": "Vulti solo funciona en páginas https"
+ },
+ "md312722a": {
+  "message": "Vulti se ha actualizado. Ábrelo de nuevo."
+ },
+ "mc55afb5b": {
+  "message": "¿Para qué acceso es este código 2FA?"
+ },
+ "m2c29f04d": {
+  "message": "cualquiera"
+ },
+ "m7445853e": {
+  "message": "caducidad"
+ },
+ "m8d39bde6": {
+  "message": "nombre"
+ },
+ "m1bd670a0": {
+  "message": "número"
+ },
+ "m364b5f18": {
+  "message": "contraseña"
+ },
+ "m4eaf15b9": {
+  "message": "nombre de usuario"
+ },
+ "m9855f617": {
+  "message": "{0} terminada en {1}"
+ },
+ "m380b8ded": {
+  "message": "{0} es ahora un sitio alternativo de este acceso."
+ },
+ "m67beb618": {
+  "message": "{0} s"
+ },
+ "mcb035b31_one": {
+  "message": "{0} acceso"
+ },
+ "mcb035b31_other": {
+  "message": "{0} accesos"
+ },
+ "mcb035b31": {
+  "message": "{0} accesos"
+ },
+ "m5258ad5c_one": {
+  "message": "{0} palabra"
+ },
+ "m5258ad5c_other": {
+  "message": "{0} palabras"
+ },
+ "m5258ad5c": {
+  "message": "{0} palabras"
+ }
+}

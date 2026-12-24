@@ -1,0 +1,7 @@
+/* Written by scripts/i18n.py. */
+NSBluetoothAlwaysUsageDescription = "Vulti는 워치가 잠금 해제를 도울 때 가까이 있는지 확인합니다.";
+NSCameraUsageDescription = "Vulti는 다른 기기의 코드를 스캔하고, 사진으로 추가하는 카드나 신분증을 읽고, 보관함에 추가할 사진을 찍습니다.";
+NSFaceIDUsageDescription = "Vulti는 잠금 해제하거나 로그인 정보를 표시하기 전에 본인인지 확인합니다.";
+NSLocalNetworkUsageDescription = "Vulti는 이 네트워크에서 다른 기기와 통신합니다.";
+NSNearbyInteractionUsageDescription = "Vulti는 워치가 얼마나 가까운지 측정하여 곁에 있을 때만 잠금 해제를 돕게 합니다.";
+NSPhotoLibraryAddUsageDescription = "‘이미지 저장’을 선택하면 Vulti가 비상 키 이미지를 사진 앱에 저장합니다.";

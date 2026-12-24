@@ -1,0 +1,29 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "org.vulti.app",
+      "sha256_cert_fingerprints": [
+        "D5:02:92:23:0B:81:99:E8:61:D6:C5:B1:22:95:72:AD:71:2A:27:DD:01:66:2A:D1:72:68:CC:FC:89:77:4F:F7",
+        "D8:D7:3F:3F:5B:D4:6B:21:52:B8:C5:BF:6C:D0:DB:D3:FE:19:62:FB:1B:A0:53:2B:1B:65:41:56:02:7F:33:15",
+        "CA:FF:A3:D9:FA:C9:F0:DA:15:D2:82:D4:A9:68:52:AB:43:AE:29:E8:9A:19:B0:F3:3F:02:A6:5F:50:A6:4E:3B",
+        "05:1E:00:E5:31:AB:BD:D6:1F:D8:8E:FF:2E:C1:42:84:6D:27:D6:99:04:D1:0C:A6:6F:09:1A:73:AA:92:7B:74"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.vulti.app",
+      "sha256_cert_fingerprints": [
+        "D5:02:92:23:0B:81:99:E8:61:D6:C5:B1:22:95:72:AD:71:2A:27:DD:01:66:2A:D1:72:68:CC:FC:89:77:4F:F7"
+      ]
+    }
+  }
+]

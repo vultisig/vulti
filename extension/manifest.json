@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "Vulti",
+  "default_locale": "en",
+  "version": "26.6",
+  "description": "__MSG_description__",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAp3pSMNr34gj/KXDooaegTHB/KKDmZTVZPioMTzfml2plxl21kk9TMKlJdf5hp2eHzJ2M9eAVamKH9KHgO58ksWBBt5rpjsLVQrv+1NRW+lw/tGxvxqdtOVoXNNbDSSkXtc0ea4vIbucnMNkdVGsWR4RttAeXvFDCNZLQe9FuMf0WPGWtr+5EeMYqlzMpxfYj1RjkDw8S0aMRmWbOf0yufQeRfoUWa6+dwuFnBAo0HjLtF+NPtMVH0cbOKgFB9UkWhn++U2BQ8LqPsqASoJ4zQvE06eVQFPrnyDjC1QlVFRjFK44AB8Ban70HG7a93kxynrlDE3n7nuWLVaPtXOpKnwIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Vulti",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "commands": {
+    "fill": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+L",
+        "mac": "Command+Shift+L"
+      },
+      "description": "__MSG_command_fill__"
+    }
+  }
+}

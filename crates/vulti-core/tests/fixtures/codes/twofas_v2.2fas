@@ -1,0 +1,15 @@
+{
+  "services": [
+    { "name": "GitHub", "secret": "JBSWY3DPEHPK3PXP", "type": "Unknown",
+      "otp": { "label": "GitHub:octo@example.com", "digits": 6, "period": 30, "algorithm": "SHA1" },
+      "order": { "position": 0 } },
+    { "name": "Legacy", "secret": "MFRGGZDFMZTWQ2LK", "type": "Unknown",
+      "otp": { "label": "Legacy:me", "digits": 6, "period": 30, "algorithm": "SHA224" },
+      "order": { "position": 1 } }
+  ],
+  "groups": [],
+  "updatedAt": 1600000000000,
+  "schemaVersion": 2,
+  "appVersionCode": 3080000,
+  "appVersionName": "3.8.0"
+}

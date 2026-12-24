@@ -1,0 +1,350 @@
+{
+ "lang": {
+  "message": "pl"
+ },
+ "description": {
+  "message": "Pobieraj i dodawaj konta z Vulti. Jedna strona na zatwierdzenie."
+ },
+ "command_fill": {
+  "message": "Pobierz konto dla tej strony"
+ },
+ "m061f8627": {
+  "message": "(brak nazwy użytkownika)"
+ },
+ "m0dd0084d": {
+  "message": "kod 2FA"
+ },
+ "md301d7c1": {
+  "message": "Zapisano kod 2FA w {0}."
+ },
+ "m48509625": {
+  "message": "Zapisano kod 2FA w {0}. Zatwierdź go przy następnym odblokowaniu."
+ },
+ "m9dc3aa14": {
+  "message": "Dodaj"
+ },
+ "m75afe364": {
+  "message": "Wszystkie"
+ },
+ "mca8dd5d3": {
+  "message": "Zatwierdź w Vulti…"
+ },
+ "md47f9247": {
+  "message": "Poproś właściciela o kod"
+ },
+ "md131e24c": {
+  "message": "Wysłano prośbę. Naciśnij Udostępnij w Vulti na drugim urządzeniu."
+ },
+ "mf2ecd82d": {
+  "message": "Wysyłanie prośby do urządzeń właściciela…"
+ },
+ "mc2954bc2": {
+  "message": "Wstecz"
+ },
+ "m892a070e": {
+  "message": "CVV"
+ },
+ "m0855387f": {
+  "message": "Karta"
+ },
+ "m2a273ae4": {
+  "message": "Karty"
+ },
+ "m86691bed": {
+  "message": "Kod gotowy na drugim urządzeniu"
+ },
+ "m12baa4aa": {
+  "message": "Kod: {0}."
+ },
+ "m826bac69": {
+  "message": "Kopiuj kod"
+ },
+ "me14f94bd": {
+  "message": "Kopiuj hasło"
+ },
+ "m71c0906c": {
+  "message": "Kopiuj nazwę użytkownika"
+ },
+ "m13a233a5": {
+  "message": "Odrzucono na drugim urządzeniu."
+ },
+ "mfd284feb": {
+  "message": "Odrzucono."
+ },
+ "m975c1619": {
+  "message": "Wersja deweloperska: konta są przechowywane bez ochrony biometrycznej."
+ },
+ "mc2c76cb1": {
+  "message": "Edytuj"
+ },
+ "mfb8b15b4": {
+  "message": "Wygasł."
+ },
+ "m5579c3d4": {
+  "message": "Nie udało się"
+ },
+ "m3432d623": {
+  "message": "Mniej słów"
+ },
+ "m32184168": {
+  "message": "Wypełnij"
+ },
+ "mc73982d6": {
+  "message": "Wypełnij kartę"
+ },
+ "m28a72e2b": {
+  "message": "Wypełnij kartę ({0})"
+ },
+ "ma441218a": {
+  "message": "Wypełnij na tej stronie"
+ },
+ "mcb52ad7f": {
+  "message": "Wypełnij na {0}"
+ },
+ "me0150dcb": {
+  "message": "Wypełniono kod 2FA"
+ },
+ "md35819e3": {
+  "message": "Wypełniono kartę: {0}"
+ },
+ "mc9217959": {
+  "message": "Wypełniono na tej stronie."
+ },
+ "m9b7b00d1": {
+  "message": "Wypełniono na tej stronie. Zapisz, aby zachować."
+ },
+ "me753fbc7": {
+  "message": "Wypełniono: {0}"
+ },
+ "m3f4d1f45": {
+  "message": "Wypełniono."
+ },
+ "m867a6ea6": {
+  "message": "Wygeneruj hasło"
+ },
+ "mb6973ef7": {
+  "message": "Pobierz"
+ },
+ "ma710a85d": {
+  "message": "Pobierz kod 2FA"
+ },
+ "mb953c0f6": {
+  "message": "Pobieranie i dodawanie działa tylko na stronach https."
+ },
+ "mcacc80e3": {
+  "message": "Pobierz na dowolnej stronie: {0}"
+ },
+ "mb1d1e409": {
+  "message": "Pobierz: {0}"
+ },
+ "mcd577cde": {
+  "message": "Ukryj hasło"
+ },
+ "me689ee73": {
+  "message": "Konta"
+ },
+ "m6100f455": {
+  "message": "Maksimum"
+ },
+ "m58523a59": {
+  "message": "Więcej słów"
+ },
+ "md71cf592": {
+  "message": "Wypełniono nowe hasło na tej stronie."
+ },
+ "m49ada91d": {
+  "message": "Wypełniono nową nazwę użytkownika i hasło na tej stronie."
+ },
+ "mb48a0935": {
+  "message": "Wypełniono nową nazwę użytkownika na tej stronie."
+ },
+ "m352f630d": {
+  "message": "Na tej stronie nie ma kodu QR, który Vulti może odczytać. Wklej klucz konfiguracji, który strona pokazuje pod „Nie możesz zeskanować kodu QR?”."
+ },
+ "m99fddb68": {
+  "message": "Brak odpowiedzi. Poproś właściciela o otwarcie Vulti i spróbuj ponownie."
+ },
+ "m1a298718": {
+  "message": "Brak kart w Vulti"
+ },
+ "m4420eee2": {
+  "message": "Kod nie dotarł. Otwórz Vulti na drugim urządzeniu i pobierz ponownie."
+ },
+ "ma6113159": {
+  "message": "Brak kodu dla tego konta."
+ },
+ "m7b5c0e1e": {
+  "message": "Nie znaleziono pól logowania na tej stronie."
+ },
+ "m7bb2c2ab": {
+  "message": "Nic nie znaleziono"
+ },
+ "m15867056": {
+  "message": "Nic nie znaleziono dla {0}"
+ },
+ "m2c3d6fce": {
+  "message": "Nie teraz"
+ },
+ "mf8f5312a": {
+  "message": "Nic nie zmieniono"
+ },
+ "m09730324": {
+  "message": "Nie ma czego wypełnić"
+ },
+ "m2405a36e": {
+  "message": "Na tej stronie nie ma czego wypełnić"
+ },
+ "m35e6a0ec": {
+  "message": "Nie ma czego zapisać"
+ },
+ "md63c77c9": {
+  "message": "Cyfry"
+ },
+ "m2cc30838": {
+  "message": "Hasło"
+ },
+ "m1b41d16e": {
+  "message": "Pobierz ponownie."
+ },
+ "m50e888fe": {
+  "message": "Ostatnie"
+ },
+ "m4d2d5d68": {
+  "message": "Zapisz"
+ },
+ "m77dbe298": {
+  "message": "Zapisz kod 2FA"
+ },
+ "m0ca19e3d": {
+  "message": "Zapisać konto {0}, którego właśnie użyto?"
+ },
+ "m191d84cf": {
+  "message": "Zapisać konto, którego właśnie użyto?"
+ },
+ "mcf9c4219": {
+  "message": "Zapisano, ale strona to nadal {0}. Zaktualizuj aplikację Vulti, aby zmienić stronę."
+ },
+ "mae0ab8fe": {
+  "message": "Zapisano."
+ },
+ "m919290cc": {
+  "message": "Zapisano. Zatwierdź przy następnym odblokowaniu."
+ },
+ "me202aa90": {
+  "message": "Zapisano. Trafi do sejfu przy następnym odblokowaniu."
+ },
+ "m2eca3025": {
+  "message": "Szukaj w Vulti"
+ },
+ "mab3d0d48": {
+  "message": "Szukaj strony lub aplikacji"
+ },
+ "m02c18229": {
+  "message": "Klucz konfiguracji"
+ },
+ "m500e3555": {
+  "message": "Pokaż hasło"
+ },
+ "mba38a36e": {
+  "message": "Strona"
+ },
+ "mf15d4eaf": {
+  "message": "Znak specjalny"
+ },
+ "m2fb418c2": {
+  "message": "To nie jest klucz konfiguracji."
+ },
+ "mbd71d1b0": {
+  "message": "Trwało to zbyt długo. Pobierz ponownie."
+ },
+ "mfa8634a4": {
+  "message": "Aplikacja Vulti jest nieosiągalna. Otwórz ją lub zainstaluj i spróbuj ponownie."
+ },
+ "m16d04385": {
+  "message": "Lista się zmieniła. Pobierz ponownie."
+ },
+ "m5b67fee0": {
+  "message": "Strona się zmieniła; nic nie wypełniono"
+ },
+ "m4333ab57": {
+  "message": "To konto nie jest już zapisane dla tej strony."
+ },
+ "m053c6489": {
+  "message": "Ta karta przeszła na inną stronę. Zamknij Vulti i otwórz ponownie."
+ },
+ "m4340291c": {
+  "message": "Odblokuj Vulti, aby wypełnić kartę."
+ },
+ "m80746368": {
+  "message": "Zaktualizuj aplikację Vulti, aby generować hasła."
+ },
+ "me124eea3": {
+  "message": "Zaktualizuj aplikację Vulti, aby wyszukiwać."
+ },
+ "m1c08d4d9": {
+  "message": "Nazwa użytkownika"
+ },
+ "mdddcafb2": {
+  "message": "Aplikacja Vulti nie odpowiedziała"
+ },
+ "m7acacfa3": {
+  "message": "Vulti działa tylko na stronach https"
+ },
+ "md312722a": {
+  "message": "Vulti zostało zaktualizowane. Otwórz ponownie."
+ },
+ "mc55afb5b": {
+  "message": "Dla którego konta jest ten kod 2FA?"
+ },
+ "m2c29f04d": {
+  "message": "dowolna"
+ },
+ "m7445853e": {
+  "message": "data ważności"
+ },
+ "m8d39bde6": {
+  "message": "imię i nazwisko"
+ },
+ "m1bd670a0": {
+  "message": "numer"
+ },
+ "m364b5f18": {
+  "message": "hasło"
+ },
+ "m4eaf15b9": {
+  "message": "nazwa użytkownika"
+ },
+ "m9855f617": {
+  "message": "{0} z końcówką {1}"
+ },
+ "m380b8ded": {
+  "message": "{0} to teraz alternatywna strona tego konta."
+ },
+ "m67beb618": {
+  "message": "{0} s"
+ },
+ "mcb035b31_one": {
+  "message": "{0} konto"
+ },
+ "mcb035b31_few": {
+  "message": "{0} konta"
+ },
+ "mcb035b31_many": {
+  "message": "{0} kont"
+ },
+ "mcb035b31": {
+  "message": "{0} kont"
+ },
+ "m5258ad5c_one": {
+  "message": "{0} słowo"
+ },
+ "m5258ad5c_few": {
+  "message": "{0} słowa"
+ },
+ "m5258ad5c_many": {
+  "message": "{0} słów"
+ },
+ "m5258ad5c": {
+  "message": "{0} słów"
+ }
+}

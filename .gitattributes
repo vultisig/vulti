@@ -1,0 +1,7 @@
+# LF in the repo and in every checkout, Windows included: the shell scripts,
+# Linux package scripts and generated bindings must stay byte-for-byte LF.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.jar binary
+*.bat text eol=crlf

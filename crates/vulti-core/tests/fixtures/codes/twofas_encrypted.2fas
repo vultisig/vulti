@@ -1,0 +1,11 @@
+{
+  "services": [],
+  "groups": [],
+  "updatedAt": 1700000000000,
+  "schemaVersion": 4,
+  "appVersionCode": 5000012,
+  "appVersionName": "5.3.1",
+  "appOrigin": "android",
+  "servicesEncrypted": "c2VhbGVk:aXY=:c2FsdA==",
+  "reference": "c2VhbGVkIHJlZmVyZW5jZQ==:aXY=:c2FsdA=="
+}

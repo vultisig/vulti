@@ -1,0 +1,7 @@
+/* Written by scripts/i18n.py. */
+NSBluetoothAlwaysUsageDescription = "Vulti sprawdza, czy zegarek jest blisko, gdy pomaga odblokować.";
+NSCameraUsageDescription = "Vulti skanuje kod na drugim urządzeniu, odczytuje kartę lub dokument dodawane ze zdjęcia i robi zdjęcia dodawane do sejfu.";
+NSFaceIDUsageDescription = "Vulti sprawdza przed odblokowaniem lub pokazaniem konta, czy to Ty.";
+NSLocalNetworkUsageDescription = "Vulti komunikuje się z innymi urządzeniami w tej sieci.";
+NSNearbyInteractionUsageDescription = "Vulti mierzy, jak blisko jest zegarek, aby pomagał w odblokowaniu tylko wtedy, gdy masz go przy sobie.";
+NSPhotoLibraryAddUsageDescription = "Vulti zapisuje obrazek klucza awaryjnego w Zdjęciach, gdy wybierzesz Zachowaj obrazek.";
