@@ -279,7 +279,10 @@ pub fn print_photo(
         [0.0, 1.0, 0.0],
         [0.0, tilt as f64 / span as f64, 1.0],
     ];
-    let (sn, cs) = (rot_deg as f64).to_radians().sin_cos();
+    // Two calls, not one of both: an optimised build on Apple's systems makes
+    // one, with another last place now and then.
+    let turn = (rot_deg as f64).to_radians();
+    let (sn, cs) = (turn.sin(), std::hint::black_box(turn).cos());
     let ro: M3 = [[cs, -sn, 0.0], [sn, cs, 0.0], [0.0, 0.0, 1.0]];
     let t2: M3 = [
         [1.0, 0.0, fw as f64 / 2.0],
