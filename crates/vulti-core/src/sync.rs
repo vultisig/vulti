@@ -720,27 +720,30 @@ impl VaultLog {
         has_record: impl Fn(&str) -> bool,
         has_retired: impl Fn(&str) -> bool,
     ) -> Delta {
+        let retired: BTreeMap<String, String> = self
+            .retired
+            .iter()
+            .filter(|(id, _)| !has_retired(id))
+            .map(|(id, sig)| (id.clone(), sig.clone()))
+            .collect();
+        // Each batch once: one can be named by every retirement there is.
+        let named: BTreeSet<&str> = retired
+            .values()
+            .filter_map(|sig| sig.strip_prefix(IN_BATCH))
+            .collect();
         Delta {
+            batches: named
+                .into_iter()
+                .filter_map(|b| self.batches.get_key_value(b))
+                .map(|(b, batch)| (b.clone(), batch.clone()))
+                .collect(),
             records: self
                 .records
                 .iter()
                 .filter(|(id, _)| !has_record(id))
                 .map(|(_, blob)| blob.clone())
                 .collect(),
-            retired: self
-                .retired
-                .iter()
-                .filter(|(id, _)| !has_retired(id))
-                .map(|(id, sig)| (id.clone(), sig.clone()))
-                .collect(),
-            batches: self
-                .retired
-                .iter()
-                .filter(|(id, _)| !has_retired(id))
-                .filter_map(|(_, sig)| sig.strip_prefix(IN_BATCH))
-                .filter_map(|b| self.batches.get_key_value(b))
-                .map(|(b, batch)| (b.clone(), batch.clone()))
-                .collect(),
+            retired,
         }
     }
 

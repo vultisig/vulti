@@ -4,6 +4,7 @@
 mod common;
 
 use common::{locked_save, login, save, setup, sync};
+use std::time::{Duration, Instant};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::{Merge, Reconciled, Resolution, VaultLog};
 use vulti_core::vault::{Entry, UnlockedVault, VaultPublic};
@@ -276,4 +277,38 @@ fn old_batches_sent_again_do_not_pile_up() {
         b.apply(&v, &delta).unwrap();
     }
     assert_eq!(b.batch_count(), held);
+}
+
+/// The least of three runs of `f`.
+fn time<T>(mut f: impl FnMut() -> T) -> Duration {
+    let run = |_| {
+        let t = Instant::now();
+        std::hint::black_box(f());
+        t.elapsed()
+    };
+    (0..3).map(run).min().unwrap()
+}
+
+/// `n` records retired in as few batches as there are.
+fn retired_log(v: &VaultPublic, u: &UnlockedVault, n: u64) -> VaultLog {
+    let mut log = VaultLog::default();
+    for i in 0..n {
+        log.add(&i.to_be_bytes());
+    }
+    read(v, u, &mut log, NOW);
+    log
+}
+
+/// What a new device lacks, and any device can ask for again and again: the
+/// batch was copied once for each retirement in it.
+#[test]
+fn a_delta_of_many_retirements_takes_time_in_proportion() {
+    let (v, u) = setup();
+    let took = |n| {
+        let log = retired_log(&v, &u, n);
+        time(|| log.delta_for(&Default::default()))
+    };
+    let (few, many) = (took(1_000), took(8_000));
+    let most = few * 8 * 3 + Duration::from_millis(50);
+    assert!(many < most, "{few:?} for 1,000, {many:?} for 8,000");
 }
