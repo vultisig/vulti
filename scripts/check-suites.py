@@ -32,6 +32,7 @@ ALONE = {
         "measure": "a tool: needs a folder of photos", "gallery_dump": "a tool: writes the gallery's pictures",
         "gallery_refusals": "a tool: counts refused keys",
         "devices_converge_without_duplicates_over_many_seeds": "a minute long: CI runs it by itself",
+        "every_gallery_picture_holds_a_key": "many minutes long: run before a release (docs/RELEASE-CHECK.md)",
     },
 }
 wrong = []
@@ -104,7 +105,7 @@ def android():
 
 def left_out():
     for f in sorted((ROOT / "crates").rglob("*.rs")):
-        for name in re.findall(r"#\[ignore[^\]]*\](?:\s*#\[[^\]]*\])*\s*(?:async )?fn (\w+)", f.read_text(encoding="utf-8")):
+        for name in re.findall(r"#\[(?:ignore\b|cfg_attr\([^\]]*\bignore\b)[^\]]*\](?:\s*#\[[^\]]*\])*\s*(?:async )?fn (\w+)", f.read_text(encoding="utf-8")):
             if name not in ALONE["rust"]:
                 wrong.append(f"{f.relative_to(ROOT)}: {name} is ignored: run it, or say why in scripts/check-suites.py")
     for f in sorted((ROOT / "desktop/src/test").rglob("*.kt")):
