@@ -3,6 +3,9 @@
 # While main holds a version that is not out yet (the Changelog's first entry,
 # site/docs.html), nothing is published: its help and pictures would describe an
 # app nobody can get. The run after the release publishes it all.
+# A fix that can't wait: make it on a branch from the last commit before that
+# version, publish that branch's site, and merge the fix to main as well:
+#   gh workflow run pages.yml --ref main -f from=<branch>
 name: Site
 
 on:
@@ -10,6 +13,10 @@ on:
     branches: [main]
     paths: ["site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
+    inputs:
+      from:
+        description: "Publish the site of this branch or commit, not main's (a fix while main waits for a release)"
+        required: false
 
 permissions:
   contents: read
@@ -28,6 +35,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.from }}
       - name: Is this version out
         id: version
         env:
