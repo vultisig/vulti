@@ -3744,6 +3744,21 @@ whose notes do not read is damaged: what the device has is not known, so
 every change counts as missing and `DeviceBehind.unknown` says so, until
 the device writes its next record.
 
+**A wrong clock.** A record says when its device synced by that device's
+clock (or its host's, for a locked guest). Reading it, a time more than a
+day ahead of the reader's clock, or more than a day before the change its
+own watermark names, is not believed: the watermark stands in, the latest
+the device is known to have synced since, or 0 (not known) without one. A
+watermark more than a day ahead that is newer than every change of the
+vault is damaged. When two or more records are ahead and none is from the
+last 30 days, the reader's own clock is taken to be behind and every
+record is believed. The newest `updated_at` wins a merge on every device,
+so a record dated years ahead would stay for years: the next one written
+goes one second past it and carries the time of the sync in its notes, as
+`s` beside the watermark `w`. A device from before this ignores `s` and
+goes on reading the `updated_at`: to it the device was just seen, until
+that time has come and 30 days more; what is stored is the same on both.
+
 **What it misses.** At reconcile every device counts, for every device with
 a record, the changes newer than its watermark (`VaultContents.behind`).
 Its own later saves never count: they reach the others only by a sync,

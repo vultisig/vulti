@@ -2896,16 +2896,25 @@ pub fn create_vault_unlocked(share: &KeyShare) -> Result<NewVault> {
 /// A full session holds the vault secret and derived keys in memory.
 /// Release all references to end the session.
 #[derive(uniffi::Object)]
-pub struct UnlockedVault(vault::UnlockedVault, ActivityMemo);
+pub struct UnlockedVault(vault::UnlockedVault, ActivityMemo, SeenMemo);
 
 /// The activity records of each vault this session last reconciled, by
 /// `Vault.to_bytes()`. Reading a vault opens every record in its log, so
 /// the activity calls start from these instead of reconciling again.
 type ActivityMemo = Mutex<HashMap<Vec<u8>, Vec<vault::Entry>>>;
 
+/// The `updated_at` of each device's sync record at a vault's last
+/// reconcile here, by `Vault.to_bytes()` and entry id: what a new one must
+/// be later than to replace it (`behind::written_over`).
+type SeenMemo = Mutex<HashMap<Vec<u8>, HashMap<String, u64>>>;
+
 impl UnlockedVault {
     fn new(inner: vault::UnlockedVault) -> Self {
-        Self(inner, Mutex::new(HashMap::new()))
+        Self(
+            inner,
+            Mutex::new(HashMap::new()),
+            Mutex::new(HashMap::new()),
+        )
     }
 
     /// `vault`'s activity records as of its last reconcile here, or by
@@ -3024,12 +3033,20 @@ impl UnlockedVault {
             let mut writes: Vec<vault::Entry> = Vec::new();
             // Device records (from `device_entry`): the decoy shows the same
             // devices and sync times as the real vault. Only ever moved
-            // forward, and never deleted here.
+            // forward, but for a time that a wrong clock left ahead, and
+            // never deleted here.
             for w in wanted.iter().filter(|w| device_of(&w.id).is_some()) {
                 let old = have.iter().find(|e| e.id == w.id);
-                if old.is_none_or(|e| e.updated_at < w.updated_at || e.username != w.username) {
+                let at = behind::synced_at(w.updated_at, &w.notes);
+                if old.is_none_or(|e| {
+                    let had = behind::synced_at(e.updated_at, &e.notes);
+                    had < at || (had != at && behind::ahead(had, now)) || e.username != w.username
+                }) {
                     let mut e: vault::Entry = w.clone().into();
-                    e.updated_at = w.updated_at.max(old.map_or(0, |o| o.updated_at + 1));
+                    if let Some(o) = old {
+                        (e.updated_at, e.notes) =
+                            behind::written_over(e.updated_at, e.notes, o.updated_at);
+                    }
                     e.password_history.clear();
                     writes.push(e);
                 }
@@ -3260,7 +3277,20 @@ impl UnlockedVault {
 
     /// Seal an authenticated version of an entry. Use for every save, edit
     /// and delete made while unlocked, then `VaultLog.add` it and reconcile.
+    /// A device's sync record (`device_entry`) replaces the one the last
+    /// reconcile read, even one dated ahead by a clock that was wrong.
     pub fn seal_entry(&self, vault: &Vault, entry: Entry) -> Result<Vec<u8>> {
+        let mut entry = entry;
+        if device_of(&entry.id).is_some() && !entry.deleted {
+            let memo = self.2.lock().expect("not poisoned");
+            let held = memo
+                .get(&vault.to_bytes().unwrap_or_default())
+                .and_then(|m| m.get(&entry.id));
+            if let Some(&held) = held {
+                (entry.updated_at, entry.notes) =
+                    behind::written_over(entry.updated_at, entry.notes, held);
+            }
+        }
         Ok(self.0.seal_entry(&vault.0, &entry.into(), &mut OsRng)?)
     }
 
@@ -3289,6 +3319,16 @@ impl UnlockedVault {
             .position(|e| e.id == DECOY_ENTRY_ID)
             .map(|i| got.entries.remove(i));
         // Device records too: which device last synced when, never logins.
+        let held = got
+            .entries
+            .iter()
+            .filter(|e| device_of(&e.id).is_some())
+            .map(|e| (e.id.clone(), e.updated_at))
+            .collect();
+        self.2
+            .lock()
+            .expect("not poisoned")
+            .insert(vault.to_bytes().unwrap_or_default(), held);
         let records: Vec<behind::SeenRecord> = got
             .entries
             .iter()
@@ -3457,7 +3497,7 @@ impl UnlockedVault {
             .map(|(_, at)| at)
             .collect();
         let watermark = changes.iter().copied().max().unwrap_or(0);
-        let seen = behind::read_records(&records);
+        let seen = behind::read_records(&records, watermark, now);
         let behind = behind::of_devices(&seen, &changes);
         let devices = seen.into_iter().map(|s| s.device).collect();
         Ok(VaultContents {
@@ -3818,7 +3858,9 @@ pub struct DeviceSeen {
     pub id: u8,
     /// The name it gives itself, as shown when linking.
     pub name: String,
-    /// Unix seconds of its last sync.
+    /// Unix seconds of its last sync. As `reconcile` gives it: never more
+    /// than a day ahead of this device's clock unless that clock is behind,
+    /// and 0 when a wrong clock left it unknown (SPEC.md 6.36).
     pub synced_at: u64,
     /// The newest change it holds (`VaultContents.watermark` when it
     /// synced), so the others can count what it is missing (SPEC.md 6.36).
