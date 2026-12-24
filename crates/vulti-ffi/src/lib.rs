@@ -3265,7 +3265,20 @@ impl UnlockedVault {
                     .is_some_and(|h| h == target.0)
                 && e.username == target.1
         });
-        existing.is_none_or(|e| shared.ids.contains(&e.id))
+        if let Some(e) = existing {
+            return shared.ids.contains(&e.id);
+        }
+        // An Edit that names the site as a released version reads it is for
+        // a login on another host (`UnlockedVault::reconcile`): shared too.
+        let released = vulti_core::quick::released_site;
+        let named = released(&save.host).filter(|s| save.edit_of.is_some() && *s == save.host);
+        named.is_none_or(|site| {
+            entries
+                .iter()
+                .filter(|e| !e.deleted && e.file.is_none() && e.username == target.1)
+                .filter(|e| released(&e.host).as_ref() == Some(&site))
+                .all(|e| shared.ids.contains(&e.id))
+        })
     }
 
     /// The id the locked save `sealed` (a member's) will have if it is

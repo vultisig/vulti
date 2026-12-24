@@ -2055,3 +2055,36 @@ fn a_grant_syncs_stays_ended_and_gives_the_vaults_values_of_now() {
     state.members[0].grants[0].ended = true;
     assert!(run(&state, 500).is_empty(), "ended");
 }
+
+/// A member's released app names `acme.okta.com`'s login by `okta.com`: the
+/// owner's unlock puts that Edit under the login, so it must be shared.
+#[test]
+fn a_members_edit_named_by_the_released_site_is_for_a_shared_login_only() {
+    let p = Pair::new();
+    let login = |id: &str, host: &str| Entry {
+        id: id.into(),
+        host: host.into(),
+        username: "jo".into(),
+        password: "old".into(),
+        ..Entry::default()
+    };
+    let save = |edit_of: Option<String>| {
+        let e = Entry {
+            edit_of,
+            password: "new".into(),
+            changes: vec!["password".into()],
+            ..login("fresh", "okta.com")
+        };
+        p.vault.seal_entry(e).unwrap()
+    };
+    let entries = vec![login("a", "acme.okta.com"), login("b", "bank.com")];
+    let allowed = |edit_of: Option<&str>, ids: &[&str]| {
+        let sealed = save(edit_of.map(str::to_owned));
+        p.unlocked
+            .member_save_allowed(sealed, entries.clone(), sharing(false, ids, &[]))
+    };
+    assert!(!allowed(Some("jo"), &["b"]));
+    assert!(allowed(Some("jo"), &["a"]));
+    // A new login for the domain itself changes none of them.
+    assert!(allowed(None, &["b"]));
+}

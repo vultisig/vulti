@@ -30,7 +30,7 @@
 //! it, [`VaultLog::apply`] the result.
 
 use crate::error::{Error, Result};
-use crate::quick::normalize_host;
+use crate::quick::{normalize_host, released_site};
 use crate::vault::{
     clean_label, with_note_line, Entry, PastPassword, RetireSig, UnlockedVault, VaultPublic,
     PASSWORD_HISTORY,
@@ -1582,10 +1582,17 @@ impl UnlockedVault {
                 continue;
             };
             // The login it was for: the newest of the others (then the lowest id).
-            let Some(&login) = ids.iter().filter(|&&i| i != early).max_by(|&&a, &&b| {
-                (live[a].updated_at, std::cmp::Reverse(&live[a].id))
-                    .cmp(&(live[b].updated_at, std::cmp::Reverse(&live[b].id)))
-            }) else {
+            // Only one a released version takes for the same login: it would
+            // take the Edit made of the copy in as a new login again.
+            let site = released_site(&live[early].host);
+            let others = ids.iter().filter(|&&i| i != early);
+            let Some(&login) = others
+                .filter(|&&i| released_site(&live[i].host) == site)
+                .max_by(|&&a, &&b| {
+                    (live[a].updated_at, std::cmp::Reverse(&live[a].id))
+                        .cmp(&(live[b].updated_at, std::cmp::Reverse(&live[b].id)))
+                })
+            else {
                 continue;
             };
             let (copy, to) = (&live[early], &live[login]);
@@ -1638,6 +1645,59 @@ impl UnlockedVault {
             live.remove(i);
         }
         Ok(())
+    }
+
+    /// The locked Edits that name a site as a released version reads it
+    /// (`okta.com` for the login on `acme.okta.com`), taken out of `groups`
+    /// and put under the login that version means: with none on the site
+    /// itself, the newest it would match. Taken in as a new login on
+    /// `okta.com` instead, that version would fold it back into an Edit at
+    /// its next unlock, this one would take it in again, and so on for good.
+    fn edits_of_released_sites(
+        &self,
+        groups: &mut BTreeMap<(String, String), Vec<Version>>,
+        by_login: &BTreeMap<(String, String), Vec<usize>>,
+        live: &[Entry],
+    ) -> Vec<((String, String), Vec<Version>)> {
+        let mut by_released: Option<BTreeMap<(String, &str), &(String, String)>> = None;
+        let mut out = Vec::new();
+        for (key, group) in groups.iter_mut() {
+            let names_site = |v: &Version| {
+                v.entry.edit_of.is_some()
+                    && v.entry.item.is_none()
+                    && released_site(&v.entry.host).is_some_and(|s| s == v.entry.host)
+            };
+            if by_login.contains_key(key) || !group.iter().any(names_site) {
+                continue;
+            }
+            let logins = by_released.get_or_insert_with(|| {
+                let mut newest: BTreeMap<(String, &str), (&Entry, &(String, String))> =
+                    BTreeMap::new();
+                for (k, at) in by_login {
+                    for e in at.iter().map(|&i| &live[i]) {
+                        let Some(site) = released_site(&e.host) else {
+                            continue;
+                        };
+                        let to = newest.entry((site, &e.username)).or_insert((e, k));
+                        if (e.updated_at, &e.id) > (to.0.updated_at, &to.0.id) {
+                            *to = (e, k);
+                        }
+                    }
+                }
+                newest.into_iter().map(|(s, (_, k))| (s, k)).collect()
+            });
+            let (edits, rest) = std::mem::take(group).into_iter().partition(names_site);
+            *group = rest;
+            for v in edits {
+                let k = (v.entry.host.clone(), key.1.as_str());
+                match logins.get(&k) {
+                    Some(login) => out.push(((*login).clone(), vec![v])),
+                    None => group.push(v),
+                }
+            }
+        }
+        groups.retain(|_, g| !g.is_empty());
+        out
     }
 
     /// Read the whole vault and tidy the log. Run after every full unlock,
@@ -1814,8 +1874,9 @@ impl UnlockedVault {
             .collect();
         let deleted: BTreeMap<&str, u64> =
             dead.iter().map(|e| (e.id.as_str(), e.updated_at)).collect();
+        let released = self.edits_of_released_sites(&mut groups, &by_login, &live);
         let mut relabel: Vec<(String, String)> = Vec::new();
-        for (key, mut group) in groups {
+        for (key, mut group) in released.into_iter().chain(groups) {
             let matches: Vec<&Entry> = if key.0 == "\u{1}note" {
                 by_id
                     .get(&key.1)
