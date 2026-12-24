@@ -560,20 +560,22 @@ mod tests {
         add(crate::device_entry(seen(2, 200, 200)));
         let before = read();
         assert_eq!((before.watermark, before.behind[0].missing), (200, 0));
-        // The newest entry goes: device 2 has not heard of it.
+        // The newest entry goes: device 2 has not heard of it. The marker
+        // holds the login still, so the first read writes it again without,
+        // a second later, and that one counts from then on.
         add(deleted("b", 300));
         for _ in 0..2 {
             let after = read();
             assert_eq!(after.entries.len(), 1);
-            assert_eq!(after.watermark, 300);
+            assert_eq!(after.watermark, 301);
             let b = &after.behind[0];
-            assert_eq!((b.missing, b.oldest_missing), (1, 300));
+            assert_eq!((b.missing, b.oldest_missing), (1, 301));
         }
         // It syncs and holds the deletion; a bookkeeping record's is none.
-        add(crate::device_entry(seen(2, 400, 300)));
+        add(crate::device_entry(seen(2, 400, 301)));
         add(deleted("vulti-uses-3", 500));
         let synced = read();
-        assert_eq!((synced.watermark, synced.behind[0].missing), (300, 0));
+        assert_eq!((synced.watermark, synced.behind[0].missing), (301, 0));
     }
 
     #[test]
@@ -593,7 +595,8 @@ mod tests {
         let read = || unlocked.reconcile(&vault, &log, 1_000).unwrap();
         let (first, second) = (read(), read());
         assert_eq!(first.entries.len(), 1);
-        assert_eq!((first.watermark, first.behind[0].missing), (201, 2));
+        // The deletion is dated 201, the login that stays 202 (merge::after).
+        assert_eq!((first.watermark, first.behind[0].missing), (202, 2));
         assert_eq!(first.behind, second.behind);
         assert_eq!(first.watermark, second.watermark);
     }
