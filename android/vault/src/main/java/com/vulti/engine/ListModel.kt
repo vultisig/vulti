@@ -277,6 +277,10 @@ fun rowCount(sections: List<ListSection>): Int = sections.sumOf { it.rows.size }
 fun siteLogins(entries: List<Entry>, host: String, used: Map<String, Long> = emptyMap()): List<Entry> =
     if (RustCore.list) HeldList.of(entries).site(host, used) else ListBefore.siteLogins(entries, host, used)
 
+/** The same of the entries of [folds]: a passkey shown with its login is not one of them. */
+fun siteLogins(folds: PasskeyFolds, host: String, used: Map<String, Long>): List<Entry> =
+    if (RustCore.list) folds.held.site(host, used) else ListBefore.siteLogins(folds.listed, host, used)
+
 /** A site row's second line. */
 fun accountsLine(n: Int): String = trn(n, "{0} accounts")
 
