@@ -49,7 +49,7 @@ pub fn open_on_own_device(
 ///   `notes` and `passkey`;
 /// * a live file entry: the file's `label` and `name` only (no blob id, no
 ///   key, no size or type);
-/// * a live card: its title, holder, number and expiry, and as `totp` the
+/// * a live card with a number: its title, holder, number and expiry, and as `totp` the
 ///   receiving device's piece of its CVV (never the PIN; SPEC.md 6.24);
 ///
 /// and nothing else: no id, no dates, no deleted entries, no entries that
@@ -153,7 +153,9 @@ pub fn changed_since(entries: &[Entry], seen: u64, mine: &[String]) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// A live entry that is a card.
+/// The card an entry is, when it has a number: a quick store has no other.
 fn card_of(e: &Entry) -> Option<&crate::item::Item> {
-    e.item.as_ref().filter(|i| i.kind == crate::item::CARD)
+    e.item.as_ref().filter(|i| {
+        i.kind == crate::item::CARD && i.fields.get("number").is_some_and(|n| !n.trim().is_empty())
+    })
 }

@@ -356,3 +356,27 @@ fn a_sync_offer_cannot_pass_as_another_purpose() {
         assert_eq!(Offer::from_qr(&qr), Err(Error::Malformed));
     }
 }
+
+fn card(id: &str, number: &str) -> Entry {
+    let mut e = Entry {
+        quick: false,
+        item: Some(vulti_core::item::Item {
+            kind: "card".into(),
+            title: "Travel".into(),
+            ..Default::default()
+        }),
+        ..entry(id, "", "", "")
+    };
+    let fields = &mut e.item.as_mut().unwrap().fields;
+    fields.insert("cardholder".into(), "J DOE".into());
+    fields.insert("number".into(), number.into());
+    e
+}
+
+#[test]
+fn a_card_without_a_number_stays_home() {
+    // The quick store has no card without a number, so its holder and title
+    // are not sent either.
+    assert!(quick_view(&[card("a", ""), card("b", " \t")]).is_empty());
+    assert_eq!(quick_view(&[card("c", "4242")]).len(), 1);
+}
