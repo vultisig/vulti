@@ -627,27 +627,30 @@ pub fn render(style: Style, variant: usize, seed: u64, w: usize, h: usize) -> Ve
     if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PIXELS {
         return vec![];
     }
-    let mut rng = Rng::new(seed);
     let s = w.max(h) as f32 / 2048.0;
-    let v = variant % VARIANTS;
-    let mut c = match style {
-        Style::Lake => lake(&mut rng, w, h, s, seed, v),
-        Style::Coast => coast(&mut rng, w, h, s, seed, v),
-        Style::Dunes => dunes(&mut rng, w, h, s, seed, v),
-        Style::Meadow => meadow(&mut rng, w, h, s, seed, v),
-        Style::Leaves => leaves(&mut rng, w, h, s, seed, v),
-        Style::Pebbles => pebbles(&mut rng, w, h, s, seed, v),
-        Style::Lagoon => lagoon(&mut rng, w, h, s, seed, v),
-        Style::Blossom => blossom(&mut rng, w, h, s, seed, v),
-        Style::Farmland => farmland(&mut rng, w, h, s, seed, v),
-        Style::Canyon => canyon(&mut rng, w, h, s, seed, v),
-        Style::Rows => rows(&mut rng, w, h, s, seed, v),
-        Style::Forest => forest(&mut rng, w, h, s, seed, v),
-    };
+    let mut c = scene(&mut Rng::new(seed), style, variant % VARIANTS, seed, w, h);
     // film grain and a little canvas everywhere: detail at the mark's scale
     c.texture(2.5 * s, 0.035, seed ^ 0xA1);
     c.texture(12.0 * s, 0.03, seed ^ 0xA2);
     c.rgba()
+}
+
+fn scene(rng: &mut Rng, style: Style, v: usize, seed: u64, w: usize, h: usize) -> Canvas {
+    let s = w.max(h) as f32 / 2048.0;
+    match style {
+        Style::Lake => lake(rng, w, h, s, seed, v),
+        Style::Coast => coast(rng, w, h, s, seed, v),
+        Style::Dunes => dunes(rng, w, h, s, seed, v),
+        Style::Meadow => meadow(rng, w, h, s, seed, v),
+        Style::Leaves => leaves(rng, w, h, s, seed, v),
+        Style::Pebbles => pebbles(rng, w, h, s, seed, v),
+        Style::Lagoon => lagoon(rng, w, h, s, seed, v),
+        Style::Blossom => blossom(rng, w, h, s, seed, v),
+        Style::Farmland => farmland(rng, w, h, s, seed, v),
+        Style::Canyon => canyon(rng, w, h, s, seed, v),
+        Style::Rows => rows(rng, w, h, s, seed, v),
+        Style::Forest => forest(rng, w, h, s, seed, v),
+    }
 }
 
 /// The share of the picture's area relative to a square: object counts that
@@ -1418,13 +1421,14 @@ fn lagoon(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
         // palms on the island, seen from above
         for _ in 0..(160.0 * area(w, h)) as usize {
             let (x, y) = (rng.f() * wf, rng.f() * hf);
+            // drawn whether or not the palm is, so the others stay put
+            let r = rng.range(14.0, 26.0) * s;
+            let a0 = rng.f() * 6.283;
             let i = (y as usize).min(h - 1) * w + (x as usize).min(w - 1);
             let (u, v) = (x / wf - 0.5, y / hf - 0.5);
             if 0.55 * depth.px[i] + 1.3 * (u * gx + v * gy) > -1.55 {
                 continue;
             }
-            let r = rng.range(14.0, 26.0) * s;
-            let a0 = rng.f() * 6.283;
             for k in 0..7 {
                 let a = a0 + k as f32 * 0.9;
                 c.stroke(
@@ -1705,17 +1709,15 @@ fn farmland(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) ->
     // trees along the hedges: dots that grow nearer
     for _ in 0..(900.0 * area(w, h)) as usize {
         let (x, y) = (rng.f() * wf, hz + rng.f().power(0.7) * (hf - hz));
+        // drawn whether or not the tree is, so the others stay put
+        let tint = rng.range(0.9, 1.25);
         let i = (y as usize).min(h - 1) * w + (x as usize).min(w - 1);
         if c.px[i][1] > hedge[1] * 1.3 {
             continue;
         }
         let d = (y - hz) / (hf - hz);
         let r = (2.0 + 16.0 * d) * s;
-        let col = mix(
-            shade(hedge, rng.range(0.9, 1.25)),
-            low,
-            0.3 * (1.0 - d).times(3),
-        );
+        let col = mix(shade(hedge, tint), low, 0.3 * (1.0 - d).times(3));
         c.disc(x + r * 0.4, y + r * 0.3, r, shade(hedge, 0.7), 0.5);
         c.disc(x, y, r, col, 1.0);
         c.disc(x - r * 0.3, y - r * 0.3, r * 0.5, shade(col, 1.2), 0.8);
@@ -2161,7 +2163,22 @@ mod tests {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        assert_eq!(digest, "aeddb48b185b8c49");
+        assert_eq!(digest, "6f029c2eb61c5660");
+    }
+
+    /// Where one tree stands must not hang on whether the one before it was
+    /// drawn, which hangs on a pixel: at another size all after it moved.
+    #[test]
+    fn a_scene_draws_as_many_numbers_at_any_size() {
+        for i in 0..GALLERY {
+            let after = [(96, 72), (200, 150), (512, 384), (1024, 768)].map(|(w, h)| {
+                let seed = 0x5eed_1000 + i as u64;
+                let mut rng = Rng::new(seed);
+                scene(&mut rng, style_of(i), variant_of(i), seed, w, h);
+                rng.next()
+            });
+            assert!(after == [after[0]; 4], "{} {i}", name_of(i));
+        }
     }
 
     #[test]
