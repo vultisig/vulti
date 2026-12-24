@@ -493,6 +493,9 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
                     _ => return Err(Error::CodeNotSupported),
                 }
             }
+            // `encoder=steam` (KeePassXC and others) is the letters Steam
+            // shows: the digits made here would be wrong.
+            "encoder" if !value.trim().is_empty() => return Err(Error::BadOtpauth),
             _ => {}
         }
     }
