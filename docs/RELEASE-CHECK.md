@@ -113,6 +113,17 @@ Newest first.
 - Read for security: the changes since 26.6, two vaults and its move of the
   files included. No personal data in them.
 - Every gallery picture holds a key (48 of 48).
+- On a Mac, at b996d2c (only tests and docs changed after it):
+  `test-apple.sh` 2,511 checks in one run, nothing skipped;
+  `interop-inbox.sh` both ways; every part of the Android engine test,
+  tailcat and iroh included; `vflows.py daily` for the Mac and iPhone, 28
+  checks. The Mac was busy. Two of the 28 and two of the Android engine's
+  1,487 failed once, and passed twice each when run again.
+- The extension in Brave on a Mac, with a stand-in for the app: the 172 test
+  sites, password changes included.
+- An update from 26.6 with a made-up vault: Android, from the shipped app, on
+  an emulator (logins, files, 2FA code, picture key, a locked Get); iPhone,
+  both built from source, in the Simulator (the same, but no files).
 
 **Known, for the next release**
 
@@ -124,6 +135,10 @@ Newest first.
 **Not checked from here**
 
 - An update on a real Mac, iPhone, Android phone or watch.
+- An update of the Mac app itself: only the harness's move of the files.
+- The extension in Safari, and in branded Chrome on a Mac.
+- A login saved while locked in 26.6 and still waiting at the update, in an
+  app (the harness moves one).
 - A second vault synced between real devices.
 - The move of the files with the real installers, on the final commit. It
   passed on Windows and with the `.deb` earlier, and that code has not
