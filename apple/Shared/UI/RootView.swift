@@ -4,6 +4,14 @@ import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// What the root content is drawn for: a new screen, another home in
+/// front, or another colour is a new view.
+private struct ScreenId<K: Hashable>: Hashable {
+    let kind: K
+    let home: Int
+    let colour: HomeColour
+}
+
 struct RootView: View {
     @ObservedObject var model: AppModel
     /// Files are being dragged over the window.
@@ -15,11 +23,13 @@ struct RootView: View {
             // same screen (a step's title, a result) do not animate here.
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .vultiTheme()
-                .id(model.screen.kind)
+                // The whole app wears the colour of the home in front: a
+                // change of home or colour draws every view again.
+                .id(ScreenId(kind: model.screen.kind, home: model.home.number, colour: model.homeColour))
                 .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)),
                                         removal: .opacity))
             // Locked: a drop is saved now, into the inbox; the window says so while files hover.
-            if dropping && model.screen == .locked && model.hasMain && !model.checkingKey {
+            if dropping && model.screen == .locked && model.hasVault && !model.checkingKey {
                 LockedDropTarget().transition(.opacity)
             }
             if model.keyStorage == .software {
@@ -31,6 +41,8 @@ struct RootView: View {
             }
         }
         .animation(.smooth(duration: 0.3), value: model.screen.kind)
+        // After a second vault is added, and from Settings: its colour.
+        .sheet(isPresented: $model.pickingColour, onDismiss: { model.colourPicked() }) { ColourPicker(model: model) }
         // The launch self-check (AppModel.applyIdentityCheck): this device's
         // key is gone or is not the one its other devices pinned.
         .safeAreaInset(edge: .top) {
@@ -82,21 +94,21 @@ struct RootView: View {
         #endif
         // Another device asks this one to sign with an SSH key (SPEC.md 6.31): locked or not.
         .sheet(item: Binding(get: { model.sshAsk }, set: { if $0 == nil, model.sshAsk != nil { model.answerSsh(.decline) } })) { ask in
-            SshAskSheet(model: model, ask: ask).vultiTheme()
+            SshAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofHome: ask.home))
         }
         // Another device did a Get for a login whose code needs two devices (SPEC.md 6.23).
         .sheet(item: Binding(get: { model.codeAsk }, set: { if $0 == nil, model.codeAsk != nil { model.closeCodeAsk() } })) { ask in
-            CodeAskSheet(model: model, ask: ask).vultiTheme()
+            CodeAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.mark))
         }
         // A member asks for a login's code (SPEC.md 6.30); after the 2FA ask if one is open.
         .sheet(item: Binding(get: { model.codeAsk == nil ? model.memberAsk : nil },
                              set: { if $0 == nil, model.memberAsk != nil { model.dismissMemberAsk() } })) { ask in
-            MemberAskSheet(model: model, ask: ask).vultiTheme()
+            MemberAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.ask.mark))
         }
         // A bot asks for logins (SPEC.md 6.33), on an unlocked device; after the code asks.
         .sheet(item: Binding(get: { model.codeAsk == nil && model.memberAsk == nil ? model.loginAsk : nil },
                              set: { if $0 == nil, model.loginAsk != nil { model.closeLoginAsk() } })) { ask in
-            LoginAskSheet(model: model, ask: ask).vultiTheme()
+            LoginAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.ask.mark))
         }
         // Passwords > Export to app (and other apps' credential exchange).
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
@@ -365,7 +377,7 @@ struct RootView: View {
             .padding(32)
             #endif
         case .locked:
-            LockedHome(model: model)
+            if model.storageUnread { StorageUnread(model: model) } else { LockedHome(model: model) }
         case .unlocked:
             VaultList(model: model)
         }
@@ -732,6 +744,39 @@ struct VaultNameView: View {
 }
 
 /// Locked home: Get and Add (with a main vault), Unlock.
+/// In place of the locked home while slots from before homes wait at the
+/// root, unread (the device was locked when Vulti moved its files): no
+/// Add vault, Scan, Unlock or Get, since this device may hold a vault.
+struct StorageUnread: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Brand().padding(.top, 28)
+            Spacer(minLength: 0)
+            Text(say(Homes.unreadMessage))
+                .font(.headline).foregroundStyle(Palette.onSurface)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+                .accessibilityIdentifier("storageUnread")
+            Button(tr("Try again")) { model.retryStorage() }.buttonStyle(WordStyle())
+            if model.canSetStorageAside {
+                // The move ran and left files whose names the home already has: nothing more will move.
+                Text(tr("Some files from an earlier version are still beside the vault and could not be read in. You can set them aside: they stay on this device and nothing is deleted."))
+                    .font(.footnote).foregroundStyle(Palette.onSurfaceVariant)
+                    .multilineTextAlignment(.center).frame(maxWidth: 360)
+                Button(tr("Set aside and continue")) { model.setStorageAside() }
+                    .buttonStyle(WordStyle()).accessibilityIdentifier("storageSetAside")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: phase) { _, p in if p == .active { model.retryStorage() } }
+    }
+}
+
 struct LockedHome: View {
     @ObservedObject var model: AppModel
     @State private var site = ""
@@ -754,13 +799,24 @@ struct LockedHome: View {
     @State private var heldAt: Date?
     /// Counts holds of Get, for the tick under the finger.
     @State private var holds = 0
+    /// "Remove this vault" was pressed: its question is up.
+    @State private var removingUnopened = false
 
     var body: some View {
         VStack(spacing: 20) {
             // What Vulti is, near the top while Get isn't in use.
             if !usingGet {
-                Brand().padding(.top, 28)
+                HomeLogos(model: model).padding(.top, 28)
                     .transition(.opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.96)))
+                // A vault a join saved here that was never opened here: the way out when its join did not end.
+                if model.canRemoveUnopened {
+                    Button(tr("Remove this vault")) { removingUnopened = true }
+                        .buttonStyle(WordStyle()).accessibilityIdentifier("removeUnopened")
+                        .alert(tr("Remove this vault from this device? It was never opened here."), isPresented: $removingUnopened) {
+                            Button(tr("Remove"), role: .destructive) { model.removeUnopened() }
+                            Button(tr("Cancel"), role: .cancel) {}
+                        }
+                }
             }
             Spacer(minLength: 0)
             if model.canGet {
@@ -803,7 +859,7 @@ struct LockedHome: View {
                             Menu {
                                 Button(tr("Login"), systemImage: "person.badge.key") { openAdd(site: "") }
                                 // An item or a file needs this device's own vault (not only logins shared with it).
-                                if model.hasMain {
+                                if model.hasVault {
                                     ItemAddButtons(only: ["note", "card"]) { k, preset in addingItem = ItemToAdd(kind: k, preset: preset) }
                                     Button(tr("File"), systemImage: "doc") { pickingFile = true }
                                     ItemAddButtons(except: ["note", "card"]) { k, preset in addingItem = ItemToAdd(kind: k, preset: preset) }
@@ -835,6 +891,7 @@ struct LockedHome: View {
                                 .id(creds)
                                 .environment(\.oneDeviceMain, model.mainOneDevice)
                                 .environment(\.codeOwner, model.membership?.from ?? "")
+                                .environment(\.codeMark, model.membership?.mark)
                             // Only shared logins here: who shared them, and Leave, under what Get found.
                             if let m = sharedOnly { LeaveSharing(model: model, from: m.from).padding(.top, 4) }
                         }
@@ -934,11 +991,12 @@ struct LockedHome: View {
         }
         // The Inbox, top right: what arrived, what waits for the vault, and who is connected.
         .overlay(alignment: .topTrailing) {
-            if (model.hasMain || model.membership != nil) && !usingGet {
+            if (model.hasVault || model.membership != nil) && !usingGet {
                 InboxButton(model: model)
                     .foregroundStyle(Palette.onSurfaceVariant)
                     .buttonStyle(.press)
                     .padding(.top, 6)
+                    // Clear of the other vault's logo at the right edge.
                     .padding(.trailing, 10)
                     .transition(.opacity)
             }
@@ -996,14 +1054,14 @@ struct LockedHome: View {
     /// Add vault as a word: only shared logins here, so Get leads and Add vault
     /// takes Unlock's place. A device that may hold a vault shows Unlock alone
     /// (an unknown name there offers to create that vault) (docs/APP-UI.md).
-    private var addVaultWord: Bool { !model.hasMain && model.canGet && !showUnlock }
+    private var addVaultWord: Bool { !model.hasVault && model.canGet && !showUnlock }
 
     /// The membership when this device's only logins are shared ones.
-    private var sharedOnly: Membership? { model.hasMain ? nil : model.membership }
+    private var sharedOnly: Membership? { model.hasVault ? nil : model.membership }
 
     /// Unlock: not with no vault here, nor with only shared logins (Add vault
     /// takes its place there).
-    private var showUnlock: Bool { !model.noVault && (model.hasMain || model.membership == nil) }
+    private var showUnlock: Bool { !model.noVault && (model.hasVault || model.membership == nil) }
 
     private var addVaultPrimary: some View {
         Button { model.askCreate() } label: { Label(tr("Add vault"), systemImage: "plus") }
@@ -1664,23 +1722,27 @@ struct CodeAskSheet: View {
     let ask: AppModel.CodeAsk
 
     var body: some View {
+        // The sheet wears its vault's colour, whatever is in front.
+        let colour = model.colour(ofAsk: ask.mark), t = Palette.tones(colour)
         // Centred, with room: the site and who, the code (or Show code), Done.
         VStack(spacing: 28) {
             VStack(spacing: 6) {
-                Text(ask.host).font(.title2.weight(.semibold)).foregroundStyle(Palette.primary)
+                AskFirstLine(model: model, colour: colour) {
+                    Text(ask.host).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
+                }
                 Text("\(ask.username.isEmpty ? "—" : ask.username) · \(ask.theirs.fixed ? "CVV" : "2FA")")
-                    .font(.headline).foregroundStyle(Palette.onSurfaceVariant)
+                    .font(.headline).foregroundStyle(t.onSurfaceVariant)
             }
             .multilineTextAlignment(.center)
             VStack(spacing: 14) {
                 let cur = model.codeAsk?.id == ask.id ? model.codeAsk : nil
                 if let code = cur?.code {
                     TotpCardRow(totp: code, large: true)
-                        .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 20))
+                        .background(t.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 20))
                 } else if cur?.failed == true {
                     Text(ask.theirs.fixed ? tr("No CVV here for this card. It comes after this device's next unlock.")
                          : tr("No code here for this login. It comes after this device's next unlock."))
-                        .font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                        .font(.callout).foregroundStyle(t.onSurfaceVariant)
                         .multilineTextAlignment(.center)
                 }
                 if ask.back, cur?.failed != true {
@@ -1740,14 +1802,18 @@ struct SshAskSheet: View {
     }
 
     var body: some View {
+        // The colour of the vault the key is in.
+        let colour = model.colour(ofHome: ask.home), t = Palette.tones(colour)
         VStack(spacing: 28) {
             VStack(spacing: 6) {
-                Text(line).font(.title2.weight(.semibold)).foregroundStyle(Palette.primary)
-                Text(tr("SSH key “{0}”", ask.key.name)).font(.headline).foregroundStyle(Palette.onSurfaceVariant)
-                Text(tr("Asked by {0} on {1}", say(ask.program), DeviceNames.display(ask.device))).font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                AskFirstLine(model: model, colour: colour) {
+                    Text(line).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
+                }
+                Text(tr("SSH key “{0}”", ask.key.name)).font(.headline).foregroundStyle(t.onSurfaceVariant)
+                Text(tr("Asked by {0} on {1}", say(ask.program), DeviceNames.display(ask.device))).font(.callout).foregroundStyle(t.onSurfaceVariant)
                 if case .login(_, let host?) = ask.request {
                     Text(tr("Server key {0}", sshFingerprint(blob: host)))
-                        .font(.caption.monospaced()).foregroundStyle(Palette.onSurfaceVariant)
+                        .font(.caption.monospaced()).foregroundStyle(t.onSurfaceVariant)
                 }
             }
             .multilineTextAlignment(.center)
@@ -1793,6 +1859,8 @@ extension EnvironmentValues {
     @Entry var oneDeviceMain = false
     /// A member: who shared its logins ("Asking <owner>'s devices").
     @Entry var codeOwner = ""
+    /// The mark of the vault the shared logins shown are of (the membership of the home in front).
+    @Entry var codeMark: String? = nil
 }
 
 /// A member's shared login whose code the owner keeps (SPEC.md 6.30):
@@ -1802,6 +1870,7 @@ struct OwnerCodeRow: View {
     let login: FoundLogin
     var onCopy: (() -> Void)?
     @Environment(\.codeOwner) private var owner
+    @Environment(\.codeMark) private var vault
     @State private var askId: String?
 
     var body: some View {
@@ -1845,7 +1914,7 @@ struct OwnerCodeRow: View {
                     .accessibilityLabel(tr("Copy"))
                 } else if status?.state != .asking {
                     Button(status == nil ? tr("Ask for code") : tr("Ask for code again")) {
-                        askId = CodeAsks.shared.ask(host: login.site, username: login.username)
+                        askId = CodeAsks.shared.ask(host: login.site, username: login.username, mark: vault)
                     }
                     .buttonStyle(.press)
                     .font(.body.weight(.semibold))
@@ -1856,7 +1925,7 @@ struct OwnerCodeRow: View {
         }
         .onAppear {
             // An ask still open or answered for this login (from the browser too) shows here.
-            if askId == nil { askId = CodeAsks.shared.latest(host: login.site, username: login.username) }
+            if askId == nil { askId = CodeAsks.shared.latest(host: login.site, username: login.username, mark: vault) }
         }
     }
 }
@@ -1871,22 +1940,26 @@ struct MemberAskSheet: View {
     var body: some View {
         let cur = model.memberAsk?.id == ask.id ? model.memberAsk! : ask
         let a = cur.ask
+        // The sheet wears its vault's colour, whatever is in front.
+        let colour = model.colour(ofAsk: a.mark), t = Palette.tones(colour)
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(a.theirs != nil && a.memberId.isEmpty ? tr("Share the 2FA code with {0}?", a.member)
-                     : a.agent != nil ? tr("{0}'s agent asks for the 2FA code", a.member) : tr("{0} asks for the 2FA code", a.member))
-                    .font(.title3.weight(.semibold)).foregroundStyle(Palette.onSurface)
-                (Text(a.host).foregroundStyle(Palette.primary)
-                 + Text(a.username.isEmpty ? "" : " · \(a.username)").foregroundStyle(Palette.onSurfaceVariant))
+                AskFirstLine(model: model, colour: colour) {
+                    Text(a.theirs != nil && a.memberId.isEmpty ? tr("Share the 2FA code with {0}?", a.member)
+                         : a.agent != nil ? tr("{0}'s agent asks for the 2FA code", a.member) : tr("{0} asks for the 2FA code", a.member))
+                        .font(.title3.weight(.semibold)).foregroundStyle(t.onSurface)
+                }
+                (Text(a.host).foregroundStyle(t.primary)
+                 + Text(a.username.isEmpty ? "" : " · \(a.username)").foregroundStyle(t.onSurfaceVariant))
                     .font(.callout)
             }
             switch cur.phase {
             case .otherDevice:
-                Text(tr("Approve on your other device too.")).font(.callout).foregroundStyle(Palette.onSurface)
+                Text(tr("Approve on your other device too.")).font(.callout).foregroundStyle(t.onSurface)
                 Button(tr("Done")) { model.closeMemberAsk() }.frame(maxWidth: .infinity)
             case .waiting, .sending, .noCode:
                 if cur.phase == .noCode {
-                    Text(tr("No code here for this login.")).font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                    Text(tr("No code here for this login.")).font(.callout).foregroundStyle(t.onSurfaceVariant)
                 }
                 Button { Task { await model.sendMemberCode() } } label: {
                     Text(tr("Share")).frame(maxWidth: .infinity)

@@ -112,22 +112,48 @@ class DesktopModel(
 
     private fun named(name: String) = ThreadFactory { r -> Thread(r, name).apply { isDaemon = true } }
     private val main = Executors.newSingleThreadScheduledExecutor(named("vulti-model"))
-    private val auth = Executors.newSingleThreadExecutor(named("vulti-auth"))
-    private val worker = Executors.newSingleThreadExecutor(named("vulti-worker"))
-    private val io = Executors.newSingleThreadExecutor(named("vulti-io"))
+    /**
+     * Every task handed to a thread below runs in the vault that was acting
+     * when it was handed over ([acting] on its thread is that one, whatever
+     * comes to the front meanwhile); and a task of the user-check thread,
+     * with everything it hands on, holds the front until it has run
+     * ([checks], [atRest]). The model thread and the timers are not pinned:
+     * they read what is acting now.
+     */
+    private val pin = com.vulti.engine.HomePin({ addingHome ?: homes.front }, { checks.addAndGet(it) })
+    private val auth = pin.executor(Executors.newSingleThreadExecutor(named("vulti-auth")), flows = true)
+    private val worker = pin.executor(Executors.newSingleThreadExecutor(named("vulti-worker")))
+    private val io = pin.executor(Executors.newSingleThreadExecutor(named("vulti-io")))
     /** Hiding the picture key in a picture: seconds, so not on [io]. */
-    private val pictures = Executors.newSingleThreadExecutor(named("vulti-picture"))
+    private val pictures = pin.executor(Executors.newSingleThreadExecutor(named("vulti-picture")))
     private val timers: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(named("vulti-timer"))
 
-    private val store = DesktopStore(platform.dataDir.resolve("store"))
     private val prefs = Prefs(platform.dataDir.resolve("settings.json"))
+    /** The Get limit: one for the computer, whatever homes it has. */
+    private val getThrottle = GetThrottle(load = { prefs.string("get") }, save = { prefs.set("get", it) }, clock = BootClock::seconds)
+    private val homeFiles = DesktopHomes(platform.dataDir.resolve("store"))
+    /**
+     * This computer's homes (docs/APP-PROTOCOL.md "Homes"): one or two, each
+     * with its vault, decoy, inbox and quick tier. Made first: it moves a
+     * computer from before homes in, before anything else reads storage.
+     */
+    internal val homes = com.vulti.engine.Homes(homeFiles, platform.deviceKey) { v ->
+        // The approval lasts a little less than the key's window, so the model never asks the key outside it.
+        QuickTier(v, platform.deviceKey, config.keyWindowMs - 1_000, throttle = getThrottle,
+            // A device package from automatic sync is sealed to the device key's public half; the next Get opens it.
+            publicKey = { platform.deviceKey.publicKey }).also { q -> q.ownName = { platform.deviceName } }
+    }
+    /** The home (+) made, while its run lasts: what a computer with no vault runs, runs in it. */
+    @Volatile private var addingHome: com.vulti.engine.Home? = null
+    /** The home everything here acts on: the new one during a (+) run, else the one in front. */
+    private val acting: com.vulti.engine.Home get() = pin.pinned ?: addingHome ?: homes.front
     /** Vault slots are derived with the device key, so always right after an approval. */
-    internal val vaults = Vaults(store, platform.deviceKey)
-    /** The approval lasts a little less than the key's window, so the model never asks the key outside it. */
-    private val quick = QuickTier(vaults, platform.deviceKey, config.keyWindowMs - 1_000,
-        throttle = GetThrottle(load = { prefs.string("get") }, save = { prefs.set("get", it) }, clock = BootClock::seconds),
-        // A device package from automatic sync is sealed to the device key's public half; the next Get opens it.
-        publicKey = { platform.deviceKey.publicKey }).also { q -> q.ownName = { platform.deviceName } }
+    internal val vaults: Vaults get() = acting.vaults
+    private val quick: QuickTier get() = acting.quick
+    /** The colour picker is up after a second vault was added. */
+    private var pickingColour = false
+    /** What waits in the other vault's Inbox: the badge on its logo. */
+    @Volatile private var otherInbox = 0
 
     private val _state = MutableStateFlow(UiState())
     /** Everything the window shows. */
@@ -193,11 +219,17 @@ class DesktopModel(
     /** The folder shared between this computer's accounts; null where the system has none. */
     private val folder: SharedFolder? = platform.sharedDir?.let { SharedFolder(it, platform.accounts) }
     /** This account as a member through the folder (or one that may become one). */
-    private val folderMember: FolderMember? = folder?.let { FolderMember(it, vaults, quick) }
+    private val folderMembers = java.util.concurrent.ConcurrentHashMap<com.vulti.engine.Home, FolderMember>()
+    /** The shared logins go to the home in front, beside its vault. */
+    private val folderMember: FolderMember? get() = folder?.let { f -> acting.let { h -> folderMembers.getOrPut(h) { FolderMember(f, h.vaults, h.quick) } } }
     /** The unlocked vault's side of the folder; one per unlock. */
     @Volatile private var folderOwner: FolderOwner? = null
     /** This computer's membership while it is a member (model thread). */
     @Volatile private var membership: Membership? = null
+    /** The acting home's `member/` holds anything: Delete vault says the shared logins go too. Read with [membership]. */
+    @Volatile private var sharedContent = false
+    /** The acting home's vault was saved by a (+) join and never opened here: its locked home offers "Remove this vault". */
+    @Volatile private var unopened = false
     private var offers: List<SharedFolder.Offer> = emptyList()
     /** Offers put off with Not now, until the app starts again. */
     private val putOff = mutableSetOf<String>()
@@ -324,12 +356,30 @@ class DesktopModel(
 
     // ---- automatic sync
     /** Every AutoSync call, in order, off the model thread (the identity key may be slow the first time). */
-    private val autoExec = Executors.newSingleThreadExecutor(named("vulti-auto"))
+    private val autoExec = pin.executor(Executors.newSingleThreadExecutor(named("vulti-auto")))
     /** Links automatic sync made while this vault is unlocked (the unlock's own is [link]). */
     private val autoLinks = java.util.concurrent.CopyOnWriteArrayList<Link>()
+    /** A vault is being deleted: its sync ends first, and what was kept for its home goes (the other vault's stays). */
+    private val homesLeaving: Boolean = run {
+        homes.leaving.add { going ->
+            try { autoSync.end(going.map { it.vaults }) } catch (e: Exception) { warn("auto end", e) }
+            val gone = going.map { it.number }.toSet()
+            forgetBrowser(going); askHome.values.removeIf { it in gone }
+            onMain {
+                asksHere.keys.removeIf { it.first in gone }; askSent.removeIf { it.first in gone }
+                if (memberAsk?.ask?.home in gone) memberAsk = null
+                if (codePiece?.home in gone) { codePiece = null; codeAsk = null }
+                if (codeAsk?.home in gone) codeAsk = null
+                if (scanWaiting?.home in gone) scanWaiting = null
+                publish()
+            }
+        }
+        true
+    }
+
     private val autoSync: AutoSync by lazy {
-        AutoSync(platform.identityKey, vaults, config.syncAdvertiser(), config.syncBrowser(), platform.deviceName, autoListener,
-            config.engine, deviceKey = { platform.deviceKey.publicKey }).also { a -> a.log = { log.fine("auto: $it") } }
+        AutoSync(platform.identityKey, { homes.all.map { it.vaults } }, config.syncAdvertiser(), config.syncBrowser(), platform.deviceName, autoListener,
+            config.engine, deviceKey = { platform.deviceKey.publicKey }, front = { (pin.pinned ?: homes.front).vaults }).also { a -> a.log = { log.fine("auto: $it") } }
     }
     /** Automatic sync and the unlocked vault, for the engine's own calls (Ask first's Allow, End access) and the tests. */
     internal val auto: AutoSync get() = autoSync
@@ -340,7 +390,7 @@ class DesktopModel(
     // ---- password health (docs/APP-UI.md "Password health"): memory only, unlocked only
     private val health = com.vulti.engine.Health(config.breachFetch)
     /** The breach check's fetches, one at a time, away from everything else. */
-    private val healthIo = Executors.newSingleThreadExecutor(named("vulti-health"))
+    private val healthIo = pin.executor(Executors.newSingleThreadExecutor(named("vulti-health")))
     /** The list's row, the page and the detail's flags; null while locked. */
     @Volatile private var healthReport: uniffi.vulti_ffi.PasswordHealth? = null
 
@@ -389,7 +439,7 @@ class DesktopModel(
     /** The last automatic backup was not written. In memory: cleared by the next one that is, a new folder, or Stop. */
     private var autoBackupFailed = false
     /** One write at a time, on a thread of its own: a backup with files is long, and edits do not wait for it. */
-    private val backupIo = Executors.newSingleThreadExecutor(named("vulti-backup"))
+    private val backupIo = pin.executor(Executors.newSingleThreadExecutor(named("vulti-backup")))
     private var autoBackupWriting = false
     /** A change came during a write: one more follows it. */
     private var autoBackupAgain = false
@@ -406,9 +456,10 @@ class DesktopModel(
      */
     fun start() {
         io.execute {
-            try { vaults.ensureSlots() } catch (e: Exception) { warn("slots", e) }
+            // Every home: its slots and fillers.
+            homes.all.forEach { h -> try { h.vaults.ensureSlots() } catch (e: Exception) { warn("slots", e) } }
             // An earlier version kept what was shared in place of the account's own vault.
-            try { vaults.moveMembershipAside() } catch (e: Exception) { warn("member", e) }
+            try { homes.all.forEach { it.vaults.moveMembershipAside() } } catch (e: Exception) { warn("member", e) }
             val main = anyVault()
             val (storage, problem) = try {
                 platform.deviceKey.unavailableReason?.let { null to it } ?: (platform.deviceKey.protection.label to null)
@@ -513,9 +564,11 @@ class DesktopModel(
 
     private fun onMain(body: () -> Unit) {
         if (closed && Thread.currentThread().name != "vulti-model") return
+        // What a pinned task goes on with here is still that vault's ([pin]); from anywhere else, the vault acting when it runs.
+        val at = pin.pinned
         try {
             main.execute {
-                try { body() } catch (e: Exception) { warn("model", e) }
+                try { if (at != null) pin.within(at, flowing = false) { body() } else body() } catch (e: Exception) { warn("model", e) }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
@@ -557,6 +610,13 @@ class DesktopModel(
         _state.value = UiState(
             screen = screen,
             hasMain = hasMain,
+            homes = HomesUi(front = homes.front.number, colour = homes.colour(acting.number),
+                inUse = if (addingHome != null) homes.colour(homes.front.number) else null,
+                other = if (twoHomes) homes.other?.let { homes.colour(it.number) } else null, otherInbox = otherInbox,
+                // (+): one vault here, locked, nothing running.
+                canAdd = hasMain && v == null && addingHome == null && homes.canAdd && screen is Screen.Home, picking = pickingColour,
+                unopened = unopened && v == null && addingHome == null && screen is Screen.Home,
+                unread = homes.stuck, canSetAside = homes.canSetAside),
             unsynced = unsynced,
             news = news,
             unlocked = v != null,
@@ -567,9 +627,10 @@ class DesktopModel(
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
             linkedBy = links.firstOrNull { it.linked }?.route,
             syncedAtMs = links.maxOfOrNull { it.syncedAtMs } ?: 0,
-            connections = com.vulti.engine.Connections.now(),
-            connectionsWaiting = com.vulti.engine.Connections.waiting(),
-            inboxRefs = if (screen is Screen.Inbox) try { vaults.unsyncedRefs() } catch (e: Exception) { null } else null,
+            // The Inbox is the front vault's: its connections only.
+            connections = com.vulti.engine.Connections.now(homes.front.number),
+            connectionsWaiting = com.vulti.engine.Connections.waiting(homes.front.number),
+            inboxRefs = if (screen is Screen.Inbox) try { vaults.unsyncedRefs(decoy = vault?.isDecoy == true) } catch (e: Exception) { null } else null,
             fetching = links.firstNotNullOfOrNull { l -> l.fetch?.takeIf { l.linked }?.let { Fetching(it.have, it.total, linkName(v, l)) } },
             query = query,
             sort = sort,
@@ -594,7 +655,7 @@ class DesktopModel(
             accountSharing = folder != null,
             accountLabel = accountLabel,
             sharedBy = if (v == null) membership?.from else null,
-            sharedUpdatedMs = if (v == null && membership != null) prefs.long(MEMBER_UPDATED, 0) else 0,
+            sharedUpdatedMs = if (v == null && membership != null) prefs.long(memberUpdatedKey(), 0) else 0,
             remindUnsynced = prefs.bool(Reminder.PREF, true),
             irohTrial = if (irohBuilt) !prefs.bool(IrohTrial.OFF) else null,
             irohLines = if (irohBuilt) IrohTrial.lines() else emptyList(),
@@ -652,6 +713,7 @@ class DesktopModel(
             docs = docs,
             openedWithKey = v != null && emergency != null,
             oneDevice = v != null && openOne,
+            sharedHere = sharedContent,
             mainOneDevice = v == null && hasMain && mainOne,
             oneStep = oneStep,
             keyUnconfirmed = keyUnconfirmed,
@@ -724,7 +786,143 @@ class DesktopModel(
         }
     }
 
-    private fun show(s: Screen) {
+    // ----------------------------------------------------------------- homes
+    // docs/APP-PROTOCOL.md "Homes", docs/APP-UI.md "Homes". "Home" is never said to the user.
+
+    private fun memberUpdatedKey() = memberUpdatedKey(acting.number)
+
+    /** Two vaults on this computer. A home (+) made and no vault was saved in yet does not count. */
+    private val twoHomes: Boolean get() = homes.two && homes.adding == null
+
+    /** What the screens read about the homes changed, or the home in front did. */
+    /** This thread's task is of the home that acts now (or of none in particular). */
+    private fun pinLive(): Boolean = pin.pinned.let { it == null || stillActing(it) }
+
+    private fun homeChanged() {
+        // Which vault acts was changed on purpose: what this task goes on with is about the one that acts now.
+        pin.free()
+        forgetBrowser()
+        // The other vault's: read again for this one ([refreshSharing]).
+        unopened = false
+        try {
+            io.execute {
+                val main = anyVault()
+                onMain { hasMain = main; publish() }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+        refreshUnsynced()
+        auto { it.refresh() }
+        try { io.execute { refreshSharing() } } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+    /**
+     * A click on the other vault's logo: it comes to the front. An open
+     * vault locks first, with no question, as Lock does.
+     */
+    override fun switchHome() = onMain { otherToFront() }
+
+    /** On the main thread. */
+    private fun otherToFront() {
+        val to = homes.other ?: return
+        // Not while anything of the vault in front is in progress: it would go on in the other vault.
+        if (!atRest()) return
+        stopFlow()
+        if (vault != null) closeVault()
+        quick.locked()
+        homes.bringToFront(to.number)
+        homeChanged()
+        stack.clear(); show(Screen.Home())
+    }
+
+    /**
+     * (+), "Add another vault": a second home is made, empty, and what a
+     * computer with no vault runs, runs in it: Add vault, or Scan. It is
+     * kept only when a vault is saved in it ([enterUnlocked]); anything
+     * else removes it ([endAdding]).
+     */
+    override fun addAnotherVault(scan: Boolean) = onMain {
+        if (vault != null || addingHome != null || !homes.canAdd) return@onMain
+        // Refused: said, never silent.
+        if (checks.get() != 0 || running) { stack.clear(); show(Screen.Home(note = com.vulti.engine.ADD_BUSY)); return@onMain }
+        val made = try { homes.addSecond() } catch (e: Exception) {
+            // What is left of a deleted vault could not be removed: no new vault is made over it.
+            warn("add vault", e); stack.clear(); show(Screen.Home(note = com.vulti.engine.ADD_NOT_CLEARED)); return@onMain
+        } ?: return@onMain
+        addingHome = made
+        // Its colour first: the picker opens at once; Done, or closing it any other way, goes on ([colourPicked]).
+        pickingColour = true
+        afterColour = scan
+        homeChanged()
+    }
+
+    /**
+     * "Remove this vault", on the locked home of a vault a (+) join saved
+     * and that was never opened here (the dialog asked first): that home
+     * goes, through the same removal as Delete vault; the other vault
+     * stays and comes to the front. Never for a home without its
+     * `unopened` file.
+     */
+    override fun removeUnopened() = onMain {
+        if (vault != null || addingHome != null || !atRest()) return@onMain
+        val its = homes.front
+        io.execute {
+            if (!its.vaults.unopened) return@execute
+            try { homes.delete(its) } catch (e: Exception) { warn("remove vault", e) }
+            pin.free()
+            prefs.set(memberUpdatedKey(its.number), null)
+            folderMembers.clear()
+            auto { it.refresh() }
+            checkReminder()
+            onMain { unopened = false; homeChanged(); home(); sayLeftover() }
+        }
+    }
+
+    /** The picker is up for a vault being added: what follows it (true: the scanner; false: Choose your setup). Null: nothing follows. */
+    private var afterColour: Boolean? = null
+
+    /**
+     * The (+) run ended without opening a vault (Cancel, a failure, back to
+     * the home screen): nothing of the new home stays. Unless a vault was
+     * saved in it (a share is on disk: Add device ended without opening
+     * it, or failed after the save): that home is never removed. It stays,
+     * in front, to be unlocked; and when its save was not finished, the
+     * line to show is returned.
+     */
+    private fun endAdding(): String? {
+        val a = addingHome ?: return null
+        addingHome = null
+        try { a.quick.locked() } catch (_: Exception) {}
+        folderMembers.remove(a)
+        val gone = try { homes.discardNew() } catch (e: Exception) { warn("add vault", e); true }
+        if (!gone) hasMain = true
+        homeChanged()
+        return if (!gone && !a.vaults.hasVault()) com.vulti.engine.SAVE_UNFINISHED else null
+    }
+
+    /** A colour for the vault in front: shows at once, on this computer only. Refused when the other vault has it. */
+    override fun setColour(colour: String) = onMain {
+        try { homes.setColour(acting.number, colour) } catch (e: Exception) { warn("colour", e) }
+        publish()
+    }
+
+    /** Done on "Pick a colour for this vault", or the picker closed any other way: a vault being added goes on to its setup, in that colour. */
+    override fun colourPicked() = onMain {
+        pickingColour = false
+        val next = afterColour
+        afterColour = null
+        if (next != null && addingHome != null) { if (next) startScan() else { begin(); stack.clear(); show(Screen.VaultName) } }
+        publish()
+    }
+
+    /** A protocol run is on the worker thread (between its `qrRunning(true)` and `(false)`): its engine may be saving. */
+    @Volatile private var running = false
+
+    private fun show(shown: Screen) {
+        var s = shown
+        // Back on the locked home with a (+) run that saved no vault: its home goes.
+        // (Not while its colour is being picked: the picker is over the locked home, and the setup follows it.
+        // And never under a run that has not ended: the home is settled when it has, [qrRunning].)
+        if (s is Screen.Home && vault == null && addingHome != null && !pickingColour && !running) endAdding()?.let { s = Screen.Home(note = it) }
         // What belongs to a screen goes with it: a decrypted preview, a picked file, a typed name.
         if (s !is Screen.Preview) preview = null
         if (s !is Screen.AddFile) picked = null
@@ -769,7 +967,9 @@ class DesktopModel(
                 val one = readMainOne()
                 // A one-device vault has no other devices to have changes from.
                 val c = if (vault != null || one) 0 else try { vaults.newsShown() } catch (e: Exception) { 0 }
-                if (n != unsynced || c != news || one != mainOne) onMain { unsynced = n; news = c; mainOne = one; publish() }
+                // The other vault's Inbox number, on its logo.
+                val other = if (!twoHomes) 0 else try { homes.other?.vaults?.let { it.unsyncedCount() + it.newsShown().coerceAtLeast(0) } ?: 0 } catch (e: Exception) { 0 }
+                if (n != unsynced || c != news || one != mainOne || other != otherInbox) onMain { unsynced = n; news = c; mainOne = one; otherInbox = other; publish() }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
@@ -831,22 +1031,60 @@ class DesktopModel(
      * thread, inside the window (derive slots there, or do the one lookup).
      * On no: back to the resting screen if the flow is still current.
      */
-    private fun approve(reason: String, id: Int?, onNo: () -> Unit = {}, then: () -> Unit) {
-        auth.execute {
-            if (id != null && id != flow) { onNo(); return@execute }
-            val problem = keyProblem
-            if (problem != null) { onNo(); onMain { if (id == null || id == flow) { stack.clear(); show(Screen.Result(false, problem)) } }; return@execute }
-            val ok = verify(reason)
-            if (!ok) { onNo(); onMain { if (id == null || id == flow) home() }; return@execute }
-            try {
-                openKeyWindow()
-                then()
-            } catch (e: Exception) {
-                warn("approved", e)
-                onMain { if (id == null || id == flow) { stack.clear(); show(Screen.Result(false, tr("Not approved"))) } }
-            }
-        }
+    /**
+     * [at] is still this computer's home and still the one that acts (read
+     * as it is now, not as this thread's task was pinned): what a user
+     * check was asked for is done only then.
+     */
+    private fun stillActing(at: com.vulti.engine.Home): Boolean = homes.home(at.number) === at && (addingHome ?: homes.front) === at
+
+    /** [body] on the model thread, waited for. [or] when it throws or the model is closing: the waiting thread never parks for good. */
+    private fun <T> onMainGet(or: T, body: () -> T): T {
+        val f = CompletableFuture<T>()
+        onMain { var out = or; try { out = body() } finally { f.complete(out) } }
+        while (true) try { return f.get(1, java.util.concurrent.TimeUnit.SECONDS) }
+            catch (_: java.util.concurrent.TimeoutException) { if (closed) return or }
+            catch (_: Exception) { return or }
     }
+
+    private fun approve(reason: String, id: Int?, onNo: () -> Unit = {}, then: () -> Unit) {
+        // What is approved is the vault's that is in front now, when it is asked: that home, captured once.
+        // From here until [then] has run no other vault comes to the front ([atRest]); and should the
+        // home have changed all the same, or the flow ended during the check, nothing is done.
+        val at = acting
+        checks.incrementAndGet()
+        val run = Runnable {
+            try {
+                if (id != null && id != flow) { onNo(); return@Runnable }
+                val problem = keyProblem
+                if (problem != null) { onNo(); onMain { if (id == null || id == flow) { stack.clear(); show(Screen.Result(false, problem)) } }; return@Runnable }
+                val ok = verify(reason)
+                if (!ok) { onNo(); onMain { if (id == null || id == flow) home() }; return@Runnable }
+                if ((id != null && id != flow) || !stillActing(at)) { onNo(); return@Runnable }
+                try {
+                    openKeyWindow()
+                    then()
+                } catch (e: Exception) {
+                    warn("approved", e)
+                    onMain { if (id == null || id == flow) { stack.clear(); show(Screen.Result(false, tr("Not approved"))) } }
+                }
+            } finally { checks.decrementAndGet() }
+        }
+        try { auth.execute(run) } catch (e: java.util.concurrent.RejectedExecutionException) { checks.decrementAndGet() }
+    }
+
+    /** User checks asked for or up now (the app's own and the browser's), and what follows each until it is done. */
+    private val checks = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * Nothing is in progress that belongs to the vault in front: no user
+     * check, no (+) run, no colour picker, no Get looking up, and the screen
+     * is one a flow starts from (the locked home, or the open vault's list).
+     * Only then may another vault come to the front (a click on its logo, the
+     * browser's `front`, a `scan_ask` for the other vault). On the main thread.
+     */
+    private fun atRest(): Boolean = checks.get() == 0 && addingHome == null && !pickingColour && !getting &&
+        (screen is Screen.Home || (vault != null && screen == Screen.VaultList))
 
     /**
      * The system's user check for [reason], blocking. The window shows
@@ -860,12 +1098,14 @@ class DesktopModel(
             return false
         }
         onMain { asking = reason; userCheckProblem = null; publish() }
+        checks.incrementAndGet()
         return try {
             platform.userCheck.verify(reason)
         } catch (e: Exception) {
             warn("user check", e)
             false
         } finally {
+            checks.decrementAndGet()
             onMain { asking = null; publish() }
         }
     }
@@ -1335,13 +1575,13 @@ class DesktopModel(
         show(Screen.Busy())
         approve(tr("Make a new code and key"), id) {
             val copy = CompletableFuture<uniffi.vulti_ffi.KeyShare?>()
-            onMain {
+            copy.complete(onMainGet<uniffi.vulti_ffi.KeyShare?>(null) {
                 // A copy: the lock destroys the share the vault was opened with.
                 val k = if (vault === session) try { uniffi.vulti_ffi.KeyShare.fromBytes(held.toBytes()) } catch (e: Exception) { null } else null
                 if (vault === session) closeVault(revoke = false)
                 publish()
-                copy.complete(k)
-            }
+                k
+            })
             val key = copy.get() ?: run { show(Screen.Result(false, tr("Could not make new keys")), id); return@approve }
             show(Screen.Busy(tr("Making new keys")), id)
             val at = vaults.locate(name)
@@ -2074,8 +2314,30 @@ class DesktopModel(
         }
         show(Screen.Busy(question))
         approve(question, id) {
-            val at = vaults.locate(scan.vaultName)
+            // Two vaults here: the code says which it opens (docs/APP-PROTOCOL.md "Finding the vault"), and
+            // that home comes to the front. From (+) the run is the new home's alone.
+            val across = twoHomes && addingHome == null && !setup
+            var known = true
+            val at = if (!across) vaults.locate(scan.vaultName) else {
+                val found = homes.find(scan.vaultName, try { uniffi.vulti_ffi.readOffer(scan.qr).identity } catch (e: Exception) { null })
+                known = found.known
+                if (found.home !== homes.front) {
+                    // Unlocking the other vault while one is open: the open one locks first, as Lock does.
+                    val done = java.util.concurrent.CountDownLatch(1)
+                    onMain {
+                        try {
+                            if (id == flow) { if (vault != null) closeVault(); quick.locked(); homes.bringToFront(found.home.number); found.home.quick.approved(); homeChanged() }
+                        } finally { done.countDown() }
+                    }
+                    done.await()
+                    // The code was the other vault's: this run goes on in it.
+                    if (homes.front === found.home) pin.free(found.home)
+                }
+                found.at
+            }
             when {
+                // Add device with two vaults here: a code whose host neither vault's roster has is no rejoin.
+                joining && across && !known -> { at.close(); show(Screen.Result(false, tr("Already set up")), id) }
                 // One vault per computer: a new one only when it has neither a vault nor a decoy vault.
                 // Add device on a computer that holds a vault goes to the engine, which goes on only for
                 // this very vault (a new key share, the data kept) and otherwise ends with "Already set up".
@@ -2162,15 +2424,16 @@ class DesktopModel(
                 qrRunning(false)
             }
             val member = try { vaults.membership() } catch (_: Exception) { null }
-            if (outcome is Outcome.SharedBy) prefs.set(MEMBER_UPDATED, System.currentTimeMillis())
-            if (member == null) prefs.set(MEMBER_UPDATED, null)
+            val shared = vaults.hasShared
+            if (outcome is Outcome.SharedBy) prefs.set(memberUpdatedKey(), System.currentTimeMillis())
+            if (member == null) prefs.set(memberUpdatedKey(), null)
             // A main vault or a membership may have come or gone; an unlock took in the inbox.
             auto { it.refresh() }
             io.execute { checkReminder() }
             log.info("outcome: $outcome")
             onMain {
-                hasMain = anyVault(hasMain)
-                membership = member
+                // (A run of a home that is gone meanwhile says nothing of the one that acts now.)
+                if (pinLive()) { hasMain = anyVault(hasMain); membership = member; sharedContent = shared }
                 if (id != flow) {
                     // Cancelled or moved on meanwhile: nothing stays unlocked.
                     if (outcome is Outcome.Unlocked) { outcome.link.bye(); outcome.vault.lock() }
@@ -2362,11 +2625,21 @@ class DesktopModel(
         folderOwner = owner
         // A computer has one real vault, and it is the one Get, Add and the browser use.
         // Set before the first contents arrive, so the quick store is built from it.
-        if (!session.isDecoy) try {
-            if (!vaults.isMain(session.vaultBytes)) vaults.setMain(session.vaultBytes)
-            // Its roster beside it, so this computer, locked, can find its own devices (automatic sync).
-            session.slot.state?.roster?.let { vaults.setMainIfNone(session.vaultBytes, it) }
-        } catch (e: Exception) { warn("main", e) }
+        // A home's vault is the one in its real slot: its public bytes were written when it was saved
+        // here, and an unlock never writes them for another vault. Only a home that has none yet (a
+        // computer from before homes that was never marked) keeps them now; its roster beside it, so
+        // this computer, locked, can find its own devices (automatic sync).
+        if (!session.isDecoy) try { vaults.keepVaultIfNone(session.vaultBytes, session.slot.state?.roster) } catch (e: Exception) { warn("vault", e) }
+        // Opened here: it is no longer a vault that was never opened on this computer ("Remove this vault" goes).
+        // (Its decoy too: a button that outlived an unlock would say that what was opened was the decoy.)
+        vaults.opened(); unopened = false
+        session.homeHint = acting.number
+        // A vault was saved in the home (+) made: it stays and comes to the front (its colour was picked first).
+        addingHome?.let { a ->
+            addingHome = null
+            try { homes.keepNew(a) } catch (e: Exception) { warn("add vault", e) }
+            homeChanged()
+        }
         hasMain = anyVault(hasMain)
         // Every unlock, real or decoy, leaves the same trace in the files.
         io.execute { try { vaults.level() } catch (e: Exception) { warn("level", e) } }
@@ -2436,8 +2709,11 @@ class DesktopModel(
 
     /** A QR session comes first: automatic connections wait while one runs. */
     private fun qrRunning(on: Boolean) {
+        running = on
         // Its end ends any camera ask.
         if (!on) endScanAsk()
+        // A (+) run that the user left for the home screen while it ran: its home is settled now that it has ended.
+        if (!on) onMain { if (addingHome != null && vault == null && !pickingColour && screen is Screen.Home) show(screen) }
         auto { it.paused = on; if (!on) it.refresh() }
     }
 
@@ -2451,7 +2727,7 @@ class DesktopModel(
      * unlock, was what it asked for, and a copy that came late by a slower
      * path (a relay dial, a resend) must not lock the vault again.
      */
-    private data class ScanWait(val id: String, val began: Long, val until: Long)
+    private data class ScanWait(val id: String, val began: Long, val until: Long, /** The home whose vault's device asks. */ val home: Int = 0)
     private var scanWaiting: ScanWait? = null
     /** When this device last read a code, and when its vault was last opened. */
     private var scannedAt = 0L
@@ -2469,14 +2745,24 @@ class DesktopModel(
         // A code was read here since it went up: that was the scan it asked for.
         if (scannedAt > w.began - 2_000) { scanWaiting = null; return }
         val now = screen
+        val elsewhere = twoHomes && addingHome == null && w.home != homes.front.number && homes.home(w.home) != null
         val atRest = when {
+            // (+) is in progress: the ask waits (the scanner would open in the new, empty home).
+            addingHome != null || pickingColour -> false
+            // An ask for the vault that is not in front waits until nothing of the front one is in progress.
+            elsewhere && !atRest() -> false
             now is Screen.Home && now.found == null && vault == null -> true
             // Opened since it went up (that unlock was what it asked for): not locked again for it.
-            now == Screen.VaultList && vault != null && openedAt > w.began - 2_000 -> { scanWaiting = null; return }
+            now == Screen.VaultList && vault != null && !elsewhere && openedAt > w.began - 2_000 -> { scanWaiting = null; return }
             now == Screen.VaultList && vault != null -> { lockNow(); true }
             else -> false
         }
-        if (atRest) { scanWaiting = null; scanOpenedFor = w.id; startScan(); return }
+        if (atRest) {
+            scanWaiting = null
+            // An ask for the vault that is not in front: that one comes to the front, then the camera.
+            if (elsewhere) { quick.locked(); homes.bringToFront(w.home); homeChanged() }
+            scanOpenedFor = w.id; startScan(); return
+        }
         try { timers.schedule({ onMain { if (scanWaiting?.id == w.id) scanWhenAtRest() } }, 1, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
     }
 
@@ -2506,29 +2792,35 @@ class DesktopModel(
             onMain { publish() }
         }
         /** Locked, with a device of the vault: its saves were taken (the reminder may go); the next Get uses the package. */
-        override fun onDeviceSynced(atMs: Long) {
+        override fun onDeviceSynced(home: Int, atMs: Long) {
             io.execute { checkReminder() }
             // The host took the inbox, notes and all: the label follows.
             refreshUnsynced()
         }
         /** Another device of the vault did a Get: its piece of a code, for the 2FA ask. */
-        override fun onCodePiece(host: String, username: String, piece: Totp, backId: String?) {
+        override fun onCodePiece(home: Int, host: String, username: String, piece: Totp, backId: String?) {
             // An overlay over any screen (SPEC.md 6.23): it stays until Show code or Done.
             // [backId]: a code field waits on that device, so it is Send code and Deny.
             onMain {
-                codePiece?.let { old -> if (old.host != host || old.username != username) auto { it.codeShown(old.host, old.username) } }
-                codePiece = CodePiece(host, username, piece, System.currentTimeMillis(), backId)
-                codeAsk = CodeAskState(host, username, cvv = piece.fixed, back = backId != null)
+                // Acknowledged by the home that took the piece, never by the one in front.
+                codePiece?.let { old -> if (old.host != host || old.username != username || old.home != home) auto { it.codeShown(old.host, old.username, old.home) } }
+                codePiece = CodePiece(host, username, piece, System.currentTimeMillis(), backId, home)
+                codeAsk = CodeAskState(host, username, cvv = piece.fixed, back = backId != null, home = home)
                 publish()
             }
         }
+        /** A piece shown for one vault was the other's (it first came with no mark): it is no longer shown for that one. */
+        override fun onCodePieceGone(home: Int, host: String, username: String, id: String) = onMain {
+            val p = codePiece
+            if (p != null && p.home == home && p.backId == id && p.host == host && p.username == username) { codeAsk = null; codePiece = null; publish() }
+        }
         // A member's ask for a code (SPEC.md 6.30): an overlay over any screen, first.
-        override fun onCodeAsk(ask: com.vulti.engine.MemberAsk) = onMain { asksHere[ask.id] = ask; nextAsk() }
-        override fun onCodeAskPiece(ask: com.vulti.engine.MemberAsk, piece: Totp) = onMain { asksHere[ask.id] = ask; nextAsk() }
-        override fun onCodeAskDone(id: String) = onMain {
-            asksHere.remove(id); askSent.remove(id)
+        override fun onCodeAsk(ask: com.vulti.engine.MemberAsk) = onMain { asksHere[askKey(ask)] = ask; nextAsk() }
+        override fun onCodeAskPiece(ask: com.vulti.engine.MemberAsk, piece: Totp) = onMain { asksHere[askKey(ask)] = ask; nextAsk() }
+        override fun onCodeAskDone(home: Int, id: String) = onMain {
+            asksHere.remove(home to id); askSent.remove(home to id)
             // Answered on another device: it closes here, also after this device sent its piece.
-            if (memberAsk?.ask?.id == id) { memberAsk = null; nextAsk() }
+            if (memberAsk?.ask?.let { askKey(it) } == home to id) { memberAsk = null; nextAsk() }
         }
         override fun onCodeAnswer(ask: com.vulti.engine.MyAsk) = onMain { publish() }
         // A bot asks for logins (SPEC.md 6.33): an overlay over any screen, after the code asks; unlocked only.
@@ -2543,9 +2835,9 @@ class DesktopModel(
         override fun onLoginGrants() = onMain { publish() }
         // Another device of the vault shows a code for this one (APP-PROTOCOL.md
         // "Opening the camera on the other devices"): at rest, the camera opens.
-        override fun onScanAsk(id: String, purpose: String, by: String, left: Int) = onMain {
+        override fun onScanAsk(home: Int, id: String, purpose: String, by: String, left: Int) = onMain {
             val until = System.currentTimeMillis() + left * 1000L
-            scanWaiting = ScanWait(id, until - com.vulti.engine.ASK_MS, until)
+            scanWaiting = ScanWait(id, until - com.vulti.engine.ASK_MS, until, home)
             scanWhenAtRest()
         }
         override fun onScanAskEnd(id: String) = onMain {
@@ -2554,18 +2846,22 @@ class DesktopModel(
             if (scanOpenedFor == id) scanOpenedFor = null
         }
         /** A member: "Updated <time>", whether or not anything changed. */
-        override fun onMemberUpdated(atMs: Long) {
-            prefs.set(MEMBER_UPDATED, atMs)
+        // Each says whose home it is: the other vault's news never stamps or clears what the one in front shows.
+        override fun onMemberUpdated(home: Int, atMs: Long) {
+            prefs.set(memberUpdatedKey(home), atMs)
             refreshUnsynced() // the owner took this member's saves
             onMain { publish() }
         }
-        override fun onNoLongerShared() {
-            prefs.set(MEMBER_UPDATED, null)
+        override fun onNoLongerShared(home: Int) {
+            prefs.set(memberUpdatedKey(home), null)
+            if (home != homes.front.number) { refreshUnsynced(); return }
             io.execute {
                 val main = anyVault()
+                val shared = vaults.hasShared
                 onMain {
                     membership = null
                     hasMain = main
+                    sharedContent = shared
                     if (vault == null && screen is Screen.Home) show(Screen.Home(note = tr("No longer shared"))) else publish()
                 }
             }
@@ -2582,7 +2878,8 @@ class DesktopModel(
     private fun checkReminder() {
         if (closed) return
         val on = prefs.bool(Reminder.PREF, true)
-        val saves = if (on) try { store.unsyncedSaves() } catch (e: Exception) { emptyList() } else emptyList()
+        // Every home counted: one notification with the sum.
+        val saves = if (on) try { DesktopHomes.unsyncedSaves(homeFiles.root) } catch (e: Exception) { emptyList() } else emptyList()
         val now = config.clock()
         val d = Reminder.decide(saves, now, prefs.long(Reminder.FIRED, 0))
         if (d.nextAtMs == null) {
@@ -2623,9 +2920,14 @@ class DesktopModel(
         }
     }
 
+    /** The quick store of the home [s] was opened in. */
+    private fun quickOf(s: VaultSession): QuickTier = homes.home(s.home)?.quick ?: quick
+
     /** After every reconcile: what the quick store should hold, and the rebuild if an approval allows it. */
     private fun refreshQuick(session: VaultSession) {
         if (!session.ready || session.isDecoy) return
+        // (Called on the link's thread too: the store is the session's own home's, whatever is in front by now.)
+        val quick = quickOf(session)
         // Only the main vault feeds the quick store; QuickTier ignores any other.
         try { quick.noteEntries(session.vaultBytes, session.contents.entries, session) } catch (e: Exception) { return }
         io.execute {
@@ -2684,7 +2986,7 @@ class DesktopModel(
 
     private val helpDir = platform.dataDir.resolve("help").toFile()
     /** The download, away from everything else (it can wait 15 s for a server). */
-    private val helpIo = Executors.newSingleThreadExecutor(named("vulti-help"))
+    private val helpIo = pin.executor(Executors.newSingleThreadExecutor(named("vulti-help")))
     private var docs = DocsState()
     private var docsLoading = false
     /** A newer copy came this run: no more downloads. */
@@ -3027,8 +3329,13 @@ class DesktopModel(
     /** Locked, with a vault: the one user check, then each file into the inbox, read and saved in turn. */
     private fun lockedDrops(items: List<DroppedFiles.Item>, skipped: Int) {
         val reason = if (items.size == 1) tr("Add {0}", fileName(items[0].path)) else trn(items.size, "Add {0} files")
+        // The files go to the vault that is in front now, when they are dropped: that home, captured once.
+        // Until the last one is saved no other vault comes to the front (the auth thread's tasks, and what
+        // they hand on, hold it: [pin]); a home that changed all the same takes nothing.
+        val at = acting
+        val quick = at.quick
         auth.execute {
-            if (!verify(reason)) return@execute
+            if (!verify(reason) || !stillActing(at)) return@execute
             io.execute {
                 var saved = 0
                 var failed = 0
@@ -3474,8 +3781,9 @@ class DesktopModel(
 
     /** End access: no confirmation; the grant ends now, here and on the vault's other devices. */
     override fun endLoginAccess(grant: String) {
-        if (vault == null) return
-        auto { it.endLoginAccess(grant) }
+        // The grant is the open vault's: ended in its home and no other.
+        val its = vault?.home ?: return
+        auto { it.endLoginAccess(grant, its) }
     }
 
     override fun setOwnChoice(member: String, same: Boolean) {
@@ -3609,6 +3917,7 @@ class DesktopModel(
      * the offers. Off the model thread.
      */
     private fun refreshSharing() {
+        val of = acting
         val fm = folderMember
         var left = false
         if (fm != null) {
@@ -3621,9 +3930,15 @@ class DesktopModel(
         val found = try { fm?.offers().orEmpty() } catch (e: Exception) { emptyList() }
         // A membership that came or went: browse for its owner or stop.
         auto { it.refresh() }
+        val shared = vaults.hasShared
+        val never = vault == null && vaults.unopened
         onMain {
+            // (Read for a home that no longer acts, by a task that was under way: it says nothing of the one that does.)
+            if (!stillActing(of)) return@onMain
             membership = m
             hasMain = main
+            sharedContent = shared
+            unopened = never
             offers = found.filter { it.id !in putOff }
             if (left && vault == null && screen is Screen.Home) show(Screen.Home(note = tr("No longer shared"))) else publish()
         }
@@ -3643,7 +3958,7 @@ class DesktopModel(
                 warn("use share", e)
                 false
             }
-            if (ok) prefs.set(MEMBER_UPDATED, System.currentTimeMillis())
+            if (ok) prefs.set(memberUpdatedKey(), System.currentTimeMillis())
             io.execute { refreshSharing() }
             onMain { if (id == flow) { stack.clear(); if (ok) show(Screen.Home()) else show(Screen.Result(false, tr("Not shared"))) } }
         }
@@ -3659,7 +3974,7 @@ class DesktopModel(
     override fun leaveSharing() {
         io.execute {
             try { folderMember?.leave() ?: vaults.leave() } catch (e: Exception) { warn("leave", e) }
-            prefs.set(MEMBER_UPDATED, null)
+            prefs.set(memberUpdatedKey(), null)
             refreshSharing()
             onMain { stack.clear(); show(Screen.Home()) }
         }
@@ -3667,7 +3982,7 @@ class DesktopModel(
 
     /** The locked home offers Get with a vault of its own or one shared with it. */
     private fun anyVault(fallback: Boolean = false): Boolean = try {
-        val own = vaults.hasMain()
+        val own = vaults.hasVault()
         ownVault = own
         own || vaults.sharedVault() != null
     } catch (_: Exception) { fallback }
@@ -3682,7 +3997,38 @@ class DesktopModel(
         runEngine(id, null) { e -> e.joinShare(qr, tailcat) }
     }
 
+    /** Storage unread, Try again (and each time the window comes to the front): the move is run again; once whole, the start is finished. */
+    override fun retryStorage() {
+        if (!homes.stuck) return
+        io.execute {
+            if (!homes.retryStorage()) return@execute
+            storageWhole()
+        }
+    }
+
+    override fun setStorageAside() {
+        if (!homes.stuck) return
+        io.execute {
+            if (!homes.canSetAside || !homes.setAside()) { onMain { publish() }; return@execute }
+            storageWhole()
+        }
+    }
+
+    /** Storage is whole again (io thread): the start is finished. */
+    private fun storageWhole() {
+        pin.free()
+        run {
+            homes.all.forEach { h -> try { h.vaults.ensureSlots() } catch (e: Exception) { warn("slots", e) } }
+            try { homes.all.forEach { it.vaults.moveMembershipAside() } } catch (e: Exception) { warn("member", e) }
+            val main = anyVault()
+            val of = acting
+            checkReminder()
+            onMain { if (stillActing(of)) hasMain = main; publish() }
+        }
+    }
+
     override fun cameToFront() {
+        retryStorage()
         val v = vault
         val owner = folderOwner
         if (v != null) io.execute { if (vault === v) { owner?.cameToFront(v); refreshAccounts(v) } }
@@ -3976,9 +4322,7 @@ class DesktopModel(
         val id = begin()
         show(Screen.Busy())
         approve(tr("Export emergency key"), id) {
-            val locked = CompletableFuture<Unit>()
-            onMain { if (vault === session) closeVault(revoke = false); publish(); locked.complete(Unit) }
-            locked.get()
+            onMainGet(Unit) { if (vault === session) closeVault(revoke = false); publish() }
             val at = vaults.locate(name)
             if (!at.hasVault) { at.close(); show(Screen.Result(false, tr("No vault on this device")), id); return@approve }
             runEngine(id, at) { e -> e.exportEmergencyKey(at, if (picture) null else passphrase) }
@@ -4072,9 +4416,7 @@ class DesktopModel(
             // One device: no QR, no other device; the vault moves to the new name's slot here.
             val name = session.slot.name
             approve(tr("Rename vault"), id) {
-                val locked = CompletableFuture<Unit>()
-                onMain { if (vault === session) closeVault(revoke = false); publish(); locked.complete(Unit) }
-                locked.get()
+                onMainGet(Unit) { if (vault === session) closeVault(revoke = false); publish() }
                 val at = vaults.locate(name)
                 if (!at.hasVault) { at.close(); show(Screen.Result(false, tr("No vault on this device")), id); return@approve }
                 runEngine(id, at) { e -> e.renameAlone(at, newName) }
@@ -4172,14 +4514,12 @@ class DesktopModel(
         show(Screen.Busy())
         approve(tr("Add a device"), id) {
             // Opened with the emergency key: the key's share is the second participant ("Add device with the emergency key").
-            val done = CompletableFuture<uniffi.vulti_ffi.KeyShare?>()
-            onMain {
+            val key = onMainGet<uniffi.vulti_ffi.KeyShare?>(null) {
                 val key = if (vault === session) emergency.also { emergency = null } else null
                 if (vault === session) closeVault(revoke = false)
                 publish()
-                done.complete(key)
+                key
             }
-            val key = done.get()
             addingWithKey = key != null
             addingToTwo = two
             addingToOne = one
@@ -4201,20 +4541,30 @@ class DesktopModel(
     override fun deleteVault(confirm: String) = onMain {
         val v = vault ?: return@onMain
         if (confirm != "DELETE") { formError(tr("Type DELETE")); return@onMain }
-        val wipe = v.isDecoy
         val slot = v.slot
         val decoySlot = v.decoySlot
-        val blobs = v.contents.blobs // its files go with it; known only while it is unlocked
+        // Its home: the one in front (one vault is open at a time, in the home in front).
+        val its = homes.front
         lockNow()
         show(Screen.Loading)
         io.execute {
-            try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { warn("delete vault", e) }
+            // From the vault or its decoy: the home's folder goes, with both slots, every file beside them
+            // and its blobs. The other vault on this computer, if any, stays and comes to the front.
+            try { homes.delete(its, slot, decoySlot) } catch (e: Exception) { warn("delete vault", e) }
+            // (This task was the deleted vault's: what follows is about what is here now.)
+            pin.free()
+            // What was kept by the home's number goes with its vault; the other vault keeps its number and what is kept by it.
+            prefs.set(memberUpdatedKey(its.number), null)
+            folderMembers.clear()
             auto { it.refresh() }
             checkReminder()
             val main = anyVault()
-            onMain { hasMain = main; home() }
+            onMain { hasMain = main; refreshUnsynced(); home(); sayLeftover() }
         }
     }
+
+    /** After a delete that left files: a deleted vault that may be back is never passed over in silence. */
+    private fun sayLeftover() { if (homes.leftover) show(Screen.Home(note = tr("Vulti could not clear the old vault. Restart Vulti and try again."))) }
 
     // ------------------------------------------------------------ locked home
 
@@ -4390,15 +4740,47 @@ class DesktopModel(
     }
 
     /** The extension's requests, from the bridge's threads. */
-    internal val browserActions = object : BrowserActions {
+    internal val browserActions: BrowserActions get() = browserFront
+
+    /** The mark of [h]'s vault, as the extension is told it: of its own vault, else of the shared one, else of the one open in it. */
+    private fun browserMark(h: com.vulti.engine.Home): String? = try {
+        (h.vaults.homeVault() ?: h.vaults.sharedVault() ?: vault?.takeIf { h === homes.front }?.vaultBytes)?.let { com.vulti.engine.vaultMark(it) }
+    } catch (e: Exception) { null }
+
+    /**
+     * The extension's answers: of the vault in front, and of no other
+     * (docs/APP-PROTOCOL.md "Homes"). [fixed]: the vault that was in front
+     * when the request arrived; the whole request is its, and once another
+     * vault is in front it answers "gone" (a `save` alone still goes to it).
+     */
+    private inner class BrowserAnswers(private val fixed: com.vulti.engine.Home?) : BrowserActions {
+        private val its: com.vulti.engine.Home get() = fixed ?: homes.front
+        private val quick: QuickTier get() = its.quick
+        private val vault: VaultSession? get() = this@DesktopModel.vault.takeIf { its === homes.front }
+        /** Its own home's, read from it: the model's is of the home that acts (during (+), the new empty one). */
+        private val hasMain: Boolean get() = try { its.vaults.hasVault() || its.vaults.sharedVault() != null } catch (_: Exception) { false }
+        private fun openKeyWindow() { platform.deviceKey.authorize(config.keyWindowMs); quick.approved() }
+        private fun sync(): com.vulti.engine.HomeSync? = autoSync.all.firstOrNull { it.of === its.vaults }
+        /** Still the vault in front: what the user check took time for is answered only then. */
+        private fun inFront(): Boolean = homes.front === its
+        private val gone = BrowserFailure("gone")
+
+        override fun fixed(): BrowserActions? = BrowserAnswers(homes.front)
+        override fun mark(): String? = browserMark(its)
+        override fun homes(): List<BrowserHome>? = if (!twoHomes) null else homes.frontFirst.mapNotNull { h ->
+            browserMark(h)?.let { BrowserHome(h.number, homes.colour(h.number), it, h === homes.front) }
+        }
+        override fun front(mark: String): String? = frontFromBrowser(mark)
+
         override fun agentFill(host: String): AgentFill? = agent.fill(host)
         override fun agentFilled(rotation: String, report: AgentFillReport) = agent.filled(rotation, report)
 
         override fun used(host: String, username: String, on: String?): Boolean {
-            if (!hasMain) return false
+            if (!hasMain || !inFront()) return false
             // Got on one of its alternate sites: Recent is kept under the site it is saved for.
-            val site = homeOf(host, username)
-            usedLogin(site, username)
+            val site = homeOf(its, host, username)
+            val q = quick
+            io.execute { try { q.used(site, username) } catch (e: Exception) {} }
             if (on == null) return false
             // Filled on a site it is not saved for (SPEC.md 6.32): now when the vault is open here, else at the next unlock.
             return try { vault?.let { it.addAltSite(site, username, on) > 0 } ?: quick.usedOn(site, username, on) }
@@ -4417,7 +4799,7 @@ class DesktopModel(
         }
 
         /** Fill a card (SPEC.md 6.24): unlocked only, the open vault's cards after one user check ("Fill a card on host"). */
-        override fun locked(): Boolean = vault == null
+        override fun locked(): Boolean = this@DesktopModel.vault == null
 
         override fun cards(host: String): Result<List<BrowserCard>> {
             val v = vault ?: return Result.failure(BrowserFailure("locked"))
@@ -4428,6 +4810,7 @@ class DesktopModel(
             auth.execute {
                 answer.complete(try {
                     if (!verify(tr("Fill a card on {0}", site))) Result.failure(BrowserFailure(tr("Cancelled")))
+                    else if (!inFront()) Result.failure(gone)
                     else { openKeyWindow(); Result.success(cards) }
                 } catch (e: Exception) {
                     warn("browser cards", e)
@@ -4447,7 +4830,7 @@ class DesktopModel(
         override fun edit(host: String, before: String, username: String, password: String, newSite: String?): Result<Boolean> {
             if (!hasMain) return Result.failure(BrowserFailure(tr("No vault")))
             // Got on one of its alternate sites: the login is edited under the site it is saved for.
-            val site = siteToHost(homeOf(host, before)) ?: return Result.failure(BrowserFailure(tr("Not a site")))
+            val site = siteToHost(homeOf(its, host, before)) ?: return Result.failure(BrowserFailure(tr("Not a site")))
             val moved = newSite?.let { siteToHost(it) ?: return Result.failure(BrowserFailure(tr("Not a site"))) }?.takeIf { it != site }
             if (moved != null && vault == null) return Result.failure(BrowserFailure(tr("Unlock Vulti to change a login's site.")))
             val wait = quick.waitSeconds()
@@ -4457,6 +4840,7 @@ class DesktopModel(
                 answer.complete(try {
                     if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
                     else if (!verify(tr("Save {0}", site))) Result.failure(BrowserFailure(tr("Cancelled")))
+                    else if (!inFront()) Result.failure(gone)
                     else {
                         openKeyWindow()
                         val v = vault
@@ -4501,25 +4885,30 @@ class DesktopModel(
 
         override fun codeAsk(host: String, username: String): Result<String> {
             val site = siteToHost(host) ?: return Result.failure(BrowserFailure(tr("Not a site")))
-            val ok = synchronized(askable) { askable[site to username]?.let { System.currentTimeMillis() - it < ASKABLE_MS } == true }
+            if (!inFront()) return Result.failure(gone)
+            val ok = synchronized(askable) { askable[Triple(its, site, username)]?.let { System.currentTimeMillis() - it < ASKABLE_MS } == true }
             if (!ok) return Result.failure(BrowserFailure(tr("Get the login first")))
-            return askOwnerCode(site, username)?.let { Result.success(it) } ?: Result.failure(BrowserFailure(tr("Not shared with this computer")))
+            return (try { sync()?.askCode(site, username) } catch (e: Exception) { null })?.also { askHome[it] = its.number }?.let { Result.success(it) } ?: Result.failure(BrowserFailure(tr("Not shared with this computer")))
         }
 
         // A member's ask, or this computer's own: the code of a login whose code needs two devices (SPEC.md 6.23).
         override fun codeAskStatus(id: String): com.vulti.engine.MyAsk? =
-            myAsk(id) ?: try { autoSync.codeBack(id) } catch (e: Exception) { null }
+            if (askHome[id] != its.number) null else myAsk(id) ?: try { autoSync.codeBack(id, its.number) } catch (e: Exception) { null }
+
+        // An ask made for the vault that was in front then, asked about when another is: not answered.
+        override fun codeAskGone(id: String): Boolean = askHome[id].let { it != null && it != its.number } || !inFront()
 
         override fun askHeldCode(host: String, username: String): String? {
             val site = siteToHost(host) ?: return null
+            if (!inFront()) return null
             val login = synchronized(browserHomes) {
-                val h = heldForBrowser?.takeIf { it.site == site && System.currentTimeMillis() - it.atMs < HELD_MS } ?: return null
-                h.logins.firstOrNull { it.username == username }
+                val h = heldForBrowser?.takeIf { it.of === its && it.site == site && System.currentTimeMillis() - it.atMs < HELD_MS } ?: return null
+                h.logins.firstOrNull { l -> l.username == username }
             } ?: return null
             val piece = login.totp?.takeIf { !login.shared && it.piece.toInt() != 0 } ?: return null
             // A card's CVV has no field to send it back to: it shows on the other device, as before.
-            if (piece.fixed) { sendCodePieces(listOf(login)); return null }
-            return try { autoSync.askCodeBack(login.site, login.username, piece) } catch (e: Exception) { warn("ask code", e); null }
+            if (piece.fixed) { sendCodePieces(listOf(login), its); return null }
+            return try { sync()?.askCodeBack(login.site, login.username, piece)?.also { askHome[it] = its.number } } catch (e: Exception) { warn("ask code", e); null }
         }
 
         /** Fill: the Get flow for exactly this host. One user check, one lookup; first the quick store's rebuild if it is behind. */
@@ -4533,22 +4922,24 @@ class DesktopModel(
                 answer.complete(try {
                     if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
                     else if (!verify(tr("Get {0}", site))) Result.failure(BrowserFailure(tr("Cancelled")))
+                    // Another vault came to the front during the check: this one is no longer shown outside the app.
+                    else if (!inFront()) Result.failure(gone)
                     else {
                         openKeyWindow()
                         if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
                         // Unlocked here: the vault's whole code fills, as Show code would show it;
                         // locked, its piece of each code goes to the vault's devices that are here (SPEC.md 6.23).
                         val looked = quick.lookup(site)
-                        noteHomes(site, looked)
+                        noteHomes(its, site, looked)
                         val found = vault?.let { wholeCodes(looked, site, it.contents.entries) } ?: looked
                         // Held until the extension fills one (`used`): its piece then goes with the ask to send the code back.
-                        holdForBrowser(site, found.map { FoundLogin(it.home.ifEmpty { site }, it.username, "", it.totp) })
+                        holdForBrowser(its, site, found.map { FoundLogin(it.home.ifEmpty { site }, it.username, "", it.totp) })
                         // A member's shared logins whose code the owner keeps: the popup may ask for it (SPEC.md 6.30).
                         val now = System.currentTimeMillis()
                         synchronized(askable) {
                             askable.values.removeIf { now - it >= ASKABLE_MS }
                             found.filter { it.totp?.let { t -> t.secret.isEmpty() && t.piece.toInt() == 0 } == true }
-                                .forEach { askable[site to it.username] = now }
+                                .forEach { askable[Triple(its, site, it.username)] = now }
                         }
                         Result.success(found)
                     }
@@ -4578,6 +4969,7 @@ class DesktopModel(
                 answer.complete(try {
                     if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
                     else if (!verify(tr("Get {0}", q))) Result.failure(BrowserFailure(tr("Cancelled")))
+                    else if (!inFront()) Result.failure(gone)
                     else {
                         openKeyWindow()
                         if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
@@ -4612,6 +5004,9 @@ class DesktopModel(
                 answer.complete(try {
                     if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
                     else if (!verify(tr("Save {0}", site))) Result.failure(BrowserFailure(tr("Cancelled")))
+                    // The vault that was in front when the request came takes it, also when the other is in
+                    // front by now (it is locked then: a locked save). Deleted meanwhile: nothing is saved.
+                    else if (homes.home(its.number) !== its) Result.failure(gone)
                     else {
                         openKeyWindow()
                         val v = vault
@@ -4623,7 +5018,7 @@ class DesktopModel(
                         } else {
                             // The one "Save" check covers the save: the quick tier counts it.
                             quick.approved()
-                            quick.saveLocked(site, username, password, null, "", null, toShared = !ownVault, loginUrl = null,
+                            quick.saveLocked(site, username, password, null, "", null, toShared = !its.vaults.hasVault(), loginUrl = null,
                                 keepsPassword = false, changes = emptyList())
                             io.execute { checkReminder() }
                             Result.success(true)
@@ -4648,8 +5043,10 @@ class DesktopModel(
          * Locked: a locked Edit, approved at the next unlock.
          */
         override fun addCode(code: Totp, host: String, username: String): Result<AddedCode> {
+            val check = true
             if (!hasMain && vault == null) return Result.failure(BrowserFailure(tr("No vault")))
-            val site = siteToHost(homeOf(host, username)) ?: return Result.failure(BrowserFailure(tr("Not a site")))
+            if (!inFront()) return Result.failure(gone)
+            val site = siteToHost(homeOf(its, host, username)) ?: return Result.failure(BrowserFailure(tr("Not a site")))
             val wait = quick.waitSeconds()
             if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
             val none = BrowserFailure(tr("No login for {0} in Vulti. Add it first, then save its 2FA code.", site))
@@ -4666,10 +5063,11 @@ class DesktopModel(
                 if (names.size > 1) return Result.success(AddedCode.Pick(names))
             }
             val answer = CompletableFuture<Result<AddedCode>>()
-            auth.execute {
+            val run = Runnable {
                 answer.complete(try {
-                    if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
-                    else if (!verify(tr("Save {0}", site))) Result.failure(BrowserFailure(tr("Cancelled")))
+                    if (check && keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
+                    else if (check && !verify(tr("Save {0}", site))) Result.failure(BrowserFailure(tr("Cancelled")))
+                    else if (!inFront()) Result.failure(gone)
                     else {
                         openKeyWindow()
                         val v = vault
@@ -4679,7 +5077,7 @@ class DesktopModel(
                             else {
                                 val saved = v.edit(old, old.host, old.username, old.password, old.notes, old.quick,
                                     code.copy(alone = old.totp?.alone == true), old.loginUrl)
-                                sendCodePieces(v.codePieces(listOf(saved)).map { FoundLogin(site, it.username, "", it.totp) })
+                                sendCodePieces(v.codePieces(listOf(saved)).map { FoundLogin(site, it.username, "", it.totp) }, its)
                                 onMain {
                                     stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id))
                                     raise++
@@ -4717,9 +5115,39 @@ class DesktopModel(
                     Result.failure(BrowserFailure(tr("Not saved")))
                 })
             }
+            auth.execute(run)
             return try { answer.get() } catch (e: Exception) { Result.failure(BrowserFailure(tr("Vulti is closing"))) }
         }
     }
+
+    /**
+     * The extension's `front`: the vault with [mark] comes to the front, as a
+     * tap on its logo does. In this order: a mark no vault here has: "gone";
+     * the vault in front already: done (null), even with a vault open or
+     * something in progress; a vault open here: "open"; a flow, a user
+     * check, a setup or the colour picker up: "busy".
+     */
+    private fun frontFromBrowser(mark: String): String? {
+        val answer = CompletableFuture<String?>()
+        onMain {
+            answer.complete(try {
+                val to = homes.all.firstOrNull { it !== homes.adding && browserMark(it) == mark }
+                when {
+                    to == null -> "gone"
+                    // In front already: done, whatever is open or in progress here.
+                    to === homes.front -> null
+                    vault != null -> "open"
+                    // A flow, a user check, a setup or the colour picker is up: finished first.
+                    !atRest() -> "busy"
+                    else -> { otherToFront(); if (homes.front === to) null else "open" }
+                }
+            } catch (e: Exception) { warn("browser front", e); "gone" })
+        }
+        return try { answer.get() } catch (e: Exception) { "gone" }
+    }
+
+    private val browserFront = BrowserAnswers(null)
+
 
     // ------------------------------------------------------------ everywhere
 
@@ -4757,12 +5185,14 @@ class DesktopModel(
     // ------------------------------------------------- codes need two devices
 
     /** A member's shared logins a browser Get returned whose code the owner keeps, by (site, username): when ([ASKABLE_MS]). */
-    private val askable = HashMap<Pair<String, String>, Long>()
+    private val askable = HashMap<Triple<com.vulti.engine.Home, String, String>, Long>()
 
     /** The other device's piece behind the 2FA ask, and when it came (kept ten minutes, in memory only). */
     private class CodePiece(val host: String, val username: String, val theirs: Totp, val atMs: Long,
                             /** The piece's id when a code field waits on the device that sent it (Send code). */
-                            val backId: String? = null)
+                            val backId: String? = null,
+                            /** The home whose vault the login is in. */
+                            val home: Int = 0)
     private var codePiece: CodePiece? = null
     private var codeAsk: CodeAskState? = null
 
@@ -4773,16 +5203,26 @@ class DesktopModel(
      * page site and username: the site each is saved for, so what the extension then asks about that
      * login (used, Edit, Save 2FA code) is done under its own site. In memory only.
      */
-    private val browserHomes = HashMap<String, Map<String, String>>()
+    private val browserHomes = HashMap<Pair<com.vulti.engine.Home, String>, Map<String, String>>()
 
-    private fun noteHomes(site: String, found: List<Credential>) {
+    /** [of]: the vault whose Get it was; what one vault's Get found is never used for the other's login of the same name. */
+    private fun noteHomes(of: com.vulti.engine.Home, site: String, found: List<Credential>) {
         val m = found.filter { it.home.isNotEmpty() }.associate { it.username to it.home }
-        synchronized(browserHomes) { if (m.isEmpty()) browserHomes.remove(site) else browserHomes[site] = m }
+        synchronized(browserHomes) { if (m.isEmpty()) browserHomes.remove(of to site) else browserHomes[of to site] = m }
     }
 
-    /** The site the login got on [page] as [username] is saved for; [page] when it is the page's own. */
-    private fun homeOf(page: String, username: String): String =
-        synchronized(browserHomes) { browserHomes[siteToHost(page) ?: page]?.get(username) } ?: page
+    /** The site the login [of] got on [page] as [username] is saved for; [page] when it is the page's own. */
+    private fun homeOf(of: com.vulti.engine.Home, page: String, username: String): String =
+        synchronized(browserHomes) { browserHomes[of to (siteToHost(page) ?: page)]?.get(username) } ?: page
+
+    /** A vault left this computer, or another came to the front: nothing a browser Get found is kept. */
+    private fun forgetBrowser(of: List<com.vulti.engine.Home>? = null) {
+        synchronized(browserHomes) {
+            if (of == null) { browserHomes.clear(); heldForBrowser = null }
+            else { browserHomes.keys.removeIf { k -> of.any { it === k.first } }; if (of.any { it === heldForBrowser?.of }) heldForBrowser = null }
+        }
+        synchronized(askable) { if (of == null) askable.clear() else askable.keys.removeIf { k -> of.any { it === k.first } } }
+    }
 
     internal fun wholeCodes(found: List<Credential>, site: String, entries: List<Entry>): List<Credential> = found.map { c ->
         val t = c.totp
@@ -4793,17 +5233,24 @@ class DesktopModel(
     }
 
     /** The logins the browser's last Get found, with this computer's pieces of their codes: one filled is asked back ([HELD_MS]). */
-    private class HeldForBrowser(val site: String, val logins: List<FoundLogin>, val atMs: Long)
+    private class HeldForBrowser(/** The vault whose Get found them. */ val of: com.vulti.engine.Home, val site: String, val logins: List<FoundLogin>, val atMs: Long)
     private var heldForBrowser: HeldForBrowser? = null
 
-    private fun holdForBrowser(site: String, found: List<FoundLogin>) {
-        val withCodes = found.filter { !it.shared && (it.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_CODE_PIECES)
-        synchronized(browserHomes) { heldForBrowser = if (withCodes.isEmpty()) null else HeldForBrowser(site, withCodes, System.currentTimeMillis()) }
+    private fun holdForBrowser(of: com.vulti.engine.Home, site: String, found: List<FoundLogin>) {
+        val withCodes = found.filter { l -> !l.shared && (l.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_CODE_PIECES)
+        synchronized(browserHomes) { heldForBrowser = if (withCodes.isEmpty()) null else HeldForBrowser(of, site, withCodes, System.currentTimeMillis()) }
     }
 
-    private fun sendCodePieces(found: List<FoundLogin>, both: Boolean = false) {
+    /**
+     * [of]: the vault the logins are of (the one in front when the Get began); its sync sends them, or none does.
+     * [both]: shown there, each shows here too.
+     */
+    private fun sendCodePieces(found: List<FoundLogin>, of: com.vulti.engine.Home = homes.front, both: Boolean = false) {
         val withCodes = found.filter { !it.shared && (it.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_CODE_PIECES)
-        if (withCodes.isNotEmpty()) auto { a -> withCodes.forEach { a.sendCodePiece(it.site, it.username, it.totp!!, both) } }
+        if (withCodes.isNotEmpty()) auto { a ->
+            val to = a.all.firstOrNull { it.of === of.vaults } ?: return@auto
+            withCodes.forEach { to.sendCodePiece(it.site, it.username, it.totp!!, both) }
+        }
     }
 
     override fun showCode() = showCode(share = false)
@@ -4822,7 +5269,11 @@ class DesktopModel(
             codeAsk = codeAsk?.copy(failed = true); publish(); return@onMain
         }
         val v = vault
-        if (v != null) {
+        // The piece's own vault answers, and no other: the open vault when it is that one's, else that one's
+        // locked store. Its home gone from this computer: no code.
+        val its = homes.home(p.home)
+        if (its == null) { codeAsk = codeAsk?.copy(failed = true); publish(); return@onMain }
+        if (v != null && its === homes.front) {
             // Unlocked: the vault's own code.
             val t = if (p.theirs.fixed) v.contents.entries.firstOrNull {
                 val i = it.item
@@ -4835,16 +5286,17 @@ class DesktopModel(
             if (share && sendBack(p, t)) { dismissCode(); return@onMain }
             val waits = showThere(p, t)
             codeAsk = codeAsk?.copy(code = t, failed = t == null, back = waits); publish()
-            if (t != null) auto { it.codeShown(p.host, p.username) }
+            if (t != null) auto { it.codeShown(p.host, p.username, p.home) }
             return@onMain
         }
         approve(tr("Show the code for {0}", p.host), null) {
-            val t = try { quick.codeWith(p.host, p.username, p.theirs) } catch (e: Exception) { warn("show code", e); null }
+            if (its !== acting) its.quick.approved()
+            val t = try { its.quick.codeWith(p.host, p.username, p.theirs) } catch (e: Exception) { warn("show code", e); null }
             val sent = share && sendBack(p, t)
             val waits = !sent && showThere(p, t)
             onMain {
                 if (codePiece === p) { if (sent) dismissCode() else { codeAsk = codeAsk?.copy(code = t, failed = t == null, back = waits); publish() } }
-                if (t != null) auto { it.codeShown(p.host, p.username) }
+                if (t != null) auto { it.codeShown(p.host, p.username, p.home) }
             }
         }
     }
@@ -4854,7 +5306,7 @@ class DesktopModel(
      * the code field waiting there. Before codeShown, which acknowledges the piece. True: a code field still waits.
      */
     private fun showThere(p: CodePiece, t: Totp?): Boolean {
-        if (t != null) auto { it.showThere(t, p.theirs) }
+        if (t != null) auto { it.showThere(t, p.theirs, home = p.home) }
         return p.backId != null && !sendBack(p, t)
     }
 
@@ -4864,30 +5316,32 @@ class DesktopModel(
     private fun sendBack(p: CodePiece, t: Totp?): Boolean {
         val id = p.backId ?: return false
         if (t == null || t.fixed) return false
-        return try { autoSync.giveCodeBack(id, t) } catch (e: Exception) { warn("send code", e); false }
+        return try { autoSync.giveCodeBack(id, t, home = p.home) } catch (e: Exception) { warn("send code", e); false }
     }
 
     /** Deny: the other device's waiting code field hears there is no code, and the ask is set aside here. */
     override fun denyCode() = onMain {
         val p = codePiece
-        if (p?.backId != null) auto { it.denyCodeBack(p.backId) }
+        if (p?.backId != null) auto { it.denyCodeBack(p.backId, p.home) }
         dismissCode()
     }
 
     // ------------------------------------------------ a member's ask for a code (SPEC.md 6.30)
 
     /** Open asks from members, by id, and the one shown. In memory only; on the main thread. */
-    private val asksHere = LinkedHashMap<String, com.vulti.engine.MemberAsk>()
+    private val asksHere = LinkedHashMap<Pair<Int, String>, com.vulti.engine.MemberAsk>()
+    /** An ask is one home's: the same id may be held for both vaults here. */
+    private fun askKey(ask: com.vulti.engine.MemberAsk) = ask.home to ask.id
     /** Asks this computer approved by sending its piece: another device sends the code. */
-    private val askSent = HashSet<String>()
+    private val askSent = HashSet<Pair<Int, String>>()
     private var memberAsk: MemberAskState? = null
 
     /** The oldest open ask not yet answered here, unless one is showing. */
     private fun nextAsk() {
         val now = System.currentTimeMillis()
         asksHere.values.removeIf { now - it.atMs >= com.vulti.engine.ASK_MS }
-        if (memberAsk == null) asksHere.values.firstOrNull { it.id !in askSent }?.let { a ->
-            memberAsk = MemberAskState(a, second = autoSync.askPiece(a.id) != null)
+        if (memberAsk == null) asksHere.values.firstOrNull { askKey(it) !in askSent }?.let { a ->
+            memberAsk = MemberAskState(a, second = autoSync.askPiece(a.id, a.home) != null)
         }
         publish()
     }
@@ -4898,24 +5352,30 @@ class DesktopModel(
         val id = ask.id
         // Shared: the ask closes at once; otherwise it stays with why.
         fun done(status: String, answered: Boolean) = onMain {
-            if (answered) asksHere.remove(id)
-            if (memberAsk?.ask?.id != id) return@onMain
+            if (answered) asksHere.remove(askKey(ask))
+            if (memberAsk?.ask?.let { askKey(it) } != askKey(ask)) return@onMain
             if (answered) { memberAsk = null; nextAsk() } else { memberAsk = MemberAskState(ask, shown.second, status); publish() }
         }
-        val v = vault
         approve(tr("Share the code for {0} with {1}", ask.host, ask.member), null) {
-            if (v != null && !v.isDecoy) {
+            // The ask's own vault answers and no other (the same login can be in both vaults here):
+            // its open vault if that is the one open, else that home's locked store; neither: no code here.
+            val from = homes.askFrom(ask, vault)
+            if (from == null) { done(tr("No code here for this login."), false); return@approve }
+            val v = from.vault
+            val quick = from.home.quick
+            if (v != null) {
                 val t = v.contents.entries.firstOrNull {
                     !it.deleted && it.username == ask.username && it.totp != null && siteToHost(it.host) == ask.host
                 }?.totp
-                val sent = t?.let { autoSync.giveCodeOf(id, it) }
+                val sent = t?.let { autoSync.giveCodeOf(id, it, home = ask.home) }
                 done(tr("No code here for this login."), sent != null)
                 return@approve
             }
-            val theirs = autoSync.askPiece(id)
+            if (from.home !== acting) quick.approved()
+            val theirs = autoSync.askPiece(id, ask.home)
             if (theirs != null) {
                 val t = try { quick.codeWith(ask.host, ask.username, theirs) } catch (e: Exception) { warn("ask code", e); null }
-                val sent = t?.let { autoSync.giveCodeOf(id, it) }
+                val sent = t?.let { autoSync.giveCodeOf(id, it, home = ask.home) }
                 done(tr("No code here for this login."), sent != null)
                 return@approve
             }
@@ -4923,10 +5383,10 @@ class DesktopModel(
                 catch (e: Exception) { warn("ask code", e); null }
             when {
                 mine == null -> done(tr("No code here for this login."), false)
-                mine.piece.toInt() == 0 -> { val sent = autoSync.giveCodeOf(id, mine); done(tr("No code here for this login."), sent != null) }
+                mine.piece.toInt() == 0 -> { val sent = autoSync.giveCodeOf(id, mine, home = ask.home); done(tr("No code here for this login."), sent != null) }
                 else -> {
-                    val sent = autoSync.sendAskPiece(id, mine)
-                    onMain { if (sent) askSent.add(id) }
+                    val sent = autoSync.sendAskPiece(id, mine, ask.home)
+                    onMain { if (sent) askSent.add(askKey(ask)) }
                     done(if (sent) tr("Approve on your other device too.") else tr("No other device of yours is reachable. Open Vulti on one, then try again."), false)
                 }
             }
@@ -4935,8 +5395,8 @@ class DesktopModel(
 
     override fun declineAsk() = onMain {
         val ask = memberAsk?.ask ?: return@onMain
-        asksHere.remove(ask.id)
-        auto { it.declineAsk(ask.id) }
+        asksHere.remove(askKey(ask))
+        auto { it.declineAsk(ask.id, ask.home) }
         memberAsk = null
         nextAsk()
     }
@@ -4969,7 +5429,7 @@ class DesktopModel(
         loginAsk = shown.copy(allowing = true); publish()
         auth.execute {
             val ok = verify(com.vulti.engine.LoginAskWords.checkReason(ask, chosen))
-            val grant = if (ok) try { autoSync.allowLogins(ask.id, chosen, minutes) } catch (e: Exception) { warn("allow logins", e); null } else null
+            val grant = if (ok) try { autoSync.allowLogins(ask.id, chosen, minutes, ask.home) } catch (e: Exception) { warn("allow logins", e); null } else null
             onMain {
                 if (loginAsk?.ask?.id != ask.id) return@onMain
                 // Allowed, or no longer open, or locked meanwhile: it closes. The check said no: it stays, to answer again.
@@ -4982,7 +5442,7 @@ class DesktopModel(
     override fun declineLoginAsk() = onMain {
         val shown = loginAsk ?: return@onMain
         if (shown.allowing) return@onMain
-        auto { it.declineLoginAsk(shown.ask.id) }
+        auto { it.declineLoginAsk(shown.ask.id, shown.ask.home) }
         loginAsk = null
         nextLoginAsk()
     }
@@ -4993,13 +5453,19 @@ class DesktopModel(
         nextLoginAsk()
     }
 
-    override fun askOwnerCode(host: String, username: String): String? = try { autoSync.askCode(host, username) } catch (e: Exception) { null }
+    override fun askOwnerCode(host: String, username: String): String? {
+        val at = homes.front
+        return try { autoSync.all.firstOrNull { it.of === at.vaults }?.askCode(host, username)?.also { askHome[it] = at.number } } catch (e: Exception) { null }
+    }
 
-    override fun myAsk(id: String): com.vulti.engine.MyAsk? = try { autoSync.myAsk(id) } catch (e: Exception) { null }
+    /** This computer's own asks (a member's for the owner's code, a code asked back), by id: the home whose vault each is of. */
+    private val askHome = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    override fun myAsk(id: String): com.vulti.engine.MyAsk? = try { askHome[id]?.let { autoSync.myAsk(id, it) } } catch (e: Exception) { null }
 
     override fun dismissCode() = onMain {
         // Done: this computer's acknowledgement; the device that sent the piece stops sending it.
-        codeAsk?.let { c -> auto { it.codeShown(c.host, c.username) } }
+        codeAsk?.let { c -> auto { it.codeShown(c.host, c.username, c.home) } }
         codeAsk = null; codePiece = null; publish()
     }
 
@@ -5020,6 +5486,8 @@ class DesktopModel(
         const val REMIND_ARG = "--remind"
         /** Prefs: when a member's shared logins last came, by a scan or automatic sync (ms): "Updated <time>". */
         private const val MEMBER_UPDATED = "member.updated"
+        /** "Updated <time>" of a member's shared logins, kept per home. */
+        internal fun memberUpdatedKey(home: Int) = if (home == 0) MEMBER_UPDATED else "$MEMBER_UPDATED.$home"
         /** Prefs: Settings, "Check for breached passwords" (off by default; this computer only). */
         private const val BREACH_CHECK = "health.breachCheck"
         /** How long Scan waits for the camera before showing its preview with a spinner. */

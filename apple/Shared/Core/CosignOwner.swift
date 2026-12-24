@@ -202,10 +202,21 @@ extension SharedContainer {
 
 /// The owner device's asks to its co-signers.
 enum CosignAsk {
+    /// `cosign_unlock`. Its mark is the home's real vault's; `stored`'s own
+    /// only in a home that has no vault's public bytes.
+    static func unlockAsk(id: String, challenge: Data, stored: StoredVault, home: String?) -> JSON {
+        let mark = home ?? (try? stored.vault.toBytes()).map(ShareOps.mark) ?? ""
+        return ["t": "cosign_unlock", "id": id, "challenge": Wire.b64(challenge), "epoch": Int(stored.share.epoch()), "mark": mark]
+    }
+
     /// Asks each co-signer session at once for its partial on `challenge`;
     /// the first that opens the vault with this device's own partial wins.
     /// Nil when none answers in `Cosign.wait` seconds (then the QR).
-    static func unlock(_ sessions: [(id: UInt8, ch: SecureChannel)], stored: StoredVault,
+    /// The ask names its home (`mark`, docs/APP-PROTOCOL.md "Sessions and
+    /// asks, by vault"): a co-signer of two vaults answers from that one.
+    /// `home`: the mark of the home's real vault, said whether `stored` is
+    /// that vault or its decoy, so a co-signer cannot tell which is opened.
+    static func unlock(_ sessions: [(id: UInt8, ch: SecureChannel)], stored: StoredVault, home: String?,
                        wait: Double = Cosign.wait) async -> (unlocked: UnlockedVault, cosigner: UInt8, near: String)? {
         guard !sessions.isEmpty, let challenge = try? stored.vault.unlockChallenge(),
               let mine = try? stored.share.partialUnlock(challenge: challenge) else { return nil }
@@ -214,8 +225,7 @@ enum CosignAsk {
             for (id, ch) in sessions {
                 group.addTask {
                     do {
-                        try ch.send(["t": "cosign_unlock", "id": ask, "challenge": Wire.b64(challenge),
-                                     "epoch": Int(stored.share.epoch())])
+                        try ch.send(unlockAsk(id: ask, challenge: challenge, stored: stored, home: home))
                         let a = try await withTimeout(wait) {
                             try await ch.next { ($0.t == "cosign_partial" || $0.t == "cosign_none") && $0["id"] as? String == ask }
                         }
@@ -234,7 +244,7 @@ enum CosignAsk {
 
     /// Asks each co-signer session for its piece of `entry`'s code and joins
     /// the first with `mine`. Nil after `Cosign.wait` seconds with none.
-    static func code(_ sessions: [(id: UInt8, ch: SecureChannel)], entry: String, mine: Totp,
+    static func code(_ sessions: [(id: UInt8, ch: SecureChannel)], entry: String, mine: Totp, mark: String? = nil,
                      wait: Double = Cosign.wait) async -> (totp: Totp, cosigner: UInt8)? {
         guard !sessions.isEmpty else { return nil }
         let ask = UUID().uuidString
@@ -242,7 +252,9 @@ enum CosignAsk {
             for (id, ch) in sessions {
                 group.addTask {
                     do {
-                        try ch.send(["t": "cosign_code", "id": ask, "entry": entry])
+                        var m: JSON = ["t": "cosign_code", "id": ask, "entry": entry]
+                        if let mark, !mark.isEmpty { m["mark"] = mark }
+                        try ch.send(m)
                         let a = try await withTimeout(wait) {
                             try await ch.next { ($0.t == "cosign_piece" || $0.t == "cosign_none") && $0["id"] as? String == ask }
                         }
@@ -258,9 +270,17 @@ enum CosignAsk {
 
     /// What an unlocked owner device sends co-signer `id`: its pieces of
     /// every split code, by entry id, naming no site.
-    static func pieces(_ unlocked: UnlockedVault, entries: [Entry], id: UInt8) throws -> JSON {
+    /// `mark`: the vault they are of. A co-signer of two of this device's
+    /// vaults keeps them for that one, and never in place of the other's.
+    /// `vaultKey`: the vault's public key, which the co-signer knows it by
+    /// whatever marks it was told.
+    static func pieces(_ unlocked: UnlockedVault, entries: [Entry], id: UInt8, mark: String? = nil,
+                       vaultKey: Data? = nil) throws -> JSON {
         let list = try unlocked.cosignerPieces(entries: entries, id: id)
-        return ["t": "cosign_pieces", "pieces": list.map { ["entry": $0.entryId, "totp": CodePieces.json($0.piece)] as JSON }]
+        var m: JSON = ["t": "cosign_pieces", "pieces": list.map { ["entry": $0.entryId, "totp": CodePieces.json($0.piece)] as JSON }]
+        if let mark, !mark.isEmpty { m["mark"] = mark }
+        if let vaultKey { m["vault_key"] = Wire.b64(vaultKey) }
+        return m
     }
 }
 
@@ -409,11 +429,13 @@ enum CosignHost {
             let mine = try sealEnrollPart(part: try enrollPart(share: stored.share, participants: participants, newId: id, seed: seed),
                                           cosignerKey: key)
             let pieces = try unlocked.map { try $0.cosignerPieces(entries: entries, id: id) } ?? []
-            let msg = CosignEnrollMessage(id: id, publicShares: try stored.share.publicShares(),
+            var msg = CosignEnrollMessage(id: id, publicShares: try stored.share.publicShares(),
                                           parts: [mine, theirs],
                                           challenges: cosignChallenges(stored, decoy: decoy),
                                           owners: stored.roster.filter { stored.deviceIds.contains($0.key) },
                                           names: stored.names.all, vaultKey: stored.vaultPublicKey, pieces: pieces)
+            // The mark its asks will name the vault by (never the decoy's: that one is learned at its unlock).
+            if !stored.isDecoy { msg.mark = (try? stored.vault.toBytes()).map(ShareOps.mark) }
             try ch.send(msg.json)
             _ = try await withTimeout(30) { try await ch.next("cosign_saved") }
             ch.closeSoon()

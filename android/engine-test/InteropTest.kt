@@ -46,7 +46,7 @@ fun interopTest(dir: File) {
     check(setup is Outcome.SetupDone && setup.deviceId == 3, "interop: joined the Swift Mac's setup as device 3 ($setup)")
     // Setup ends unlocked; this device is the locked one for the first hand-over.
     (setup as? Outcome.SetupDone)?.vault?.lock()
-    check(k.vaults.hasMain() && k.vaults.mainRoster()?.roster?.size == 3, "interop: it is this device's main vault, with its roster")
+    check(k.vaults.hasVault() && k.vaults.mainRoster()?.roster?.size == 3, "interop: it is this device's main vault, with its roster")
     put("setup.done", if (setup is Outcome.SetupDone) setup.deviceId.toString() else "$setup")
 
     // ---- Kotlin locked -> Swift unlocked ----

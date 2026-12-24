@@ -30,9 +30,15 @@ fun main(args: Array<String>) {
         // `list`: only the list model checks above.
         if (args.firstOrNull() == "list") Unit
         // `auto`: only the automatic-sync checks (quicker while working on them).
+        // `homes`: a device in two vaults (SPEC.md 6.37).
+        // `couple`: two phones each in both vaults, the same login in both: nothing of one vault in the other.
+        else if (args.firstOrNull() == "couple") coupleTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        else if (args.firstOrNull() == "homes") homesTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "auto") autoSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `interop <dir>`: the inbox with the Apple harness in another process (scripts/interop-inbox.sh).
         else if (args.firstOrNull() == "interop") interopTest(java.io.File(args[1]))
+        // `interop-couple <dir>`: two devices, each in both of two vaults, with the Apple harness in another process (`--interop-couple <dir>`).
+        else if (args.firstOrNull() == "interop-couple") interopCoupleTest(java.io.File(args[1]))
         // `share`: only the sharing checks.
         // `carry`: only two locked devices carrying each other's saves.
         else if (args.firstOrNull() == "carry") lockedInboxTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
@@ -124,7 +130,7 @@ fun runAll() {
     val decoysA = a.store.slotCount
     val decoysB = b.store.slotCount
     check(decoysA in 5..11 && decoysB in 5..11, "new phone: the slots start with 5 to 11 decoys ($decoysA, $decoysB)")
-    check(!a.vaults.hasMain() && a.store.quick == null, "new phone: no main vault, so nothing for Get and Add")
+    check(!a.vaults.hasVault() && a.store.quick == null, "new phone: no main vault, so nothing for Get and Add")
     check(a.scan(hub.offer(SessionPurpose.UNLOCK, null)).next() == Outcome.Failed("no vault") && hub.opened.isEmpty(),
         "new phone: an unlock code for a vault it does not have is refused before connecting")
     a.biometrics()
@@ -159,7 +165,7 @@ fun runAll() {
         !heldA.vault.contentEquals(hub.vault.toBytes()) && heldA.share.contentEquals(mainA!!.share) && heldA.deviceId == 2 && heldB.deviceId == 3 &&
         heldA.roster.getValue(3).contentEquals(ownIdentity(b.identity)) && VaultLog.fromBytes(heldA.log).count() == 0uL,
         "setup: the decoy vault the Mac sent is in the decoy slot, with the same share and roster and an empty log")
-    check(a.vaults.isMain(hub.vault.toBytes()) && b.vaults.isMain(hub.vault.toBytes()), "setup: the first vault on a phone becomes its main vault")
+    check(a.vaults.isHomeVault(hub.vault.toBytes()) && b.vaults.isHomeVault(hub.vault.toBytes()), "setup: the vault saved on a phone is its home's vault")
     check(a.stored("mian") == null && a.stored("main2") == null, "a wrong name has no slot of its own")
     check(a.scan(hub.offer(SessionPurpose.PAIR, null)).next() == Outcome.Failed("already set up") && hub.opened.isEmpty(),
         "setup: a pair code for a name this phone already has is refused before connecting")
@@ -305,7 +311,7 @@ fun runAll() {
         "unsynced: one approval opens each note: newest first, the site, the username and what it was ($unsyncedRows)")
     check(unsynced.changes.all { kotlin.math.abs(it.atMs - System.currentTimeMillis()) < 60_000 }, "unsynced: and when")
     // A save from a version without notes, and one for another vault.
-    a.vaults.addToInbox(a.vaults.mainVault()!!, Vault.fromBytes(a.vaults.mainVault()!!).sealEntry(login("old.example", "o", "old-pw")))
+    a.vaults.addToInbox(a.vaults.homeVault()!!, Vault.fromBytes(a.vaults.homeVault()!!).sealEntry(login("old.example", "o", "old-pw")))
     a.store.addInbox(ByteArray(8) { 7 } + ByteArray(80))
     a.biometrics()
     val withOld = a.quick.unsynced()

@@ -6,9 +6,17 @@
 import Foundation
 
 final class BlobStore: @unchecked Sendable {
-    let dir: URL
+    private let base: URL
+    /// The gate of the home these blobs are of (`HomeGate`); nil: not in a
+    /// home. Once the home is removed nothing is read here and nothing is
+    /// written: a late write would make the home's folder again.
+    let gate: HomeGate?
+    var dir: URL { gate?.gone == true ? HomeGate.nowhere : base }
 
-    init(dir: URL) { self.dir = dir }
+    init(dir: URL, gate: HomeGate? = nil) {
+        base = dir
+        self.gate = gate
+    }
 
     /// nil for anything that is not a blob id (ids also come from other
     /// devices, and are used as file names).
@@ -26,7 +34,17 @@ final class BlobStore: @unchecked Sendable {
 
     func write(_ id: String, _ blob: Data) throws {
         guard let url = url(id) else { throw StorageError(message: "Not a blob id") }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard gate?.gone != true else { throw StorageError(message: shown("This vault is no longer on this device")) }
+        // (In a home, only `blobs` and `member/blobs` are made: never the home's own folder.)
+        if gate != nil, !FileManager.default.fileExists(atPath: dir.path) {
+            let above = dir.deletingLastPathComponent()
+            if above.lastPathComponent == "member", !FileManager.default.fileExists(atPath: above.path) {
+                try FileManager.default.createDirectory(at: above, withIntermediateDirectories: false)
+            }
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        } else {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
         try blob.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
@@ -47,7 +65,7 @@ final class BlobStore: @unchecked Sendable {
     /// this store, never in it. The device's own vault never reads or
     /// deletes there.
     var member: BlobStore {
-        BlobStore(dir: dir.deletingLastPathComponent().appendingPathComponent("member/blobs", isDirectory: true))
+        BlobStore(dir: base.deletingLastPathComponent().appendingPathComponent("member/blobs", isDirectory: true), gate: gate)
     }
 
     /// Deletes every file here whose name is not in `ids`.

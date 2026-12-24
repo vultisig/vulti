@@ -1,7 +1,63 @@
 // The toolbar popup: Get (fill this page from Vulti) and Add (save a login
 // for this site), the same words as the apps (APP-UI.md: Get, Add).
 const $ = (id) => document.getElementById(id);
-const send = (msg) => chrome.runtime.sendMessage(msg);
+// "gone": what was asked about belongs to a vault that is no longer the
+// one in front (docs/SPEC.md 6.37). Nothing was done. The popup drops
+// what it shows and starts again, on the vault in front now.
+const NOTE_KEY = "note";
+function startAgain(note = "") {
+  try { if (note) sessionStorage.setItem(NOTE_KEY, note); } catch (e) { /* no note then */ }
+  location.reload();
+  // Never answered: the page is going.
+  return new Promise(() => {});
+}
+const send = async (msg) => {
+  const reply = await chrome.runtime.sendMessage(msg);
+  if (reply?.error === "gone") return startAgain(tr("You switched vaults. Press Get again."));
+  return reply;
+};
+
+// Two vaults on this device: their logos at the top, the one in front
+// large and in its colour, the other small beside it. A press on the
+// other brings it to the front, while Vulti is locked. The popup wears
+// the colour of the one in front. The colours' values are in popup.html;
+// a name this build does not know is drawn as gold.
+const VAULT_COLOURS = ["gold", "teal", "blue", "violet", "magenta", "red", "green", "grey"];
+const vaultColour = (name) => (VAULT_COLOURS.includes(name) ? name : "gold");
+// The mark of the vault the popup shows: what it asks about a row goes with the row's own, else with this.
+let shownMark = "";
+const markOf = (row) => (typeof row?.mark === "string" && row.mark ? row.mark : shownMark) || undefined;
+// The shield with its keyhole (the apps' mark), filled in the vault's colour.
+function vaultLogo(colour) {
+  const name = colour[0].toUpperCase() + colour.slice(1);
+  return `<svg data-vault="${colour}" viewBox="0 0 100 100" role="img" aria-label="${name} vault"><title>${name} vault</title>` +
+    '<path fill-rule="evenodd" d="M50 10L84 22V46C84 68 70 84 50 92C30 84 16 68 16 46V22ZM45.58 54.67A8 8 0 1 1 54.42 54.67L56.5 68H43.5Z"/></svg>';
+}
+function showVaults(vaults) {
+  const two = Array.isArray(vaults) && vaults.length === 2;
+  $("vaults").hidden = !two;
+  $("mark").hidden = two;
+  if (!two) { delete document.body.dataset.vault; shownMark = ""; return; }
+  const front = vaults.find((v) => v.active) || vaults[0];
+  const other = vaults.find((v) => v !== front);
+  shownMark = front.mark;
+  document.body.dataset.vault = vaultColour(front.colour);
+  const b = document.createElement("button");
+  b.id = "other-vault";
+  b.innerHTML = vaultLogo(vaultColour(other.colour));
+  b.title = tr("Switch to your other vault");
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    const reply = await send({ type: "front", mark: other.mark });
+    b.disabled = false;
+    if (reply?.ok) return startAgain();
+    // "busy": something of the vault in front is still up in the app (a check, a setup): nothing changed.
+    notice(reply?.error === "open" ? tr("Lock Vulti to switch vaults")
+      : reply?.error === "busy" ? tr("Finish what is open in Vulti first") : reply?.error || tr("Failed"));
+  });
+  $("vaults").innerHTML = vaultLogo(vaultColour(front.colour));
+  $("vaults").append(b);
+}
 
 // The browser's language (i18n/README.md). The English text is the key: its
 // hash names the message in _locales, and it shows when there is none.
@@ -64,7 +120,7 @@ function savedText(reply) {
 
 // background.js API: a worker started before the files changed answers with
 // another number (or none), so the extension reloads and starts the new one.
-const API = 12;
+const API = 13;
 
 async function init() {
   const state = await send({ type: "state" });
@@ -91,6 +147,13 @@ async function init() {
     $("actions").hidden = true;
     return;
   }
+  showVaults(state.vaults);
+  // Why the popup started again (the vault in front changed under it).
+  try {
+    const note = sessionStorage.getItem(NOTE_KEY);
+    sessionStorage.removeItem(NOTE_KEY);
+    if (note) show($("status"), note);
+  } catch (e) { /* none */ }
   // The search field works on any page: it never fills one.
   $("search-box").hidden = false;
   if (!state.host) {
@@ -113,6 +176,7 @@ async function init() {
   if (state.last) {
     fromList = false;
     openAccountPage(state.last.username, -1, state.last.hasCode, state.last.ownerCode === true);
+    if (current && state.last.mark) current.mark = state.last.mark;
     // Its code waits on another device; already unlocked here by now: this device gives it.
     if (state.last.elsewhere) { showCodeElsewhere(); codeButtons(); if (state.locked === false) unlocked(); }
     // An ask still waiting (or just answered) for this tab: carry on with it.
@@ -200,7 +264,7 @@ async function askOwner() {
   askOwn = false;
   hideCode();
   busy(true, $("ask-code"));
-  const reply = await send({ type: "code-ask", username: current?.username || "" });
+  const reply = await send({ type: "code-ask", username: current?.username || "", mark: markOf(current) });
   busy(false, $("ask-code"));
   if (!reply.ok) { askStatus(say(reply.error), true); return; }
   asking = true;
@@ -219,6 +283,8 @@ function watchLock(was) {
   if (typeof was !== "boolean") return;
   lockTimer = setInterval(async () => {
     const reply = await send({ type: "locked?" }).catch(() => null);
+    // Another vault came to the front in the app: everything here was the other one's.
+    if (shownMark && typeof reply?.front === "string" && reply.front !== shownMark) return startAgain();
     if (typeof reply?.locked !== "boolean" || reply.locked === was) return;
     was = reply.locked;
     if (!was) unlocked();
@@ -386,7 +452,7 @@ function showAccount(reply) {
   $("d-pass-copy").onclick = () => copy(reply.password, $("d-pass-copy"));
   $("details").hidden = false;
   $("account-edit").hidden = false;
-  $("account-edit").onclick = () => openEdit(reply.username || "", reply.password);
+  $("account-edit").onclick = () => openEdit(reply.username || "", reply.password, "", reply.mark);
   // The login is here now: the button under it fills the page again (the
   // next step of a sign-in), with no new Get.
   held = typeof reply.password === "string" && reply.password ? { username: reply.username || "", password: reply.password, totp: reply.totp || null, at: Date.now() } : null;
@@ -403,6 +469,7 @@ function showAccount(reply) {
     askTimer = setTimeout(pollAsk, 1000);
   }
   if (current) {
+    if (reply.mark) current.mark = reply.mark;
     current.hasCode = !!reply.totp || !!reply.codeElsewhere || !!reply.ownerCode;
     current.ownerCode = !!reply.ownerCode;
   }
@@ -436,9 +503,10 @@ let editing = null;
 
 // `site`: a login the search found, edited under its own site, which may
 // not be this page's; nothing of it is filled into the page.
-function openEdit(username, password, site = "") {
+// `mark`: the vault that served the login; the Edit and its Save 2FA code go with it.
+function openEdit(username, password, site = "", mark = "") {
   // `shown`: the login's site as the form opened; Site changed from it moves the login.
-  editing = { username, password, site, shown: site || $("host").textContent };
+  editing = { username, password, site, mark: mark || current?.mark || "", shown: site || $("host").textContent };
   $("edit-site").value = editing.shown;
   $("edit-user").value = username;
   $("edit-pass").value = password;
@@ -572,7 +640,7 @@ function openFound(i) {
   $("f-pass-copy").onclick = () => copy(f.password, $("f-pass-copy"));
   // Edit, as on a login Get filled; not a shared login (its owner's to change).
   $("found-edit").hidden = f.shared === true;
-  $("found-edit").onclick = () => openEdit(f.username || "", f.password, f.site);
+  $("found-edit").onclick = () => openEdit(f.username || "", f.password, f.site, f.mark);
   // Fill on this site: a login saved for another site, filled into this
   // page; this page's site then joins its alternate sites (docs/SPEC.md
   // 6.32), so Get finds it here next time. Not a shared login.
@@ -582,7 +650,7 @@ function openFound(i) {
   $("found-fill").querySelector(".label").textContent = tr("Fill on {0}", here);
   $("found-fill").onclick = async () => {
     busy(true, $("found-fill"));
-    const reply = await send({ type: "fill-found", username: f.username || "", password: f.password, site: f.site });
+    const reply = await send({ type: "fill-found", username: f.username || "", password: f.password, site: f.site, mark: markOf(f) });
     busy(false, $("found-fill"));
     if (!reply.ok) return show($("found-status"), say(reply.error), true);
     const filled = reply.filledUser || reply.filledPassword;
@@ -658,6 +726,8 @@ $("cards-back").addEventListener("click", () => page("home"));
 let codeText = "";
 // The site of the login the code is for, when the search found it; "" for this page's site.
 let codeSite = "";
+// The login the code is for (the one being edited, else the one on its page): its vault's mark goes with it.
+let codeOf = null;
 
 function codeSaved(reply) {
   if (reply.locked) return tr("2FA code saved to {0}. Approve it at next unlock.", reply.username);
@@ -671,7 +741,7 @@ async function saveCode(username, button) {
   // The button's spinner where it has one; a picked row is just disabled.
   const spin = !!button?.querySelector(".spin");
   if (spin) busy(true, button); else if (button) button.disabled = true;
-  const reply = await send({ type: "add-code", text: codeText, username, site: codeSite });
+  const reply = await send({ type: "add-code", text: codeText, username, site: codeSite, mark: markOf(codeOf) });
   if (spin) busy(false, button); else if (button) button.disabled = false;
   if (reply.ok && codeSite) {
     // A login the search found has no page of its own here.
@@ -723,6 +793,7 @@ $("add-code").addEventListener("click", () => {
   show($("edit-status"), "");
   codeText = "";
   codeSite = editing?.site || "";
+  codeOf = editing ?? current;
   saveCode(editing?.username ?? current?.username ?? "", $("add-code"));
 });
 $("code-back").addEventListener("click", () => page("edit-page"));
@@ -842,7 +913,7 @@ $("edit-form").addEventListener("submit", async (e) => {
   }
   $("edit-save").disabled = true;
   show($("edit-status"), tr("Approve in Vulti…"));
-  const reply = await send({ type: "edit", username: editing.username, newUsername, password,
+  const reply = await send({ type: "edit", mark: markOf(editing), username: editing.username, newUsername, password,
     current: editing.password, fillPage: password !== editing.password || newUsername !== editing.username, site: editing.site || "", newSite });
   $("edit-save").disabled = false;
   if (reply.ok) {

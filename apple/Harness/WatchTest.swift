@@ -20,6 +20,9 @@ enum WatchTest {
         private var _up = true
         private var _count = 0
         private var _lose = 0
+        private var _slow = 0.0
+        /// Each data message takes this much longer to arrive.
+        var slow: Double { get { lock.withLock { _slow } } set { lock.withLock { _slow = newValue } } }
         private var _hold = false
         /// While set, a stream's data waits; offers still go.
         var hold: Bool { get { lock.withLock { _hold } } set { lock.withLock { _hold = newValue } } }
@@ -30,6 +33,7 @@ enum WatchTest {
         func send(_ message: Data) async throws {
             guard up, let to, message.count <= maxMessage else { throw ProtocolError.closed }
             try? await Task.sleep(nanoseconds: 200_000)
+            if message.first == 4, slow > 0 { try? await Task.sleep(nanoseconds: UInt64(slow * 1_000_000_000)) }
             while hold, message.first == 4 { try? await Task.sleep(nanoseconds: 5_000_000) }
             guard lock.withLock({ () -> Bool in _count += 1; if _lose > 0, message.first == 1 { _lose -= 1; return false }; return true }) else { return }
             to.received(message)
@@ -224,6 +228,22 @@ enum WatchTest {
         wrist.close()
         check(await eventually { link.connected == 6 && wrist.connected }, "watch: a session that ends while both are in front opens again")
 
+        // The watch app leaves the screen while a session is opening: the phone has it
+        // already (it sent `finish`), the watch not yet. The phone is told all the same,
+        // so it is not left with a session the watch does not have, and offers again.
+        link.offerWait = 3
+        wrist.close()
+        check(await eventually { link.connected == nil }, "watch: the phone hears that the watch's session ended")
+        toWatch.slow = 0.7
+        check(await eventually { link.connected == 6 }, "watch: the phone has its next session")
+        let half = !wrist.connected
+        wrist.close()
+        toWatch.slow = 0
+        check(half, "watch: (the watch was still opening it)")
+        check(await eventually { link.connected == 6 && wrist.connected },
+              "watch: a watch app that leaves the screen while a session opens leaves the phone no half-open session: one opens again")
+        link.offerWait = 0.3
+
         // Another vault's owner is not answered.
         let stranger = Device("Watch Stranger")
         let sLink = MemoryLink(), sPhone = WatchLink(sLink)
@@ -347,7 +367,7 @@ enum WatchTest {
         let alone = try SetupHost.prepareAlone(identity: phone.identity, name: name, slot: found.slot, decoySlot: found.decoySlot)
         let code = try EmergencyKeys.sealCode(alone.result.emergency!, spare: alone.result.sealedSpare, decoyEpoch: 0, passphrase: pass, name: name)
         try SetupHost.commit(alone, store: phone.store)
-        try phone.store.setMain(try phone.load(name)!)
+        try phone.store.setVault(try phone.load(name)!)
         let stored = try phone.load(name)!
         let (link, wrist, store) = try wristFor(phone, watch)
         let server = try HostServer(bonjourName: nil, loopbackOnly: true)
@@ -365,7 +385,7 @@ enum WatchTest {
         link.connect()
         check(await eventually { link.connected == 6 }, "watch: phone + watch + code: a session")
         let again = try phone.find(name).vault!
-        check(again.isOneDevice && phone.store.mainIsOneDevice, "watch: phone + watch + code: still a one-device vault")
+        check(again.isOneDevice && phone.store.vaultIsOneDevice, "watch: phone + watch + code: still a one-device vault")
         check(await link.unlock(again) != nil, "watch: phone + watch + code: the watch opens it")
         let decoy = try phone.find("not the name").vault!
         check(decoy.isDecoy && decoy.isOneDevice, "watch: phone + watch + code: another name opens the decoy, a one-device vault too")

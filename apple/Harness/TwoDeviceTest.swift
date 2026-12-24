@@ -280,7 +280,7 @@ enum TwoDeviceTest {
         let q = try await setUp(typed, host: qm, guests: [qp], devices: 2)
         func pins(_ d: Device) throws -> [UInt8: Data] { try d.load(typed)!.roster }
         // As the app does after setup (AppModel): the roster goes beside the main vault.
-        for d in [qm, qp] { try d.store.setMain(d.load(typed)!) }
+        for d in [qm, qp] { try d.store.setVault(d.load(typed)!) }
         check(try q.host.stored.roster == [1: qmPin, 2: qpPin] && pins(qm) == [1: qmPin, 2: qpPin] && pins(qp) == [1: qmPin, 2: qpPin]
               && qm.store.main.mainRoster()?.roster == [1: qmPin, 2: qpPin] && qp.store.main.mainRoster()?.roster == [1: qmPin, 2: qpPin],
               "two devices paired fresh pin each other's whole identity (2017 bytes), in the slot and beside it")

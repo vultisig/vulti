@@ -318,6 +318,11 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun matchesTypedName(again: String) = again == "example"
     override fun createVault(again: String, twoDevices: Boolean, oneDevice: Boolean) = note(if (oneDevice) "createVault:one" else "createVault:$twoDevices")
     override fun startScan() = note("startScan")
+    override fun switchHome() = note("switchHome")
+    override fun retryStorage() = note("retryStorage")
+    override fun addAnotherVault(scan: Boolean) = note("addAnotherVault:$scan")
+    override fun setColour(colour: String) { note("setColour:$colour"); state = state.copy(homes = state.homes.copy(colour = colour)) }
+    override fun colourPicked() { note("colourPicked"); state = state.copy(homes = state.homes.copy(picking = false)) }
     override fun backupNotNow() = note("backupNotNow")
     override fun scanned(text: String) = note("scanned")
     override fun scanImage(file: Path) = note("scanImage")

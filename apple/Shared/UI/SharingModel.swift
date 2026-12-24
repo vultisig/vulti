@@ -47,7 +47,7 @@ extension AppModel {
         Task { await quick?.eraseShared() }
         membership = nil
         sharedSites = nil
-        hasMain = store.hasMain
+        hasVault = store.hasVault
         notice = ShareError.removed.errorDescription
         refreshUnsynced()
         return true
@@ -78,7 +78,7 @@ extension AppModel {
         Task { await quick?.eraseShared() }
         membership = nil
         sharedSites = nil
-        hasMain = store.hasMain
+        hasVault = store.hasVault
         notice = nil
         refreshUnsynced()
         memberUpdated = nil
@@ -119,7 +119,7 @@ extension AppModel {
                 })
                 grant?.invalidate()
                 self.membership = store.member.membership()
-                self.hasMain = store.hasMain
+                self.hasVault = store.hasVault
                 self.sharedSites = nil
                 // The scan delivered this device's saves to their owner.
                 self.refreshUnsynced()
@@ -132,7 +132,7 @@ extension AppModel {
             } catch {
                 grant?.invalidate()
                 self.membership = store.member.membership()
-                self.hasMain = store.hasMain
+                self.hasVault = store.hasVault
                 self.refreshUnsynced()
                 if (error as? ShareError) == .removed, id == self.flow {
                     // "No longer shared" once; the device has no vault now.
@@ -163,7 +163,7 @@ extension AppModel {
                 grant?.invalidate()
                 self.error = FailureText.describe(error)
             }
-            self.hasMain = self.store.hasMain
+            self.hasVault = self.store.hasVault
             self.refreshSharing()
             if self.autoSync.browser == nil { self.startAutoSync() }
         }

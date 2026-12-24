@@ -119,6 +119,9 @@
  "m3f4d1f45": {
   "message": "Rempli."
  },
+ "m0ec14d5d": {
+  "message": "Terminez d’abord ce qui est ouvert dans Vulti"
+ },
  "m867a6ea6": {
   "message": "Générer un mot de passe"
  },
@@ -139,6 +142,9 @@
  },
  "mcd577cde": {
   "message": "Masquer le mot de passe"
+ },
+ "m7cd5c40e": {
+  "message": "Verrouillez Vulti pour changer de coffre"
  },
  "me689ee73": {
   "message": "Identifiants"
@@ -251,6 +257,9 @@
  "mf15d4eaf": {
   "message": "Caractère spécial"
  },
+ "m1280d3b3": {
+  "message": "Passer à votre autre coffre"
+ },
  "m2fb418c2": {
   "message": "Ce n’est pas une clé de configuration."
  },
@@ -295,6 +304,9 @@
  },
  "mc55afb5b": {
   "message": "Pour quel identifiant est ce code 2FA ?"
+ },
+ "m5e63a4b7": {
+  "message": "Vous avez changé de coffre. Touchez de nouveau Obtenir."
  },
  "m2c29f04d": {
   "message": "indifférent"

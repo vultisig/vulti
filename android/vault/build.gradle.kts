@@ -76,6 +76,11 @@ android {
         lintConfig = file("lint.xml")
     }
 
+    testOptions {
+        // Where the unit tests that run the engine find the core's host build (see the dependencies).
+        unitTests.all { it.systemProperty("jna.library.path", rootProject.file("../target/debug").absolutePath) }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -130,6 +135,10 @@ dependencies {
 
     // JVM unit tests of pure code (src/test).
     testImplementation("junit:junit:4.13.2")
+    // Those that run the engine itself (the homes on real files) load the core's host build through
+    // JNA's desktop jar (bindings/kotlin-smoke/lib, as android/engine-test/run.sh does). Without it,
+    // or without `cargo build -p vulti-ffi`, they are skipped.
+    testImplementation(files("../../bindings/kotlin-smoke/lib/jna-5.17.0.jar"))
     // On-device tests (src/androidTest): PaddleOcr through the ONNX Runtime build.
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("junit:junit:4.13.2")

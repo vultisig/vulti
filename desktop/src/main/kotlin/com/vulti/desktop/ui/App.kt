@@ -111,8 +111,12 @@ fun pickPasswordsToImport(env: UiEnv, a: DesktopActions) { env.openFile(tr("Impo
  */
 @Composable
 fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: UiBus = remember { UiBus() }, dark: Boolean = false) {
-    VultiTheme(dark) {
+    val homeActs = remember(a) { HomeActs(switch = { a.switchHome() }, add = { a.addAnotherVault(it) }, setColour = { a.setColour(it) }, picked = { a.colourPicked() }) }
+    val homeSlide = remember { HomeSlide() }
+    // The colour is the app's colour: of the vault in front while locked, of the open vault while unlocked.
+    VultiTheme(dark, state.homes.colour) {
         androidx.compose.runtime.CompositionLocalProvider(LocalEnv provides env, LocalBus provides bus,
+            LocalHomes provides state.homes, LocalHomeActs provides homeActs, LocalHomeSlide provides homeSlide,
             LocalMainOneDevice provides state.mainOneDevice,
             LocalWifiJoin provides (if (state.canJoinWifi) WifiJoinUi(state.joinLine, state.joining) else null)) {
             // Files hovering over the window.
@@ -125,11 +129,13 @@ fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: Ui
                     state.help?.let { HelpSheet(it) { a.closeHelp() } }
                     state.importSheet?.let { ImportSheetView(it, a) }
                     state.codeImportSheet?.let { CodeImportSheetView(it, state.entries, a) }
-                    state.codeAsk?.let { CodeAskOverlay(it, a) }
+                    ColourPicker()
+                    // A sheet that comes from a vault wears that vault's colour, whatever is in front.
+                    state.codeAsk?.let { OfHome(it.home) { CodeAskOverlay(it, a) } }
                     state.agentAsk?.let { AgentAccessSheet(it, a, state.agentMinutes) }
-                    state.memberAsk?.let { MemberAskOverlay(it, a) }
+                    state.memberAsk?.let { OfHome(it.ask.home) { MemberAskOverlay(it, a) } }
                     // A bot's ask for logins (SPEC.md 6.33): after the code asks.
-                    if (state.memberAsk == null && state.codeAsk == null) state.loginAsk?.let { LoginAskOverlay(it, a, env.now()) }
+                    if (state.memberAsk == null && state.codeAsk == null) state.loginAsk?.let { OfHome(it.ask.home) { LoginAskOverlay(it, a, env.now()) } }
                     state.error?.let { ErrorAlert(it) { a.dismissError() } }
                     state.asking?.let { AskingOverlay(it) }
                 }
@@ -162,7 +168,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
     ) { s ->
         when (s) {
             Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            is Screen.Home -> LockedHome(s, state, a)
+            is Screen.Home -> if (state.homes.unread) StorageUnread({ a.retryStorage() }, if (state.homes.canSetAside) ({ a.setStorageAside() }) else null) else LockedHome(s, state, a)
             is Screen.Inbox -> InboxScreen(s, state, a)
             Screen.VaultName -> VaultNameScreen(state.formError, a)
             Screen.NoVault -> NoVaultScreen(state.formError, a)
@@ -332,7 +338,12 @@ private fun ErrorAlert(text: String, onDismiss: () -> Unit) = Overlay(onDismiss,
 private fun CodeAskOverlay(ask: com.vulti.desktop.core.CodeAskState, a: DesktopActions) =
     Overlay({ if (ask.back && !ask.failed) a.denyCode() else a.dismissCode() }, width = 380.dp) {
     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp)) {
-        Text(ask.host, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        // With two vaults: that vault's logo, small, before the site.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val homes = LocalHomes.current
+            if (homes.two) HomeLogo(homes.colourOf(ask.home), Modifier.size(20.dp))
+            Text(ask.host, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        }
         Text("${ask.username.ifEmpty { DASH }} · ${if (ask.cvv) tr("CVV") else tr("2FA")}", style = MaterialTheme.typography.titleMedium)
     }
     val show = if (ask.cvv) tr("Show CVV") else tr("Show code")

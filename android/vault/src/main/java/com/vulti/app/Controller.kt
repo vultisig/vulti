@@ -144,7 +144,9 @@ sealed class Screen {
     data class CodeAsk(val host: String, val username: String, val code: Totp? = null, val failed: Boolean = false,
                        val cvv: Boolean = false,
                        /** A code field waits on the device that asked: Share (fills it there and closes) and Show code; back declines. */
-                       val back: Boolean = false) : Screen()
+                       val back: Boolean = false,
+                       /** The home whose vault the login is in: the screen wears its colour. */
+                       val home: Int = 0) : Screen()
     /**
      * A member asks for a shared login's code (SPEC.md 6.30): Share sends it
      * and closes; back declines. [second]: another device of the vault
@@ -347,8 +349,17 @@ enum class Feel {
 class Controller private constructor(context: Context) {
     val app: Context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor() // protocol runs (block for a long time)
-    private val io = Executors.newSingleThreadExecutor()     // vault edits, quick store, files
+    /**
+     * Every task handed to a thread below runs in the vault that was acting
+     * when it was handed over ([acting] on its thread is that one, whatever
+     * comes to the front meanwhile); and what a user check's yes hands on
+     * holds the front until it has run ([flowsUp], [canSwitch]). The main
+     * thread is not pinned: it reads what is acting now.
+     */
+    private val flowsUp = java.util.concurrent.atomic.AtomicInteger()
+    private val pin = com.vulti.engine.HomePin({ addingHome ?: homes.front }, { flowsUp.addAndGet(it) })
+    private val worker = pin.executor(Executors.newSingleThreadExecutor()) // protocol runs (block for a long time)
+    private val io = pin.executor(Executors.newSingleThreadExecutor())     // vault edits, quick store, files
 
     /**
      * The vault's lock running on a thread of its own (it waits for a sync and
@@ -358,22 +369,35 @@ class Controller private constructor(context: Context) {
     @Volatile private var locking: Thread? = null
     private fun awaitLock() { try { locking?.join() } catch (_: InterruptedException) {} }
     private fun onWorker(body: () -> Unit) = worker.execute { awaitLock(); body() }
-    /** Vault slots are derived with the quick key, so always right after an approval. */
-    private val vaults = Vaults(FileStore(app), SlotKey)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    /** Approval lasts a little less than the key's own window, so the app never asks the key outside it. */
     private val throttlePrefs = app.getSharedPreferences("throttle", Context.MODE_PRIVATE)
-    val quick = QuickTier(vaults, QuickKey, (DeviceKey.WINDOW_S - 1) * 1000L,
-        throttle = GetThrottle(
-            load = { throttlePrefs.getString("get", null) },
-            save = { throttlePrefs.edit().putString("get", it).commit() },
-            clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }),
-        // A device package from automatic sync, and a locked save's unsynced note, are sealed to the quick key's public half.
-        publicKey = QuickKey::publicKey).also { q -> q.ownName = { deviceName } }
+    /** The Get limit: one for the phone, whatever homes it has. */
+    private val getThrottle = GetThrottle(
+        load = { throttlePrefs.getString("get", null) },
+        save = { throttlePrefs.edit().putString("get", it).commit() },
+        clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 })
+    /**
+     * The phone's homes (APP-PROTOCOL.md "Homes"): one or two, each with its
+     * vault, decoy, inbox and quick tier. Made first: it moves a phone from
+     * before homes in, before anything else reads storage.
+     */
+    val homes = com.vulti.engine.Homes(HomeDirs.of(app), SlotKey) { v ->
+        // Approval lasts a little less than the key's own window, so the app never asks the key outside it.
+        QuickTier(v, QuickKey, (DeviceKey.WINDOW_S - 1) * 1000L, throttle = getThrottle,
+            // A device package from automatic sync, and a locked save's unsynced note, are sealed to the quick key's public half.
+            publicKey = QuickKey::publicKey).also { q -> q.ownName = { deviceName } }
+    }
+    init { com.vulti.app.ui.FrontColour.name = homes.colour(homes.front.number) }
+    /** The home (+) made, while its run lasts: what a device with no vault runs, runs in it. */
+    @Volatile private var addingHome: com.vulti.engine.Home? = null
+    /** The home everything here acts on: the new one during a (+) run, else the one in front. */
+    private val acting: com.vulti.engine.Home get() = pin.pinned ?: addingHome ?: homes.front
+    private val vaults: Vaults get() = acting.vaults
+    val quick: QuickTier get() = acting.quick
 
     @Volatile private var engine: Engine? = null
     @Volatile private var hasMainCache: Boolean? = null
-    private class Cached(val from: String?)
+    private class Cached(val from: String?, val member: Boolean, val unopened: Boolean)
     /** The owner's name while this phone is a member (its membership's `from`); read once per change. */
     @Volatile private var sharedByCache: Cached? = null
 
@@ -387,6 +411,39 @@ class Controller private constructor(context: Context) {
     private val stack = ArrayDeque<Screen>()
 
     var ui: Ui? = null
+        // Another activity (or none): a check the last one had up is gone with it.
+        set(value) { field = value; checksUp = 0 }
+
+    /** The app's user checks up now. On the main thread. */
+    private var checksUp = 0
+
+    /**
+     * The user check of [u] for [title]. What it approves is the vault's
+     * that is in front when it is asked: until it is answered no other
+     * vault comes to the front ([canSwitch]), and a yes for a vault that is
+     * no longer the one here (it was deleted meanwhile) counts as a no.
+     */
+    private fun userCheck(u: Ui, title: String, done: (Boolean) -> Unit) {
+        val at = acting
+        var up = true
+        checksUp++
+        u.authenticate(title) { ok ->
+            if (up) { up = false; if (checksUp > 0) checksUp-- }
+            // What a yes begins is that vault's, and holds the front until it has run.
+            val yes = ok && acting === at
+            pin.within(at, flowing = yes) { done(yes) }
+        }
+    }
+
+    /**
+     * Nothing of the vault in front is in progress: no run, no (+), no
+     * colour picker, no user check, no system dialog, no Get looking up,
+     * nothing up outside the app (a fill, a share, a passkey), and the
+     * screen is one a flow starts from. Only then may the other vault come
+     * to the front: a tap on its logo, or a `scan_ask` for it.
+     */
+    private fun canSwitch(): Boolean = !running && addingHome == null && !pickingColour && !inSystemDialog && !getting && checksUp == 0 && flowsUp.get() == 0 &&
+        !homes.held && (screen is Screen.Home || (vault != null && screen == Screen.VaultList))
     /** full = the screen changed; otherwise only data on it (list, link status). */
     var onChange: ((full: Boolean) -> Unit)? = null
 
@@ -434,7 +491,7 @@ class Controller private constructor(context: Context) {
     @Volatile private var facts: Facts? = null
     private val factsSeq = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var factsStored = 0L
-    private val factsExec = Executors.newSingleThreadExecutor()
+    private val factsExec = pin.executor(Executors.newSingleThreadExecutor())
 
     init {
         // On every phone, with or without a vault: the decoy slots, and the quick
@@ -443,10 +500,11 @@ class Controller private constructor(context: Context) {
             // The identity first: once the slots are there, a phone that never had a vault looks
             // like one that has, and its missing key like a lost one ([KeystoreIdentity.getOrCreate]).
             try { if (vaults.hasNoVault()) identity() } catch (e: Exception) { Log.w(TAG, "identity: ${e::class.java.simpleName}") }
-            try { vaults.ensureSlots() } catch (e: Exception) { Log.w(TAG, "slots: ${e::class.java.simpleName}") }
+            // Every home: its slots and fillers.
+            homes.all.forEach { h -> try { h.vaults.ensureSlots() } catch (e: Exception) { Log.w(TAG, "slots: ${e::class.java.simpleName}") } }
             storeFacts()
             // An earlier member's files go beside a vault of its own.
-            try { vaults.moveMembershipAside(); vaultsChanged() } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
+            try { homes.all.forEach { it.vaults.moveMembershipAside() }; vaultsChanged() } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
             try { QuickKey.ensure() } catch (e: Exception) { Log.w(TAG, "quick key: ${e::class.java.simpleName}") }
             updateReminder()
             // APP-PROTOCOL.md "Over tailcat": the address is learned once (the first start of the
@@ -468,7 +526,7 @@ class Controller private constructor(context: Context) {
     // devices and its owner's. Never a prompt, a sound or a notification.
 
     /** All automatic-sync calls run here, in order (the identity key may be slow the first time). */
-    private val autoExec = Executors.newSingleThreadExecutor()
+    private val autoExec = pin.executor(Executors.newSingleThreadExecutor())
     /** Links automatic sync made while this vault is unlocked (the unlock's own is [link]). */
     private val autoLinks = java.util.concurrent.CopyOnWriteArrayList<Link>()
 
@@ -492,24 +550,29 @@ class Controller private constructor(context: Context) {
             data()
         }
         /** A locked phone of the vault: its saves were taken; the next Get uses the package. */
-        override fun onCodePiece(host: String, username: String, piece: Totp, backId: String?) {
-            pieces[host to username] = Piece(piece, System.currentTimeMillis(), backId)
+        override fun onCodePiece(home: Int, host: String, username: String, piece: Totp, backId: String?) {
+            pieces[Triple(home, host, username)] = Piece(piece, System.currentTimeMillis(), backId, home)
             // The home screen or the list turns to it; a form or a QR session is not
             // interrupted: it waits, and shows first when the home screen or the list does.
             onMain {
                 val now = screen
                 if (now is Screen.Home || now == Screen.VaultList || now is Screen.CodeAsk) {
-                    stack.clear(); stack.addLast(base()); show(Screen.CodeAsk(host, username, cvv = piece.fixed, back = backId != null))
+                    stack.clear(); stack.addLast(base()); show(Screen.CodeAsk(host, username, cvv = piece.fixed, back = backId != null, home = home))
                 }
             }
         }
+        /** A piece shown for one vault was the other's (it first came with no mark): it is no longer shown for that one. */
+        override fun onCodePieceGone(home: Int, host: String, username: String, id: String) {
+            if (pieces[Triple(home, host, username)]?.backId == id) pieces.remove(Triple(home, host, username))
+            onMain { val now = screen; if (now is Screen.CodeAsk && now.home == home && now.host == host && now.username == username && now.code == null) home() }
+        }
         // A member's ask for a code (SPEC.md 6.30): first, like the 2FA ask.
-        override fun onCodeAsk(ask: MemberAsk) { asksHere[ask.id] = ask; askFirst(ask) }
-        override fun onCodeAskPiece(ask: MemberAsk, piece: Totp) { asksHere[ask.id] = ask; askFirst(ask) }
-        override fun onCodeAskDone(id: String) {
-            asksHere.remove(id); askSent.remove(id)
+        override fun onCodeAsk(ask: MemberAsk) { asksHere[askKey(ask)] = ask; askFirst(ask) }
+        override fun onCodeAskPiece(ask: MemberAsk, piece: Totp) { asksHere[askKey(ask)] = ask; askFirst(ask) }
+        override fun onCodeAskDone(home: Int, id: String) {
+            asksHere.remove(home to id); askSent.remove(home to id)
             // Answered on another device: the ask closes here, also after this device sent its piece.
-            onMain { val now = screen; if (now is Screen.MemberAsk && now.ask.id == id) home() }
+            onMain { val now = screen; if (now is Screen.MemberAsk && now.ask.id == id && now.ask.home == home) home() }
         }
         override fun onCodeAnswer(ask: MyAsk) { onMain { data() } }
         // A bot asks for logins (SPEC.md 6.33): like a code ask, after any open one; unlocked only.
@@ -525,9 +588,9 @@ class Controller private constructor(context: Context) {
         override fun onLoginGrants() { data() }
         // Another device of the vault shows a code for this one (APP-PROTOCOL.md
         // "Opening the camera on the other devices"): at rest, the camera opens.
-        override fun onScanAsk(id: String, purpose: String, by: String, left: Int) = onMain {
+        override fun onScanAsk(home: Int, id: String, purpose: String, by: String, left: Int) = onMain {
             val until = System.currentTimeMillis() + left * 1000L
-            scanWaiting = ScanWait(id, until - com.vulti.engine.ASK_MS, until)
+            scanWaiting = ScanWait(id, until - com.vulti.engine.ASK_MS, until, home)
             scanWhenAtRest()
         }
         override fun onScanAskEnd(id: String) = onMain {
@@ -535,33 +598,47 @@ class Controller private constructor(context: Context) {
             if (scanOpenedFor == id && screen == Screen.Scan) home()
             if (scanOpenedFor == id) scanOpenedFor = null
         }
-        override fun onDeviceSynced(atMs: Long) {
+        override fun onDeviceSynced(home: Int, atMs: Long) {
             updateReminder()
             // The host took the inbox, notes and all: the label follows.
             refreshUnsynced()
             data()
         }
-        override fun onMemberUpdated(atMs: Long) {
-            prefs.edit().putLong("member_updated", atMs).apply()
+        // Each says whose home it is: the other vault's news never stamps or clears what the one in front shows.
+        override fun onMemberUpdated(home: Int, atMs: Long) {
+            prefs.edit().putLong(memberUpdatedKey(home), atMs).apply()
             updateReminder()
             // The owner took this member's saves.
             refreshUnsynced()
             data()
         }
-        override fun onNoLongerShared() {
+        override fun onNoLongerShared(home: Int) {
+            prefs.edit().remove(memberUpdatedKey(home)).apply()
+            if (home != homes.front.number) { updateReminder(); refreshUnsynced(); return }
             vaultsChanged()
             sharedByCache = null
             sharedSites = null
             withMeOnly = false
-            prefs.edit().remove("member_updated").apply()
             refreshUnsynced()
             onMain { if (vault == null && screen is Screen.Home) show(Screen.Home()) else data() }
         }
     }
 
+    /** A vault is being deleted: its sync ends first, and what was kept by its home's number goes (the other vault's stays). */
+    private val homesLeaving: Boolean = run {
+        homes.leaving.add { going ->
+            try { autoSync.end(going.map { it.vaults }) } catch (e: Exception) { Log.w(TAG, "auto: ${e::class.java.simpleName}") }
+            val gone = going.map { it.number }.toSet()
+            pieces.keys.removeIf { it.first in gone }
+            asksHere.keys.removeIf { it.first in gone }; askSent.removeIf { it.first in gone }
+            askHome.values.removeIf { it in gone }
+        }
+        true
+    }
+
     private val autoSync: AutoSync by lazy {
-        AutoSync(identity(), vaults, NsdSyncAdvertiser(app), NsdSyncBrowser(app), deviceName, autoListener,
-            deviceKey = QuickKey::publicKey).also { a ->
+        AutoSync(identity(), { homes.all.map { it.vaults } }, NsdSyncAdvertiser(app), NsdSyncBrowser(app), deviceName, autoListener,
+            deviceKey = QuickKey::publicKey, front = { (pin.pinned ?: homes.front).vaults }).also { a ->
                 a.log = { Log.i(TAG, "auto: $it") }
                 com.vulti.engine.SyncTrace.sink = { Log.i(TAG, "sync: $it") }
             }
@@ -587,7 +664,7 @@ class Controller private constructor(context: Context) {
      * unlock, was what it asked for, and a copy that came late by a slower
      * path (a relay dial, a resend) must not lock the vault again.
      */
-    private data class ScanWait(val id: String, val began: Long, val until: Long)
+    private data class ScanWait(val id: String, val began: Long, val until: Long, /** The home whose vault's device asks. */ val home: Int = 0)
     private var scanWaiting: ScanWait? = null
     /** When this device last read a code, and when its vault was last opened. */
     private var scannedAt = 0L
@@ -605,14 +682,23 @@ class Controller private constructor(context: Context) {
         // A code was read here since it went up: that was the scan it asked for.
         if (scannedAt > w.began - 2_000) { scanWaiting = null; return }
         val now = screen
+        val elsewhere = twoHomes && w.home != homes.front.number && homes.home(w.home) != null
         val atRest = !inSystemDialog && when {
+            // (+) is in progress: the ask waits (the scanner would open in the new, empty home).
+            addingHome != null || pickingColour -> false
+            // An ask for the vault that is not in front waits until nothing of the front one is in progress.
+            elsewhere && !canSwitch() -> false
             now is Screen.Home && now.found == null && vault == null -> true
             // Opened since it went up (that unlock was what it asked for): not locked again for it.
-            now == Screen.VaultList && vault != null && openedAt > w.began - 2_000 -> { scanWaiting = null; return }
+            now == Screen.VaultList && vault != null && !elsewhere && openedAt > w.began - 2_000 -> { scanWaiting = null; return }
             now == Screen.VaultList && vault != null && !running -> { lock(wait = false); true }
             else -> false
         }
-        if (atRest) { scanWaiting = null; scanOpenedFor = w.id; startScan(); return }
+        if (atRest) {
+            // An ask for the vault that is not in front: that one comes to the front, then the camera.
+            // ([canSwitch] was asked above, before an open vault was locked for it.) Refused: looked at again.
+            if (!elsewhere || toFront(w.home)) { scanWaiting = null; scanOpenedFor = w.id; startScan(); return }
+        }
         main.postDelayed({ if (scanWaiting?.id == w.id) scanWhenAtRest() }, 1_000)
     }
 
@@ -652,7 +738,7 @@ class Controller private constructor(context: Context) {
     fun syncedAtMs(): Long = (listOfNotNull(link) + autoLinks).maxOfOrNull { it.syncedAtMs } ?: 0L
 
     /** A member: when its owner's logins last came (ms, 0 = never), "Updated <time>". */
-    fun sharedUpdatedMs(): Long = if (sharedBy() == null) 0L else prefs.getLong("member_updated", 0L)
+    fun sharedUpdatedMs(): Long = if (sharedBy() == null) 0L else prefs.getLong(memberUpdatedKey(), 0L)
 
     /** Settings, "Remind me about unsynced passwords" (this device only). */
     var remindUnsynced: Boolean
@@ -677,10 +763,19 @@ class Controller private constructor(context: Context) {
     // ------------------------------------------------------------ navigation
 
     private fun onMain(body: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) body() else main.post(body)
+        if (Looper.myLooper() == Looper.getMainLooper()) { body(); return }
+        // What a pinned task goes on with here is still that vault's ([pin]); from anywhere else, the vault acting when it runs.
+        val at = pin.pinned
+        if (at == null) main.post(body) else main.post { pin.within(at, flowing = false) { body() } }
     }
 
-    private fun show(s: Screen) = onMain { showNow(codeFirst(s)) }
+    private fun show(s: Screen) = onMain {
+        // Back on the locked home with a (+) run that saved no vault: its home goes.
+        // (Not while its colour is being picked: the picker is over the locked home, and the setup follows it.)
+        var to = s
+        if (s is Screen.Home && vault == null && !running && addingHome != null && !pickingColour) endAdding()?.let { to = Screen.Home(note = it) }
+        showNow(codeFirst(to))
+    }
 
     /**
      * "<site> 2FA" comes before the home screen or the list while a piece
@@ -690,27 +785,28 @@ class Controller private constructor(context: Context) {
      */
     private fun codeFirst(s: Screen): Screen {
         val was = screen as? Screen.CodeAsk
-        if (was != null && !(s is Screen.CodeAsk && s.host == was.host && s.username == was.username)) {
-            pieces.remove(was.host to was.username)
-            auto { it.codeShown(was.host, was.username) }
+        if (was != null && !(s is Screen.CodeAsk && s.host == was.host && s.username == was.username && s.home == was.home)) {
+            pieces.remove(Triple(was.home, was.host, was.username))
+            // Acknowledged by the home that took the piece, never by the one in front.
+            auto { it.codeShown(was.host, was.username, was.home) }
         }
-        if (s is Screen.CodeAsk && s.code != null) auto { it.codeShown(s.host, s.username) }
+        if (s is Screen.CodeAsk && s.code != null) auto { it.codeShown(s.host, s.username, s.home) }
         val homeLike = (s is Screen.Home && s.found == null) || s == Screen.VaultList
         if (!homeLike) return s
         val now = System.currentTimeMillis()
         // A member's ask comes first of all (SPEC.md 6.30).
-        val waiting = (screen as? Screen.MemberAsk)?.ask?.id
-        asksHere.values.filter { now - it.atMs < ASK_MS && it.id != waiting && it.id !in askSent }.minByOrNull { it.atMs }?.let { ask ->
+        val waiting = (screen as? Screen.MemberAsk)?.ask?.let { askKey(it) }
+        asksHere.values.filter { now - it.atMs < ASK_MS && askKey(it) != waiting && askKey(it) !in askSent }.minByOrNull { it.atMs }?.let { ask ->
             stack.clear(); stack.addLast(base())
-            return Screen.MemberAsk(ask, second = autoSync.askPiece(ask.id) != null)
+            return Screen.MemberAsk(ask, second = autoSync.askPiece(ask.id, ask.home) != null)
         }
-        val (key, p) = pieces.entries.filter { now - it.value.atMs < PIECE_MS && it.key != (was?.host to was?.username) }
+        val (key, p) = pieces.entries.filter { now - it.value.atMs < PIECE_MS && it.key != Triple(was?.home, was?.host, was?.username) }
             .maxByOrNull { it.value.atMs }?.toPair() ?: return nextLoginAsk()?.let { ask ->
                 stack.clear(); stack.addLast(base())
                 Screen.LoginAsk(ask)
             } ?: s
         stack.clear(); stack.addLast(base())
-        return Screen.CodeAsk(key.first, key.second, cvv = p.piece.fixed, back = p.backId != null)
+        return Screen.CodeAsk(key.second, key.third, cvv = p.piece.fixed, back = p.backId != null, home = p.home)
     }
 
     private fun showNow(s: Screen) {
@@ -788,13 +884,205 @@ class Controller private constructor(context: Context) {
 
     private fun data() = onMain { onChange?.invoke(false) }
 
+    /** Storage unread ([Homes.stuck]): the locked home is replaced by the storage screen; nothing is written or opened. */
+    val storageUnread: Boolean get() = homes.stuck
+
+    /** Storage unread and the move has run to its end: "Set aside and continue" is offered. */
+    val canSetStorageAside: Boolean get() = homes.canSetAside
+
+    /** "Set aside and continue": the slots the move left at the root are renamed out of the way (kept, never read); then as Try again. */
+    fun setStorageAside() {
+        if (!homes.stuck) return
+        io.execute {
+            if (!homes.canSetAside || !homes.setAside()) { onMain { onChange?.invoke(true) }; return@execute }
+            storageWhole()
+        }
+    }
+
+    /** Try again, and each time the app comes to the front: the move is run again; once whole, what the start left out is done. */
+    fun retryStorage() {
+        if (!homes.stuck) return
+        io.execute {
+            if (!homes.retryStorage()) return@execute
+            storageWhole()
+        }
+    }
+
+    /** Storage is whole again (io thread): what the start left out is done. */
+    private fun storageWhole() {
+        pin.free()
+        run {
+            try { if (vaults.hasNoVault()) identity() } catch (e: Exception) { Log.w(TAG, "identity: ${e::class.java.simpleName}") }
+            homes.all.forEach { h -> try { h.vaults.ensureSlots() } catch (e: Exception) { Log.w(TAG, "slots: ${e::class.java.simpleName}") } }
+            storeFacts()
+            try { homes.all.forEach { it.vaults.moveMembershipAside() }; vaultsChanged() } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
+            updateReminder()
+            com.vulti.app.ui.FrontColour.name = frontColour
+            onMain { onChange?.invoke(true) }
+        }
+    }
+
+    // ----------------------------------------------------------------- homes
+    // APP-PROTOCOL.md "Homes", APP-UI.md "Homes". "Home" is never said to the user.
+
+    /** "Updated <time>" of the shared logins is the home's. */
+    private fun memberUpdatedKey() = memberUpdatedKey(acting.number)
+    private fun memberUpdatedKey(home: Int) = if (home == 0) "member_updated" else "member_updated.1"
+
+    /** Two vaults on this phone. A home (+) made and no vault was saved in yet does not count. */
+    val twoHomes: Boolean get() = homes.two && homes.adding == null
+    /** The number of the home in front (of the open vault's home while unlocked). */
+    val frontHome: Int get() = homes.front.number
+    /** Its colour: the app's colour. One of [com.vulti.engine.HomeColour.ALL]. */
+    /** The colour the app wears: the front vault's; a vault being added wears its own from the picker on. */
+    val frontColour: String get() = homes.colour(acting.number)
+    /** The other vault's colour, or null with one. */
+    val otherColour: String? get() = if (twoHomes) homes.other?.let { homes.colour(it.number) } else null
+    /** The colour of home [number]: a sheet that comes from a vault wears that vault's. */
+    fun colourOf(number: Int): String = homes.colour(number)
+    /** What waits in the other vault's Inbox: the badge on its logo. */
+    @Volatile var otherInbox = 0
+        private set
+    /** (+) is offered: one vault on this phone, locked, nothing running. */
+    val canAddVault: Boolean get() = vault == null && !running && addingHome == null && homes.canAdd
+    /** The colour picker is up after a second vault was added. */
+    var pickingColour = false
+        private set
+
+    /** What the screens read about the homes changed, or the home in front did. */
+    private fun homeChanged() {
+        // Which vault acts was changed on purpose: what this task goes on with is about the one that acts now.
+        pin.free()
+        com.vulti.app.ui.FrontColour.name = frontColour
+        hasMainCache = null; hasOwnCache = null
+        sharedByCache = null
+        sharedSites = null
+        synchronized(factsSeq) { facts = null }
+        vaultsChanged()
+        refreshUnsynced()
+        auto { it.refresh() }
+        data()
+    }
+
+    /**
+     * A tap on the other vault's logo, or a swipe across the logos: it
+     * comes to the front. An open vault locks first, with no question, as
+     * Lock does. Nothing during a run.
+     */
+    fun switchHome() { homes.other?.let { bringToFront(it.number) } }
+
+    private fun bringToFront(number: Int) {
+        if (homes.front.number == number || homes.home(number) == null || !canSwitch()) return
+        toFront(number)
+    }
+
+    /** The switch itself, once [canSwitch] said so. False: it is refused (something is up outside the app). */
+    private fun toFront(number: Int): Boolean {
+        if (homes.held) return false
+        if (vault != null) lock(wait = true)
+        quick.locked()
+        if (!homes.bringToFront(number)) return false
+        homeChanged()
+        stack.clear(); show(Screen.Home())
+        return true
+    }
+
+    /**
+     * (+), "Add another vault": a second home is made, empty, and what a
+     * phone with no vault runs, runs in it: Add vault, or Scan. It is kept
+     * only when a vault is saved in it ([adopt]); anything else removes it
+     * ([endAdding]).
+     */
+    fun addAnotherVault(scan: Boolean) {
+        if (!canAddVault) return
+        // Refused: said, never silent.
+        if (checksUp != 0 || flowsUp.get() != 0 || inSystemDialog || homes.held) { stack.clear(); show(Screen.Home(note = com.vulti.engine.ADD_BUSY)); return }
+        val made = try { homes.addSecond() } catch (e: Exception) {
+            // What is left of a deleted vault could not be removed: no new vault is made over it.
+            Log.w(TAG, "add: ${e::class.java.simpleName}"); stack.clear(); show(Screen.Home(note = com.vulti.engine.ADD_NOT_CLEARED)); return
+        } ?: return
+        addingHome = made
+        // Its colour first: the picker opens at once; Done, or closing it any other way, goes on ([colourPicked]).
+        pickingColour = true
+        afterColour = scan
+        homeChanged()
+        onMain { onChange?.invoke(true) }
+    }
+
+    /** The picker is up for a vault being added: what follows it (true: the scanner; false: Choose your setup). Null: nothing follows. */
+    private var afterColour: Boolean? = null
+
+    /** The picker's "In use" while a second vault is being added: the first vault's colour. */
+    val colourInUse: String? get() = if (addingHome != null) homes.colour(homes.front.number) else null
+
+    /**
+     * The (+) run ended without opening a vault (Cancel, a failure, back to
+     * the home screen): nothing of the new home stays. Unless a vault was
+     * saved in it (a share is on disk: Add device ended without opening
+     * it, or failed after the save): that home is never removed. It stays,
+     * in front, to be unlocked; and when its save was not finished, the
+     * line to show is returned.
+     */
+    private fun endAdding(): String? {
+        val a = addingHome ?: return null
+        addingHome = null
+        try { a.quick.locked() } catch (_: Exception) {}
+        val gone = try { homes.discardNew() } catch (e: Exception) { Log.w(TAG, "add: ${e::class.java.simpleName}"); true }
+        homeChanged()
+        return if (!gone && !a.vaults.hasVault()) com.vulti.engine.SAVE_UNFINISHED else null
+    }
+
+    /**
+     * Outside the app (system AutoFill, passkeys, the share sheet) only the
+     * vault in front is used, and each run there stays in the vault that was
+     * in front when it began ([com.vulti.engine.OutsideFlow]): its quick
+     * store answers every lookup and takes every save, its sync carries what
+     * is sent. The other vault here is never read or written from there.
+     */
+    val outsideFlows = com.vulti.engine.OutsideFlows(homes, { autoSync }, io, autoExec) { vault }
+
+    /** A run outside the app begins, in the vault in front now. */
+    fun beginOutside(): com.vulti.engine.OutsideFlow = outsideFlows.begin()
+
+    /** One read for the system's fill service, which asks and is answered in one step: the vault in front now. Never kept. */
+    val outsideOnce: QuickTier get() = homes.front.quick
+
+    /** The mark of the vault in front: what a row listed for the system carries, so a pick made after another vault came forward is refused. */
+    fun frontMark(): String? = try { homes.front.vaults.homeVault()?.let { com.vulti.engine.vaultMark(it) } } catch (e: Exception) { null }
+
+    /** [flow]'s vault still has [mark] (null: one vault here, rows carry none). */
+    fun isOf(flow: com.vulti.engine.OutsideFlow, mark: String?): Boolean =
+        !flow.gone && (mark == null || mark == try { flow.home.vaults.homeVault()?.let { com.vulti.engine.vaultMark(it) } } catch (e: Exception) { null })
+
+    /** The sync of [home], if it is still that home: what a request began in one vault never goes on through another. */
+    private fun syncAt(a: AutoSync, home: com.vulti.engine.Home): com.vulti.engine.HomeSync? = a.all.firstOrNull { it.of === home.vaults }
+
+    /** The eight colours, and the one the other vault has ("In use"). */
+    val colours: List<String> get() = com.vulti.engine.HomeColour.ALL
+
+    /** A colour for the vault in front: shows at once, on this phone only. False: the other vault has it. */
+    fun setColour(colour: String): Boolean {
+        val ok = try { homes.setColour(acting.number, colour) } catch (e: Exception) { false }
+        if (ok) { com.vulti.app.ui.FrontColour.name = frontColour; onMain { onChange?.invoke(true) } }
+        return ok
+    }
+
+    /** Done on "Pick a colour for this vault", or the picker closed any other way: a vault being added goes on to its setup, in that colour. */
+    fun colourPicked() = onMain {
+        pickingColour = false
+        val next = afterColour
+        afterColour = null
+        if (next != null && addingHome != null) { if (next) startScan() else openAddVault() }
+        onChange?.invoke(true)
+    }
+
     /** Get, Add, Fill and Save work while locked: a main vault, or logins someone shared with this phone. */
-    fun hasMain(): Boolean = hasMainCache ?: (try { vaults.hasMain() || vaults.sharedVault() != null } catch (e: Exception) { false })
+    fun hasVault(): Boolean = hasMainCache ?: (try { vaults.hasVault() || vaults.sharedVault() != null } catch (e: Exception) { false })
         .also { hasMainCache = it }
 
 
     private fun readFacts(): Facts {
-        val own = try { vaults.hasMain() } catch (e: Exception) { false }
+        val own = try { vaults.hasVault() } catch (e: Exception) { false }
         return Facts(
             hasMain = own || try { vaults.sharedVault() != null } catch (e: Exception) { false },
             hasOwn = own,
@@ -829,7 +1117,7 @@ class Controller private constructor(context: Context) {
     fun facts(): Facts = facts ?: readFacts().also { f -> synchronized(factsSeq) { if (facts == null) facts = f } }
 
     /** A vault of this phone's own (not only shared logins). */
-    fun hasOwnVault(): Boolean = hasOwnCache ?: (try { vaults.hasMain() } catch (e: Exception) { false })
+    fun hasOwnVault(): Boolean = hasOwnCache ?: (try { vaults.hasVault() } catch (e: Exception) { false })
         .also { if (vault != null) hasOwnCache = it }
     /** [hasOwnVault] while a vault is unlocked: read from disk once per unlock, not at every render. */
     @Volatile private var hasOwnCache: Boolean? = null
@@ -839,16 +1127,16 @@ class Controller private constructor(context: Context) {
 
     val isUnlocked get() = vault != null
 
-    /** The main vault's passkeys as the system lists them (no key needed). */
-    fun passkeyList(): List<PasskeyIdentity> = try { vaults.passkeys() } catch (e: Exception) { emptyList() }
+    /** The passkeys of the vault in front, as the system lists them (no key needed): never the other vault's. */
+    fun passkeyList(): List<PasskeyIdentity> = try { homes.front.vaults.passkeys() } catch (e: Exception) { emptyList() }
 
     /**
      * Where a new passkey goes besides the quick store: straight into the main
      * vault while it is the one unlocked here, otherwise (null) its inbox.
      */
-    fun passkeyTarget(): ((Entry) -> Unit)? {
-        val v = vault ?: return null
-        if (!v.ready || v.isDecoy || !vaults.isMain(v.vaultBytes)) return null
+    fun passkeyTarget(flow: com.vulti.engine.OutsideFlow): ((Entry) -> Unit)? {
+        val v = flow.vault ?: return null
+        if (!v.ready || !flow.home.vaults.isHomeVault(v.vaultBytes)) return null
         return { v.addAll(listOf(it)) }
     }
 
@@ -970,7 +1258,7 @@ class Controller private constructor(context: Context) {
             val e = engine
             val u = ui
             if (e == null || u == null) { e?.approveShare(false); return@onMain }
-            u.authenticate(tr("Get shared logins?")) { ok ->
+            userCheck(u, tr("Get shared logins?")) { ok ->
                 if (ok) quick.approved()
                 e.approveShare(ok)
             }
@@ -1054,12 +1342,32 @@ class Controller private constructor(context: Context) {
             joining -> tr("Add this device to {0}?", scan.vaultName)
             else -> tr("Unlock {0}?", scan.vaultName)
         }
-        u.authenticate(question) { ok ->
-            if (!ok) { home(); return@authenticate }
+        userCheck(u, question) { ok ->
+            if (!ok) { home(); return@userCheck }
             quick.approved()
+            // Two vaults here: the code says which it opens (APP-PROTOCOL.md "Finding the vault"), and
+            // that home comes to the front. From (+) the run is the new home's alone.
+            val across = twoHomes && addingHome == null && !setup
             // Both wait on the Mac for another phone, so both keep running in the background.
-            run(setup || joining, scan.vaultName) { e, at ->
+            run(setup || joining, scan.vaultName, find = if (!across) null else { ->
+                val found = homes.find(scan.vaultName, try { uniffi.vulti_ffi.readOffer(scan.qr).identity } catch (e: Exception) { null })
+                if (found.home !== homes.front) {
+                    // Unlocking the other vault while one is open: the open one locks first, as Lock does.
+                    val done = java.util.concurrent.CountDownLatch(1)
+                    var came = false
+                    onMain { try { if (!homes.held) { if (vault != null) lock(wait = true); quick.locked(); came = homes.bringToFront(found.home.number); if (came) { found.home.quick.approved(); homeChanged() } } } finally { done.countDown() } }
+                    done.await()
+                    // Something of the vault in front is up outside the app: this run ends, that one goes on.
+                    if (!came) { found.at.close(); throw IllegalStateException("busy") }
+                    // The code was the other vault's: this run goes on in it.
+                    pin.free(found.home)
+                }
+                scanKnown = found.known
+                found.at
+            }) { e, at ->
                 when {
+                    // Add device with two vaults here: a code whose host neither vault's roster has is no rejoin.
+                    joining && across && !scanKnown -> refuse(at, Screen.Result(false, tr("Already set up")))
                     // One vault per phone: a new one only when it has neither a vault nor a decoy vault.
                     setup && !at.isEmpty -> refuse(at, Screen.Result(false, tr("Already set up")))
                     // Add device on a phone that holds a vault: the engine goes on only if the code is this
@@ -1102,8 +1410,8 @@ class Controller private constructor(context: Context) {
     fun unlock(typed: String, error: (String) -> Unit) {
         val name = asVaultName(typed) ?: return error(tr("Not a vault name"))
         val u = ui ?: return
-        u.authenticate(tr("Unlock {0}?", name)) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Unlock {0}?", name)) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             show(Screen.Busy())
             run(false, name) { e, at ->
@@ -1136,8 +1444,8 @@ class Controller private constructor(context: Context) {
         val v = vault ?: return
         if (oneDevice && emergency == null) { needsCode(tr("Adding a device needs it")) { addDevice() }; return }
         val u = ui ?: return
-        u.authenticate(tr("Add a device")) { ok ->
-            if (!ok || vault !== v) return@authenticate
+        userCheck(u, tr("Add a device")) { ok ->
+            if (!ok || vault !== v) return@userCheck
             quick.approved()
             // Opened with the emergency key: the key's share is the second participant ("Add device with the emergency key").
             val key = emergency
@@ -1216,9 +1524,9 @@ class Controller private constructor(context: Context) {
             if (line != null || got == null) { show(Screen.CheckKey(line)); return@onMain }
             replaceShare = got
             val u = ui ?: run { home(); return@onMain }
-            u.authenticate(tr("Replace {0}?", name)) { ok ->
+            userCheck(u, tr("Replace {0}?", name)) { ok ->
                 val held = replaceShare
-                if (!ok || held !== got || vault !== v) { home(); return@authenticate }
+                if (!ok || held !== got || vault !== v) { home(); return@userCheck }
                 replaceShare = null
                 quick.approved()
                 startAdd(v, got)
@@ -1261,8 +1569,8 @@ class Controller private constructor(context: Context) {
         val same = asVaultName(passphrase) == name
         if (same) return error(tr("Use something other than the vault's name"))
         val u = ui ?: return
-        u.authenticate(tr("Export emergency key")) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Export emergency key")) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             lock()
             show(Screen.Busy())
@@ -1279,8 +1587,8 @@ class Controller private constructor(context: Context) {
         val leaving = leavingWatch()
         val name = v.slot.name
         val u = ui ?: return
-        u.authenticate(tr("Export emergency key")) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Export emergency key")) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             lock()
             show(Screen.Busy())
@@ -1501,8 +1809,8 @@ class Controller private constructor(context: Context) {
         if (asVaultName(again) != newName) return error(tr("Names don't match"))
         val u = ui ?: return
         val one = oneDevice
-        u.authenticate(tr("Rename vault")) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Rename vault")) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             lock()
             show(Screen.Busy())
@@ -1530,8 +1838,8 @@ class Controller private constructor(context: Context) {
     fun addVault(typed: String, devices: Int, error: (String) -> Unit) {
         val name = asVaultName(typed) ?: return error(tr("Not a vault name"))
         val u = ui ?: return
-        u.authenticate(tr("Add vault {0}?", name)) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Add vault {0}?", name)) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             show(Screen.Busy())
             // The host waits for the other devices: it keeps running in the background.
@@ -1771,11 +2079,11 @@ class Controller private constructor(context: Context) {
         }
         val name = v.slot.name
         val u = ui ?: return
-        u.authenticate(tr("Make a new code and key")) { ok ->
-            if (!ok || vault !== v) return@authenticate
+        userCheck(u, tr("Make a new code and key")) { ok ->
+            if (!ok || vault !== v) return@userCheck
             quick.approved()
             // A copy: the vault's lock destroys the share it was opened with.
-            val key = try { KeyShare.fromBytes(held.toBytes()) } catch (e: Exception) { return@authenticate }
+            val key = try { KeyShare.fromBytes(held.toBytes()) } catch (e: Exception) { return@userCheck }
             lock()
             show(Screen.Busy())
             run(false, name) { _, at ->
@@ -1873,7 +2181,7 @@ class Controller private constructor(context: Context) {
     /** The folder picker is up for Back up automatically. */
     private var choosingFolder = false
     /** One write at a time, on a thread of its own: a backup with files is long, and edits do not wait for it. */
-    private val backupExec = Executors.newSingleThreadExecutor()
+    private val backupExec = pin.executor(Executors.newSingleThreadExecutor())
     private var autoBackupWriting = false
     /** A change came during a write: one more follows it. */
     private var autoBackupAgain = false
@@ -2109,8 +2417,8 @@ class Controller private constructor(context: Context) {
         onMain {
             val u = ui
             if (restoreRead !== r || u == null) { key.destroy(); return@onMain }
-            u.authenticate(tr("Restore {0}?", r.name)) { ok ->
-                if (!ok || restoreRead !== r) { key.destroy(); if (restoreRead === r) show(Screen.CheckKey()); return@authenticate }
+            userCheck(u, tr("Restore {0}?", r.name)) { ok ->
+                if (!ok || restoreRead !== r) { key.destroy(); if (restoreRead === r) show(Screen.CheckKey()); return@userCheck }
                 quick.approved()
                 show(Screen.Busy(tr("Restoring")))
                 run(false, r.name) { e, at ->
@@ -2264,8 +2572,8 @@ class Controller private constructor(context: Context) {
         val name = asVaultName(typed) ?: return error(tr("Not a vault name"))
         val u = ui ?: return
         val key = s.key
-        u.authenticate(tr("Open {0}?", name)) { ok ->
-            if (!ok) { key.destroy(); home(); return@authenticate }
+        userCheck(u, tr("Open {0}?", name)) { ok ->
+            if (!ok) { key.destroy(); home(); return@userCheck }
             quick.approved()
             show(Screen.Busy())
             run(false, name) { _, at ->
@@ -2293,8 +2601,8 @@ class Controller private constructor(context: Context) {
             val key = try { Emergency.open(text, passphrase) } catch (e: WrongPassphraseException) { null } catch (e: Exception) { null }
             onMain {
                 if (key == null) { show(Screen.Result(false, tr("Wrong passphrase"))); return@onMain }
-                u.authenticate(tr("Open {0}?", name)) { ok ->
-                    if (!ok) { key.destroy(); home(); return@authenticate }
+                userCheck(u, tr("Open {0}?", name)) { ok ->
+                    if (!ok) { key.destroy(); home(); return@userCheck }
                     quick.approved()
                     run(false, name) { _, at ->
                         var kept = false
@@ -2436,7 +2744,11 @@ class Controller private constructor(context: Context) {
      * the decoy slot, two key operations) is derived first, inside the quick
      * key's window. [body] returns null when it has already shown its own screen.
      */
-    private fun run(setup: Boolean, vaultName: String, body: (Engine, Located) -> Outcome?) {
+    /** What [com.vulti.engine.Homes.find] said of the code being answered: a home knew it. */
+    @Volatile private var scanKnown = true
+
+    /** [find]: how the name is looked up when not in the acting home alone (a scanned code with two vaults here). */
+    private fun run(setup: Boolean, vaultName: String, find: (() -> Located)? = null, body: (Engine, Located) -> Outcome?) {
         running = true
         runningSetup = setup
         cancelRequested = false
@@ -2444,7 +2756,7 @@ class Controller private constructor(context: Context) {
         qrRunning(true)
         onWorker {
             val outcome = try {
-                val at = vaults.locate(vaultName)
+                val at = find?.invoke() ?: vaults.locate(vaultName)
                 val e = newEngine()
                 engine = e
                 if (cancelRequested) { at.close(); Outcome.Cancelled } else body(e, at)
@@ -2658,7 +2970,8 @@ class Controller private constructor(context: Context) {
     /** The paired watch; null where this phone has no Bluetooth. */
     private val watch: WatchPort? by lazy { WatchPorts.make(app, ::watchReach) }
     private val cosign: com.vulti.engine.CosignPhone? by lazy {
-        watch?.let { w -> com.vulti.engine.CosignPhone(w.link, { identity() }, vaults, w.radio, { deviceName }, ::watchChanged) }
+        watch?.let { w -> com.vulti.engine.CosignPhone(w.link, { identity() }, homes.front.vaults, w.radio, { deviceName }, ::watchChanged,
+            front = { acting.vaults }, all = { homes.all.map { it.vaults } }) }
     }
     @Volatile private var watchStarted = false
     /** An unlock is asking the watch. */
@@ -2689,7 +3002,7 @@ class Controller private constructor(context: Context) {
         }
         // Off the main thread: it reads the roster. The radio is left alone until there is a watch to look for.
         autoExec.execute {
-            w.setOn(foreground && (addingToWatch || kept().isNotEmpty()))
+            w.setOn(foreground && (addingToWatch || keptAnywhere()))
             cosign?.setActive(w.reachable && foreground)
         }
         onMain { if (addingToWatch) show(watchStep()) else data() }
@@ -2711,6 +3024,9 @@ class Controller private constructor(context: Context) {
     }
 
     private fun kept() = try { vaults.mainRoster()?.cosigners.orEmpty().filter { !it.gone } } catch (e: Exception) { emptyList() }
+
+    /** Either vault here has a watch: the radio looks for it. */
+    private fun keptAnywhere() = homes.all.any { h -> try { h.vaults.mainRoster()?.cosigners.orEmpty().any { !it.gone } } catch (e: Exception) { false } }
 
     /** The main vault has a watch, and this phone can reach watches. */
     fun hasWatchHere(): Boolean = watch != null && kept().isNotEmpty()
@@ -2738,13 +3054,14 @@ class Controller private constructor(context: Context) {
     private fun askWatch(at: Located): Outcome? {
         val c = cosign ?: return null
         val state = at.slot.state ?: return null
-        val first = c.candidates(state).firstOrNull() ?: return null
+        val of = vaults
+        val first = c.candidates(state, of).firstOrNull() ?: return null
         askingWatch = true
         try {
             show(Screen.Busy(tr("Asking {0}", first.name)))
             awaitWatch(session = false)
             if (watch?.reachable != true) return null
-            val h = c.unlock(state) { cancelRequested } ?: return null
+            val h = c.unlock(state, of) { cancelRequested } ?: return null
             val v = vaults.openWithPartial(at, h.partial, h.cosigner.id) ?: return null
             vaults.usedCosigner(h.cosigner.id)
             v.note("unlock", h.cosigner.name)
@@ -2777,7 +3094,7 @@ class Controller private constructor(context: Context) {
         if (oneDevice && emergency == null) { needsCode(tr("Adding your watch needs it")) { addWatch() }; return }
         // At setup the user has just been checked.
         if (setupWatch) { u.askNearby { runAddWatch(v, c) }; return }
-        u.authenticate(tr("Add your watch")) { ok -> if (ok && vault === v) u.askNearby { runAddWatch(v, c) } }
+        userCheck(u, tr("Add your watch")) { ok -> if (ok && vault === v) u.askNearby { runAddWatch(v, c) } }
     }
 
     private fun runAddWatch(v: VaultSession, c: com.vulti.engine.CosignPhone) {
@@ -2886,7 +3203,7 @@ class Controller private constructor(context: Context) {
     private fun watchGone(r: Removal) {
         if (r.decoy) { decoyRemoved.add(r.id); return }
         try { vaults.changeCosigners { com.vulti.engine.CosignerEntry.removing(r.id, it) } } catch (e: Exception) { Log.w(TAG, "watch: ${e::class.java.simpleName}") }
-        cosign?.removed(r.id)
+        cosign?.removed(r.id, vaults)
         vault?.cosignersChanged()
     }
 
@@ -2951,9 +3268,20 @@ class Controller private constructor(context: Context) {
         }
         // Every unlock, real or decoy, leaves the same trace in the files.
         io.execute { try { vaults.level() } catch (e: Exception) { Log.w(TAG, "level: ${e::class.java.simpleName}") } }
-        // A phone has one real vault, and it is the one Get and Add use.
-        // Done here, before the first contents arrive, so the quick store is built from it.
-        if (!uv.isDecoy) try { vaults.setMain(uv.vaultBytes) } catch (e: Exception) { Log.w(TAG, "main: ${e::class.java.simpleName}") }
+        // A home's vault is the one in its real slot: its public bytes were written when it was saved
+        // here (setup, Add device, restore), and an unlock never writes them for another vault. Only a
+        // home that has none yet (a phone from before homes that was never marked) keeps them now.
+        if (!uv.isDecoy) try { vaults.keepVaultIfNone(uv.vaultBytes, uv.slot.state?.roster) } catch (e: Exception) { Log.w(TAG, "vault: ${e::class.java.simpleName}") }
+        // Opened here: it is no longer a vault that was never opened on this phone ("Remove this vault" goes).
+        // (Its decoy too: a button that outlived an unlock would say that what was opened was the decoy.)
+        vaults.opened(); sharedByCache = null
+        uv.homeHint = acting.number
+        // A vault was saved in the home (+) made: it stays and comes to the front (its colour was picked first).
+        addingHome?.let { a ->
+            addingHome = null
+            try { homes.keepNew(a) } catch (e: Exception) { Log.w(TAG, "add: ${e::class.java.simpleName}") }
+            homeChanged()
+        }
         vaultsChanged()
             sharedByCache = null
         hasOwnCache = null
@@ -3019,9 +3347,14 @@ class Controller private constructor(context: Context) {
         l.start()
     }
 
+    /** The quick store of the home [s] was opened in. */
+    private fun quickOf(s: VaultSession): QuickTier = homes.home(s.home)?.quick ?: quick
+
     private fun refreshQuick(contents: VaultContents) {
         val v = vault ?: return
         if (!v.ready || v.isDecoy) return
+        // (Called on the link's thread too: the store is the session's own home's, whatever is in front by now.)
+        val quick = quickOf(v)
         // Only the main vault feeds the quick store; QuickTier ignores any other.
         try { quick.noteEntries(v.vaultBytes, contents.entries, v) } catch (e: Exception) { return }
         io.execute {
@@ -3050,6 +3383,7 @@ class Controller private constructor(context: Context) {
      */
     private fun recentToQuick(v: VaultSession) {
         if (vault !== v || !v.ready || v.isDecoy) return
+        val quick = quickOf(v)
         try { quick.noteEntries(v.vaultBytes, v.contents.entries, v); quick.rebuildIfApproved() }
         catch (e: Exception) { Log.w(TAG, "quick recent: ${e::class.java.simpleName}") }
     }
@@ -3062,10 +3396,10 @@ class Controller private constructor(context: Context) {
         val u = ui ?: return
         if (vault !== v || !foreground || askingQuick || quickDeclined || inSystemDialog || !quick.needsApproval) return
         askingQuick = true
-        u.authenticate(tr("Update quick access")) { ok ->
+        userCheck(u, tr("Update quick access")) { ok ->
             askingQuick = false
-            if (!ok) { quickDeclined = true; return@authenticate }
-            if (vault !== v) return@authenticate
+            if (!ok) { quickDeclined = true; return@userCheck }
+            if (vault !== v) return@userCheck
             quick.approved()
             io.execute {
                 val show = Runnable { if (quick.building) { quickBuilding = true; data() } }
@@ -3134,7 +3468,7 @@ class Controller private constructor(context: Context) {
 
     /** Password health of the unlocked vault. Memory only; cleared at lock. */
     private val health = Health()
-    private val healthIo = Executors.newSingleThreadExecutor() // the breach check's fetches
+    private val healthIo = pin.executor(Executors.newSingleThreadExecutor()) // the breach check's fetches
     /** The list's "Password health" and the detail's flags; null while locked. */
     @Volatile var healthReport: PasswordHealth? = null
         private set
@@ -3487,7 +3821,7 @@ class Controller private constructor(context: Context) {
                 sharedSitesMissing = sites == null
                 data()
             } catch (e: NotApprovedException) {
-                if (ask) onMain { ui?.authenticate(tr("Show shared sites")) { ok -> if (ok) { quick.approved(); loadSharedSites(false) } } }
+                if (ask) onMain { ui?.let { u -> userCheck(u, tr("Show shared sites")) { ok -> if (ok) { quick.approved(); loadSharedSites(false) } } } }
             } catch (e: Exception) {
                 Log.w(TAG, "shared sites: ${e::class.java.simpleName}")
             }
@@ -3712,8 +4046,37 @@ class Controller private constructor(context: Context) {
     }
 
     /** The owner's name while this phone is a member: the locked home's "Shared by <name>". */
-    fun sharedBy(): String? = (sharedByCache ?: Cached(try { vaults.membership()?.from } catch (e: Exception) { null })
-        .also { sharedByCache = it }).from
+    fun sharedBy(): String? = shared().from
+    /** Logins are shared with this phone, in the vault in front: Delete vault says they go too. */
+    fun sharedHere(): Boolean = shared().member
+    // (Shown when the home's member/ holds anything, whatever the membership says.)
+    private fun shared(): Cached = sharedByCache ?: (try { vaults.membership() } catch (e: Exception) { null })
+        .let { Cached(it?.from, vaults.hasShared, vaults.unopened) }.also { sharedByCache = it }
+
+    /** The vault in front was saved by a (+) join and never opened here: its locked home offers "Remove this vault". */
+    fun unopenedHere(): Boolean = vault == null && addingHome == null && shared().unopened
+
+    /**
+     * "Remove this vault" (the dialog asked first): that home goes,
+     * through the same removal as Delete vault; the other vault stays and
+     * comes to the front. Never for a home without its `unopened` file.
+     */
+    fun removeUnopened() {
+        if (vault != null || running || addingHome != null || !canSwitch()) return
+        val its = homes.front
+        io.execute {
+            if (!its.vaults.unopened) return@execute
+            try { homes.delete(its) } catch (e: Exception) { Log.w(TAG, "remove: ${e::class.java.simpleName}") }
+            pin.free()
+            prefs.edit().remove(memberUpdatedKey(its.number)).apply()
+            auto { it.refresh() }
+            updateReminder()
+            onMain { homeChanged(); home(); sayLeftover() }
+        }
+    }
+
+    /** After a delete that left files: a deleted vault that may be back is never passed over in silence. */
+    private fun sayLeftover() { if (homes.leftover) show(Screen.Home(note = tr("Vulti could not clear the old vault. Restart Vulti and try again."))) }
 
     /**
      * A scanned share QR, on a locked phone. The one approval ("Get shared
@@ -3754,7 +4117,7 @@ class Controller private constructor(context: Context) {
                     sharedSites = null
                     qrRunning(false)
                 }
-                if (outcome is Outcome.SharedBy) prefs.edit().putLong("member_updated", System.currentTimeMillis()).apply()
+                if (outcome is Outcome.SharedBy) prefs.edit().putLong(memberUpdatedKey(), System.currentTimeMillis()).apply()
                 Log.i(TAG, "outcome: $outcome")
                 onMain {
                     stack.clear()
@@ -3777,7 +4140,7 @@ class Controller private constructor(context: Context) {
     fun leave() {
         io.execute {
             try { vaults.leave() } catch (e: Exception) { Log.w(TAG, "leave: ${e::class.java.simpleName}") }
-            prefs.edit().remove("member_updated").apply()
+            prefs.edit().remove(memberUpdatedKey()).apply()
             auto { it.refresh() }
             updateReminder()
             vaultsChanged()
@@ -3967,8 +4330,8 @@ class Controller private constructor(context: Context) {
         }
         show(Screen.Home())
         val u = ui ?: return
-        u.authenticate(if (files.size > 1) trn(files.size, "Add {0} files") else tr("Add {0}", files[0].name)) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, if (files.size > 1) trn(files.size, "Add {0} files") else tr("Add {0}", files[0].name)) { ok ->
+            if (!ok) return@userCheck
             io.execute {
                 var saved = 0
                 for (f in files) {
@@ -4563,8 +4926,8 @@ class Controller private constructor(context: Context) {
             try { quick.rebuildIfApproved() } catch (_: Exception) {}
             onMain {
                 if (!quick.needsApproval) { lock(wait = false); return@onMain }
-                u.authenticate(tr("Update quick access")) { ok ->
-                    if (!ok) { lock(wait = false); return@authenticate }
+                userCheck(u, tr("Update quick access")) { ok ->
+                    if (!ok) { lock(wait = false); return@userCheck }
                     quick.approved()
                     io.execute {
                         try { quick.rebuildIfApproved() } catch (_: Exception) {}
@@ -4673,7 +5036,9 @@ class Controller private constructor(context: Context) {
         val n = try { vaults.unsyncedCount() } catch (e: Exception) { 0 }
         // What the other devices changed since this one last had the vault (SPEC.md 6.26); none while unlocked.
         val news = if (vault != null) 0 else try { vaults.newsShown() } catch (e: Exception) { 0 }
-        if (n != unsyncedCount || news != newsCount) { unsyncedCount = n; newsCount = news; data() }
+        // The other vault's Inbox number, on its logo: its waiting saves and what its other devices changed.
+        val other = if (!twoHomes) 0 else try { homes.other?.vaults?.let { it.unsyncedCount() + it.newsShown().coerceAtLeast(0) } ?: 0 } catch (e: Exception) { 0 }
+        if (n != unsyncedCount || news != newsCount || other != otherInbox) { unsyncedCount = n; newsCount = news; otherInbox = other; data() }
     }
 
     /** "2 changes from your other devices" on the locked home: counted by an unlocked device of the vault. */
@@ -4691,7 +5056,7 @@ class Controller private constructor(context: Context) {
      */
     /** While the Inbox is open: the saves still waiting, read with no key; null on any other screen. */
     fun inboxRefs(): Set<String>? =
-        if (screen is Screen.Inbox) try { vaults.unsyncedRefs() } catch (e: Exception) { null } else null
+        if (screen is Screen.Inbox) try { vaults.unsyncedRefs(decoy = vault?.isDecoy == true) } catch (e: Exception) { null } else null
 
     fun openInbox() {
         val u = ui ?: return
@@ -4708,8 +5073,8 @@ class Controller private constructor(context: Context) {
             push(Screen.Inbox(com.vulti.engine.NewsList(emptyList(), used, if (locked) newsCount.coerceAtLeast(0) else 0), empty, locked))
             return
         }
-        u.authenticate(tr("Open your Inbox")) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Open your Inbox")) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             io.execute {
                 try {
@@ -4730,8 +5095,8 @@ class Controller private constructor(context: Context) {
         val wait = quick.waitSeconds()
         if (wait > 0) { show(Screen.Home(note = tooManyTries(wait))); return }
         val u = ui ?: return
-        u.authenticate(tr("Get {0}", host)) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Get {0}", host)) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             getting = true
             data()
@@ -4761,54 +5126,19 @@ class Controller private constructor(context: Context) {
 
     /** A piece another device sent after its Get, by site and username; in memory only, for [PIECE_MS]. */
     /** [backId]: the piece's id when a code field waits on the device that sent it (Send code). */
-    private class Piece(val piece: Totp, val atMs: Long, val backId: String? = null)
-    private val pieces = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Piece>()
+    private class Piece(val piece: Totp, val atMs: Long, val backId: String? = null, /** The home whose vault the login is in. */ val home: Int = 0)
+    /** By home too: the same site and username can be in both vaults here, and a piece is of one. */
+    private val pieces = java.util.concurrent.ConcurrentHashMap<Triple<Int, String, String>, Piece>()
+
+    /** The key of the piece the 2FA ask on screen is for: its own home's. */
+    private fun pieceKey(host: String, username: String): Triple<Int, String, String> =
+        Triple((screen as? Screen.CodeAsk)?.takeIf { it.host == host && it.username == username }?.home ?: homes.front.number, host, username)
 
     /**
      * A locked Get's login card shown: this device's piece of its code goes
      * to the vault's other devices that are here now. [sent] (on main): true
      * if one was there.
      */
-    /**
-     * Autofill filled [site] from [found]: each login's piece of its code
-     * goes to the vault's other devices, as after a Get (SPEC.md 6.23), and
-     * a single login counts as used (Recent).
-     */
-    fun filled(site: String, found: List<Credential>) {
-        val host = siteToHost(site) ?: return
-        // A login found on one of its alternate sites (SPEC.md 6.32) is named by the site it is saved for.
-        val withPieces = found.filter { (it.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_FILL_PIECES)
-        if (withPieces.isNotEmpty()) auto { a -> withPieces.forEach { a.sendCodePiece(it.home.ifEmpty { host }, it.username, it.totp!!) } }
-        found.singleOrNull()?.let { usedLogin(it.home.ifEmpty { host }, it.username) }
-    }
-
-    /**
-     * A login the fill screen's search found, picked for [page], a site it
-     * is not saved for: used, its code's piece sent on, and [page] joins
-     * its alternate sites (SPEC.md 6.32), now when the vault is open, else
-     * at the next unlock. Not a shared login (its owner's).
-     */
-    fun filledOn(page: String, login: FoundLogin) {
-        if (login.shared) return
-        login.totp?.takeIf { it.piece.toInt() != 0 }?.let { piece -> auto { a -> a.sendCodePiece(login.site, login.username, piece) } }
-        io.execute {
-            quick.used(login.site, login.username)
-            try { vault?.takeIf { !it.isDecoy }?.addAltSite(login.site, login.username, page) ?: quick.usedOn(login.site, login.username, page) }
-            catch (e: Exception) {}
-        }
-    }
-
-    /**
-     * [login], found by the fill screen's search, was filled in an app: used,
-     * and its code's piece sent on. The app joins no alternate sites (it is
-     * no site): it is linked instead (QuickTier.linkApp).
-     */
-    fun filledInApp(login: FoundLogin) {
-        if (login.shared) return
-        login.totp?.takeIf { it.piece.toInt() != 0 }?.let { piece -> auto { a -> a.sendCodePiece(login.site, login.username, piece) } }
-        io.execute { try { quick.used(login.site, login.username) } catch (e: Exception) {} }
-    }
-
     fun pickedLogin(login: FoundLogin, sent: (Boolean) -> Unit) {
         val piece = login.totp?.takeIf { !login.shared && it.piece.toInt() != 0 } ?: return
         auto { a -> val ok = a.sendCodePiece(login.site, login.username, piece, both = true); onMain { sent(ok) } }
@@ -4817,9 +5147,14 @@ class Controller private constructor(context: Context) {
     // ------------------------------------------------ a member's ask for a code (SPEC.md 6.30)
 
     /** Open asks from members, by id; in memory only. */
-    private val asksHere = java.util.concurrent.ConcurrentHashMap<String, MemberAsk>()
+    private val asksHere = java.util.concurrent.ConcurrentHashMap<Pair<Int, String>, MemberAsk>()
+    /** An ask is one home's: the same id may be held for both vaults here. */
+    private fun askKey(ask: MemberAsk) = ask.home to ask.id
+    /** The ask the user is answering: the one on screen (it says whose it is), else the only one with [id]. */
+    private fun askOf(id: String): MemberAsk? =
+        (screen as? Screen.MemberAsk)?.ask?.takeIf { it.id == id } ?: asksHere.values.singleOrNull { it.id == id }
     /** Asks this device approved by sending its piece: another device of the vault sends the code; not shown here again. */
-    private val askSent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val askSent = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<Int, String>>()
 
     /** The home screen or the list turns to [ask]; a form or a QR session is not interrupted. */
     private fun askFirst(ask: MemberAsk) = onMain {
@@ -4827,7 +5162,7 @@ class Controller private constructor(context: Context) {
         if (now is Screen.Home || now == Screen.VaultList || (now is Screen.CodeAsk && now.code == null) ||
             (now is Screen.MemberAsk && (now.ask.id == ask.id || now.status != null))) {
             stack.clear(); stack.addLast(base())
-            showNow(Screen.MemberAsk(ask, second = autoSync.askPiece(ask.id) != null))
+            showNow(Screen.MemberAsk(ask, second = autoSync.askPiece(ask.id, ask.home) != null))
         }
     }
 
@@ -4838,34 +5173,22 @@ class Controller private constructor(context: Context) {
      * other devices, one of which then sends the code.
      */
     fun sendAskCode(id: String) {
-        val ask = asksHere[id] ?: return home()
+        val ask = askOf(id)?.takeIf { asksHere[askKey(it)] != null } ?: return home()
         val u = ui ?: return
-        u.authenticate(tr("Share the code for {0} with {1}", ask.host, ask.member)) { ok ->
-            if (!ok) return@authenticate
-            val v = vault
-            if (v != null && !v.isDecoy) {
-                val t = v.contents.entries.firstOrNull {
-                    !it.deleted && it.username == ask.username && it.totp != null && siteKey(it.host) == siteKey(ask.host)
-                }?.totp
-                io.execute { answered(ask, t?.let { autoSync.giveCodeOf(id, it) }) }
-                return@authenticate
-            }
-            quick.approved()
+        userCheck(u, tr("Share the code for {0} with {1}", ask.host, ask.member)) { ok ->
+            if (!ok) return@userCheck
+            // The ask's own vault answers and no other (the same login can be in both vaults here):
+            // its open vault if that is the one open, else that home's locked store; neither: no code here.
+            val from = homes.askFrom(ask, vault)
+            if (from == null) { io.execute { answered(ask, null) }; return@userCheck }
+            if (from.vault == null) from.home.quick.approved()
             io.execute {
-                val theirs = autoSync.askPiece(id)
-                if (theirs != null) {
-                    val t = try { quick.codeWith(ask.host, ask.username, theirs) } catch (e: Exception) { null }
-                    answered(ask, t?.let { autoSync.giveCodeOf(id, it) })
-                    return@execute
-                }
-                val mine = try { quick.lookup(ask.host).firstOrNull { it.username == ask.username && it.totp?.secret?.isNotEmpty() == true }?.totp } catch (e: Exception) { null }
-                when {
-                    mine == null -> answered(ask, null)
-                    mine.piece.toInt() == 0 -> answered(ask, autoSync.giveCodeOf(id, mine)) // kept on one device: whole here
-                    else -> {
-                        val sent = autoSync.sendAskPiece(id, mine)
-                        if (sent) askSent.add(id)
-                        onMain { show(Screen.MemberAsk(ask, status = if (sent) tr("Approve on your other device too.")
+                when (val a = from.answer(autoSync, ask)) {
+                    is com.vulti.engine.Homes.AskAnswer.Given -> answered(ask, a.code)
+                    is com.vulti.engine.Homes.AskAnswer.None -> answered(ask, null)
+                    is com.vulti.engine.Homes.AskAnswer.Piece -> {
+                        if (a.sent) askSent.add(askKey(ask))
+                        onMain { show(Screen.MemberAsk(ask, status = if (a.sent) tr("Approve on your other device too.")
                             else tr("No other device of yours is reachable. Open Vulti on one, then try again."))) }
                     }
                 }
@@ -4875,7 +5198,7 @@ class Controller private constructor(context: Context) {
 
     /** [sent]: the code went to the member, and the ask closes; null: none here. */
     private fun answered(ask: MemberAsk, sent: com.vulti.engine.GivenCode?) {
-        if (sent != null) asksHere.remove(ask.id)
+        if (sent != null) asksHere.remove(askKey(ask))
         onMain {
             if (sent != null) { ui?.feel(Feel.CONFIRM); home() }
             else show(Screen.MemberAsk(ask, status = tr("No code here for this login.")))
@@ -4883,8 +5206,8 @@ class Controller private constructor(context: Context) {
     }
 
     fun declineAsk(id: String) {
-        asksHere.remove(id)
-        auto { it.declineAsk(id) }
+        val its = askOf(id)?.also { asksHere.remove(askKey(it)) }?.home
+        auto { it.declineAsk(id, its) }
         home()
     }
 
@@ -4921,10 +5244,10 @@ class Controller private constructor(context: Context) {
         if (chosen.isEmpty()) { declineLoginAsk(); return }
         val u = ui ?: return
         show(shown.copy(allowing = true))
-        u.authenticate(com.vulti.engine.LoginAskWords.checkReason(ask, chosen)) { ok ->
-            if (!ok) { onMain { if ((screen as? Screen.LoginAsk)?.ask?.id == ask.id) show(Screen.LoginAsk(ask)) }; return@authenticate }
+        userCheck(u, com.vulti.engine.LoginAskWords.checkReason(ask, chosen)) { ok ->
+            if (!ok) { onMain { if ((screen as? Screen.LoginAsk)?.ask?.id == ask.id) show(Screen.LoginAsk(ask)) }; return@userCheck }
             io.execute {
-                val grant = try { autoSync.allowLogins(ask.id, chosen, minutes) } catch (e: Exception) { Log.w(TAG, "allow logins: ${e::class.java.simpleName}"); null }
+                val grant = try { autoSync.allowLogins(ask.id, chosen, minutes, ask.home) } catch (e: Exception) { Log.w(TAG, "allow logins: ${e::class.java.simpleName}"); null }
                 onMain {
                     if ((screen as? Screen.LoginAsk)?.ask?.id != ask.id) return@onMain
                     // Allowed, or no longer open, or locked meanwhile: it goes.
@@ -4937,7 +5260,7 @@ class Controller private constructor(context: Context) {
     fun declineLoginAsk() {
         val shown = screen as? Screen.LoginAsk ?: return
         if (shown.allowing) return
-        auto { it.declineLoginAsk(shown.ask.id) }
+        auto { it.declineLoginAsk(shown.ask.id, shown.ask.home) }
         home()
     }
 
@@ -4986,15 +5309,22 @@ class Controller private constructor(context: Context) {
 
     /** End access: no confirmation; the grant ends now, here and on the vault's other devices. */
     fun endLoginAccess(grant: String) {
-        if (vault == null) return
-        auto { it.endLoginAccess(grant) }
+        // The grant is the open vault's: ended in its home and no other.
+        val its = vault?.home ?: return
+        auto { it.endLoginAccess(grant, its) }
     }
 
     /** A member: ask the owner's devices for [host] / [username]'s code; null when this device is not a member. */
-    fun askOwnerCode(host: String, username: String): String? = try { autoSync.askCode(host, username) } catch (e: Exception) { null }
+    fun askOwnerCode(host: String, username: String): String? {
+        val at = homes.front
+        return try { syncAt(autoSync, at)?.askCode(host, username)?.also { askHome[it] = at.number } } catch (e: Exception) { null }
+    }
+
+    /** This phone's own asks for an owner's code, by id: the home whose vault each is of. */
+    private val askHome = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     /** A member's ask and its answer now. */
-    fun myAsk(id: String): MyAsk? = try { autoSync.myAsk(id) } catch (e: Exception) { null }
+    fun myAsk(id: String): MyAsk? = try { askHome[id]?.let { autoSync.myAsk(id, it) } } catch (e: Exception) { null }
 
     /**
      * "<site> 2FA", Show code: this device's approval, then the code from
@@ -5002,15 +5332,18 @@ class Controller private constructor(context: Context) {
      * device) the code goes back there and the screen closes.
      */
     fun showCode(host: String, username: String, share: Boolean = false) {
-        val p = pieces[host to username]?.takeIf { System.currentTimeMillis() - it.atMs < PIECE_MS }
-        if (p == null) { show(Screen.CodeAsk(host, username, failed = true)); return }
+        val p = pieces[pieceKey(host, username)]?.takeIf { System.currentTimeMillis() - it.atMs < PIECE_MS }
+        // The piece's own vault answers: if its home is gone, nothing does.
+        val its = p?.let { homes.home(it.home) }
+        if (p == null || its == null) { show(Screen.CodeAsk(host, username, failed = true)); return }
         val cvv = p.piece.fixed
         val u = ui ?: return
-        u.authenticate(tr("Show the code for {0}", host)) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Show the code for {0}", host)) { ok ->
+            if (!ok) return@userCheck
             val v = vault
             // Unlocked: the vault itself has the whole code.
-            if (v != null && !v.isDecoy) {
+            // (The open vault is the front home's: a piece for the other vault is joined from that one's locked store.)
+            if (v != null && !v.isDecoy && v.home == its.number && its.vaults.isHomeVault(v.vaultBytes)) {
                 val t = if (cvv) v.contents.entries.firstOrNull {
                     val i = it.item
                     !it.deleted && i != null && i.kind == "card" && i.fields["cardholder"].orEmpty().trim() == username &&
@@ -5020,11 +5353,11 @@ class Controller private constructor(context: Context) {
                     !it.deleted && it.username == username && it.totp != null && siteKey(it.host) == siteKey(host)
                 }?.totp
                 shown(host, username, p, t, cvv, share)
-                return@authenticate
+                return@userCheck
             }
-            quick.approved()
+            its.quick.approved()
             io.execute {
-                val t = try { quick.codeWith(host, username, p.piece) } catch (e: Exception) { null }
+                val t = try { its.quick.codeWith(host, username, p.piece) } catch (e: Exception) { null }
                 onMain { shown(host, username, p, t, cvv, share) }
             }
         }
@@ -5032,22 +5365,22 @@ class Controller private constructor(context: Context) {
 
     /** The code made here: shared and closed, or shown here and there. */
     private fun shown(host: String, username: String, p: Piece, t: Totp?, cvv: Boolean, share: Boolean) {
-        if (share && sendBack(p, t)) { pieces.remove(host to username); ui?.feel(Feel.CONFIRM); home(); return }
+        if (share && sendBack(p, t)) { pieces.remove(Triple(p.home, host, username)); ui?.feel(Feel.CONFIRM); home(); return }
         // It shows on the device that asked too (SPEC.md 6.23): in its Get, or filled into the code field
-        // waiting there. Sent first: showing it acknowledges the piece.
-        if (t != null) auto { it.showThere(t, p.piece) }
+        // waiting there. Sent first: showing it acknowledges the piece. (Through the piece's own vault.)
+        if (t != null) auto { it.showThere(t, p.piece, home = p.home) }
         val waits = p.backId != null && !sendBack(p, t)
-        if (!waits) pieces.remove(host to username)
-        show(Screen.CodeAsk(host, username, code = t, failed = t == null, cvv = cvv, back = waits))
+        if (!waits) pieces.remove(Triple(p.home, host, username))
+        show(Screen.CodeAsk(host, username, code = t, failed = t == null, cvv = cvv, back = waits, home = p.home))
     }
 
     /** Share, on a 2FA ask whose code field waits on the other device: a code shown here goes with no second check. */
     fun shareCode(host: String, username: String) {
         val now = screen as? Screen.CodeAsk
-        val p = pieces[host to username]
+        val p = pieces[pieceKey(host, username)]
         val t = now?.code
         if (t != null && p != null && now.host == host && now.username == username) {
-            if (sendBack(p, t)) { pieces.remove(host to username); ui?.feel(Feel.CONFIRM); home() }
+            if (sendBack(p, t)) { pieces.remove(Triple(p.home, host, username)); ui?.feel(Feel.CONFIRM); home() }
             return
         }
         showCode(host, username, share = true)
@@ -5057,32 +5390,17 @@ class Controller private constructor(context: Context) {
     private fun sendBack(p: Piece, t: Totp?): Boolean {
         val id = p.backId ?: return false
         if (t == null || t.fixed || t.piece.toInt() != 0) return false
-        return try { autoSync.giveCodeBack(id, t) } catch (e: Exception) { false }
+        return try { autoSync.giveCodeBack(id, t, home = p.home) } catch (e: Exception) { false }
     }
 
     /** Deny: the other device's waiting code field hears there is no code, and the ask is set aside here. */
     fun denyCode(host: String, username: String) {
-        pieces[host to username]?.backId?.let { id -> auto { it.denyCodeBack(id) } }
+        pieces[pieceKey(host, username)]?.let { p -> p.backId?.let { id -> auto { it.denyCodeBack(id, p.home) } } }
         home()
-    }
-
-    /**
-     * Fill, on a code field, of a login whose code needs two devices: this
-     * phone's piece goes to the vault's other devices with the ask to send
-     * the code back; [codeBack] with the id returned tells where it stands.
-     */
-    fun askCodeBack(site: String, c: Credential): String? {
-        val host = siteToHost(site) ?: return null
-        val piece = c.totp?.takeIf { it.piece.toInt() != 0 && !it.fixed } ?: return null
-        val own = c.home.ifEmpty { host }
-        io.execute { try { quick.used(own, c.username) } catch (e: Exception) {} }
-        return try { autoSync.askCodeBack(own, c.username, piece) } catch (e: Exception) { null }
     }
 
     /** The code of [piece], once shown on the other device for this Get. */
     fun shownThere(piece: Totp): com.vulti.engine.ShownThere? = try { autoSync.shownThere(piece) } catch (e: Exception) { null }
-
-    fun codeBack(id: String): MyAsk? = try { autoSync.codeBack(id) } catch (e: Exception) { null }
 
     fun openAddLocked(site: String = "", username: String = "", password: String = "",
                       edit: Boolean = false, totp: Totp? = null, notes: String = "", shared: Boolean = false,
@@ -5110,8 +5428,8 @@ class Controller private constructor(context: Context) {
         // Into the shared logins: the save goes to their owner.
         val owner = if (shared) sharedBy() else null
         val u = ui ?: return
-        u.authenticate(tr("Save {0}", host)) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Save {0}", host)) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             io.execute {
                 try {
@@ -5155,8 +5473,8 @@ class Controller private constructor(context: Context) {
         if (title.isBlank() && text.isBlank()) return error(tr("Nothing to save"))
         val note = sharedBy()?.let { tr("Saved. Scan {0}'s code to send it.", shownDevice(it)) } ?: tr("Saved. Scan the owner's code to send it.")
         val u = ui ?: return
-        u.authenticate(title.trim().let { if (it.isEmpty()) tr("Save note") else tr("Save {0}", it) }) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, title.trim().let { if (it.isEmpty()) tr("Save note") else tr("Save {0}", it) }) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             io.execute {
                 try {
@@ -5190,8 +5508,8 @@ class Controller private constructor(context: Context) {
         if (!com.vulti.engine.Items.canSave(title, fields, notes)) return error(tr("Nothing to save"))
         val name = title.trim().ifEmpty { com.vulti.engine.Items.kind(kind)?.name?.let(::say) ?: tr("item") }
         val u = ui ?: return
-        u.authenticate(tr("Save {0}", name)) { ok ->
-            if (!ok) return@authenticate
+        userCheck(u, tr("Save {0}", name)) { ok ->
+            if (!ok) return@userCheck
             quick.approved()
             io.execute {
                 try {
@@ -5232,7 +5550,7 @@ class Controller private constructor(context: Context) {
                 show(Screen.Edit(null, site, username, password, loginPage = loginPage))
                 saveToMain = vault?.isDecoy == true
             }
-            hasMain() -> openAddLocked(site, username, password, loginPage = loginPage)
+            hasVault() -> openAddLocked(site, username, password, loginPage = loginPage)
             else -> {} // locked saves need a main vault
         }
     }
@@ -5270,15 +5588,23 @@ class Controller private constructor(context: Context) {
         val v = vault ?: return emptyList()
         if (lostOf !== v) return emptyList()
         val now = com.vulti.engine.nowSeconds()
-        return lostAsks.filter { (id, _) -> now - prefs.getLong("lost_kept_$id", 0L) >= LOST_KEEP_S }
+        return lostAsks.filter { (id, _) -> now - lostKept(v, id) >= LOST_KEEP_S }
             .map { (id, name) -> com.vulti.app.ui.LostDevice(id, name.ifBlank { tr("Device {0}", id) }) }
     }
 
     /** The card's I still have it: no card for [id] for 30 days. */
     fun keepDevice(id: Int) {
-        prefs.edit().putLong("lost_kept_$id", com.vulti.engine.nowSeconds()).apply()
+        val v = vault ?: return
+        prefs.edit().putLong(lostKey(v, id), com.vulti.engine.nowSeconds()).apply()
         data()
     }
+
+    /** By vault: device ids are the same numbers in every vault. */
+    private fun lostKey(v: VaultSession, id: Int) = "lost_kept_${com.vulti.engine.vaultMark(v.vaultBytes)}_$id"
+
+    /** When [id] of [v] was last kept; what a version before two vaults noted (by id alone) counts while there is one vault here. */
+    private fun lostKept(v: VaultSession, id: Int): Long =
+        prefs.getLong(lostKey(v, id), if (homes.two) 0L else prefs.getLong("lost_kept_$id", 0L))
 
     /** The vault's devices: name and when each last synced (as recorded in the vault). */
     fun devices(): List<DeviceRow> {
@@ -5315,20 +5641,24 @@ class Controller private constructor(context: Context) {
      */
     fun deleteVault() {
         val v = vault ?: return
-        val wipe = v.isDecoy
         val slot = v.slot
         val decoySlot = v.decoySlot
-        // The vault's last list of blobs: its files go with it. Known only while it is unlocked.
-        val blobs = v.contents.blobs
+        // Its home: the one in front (one vault is open at a time, in the home in front).
+        val its = homes.front
         lock()
         io.execute {
-            try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
+            awaitLock()
+            // From the vault or its decoy: the home's folder goes, with both slots, every file beside
+            // them and its blobs. The other vault on this phone, if any, stays and comes to the front.
+            try { homes.delete(its, slot, decoySlot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
+            // (This task was the deleted vault's: what follows is about what is here now.)
+            pin.free()
+            // What was kept by the home's number goes with its vault; the other vault keeps its number and what is kept by it.
+            prefs.edit().remove(memberUpdatedKey(its.number)).apply()
             cosign?.vaultDeleted()
             updateReminder()
-            auto { it.refresh() }
-            vaultsChanged()
-            sharedByCache = null
-            onMain { home() }
+            homeChanged()
+            onMain { home(); sayLeftover() }
         }
     }
 

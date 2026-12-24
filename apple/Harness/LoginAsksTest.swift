@@ -274,6 +274,12 @@ enum LoginAsksTest {
               && restarted.changing(member: botId, login: otp.id)
               && !restarted.changing(member: botId, login: otp.id, now: Date().addingTimeInterval(LoginAsks.changeCodes + 1)),
               "after a restart: the vault's grant runs, and answers code asks for its first 8 hours only")
+        // Two vaults on the device: the grants a vault keeps are that vault's, and not the other's.
+        let homed = LoginAsks(pieces: CodePieces())
+        check(homed.adopt(owner.state.contents, mark: "mark-one").isEmpty
+              && homed.grants(member: botId, mark: "mark-one").map(\.id) == [thirdId]
+              && homed.grants(member: botId, mark: "mark-two").isEmpty,
+              "after a restart with two vaults: the vault's grant runs under its own mark, and is not the other vault's")
         restarted.end(thirdId, name: bot.name)
         check(restarted.adopt(owner.state.contents) == [thirdId], "ended while the vault was locked: to be ended in the vault")
         try await owner.endGrant(thirdId)

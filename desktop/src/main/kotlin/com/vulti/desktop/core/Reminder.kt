@@ -63,7 +63,7 @@ object Reminder {
     fun once(dataDir: Path, nowMs: Long, show: (String) -> Unit): Boolean {
         val prefs = Prefs(dataDir.resolve("settings.json"))
         if (!prefs.bool(PREF, true)) return false
-        val saves = DesktopStore.unsyncedSaves(dataDir.resolve("store"))
+        val saves = DesktopHomes.unsyncedSaves(dataDir.resolve("store"))
         if (!decide(saves, nowMs, prefs.long(FIRED, 0)).fire) return false
         prefs.set(FIRED, nowMs)
         show(text(saves.size))

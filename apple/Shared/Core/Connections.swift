@@ -42,17 +42,24 @@ final class Connections: @unchecked Sendable {
 
     private let lock = NSLock()
     private var open: [ObjectIdentifier: Peer] = [:]
-    private var attempts: [Int: (identity: Data, attempt: Attempt, at: Date)] = [:]
+    private var attempts: [Int: (identity: Data, attempt: Attempt, at: Date, mark: String?)] = [:]
+    /// The vault each open session is of (its mark), where it was said.
+    /// Two devices can be in two vaults together: a session of one vault
+    /// says nothing about the tries to reach the same device for the other.
+    private var vaults: [ObjectIdentifier: String] = [:]
     private var names: [Data: String] = [:]
 
     /// The devices this one keeps trying and has no session with, by id. One whose name has an open
     /// session (found another way) is left out.
     var waiting: [Waiting] {
         lock.withLock {
-            let connected = Set(open.values.map(\.name))
+            let connected = open.map { (name: $0.value.name, mark: vaults[$0.key]) }
             return attempts.sorted { $0.key < $1.key }.compactMap { key, a in
                 let name = names[a.identity]
-                if let name, connected.contains(name) { return nil }
+                // Connected: a session with that device, of the same vault (or of one not said).
+                if let name, connected.contains(where: {
+                    $0.name == name && ($0.mark == nil || a.mark == nil || $0.mark == a.mark)
+                }) { return nil }
                 return Waiting(key: key, name: name, attempt: a.attempt, at: a.at)
             }
         }
@@ -69,10 +76,11 @@ final class Connections: @unchecked Sendable {
         if changed { tell() }
     }
 
-    func attempt(_ key: Int, identity: Data, _ attempt: Attempt) {
+    /// `mark`: the vault the device is tried for.
+    func attempt(_ key: Int, identity: Data, _ attempt: Attempt, mark: String? = nil) {
         let changed: Bool = lock.withLock {
             if let old = attempts[key], old.attempt == attempt, attempt == .noAddress || attempt == .trying { return false }
-            attempts[key] = (identity, attempt, Date())
+            attempts[key] = (identity, attempt, Date(), mark)
             return true
         }
         if changed { tell() }
@@ -84,10 +92,11 @@ final class Connections: @unchecked Sendable {
     }
 
     /// Only `keys` are still tried (the roster changed, or dialing stopped).
-    func keepAttempts(_ keys: Set<Int>) {
+    /// `home`: only that home's keys are looked at (`AutoSyncDialer.homeKeys`); nil: every one.
+    func keepAttempts(_ keys: Set<Int>, home: Int? = nil) {
         let changed: Bool = lock.withLock {
             let n = attempts.count
-            attempts = attempts.filter { keys.contains($0.key) }
+            attempts = attempts.filter { keys.contains($0.key) || (home != nil && $0.key / AutoSyncDialer.homeKeys != home) }
             return attempts.count != n
         }
         if changed { tell() }
@@ -103,10 +112,28 @@ final class Connections: @unchecked Sendable {
         return byName.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    func set(_ session: AnyObject, name: String, way: String) {
+    /// `session` is of the vault with `mark` (said before or with `set`).
+    func vault(of session: AnyObject, mark: String?) {
+        guard let mark, !mark.isEmpty else { return }
+        let changed: Bool = lock.withLock {
+            let id = ObjectIdentifier(session)
+            if vaults[id] == mark { return false }
+            vaults[id] = mark
+            return open[id] != nil
+        }
+        if changed { tell() }
+    }
+
+    func set(_ session: AnyObject, name: String, way: String, mark: String? = nil) {
         let peer = Peer(name: name, way: way)
         let id = ObjectIdentifier(session)
         let changed: Bool = lock.withLock {
+            let marked = mark.flatMap { $0.isEmpty ? nil : $0 }
+            if let marked, vaults[id] != marked {
+                vaults[id] = marked
+                open[id] = peer
+                return true
+            }
             if open[id] == peer { return false }
             open[id] = peer
             return true
@@ -115,7 +142,11 @@ final class Connections: @unchecked Sendable {
     }
 
     func remove(_ session: AnyObject) {
-        if lock.withLock({ open.removeValue(forKey: ObjectIdentifier(session)) }) != nil { tell() }
+        let was: Peer? = lock.withLock {
+            vaults[ObjectIdentifier(session)] = nil
+            return open.removeValue(forKey: ObjectIdentifier(session))
+        }
+        if was != nil { tell() }
     }
 
     /// Called (any thread) whenever a session opens, ends or is named.

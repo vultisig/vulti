@@ -155,7 +155,12 @@ fun VultiApp(
     takePhoto: @Composable () -> Unit = {},
     camera: @Composable (Modifier) -> Unit,
 ) {
-    VultiTheme { androidx.compose.runtime.CompositionLocalProvider(LocalMainOneDevice provides state.mainOneDevice, LocalHasWatch provides state.hasWatch) {
+    val homeActs = remember(a) { HomeActs(switch = { a.switchHome() }, add = { a.addAnotherVault(it) }, setColour = { a.setColour(it) }, picked = { a.colourPicked() }) }
+    val homeSlide = remember { HomeSlide() }
+    // The colour is the app's colour: of the vault in front while locked, of the open vault while unlocked.
+    VultiTheme(state.homes.colour) { androidx.compose.runtime.CompositionLocalProvider(LocalMainOneDevice provides state.mainOneDevice, LocalUnopened provides state.homes.unopened, LocalHasWatch provides state.hasWatch,
+        LocalHomes provides state.homes, LocalHomeActs provides homeActs, LocalHomeSlide provides homeSlide) {
+        ColourPicker()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { Column(Modifier.fillMaxSize()) {
             // The launch self-check (IdentityCheck): this phone's key is gone or
             // is not the one its other devices pinned. Shown on every screen.
@@ -192,11 +197,12 @@ fun VultiApp(
                 is Screen.RefreshAsk -> RefreshAskScreen(s.name, a)
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Sharing -> SharingScreen(s, a)
-                is Screen.Home -> LockedHome(s, state.hasMain, a, state.sharedBy, state.openDialog == "leave",
+                is Screen.Home -> if (state.homes.unread) StorageUnread({ a.retryStorage() }, if (state.homes.canSetAside) ({ a.setStorageAside() }) else null) else LockedHome(s, state.hasMain, a, state.sharedBy, state.openDialog == "leave",
                     state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting, state.news)
-                is Screen.CodeAsk -> CodeAskScreen(s, a)
-                is Screen.MemberAsk -> MemberAskScreen(s, a)
-                is Screen.LoginAsk -> LoginAskScreen(s, a)
+                // A sheet that comes from a vault wears that vault's colour, whatever is in front.
+                is Screen.CodeAsk -> OfHomePage(s.home) { CodeAskScreen(s, a) }
+                is Screen.MemberAsk -> OfHomePage(s.ask.home) { MemberAskScreen(s, a) }
+                is Screen.LoginAsk -> OfHomePage(s.ask.home) { LoginAskScreen(s, a) }
                 is Screen.Inbox -> InboxScreen(s.arrived, s.waiting, state.connections, state.connectionsWaiting, state.inboxRefs, state.sharedBy, s.locked, state.syncedAtMs, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
@@ -514,9 +520,9 @@ private val NAMES_DIFFER: String get() = tr("Names don't match")
 /** Under a new vault's name: it is the only way in. */
 @Composable
 private fun NameWarning() = Row(verticalAlignment = Alignment.CenterVertically) {
-    Icon(Icons.Warning, contentDescription = null, Modifier.size(18.dp), tint = reviewAmber)
+    Icon(Icons.Warning, contentDescription = null, Modifier.size(18.dp), tint = caution)
     Spacer(Modifier.width(8.dp))
-    Text(tr("This name can't be recovered"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = reviewAmber)
+    Text(tr("This name can't be recovered"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = caution)
 }
 
 /** Two names typed for one vault are the same vault name (as `normalizeVaultName` gives them). */
@@ -695,7 +701,11 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
             .semantics { contentDescription = tr("Version {0}", appVersion) },
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
         // The Inbox, top right: what arrived, what waits for the vault, and who is connected.
-        if (hasMain && !usingGet) InboxButton(unsynced + news.coerceAtLeast(0), a, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(4.dp))
+        val two = LocalHomes.current.two
+        if (hasMain && !usingGet) InboxButton(unsynced + news.coerceAtLeast(0), a,
+            Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 4.dp, bottom = 4.dp, start = 4.dp, end = 4.dp))
+        // The other vault's logo: whole, 64dp, its centre at 75% of the width, centred on the 128dp logo (28dp from the top). Below the Inbox.
+        if (two && !usingGet && s.found == null && s.notFound == null) OtherLogo(Modifier.align(Alignment.TopStart).fillMaxWidth().safeDrawingPadding().padding(top = 60.dp))
     }
 }
 
@@ -707,9 +717,8 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
 private fun Brand(modifier: Modifier = Modifier) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier) {
-        VultiMark(Modifier.size(64.dp))
-        Text("VULTI", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 4.sp),
-            color = MaterialTheme.colorScheme.onSurface)
+        // The logo is the vault's card: the one in front, in its colour; (+) beside it, or a swipe to the other.
+        FrontLogo()
         if (!HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.HowItWorks)) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("A private vault for passwords, files and 2FA codes"), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
@@ -721,8 +730,8 @@ private fun Brand(modifier: Modifier = Modifier) {
 
 /** Vulti's logo: the gold shield with its keyhole (as drawn in the help pictures). [paper]: the keyhole. */
 @Composable
-fun VultiMark(modifier: Modifier = Modifier, paper: Color = MaterialTheme.colorScheme.surface) {
-    val gold = MaterialTheme.colorScheme.primary
+fun VultiMark(modifier: Modifier = Modifier, paper: Color = MaterialTheme.colorScheme.surface, fill: Color = MaterialTheme.colorScheme.primary) {
+    val gold = fill
     androidx.compose.foundation.Canvas(modifier) {
         val k = size.minDimension / 100f
         val ox = (size.width - 100f * k) / 2f
@@ -960,7 +969,10 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
             exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 4 }) {
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
                 // Only shared logins here: Get leads, then Scan and Add vault in place of Unlock.
-                UnlockButtons(s.note, a, addVault = !hasOwnVault, unlock = hasOwnVault, getAbove = true)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    UnlockButtons(s.note, a, addVault = !hasOwnVault, unlock = hasOwnVault, getAbove = true)
+                    if (LocalUnopened.current) RemoveUnopened { a.removeUnopened() }
+                }
             }
         }
     }
@@ -1014,12 +1026,21 @@ internal fun FixedRow(label: String, value: String) {
  * closes) and Show code; back declines.
  */
 @Composable
+private fun OfHomePage(home: Int, content: @Composable () -> Unit) =
+    OfHome(home) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { content() } }
+
+@Composable
 private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
     // Wider margins than the page's own, the site and who above, the code or Show code, then Done.
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(32.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(s.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            // With two vaults: that vault's logo, small, before the site.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val homes = LocalHomes.current
+                if (homes.two) HomeLogo(homes.colourOf(s.home), Modifier.size(22.dp))
+                Text(s.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            }
             Text(listOf(s.username, if (s.cvv) "CVV" else "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center)
@@ -1473,7 +1494,7 @@ internal fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>, q
                 Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
                     if (c.site != null) {
                         Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else reviewAmber)
+                            color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else caution)
                     }
                     if (c.atMs > 0) {
                         // A copy without its note: when it came here, not when it was saved.
@@ -1837,12 +1858,12 @@ private fun FullScreenKey(close: () -> Unit, content: @Composable () -> Unit) = 
 /** A line that must be read about the key: tinted, with a warning sign. */
 @Composable
 private fun KeyWarning(text: String) = Row(
-    Modifier.widthIn(max = 400.dp).clip(RoundedCornerShape(16.dp)).background(reviewAmber.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 12.dp),
+    Modifier.widthIn(max = 400.dp).clip(RoundedCornerShape(16.dp)).background(caution.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Icon(Icons.Warning, contentDescription = null, Modifier.size(20.dp), tint = reviewAmber)
+    Icon(Icons.Warning, contentDescription = null, Modifier.size(20.dp), tint = caution)
     Spacer(Modifier.width(12.dp))
-    Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = reviewAmber)
+    Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = caution)
 }
 
 /** A chosen picture that holds a key: only the vault name. */

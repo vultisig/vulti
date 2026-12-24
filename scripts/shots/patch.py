@@ -15,7 +15,7 @@ s=s[:a]+'        activityMonitor = 1\n'+s[b:]
 a=s.index('    static var info: PlatformInfo {')
 s=s[:a]+'''    static var info: PlatformInfo {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vulti-shot-\\(UUID().uuidString)/mac")
-        return PlatformInfo(isMac: true, deviceName: "MacBook Pro", store: VaultStore(dir: dir, secrets: MemorySecrets()))
+        return PlatformInfo(isMac: true, deviceName: "MacBook Pro", homes: Homes(dir: dir, secrets: MemorySecrets()))
     }
 }
 '''
@@ -33,7 +33,7 @@ s=s.replace("            if p == .active { model.cameToForeground() }","",1)
 a=s.index('    static var info: PlatformInfo {'); b=s.index('    /// Lock (sending `bye`)')
 s=s[:a]+'''    static var info: PlatformInfo {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vulti-shot-\\(UUID().uuidString)/phone")
-        return PlatformInfo(isMac: false, deviceName: "iPhone", store: VaultStore(dir: dir, secrets: MemorySecrets()))
+        return PlatformInfo(isMac: false, deviceName: "iPhone", homes: Homes(dir: dir, secrets: MemorySecrets()))
     }
 
 '''+s[b:]
@@ -43,14 +43,14 @@ open(p,'w').write(s)
 patch('Shared/UI/AppModel.swift', [
  ('''        if Tailcat.isLinked || Iroh.isLinked, TailcatNode.shared == nil { TailcatNode.shared = TailcatNode(secrets: store.secrets) }
         startTailcat()
-        let (loaded, quickKey, hasMain) = await Task.detached {
-            let loaded = await Self.loadIdentity(store)
+        let (loaded, quickKey) = await Task.detached {
+            let loaded = await Self.loadIdentity(homes)
             #if os(iOS)
             IdentityLoader.share(store.secrets, to: store.quickSecrets)
             #endif
             let qk = QuickKeyLoader.load(store.quickSecrets, create: true)
-            store.main.moveMembershipAside()
-            return (loaded, qk, store.hasMain)
+            for h in homes.all { h.main.moveMembershipAside() }
+            return (loaded, qk)
         }.value
         var idKind = KeyStorage.secureEnclave
         if case .ready(let id, let kind) = loaded { self.identity = id; idKind = kind } else { self.identity = nil }
@@ -58,14 +58,12 @@ patch('Shared/UI/AppModel.swift', [
         self.quickKey = quickKey''',
   '''        let identity: IdentityKeyProvider = SoftwareIdentity()
         let quickKey: QuickKey? = SoftwareQuickKey()
-        let hasMain = store.hasMain
         self.identity = identity
         self.quickKey = quickKey'''),
  ("        keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave\n", "        keyStorage = .secureEnclave\n"),
- ("        setUpSharing()\n        refreshUnsynced()\n", "        refreshUnsynced()\n"),
- ("        memberUpdated = store.member.lastUpdated()\n        startAutoSync()\n        remindAboutInbox()\n", "        memberUpdated = store.member.lastUpdated()\n"),
+ ("        screen = resting\n        startAutoSync()\n        remindAboutInbox()\n", "        screen = resting\n"),
  ("    func remindAboutInbox() {\n", "    func remindAboutInbox() {\n        if true { return }\n"),
- ("    @Published var hasMain = false {\n", "    @Published var demoNav = \"\"\n    @Published var hasMain = false {\n"),
+ ("    @Published private(set) var homeColour: HomeColour = .gold\n", "    @Published var demoNav = \"\"\n    @Published private(set) var homeColour: HomeColour = .gold\n"),
  ("            let ok = path.status == .satisfied || !Tailnet.addresses().isEmpty\n", "            let ok = true\n"),
  ("            let ok = path.status == .satisfied\n", "            let ok = true\n"),
 ])
@@ -145,10 +143,14 @@ extension AppModel {
             w.setFrame(NSRect(x: 80, y: 80, width: 520, height: 720), display: true)
         }
         #endif
+        // VULTI_SHOT_COLOUR=violet: the vault's colour, to look over a second vault's screens.
+        if let c = ProcessInfo.processInfo.environment["VULTI_SHOT_COLOUR"].flatMap(HomeColour.init(rawValue:)) { setColour(c) }
         await snap("home-novault")
         do {
             let name = "atlas"
             guard let identity, let key = quickKey else { return }
+            askCreate()
+            await snap("add-setup")
             let id = begin()
             let store = self.store
             let grant = AuthGrant(context: nil)
@@ -184,8 +186,7 @@ extension AppModel {
             let r = try await SetupHost.run(server: server, identity: identity, store: store, name: name, slot: found.slot,
                                             decoySlot: found.decoySlot, deviceName: platform.deviceName, devices: 2, hooks: hooks)
             try await guest.value
-            if !store.hasMain { try? store.setMain(r.stored) }
-            hasMain = store.hasMain; noVault = store.hasNoVault
+            adoptFirstVault(r.stored, in: store)
             server.stop()
             try await enterUnlocked(r.stored, r.unlocked, outcome: nil, grant: grant, id)
             DemoShot.log("unlocked")

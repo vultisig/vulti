@@ -99,6 +99,8 @@ class VultiCredentialService : CredentialProviderService() {
         val response = BeginGetCredentialResponse.Builder()
         val origin = PasskeyOrigins.origin(this, request.callingAppInfo)
         val listed = if (origin == null) emptyList() else Controller.get(this).passkeyList()
+        // Each row says whose vault it is of: picked after another vault came forward, it is refused.
+        val mark = Controller.get(this).frontMark()
         for (option in request.beginGetCredentialOptions) {
             if (option !is BeginGetPublicKeyCredentialOption || origin == null) continue
             val rpId = WebAuthn.rpIdOf(option.requestJson) ?: siteHost(origin) ?: continue
@@ -108,6 +110,7 @@ class VultiCredentialService : CredentialProviderService() {
                 .forEach { p ->
                     val open = Intent(this, PasskeyActivity::class.java)
                         .putExtra(PasskeyActivity.EXTRA_CREDENTIAL, WebAuthn.b64url(p.credentialId))
+                        .putExtra(PasskeyActivity.EXTRA_MARK, mark)
                     val pi = PendingIntent.getActivity(this, requestCodes.getAndIncrement(), open,
                         PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                     response.addCredentialEntry(PublicKeyCredentialEntry.Builder(this, p.userName.ifEmpty { p.rpId }, pi, option)
@@ -147,9 +150,12 @@ class VultiCredentialService : CredentialProviderService() {
 @RequiresApi(34)
 class PasskeyActivity : FragmentActivity() {
     private val io = Executors.newSingleThreadExecutor()
+    /** This run: it belongs to the vault in front when it began (as FillActivity's). */
+    private lateinit var flow: com.vulti.engine.OutsideFlow
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        flow = Controller.get(this).beginOutside()
         if (!BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setResult(RESULT_CANCELED)
         if (savedInstanceState != null) { finish(); return }
@@ -169,6 +175,8 @@ class PasskeyActivity : FragmentActivity() {
                     val origin = PasskeyOrigins.origin(this, get.callingAppInfo)
                     val picked = intent.getStringExtra(EXTRA_CREDENTIAL)
                     if (option == null || origin == null || picked == null) return@post failGet()
+                    // The row was listed for another vault than the one in front now: not signed in with.
+                    if (!controller.isOf(flow, intent.getStringExtra(EXTRA_MARK))) return@post failGet()
                     signIn(controller, option, origin, WebAuthn.unb64url(picked))
                 }
                 else -> finish()
@@ -181,10 +189,11 @@ class PasskeyActivity : FragmentActivity() {
         if (!c.es256 || !WebAuthn.rpMatchesOrigin(c.rpId, origin)) return failCreate()
         Biometrics.prompt(this, tr("Save a passkey for {0}", c.rpId)) { ok ->
             if (!ok) return@prompt cancelCreate()
-            controller.quick.approved()
+            if (flow.gone) return@prompt failCreate()
+            flow.quick.approved()
             io.execute {
                 val answer = try {
-                    val pk = controller.quick.createPasskey(c.rpId, c.userName, c.userHandle, c.excluded, controller.passkeyTarget())
+                    val pk = flow.quick.createPasskey(c.rpId, c.userName, c.userHandle, c.excluded, controller.passkeyTarget(flow))
                     val (json, hash) = WebAuthn.clientData("webauthn.create", c.challenge, origin, req.clientDataHash)
                     WebAuthn.registrationJson(passkeyRegister(pk, hash), json)
                 } catch (e: PasskeyExistsException) {
@@ -192,7 +201,7 @@ class PasskeyActivity : FragmentActivity() {
                     return@execute
                 } catch (e: Exception) { null }
                 runOnUiThread {
-                    if (answer == null) return@runOnUiThread failCreate()
+                    if (answer == null || flow.gone) return@runOnUiThread failCreate()
                     val result = Intent()
                     PendingIntentHandler.setCreateCredentialResponse(result, CreatePublicKeyCredentialResponse(answer))
                     setResult(RESULT_OK, result)
@@ -207,22 +216,23 @@ class PasskeyActivity : FragmentActivity() {
         if (!WebAuthn.rpMatchesOrigin(g.rpId, origin)) return failGet()
         if (g.allow.isNotEmpty() && g.allow.none { it.contentEquals(picked) }) return failGet()
         // Refused before the user check: too many lookups lately.
-        val wait = controller.quick.waitSeconds()
+        val wait = flow.quick.waitSeconds()
         if (wait > 0) { setContent { NoneFoundDialog(onDone = ::cancelGet, title = tooManyTries(wait)) }; return }
         Biometrics.prompt(this, tr("Sign in to {0}", g.rpId)) { ok ->
             if (!ok) return@prompt cancelGet()
-            controller.quick.approved()
+            if (flow.gone) return@prompt failGet()
+            flow.quick.approved()
             io.execute {
                 // While unlocked with a stale quick store, this approval also brings it up to date.
-                try { if (controller.quick.isDirty) controller.quick.rebuildIfApproved() } catch (_: Exception) {}
+                try { if (flow.quick.isDirty) flow.quick.rebuildIfApproved() } catch (_: Exception) {}
                 val answer = try {
-                    controller.quick.passkeys(g.rpId, listOf(picked)).firstOrNull()?.let { pk ->
+                    flow.quick.passkeys(g.rpId, listOf(picked)).firstOrNull()?.let { pk ->
                         val (json, hash) = WebAuthn.clientData("webauthn.get", g.challenge, origin, option.clientDataHash)
                         WebAuthn.assertionJson(passkeyAssert(pk, hash), json)
                     }
                 } catch (e: NotApprovedException) { null } catch (e: Exception) { null }
                 runOnUiThread {
-                    if (answer == null) return@runOnUiThread setContent { NoneFoundDialog(onDone = ::failGet) }
+                    if (answer == null || flow.gone) return@runOnUiThread setContent { NoneFoundDialog(onDone = ::failGet) }
                     val result = Intent()
                     PendingIntentHandler.setGetCredentialResponse(result, GetCredentialResponse(PublicKeyCredential(answer)))
                     setResult(RESULT_OK, result)
@@ -251,12 +261,19 @@ class PasskeyActivity : FragmentActivity() {
     private fun failGet() = answerGet(NoCredentialException())
     private fun cancelGet() = answerGet(GetCredentialCancellationException())
 
+
+    override fun onStart() { super.onStart(); flow.shown() }
+    override fun onStop() { flow.hidden(); super.onStop() }
+
     override fun onDestroy() {
+        flow.end()
         io.shutdown()
         super.onDestroy()
     }
 
     companion object {
         const val EXTRA_CREDENTIAL = "com.vulti.passkey.credential"
+        /** The mark of the vault the row was listed from. */
+        const val EXTRA_MARK = "com.vulti.passkey.mark"
     }
 }

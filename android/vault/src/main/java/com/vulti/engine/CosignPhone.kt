@@ -17,11 +17,21 @@ import kotlin.concurrent.thread
 class CosignPhone(
     private val link: WatchLink,
     private val identity: () -> IdentityKeyProvider,
+    /** The only home's vaults, or, with [front] and [all] given, what they return when nothing is named. */
     private val vaults: Vaults,
     private val radio: NearRadio,
     private val name: () -> String,
     /** A session opened or ended, or the watch stopped being a co-signer. Off the main thread. */
     private val changed: () -> Unit = {},
+    /** The home in front: what is asked without naming a vault is asked of its vault. */
+    private val front: () -> Vaults = { vaults },
+    /**
+     * Every home (APP-PROTOCOL.md "Homes"): the watch may help the vault of
+     * each, with an id of its own in each, and one session serves them all.
+     * What is kept for a vault (its co-signers, this device's pieces, when it
+     * helped) is in that vault's own home, and every ask names its vault.
+     */
+    private val all: () -> List<Vaults> = { listOf(vaults) },
 ) {
     /** A session offered to the watch over the link: it never listens on a network. */
     private class Offer(val initiator: SessionInitiator, val allowed: List<ByteArray>?) {
@@ -30,14 +40,16 @@ class CosignPhone(
     }
 
     /** The session with the watch: one thread reads it, any thread asks over it. */
-    private inner class Session(val id: Int, val ch: Channel, private val events: LinkedBlockingQueue<Any>) {
+    private inner class Session(val pin: ByteArray, val ch: Channel, private val events: LinkedBlockingQueue<Any>) {
         private val asks = ConcurrentHashMap<String, LinkedBlockingQueue<Any>>()
         @Volatile var open = true
-        /** The pieces last sent on it. */
-        @Volatile var sentPieces: String? = null
+        /** The pieces last sent on it, for each vault (by its mark). */
+        val sentPieces = ConcurrentHashMap<String, String>()
+        /** The watch's id among [v]'s co-signers, or null: it does not help that vault. */
+        fun idIn(v: Vaults): Int? = live(v).firstOrNull { Pins.same(it.pin, pin) }?.id
 
         fun start() = thread(name = "vulti-watch", isDaemon = true) {
-            var left = false
+            var left: JsonObject? = null
             try {
                 while (true) when (val e = events.take()) {
                     is Channel.Frame -> {
@@ -45,7 +57,7 @@ class CosignPhone(
                         when (m.type) {
                             "near_start" -> thread(name = "vulti-near", isDaemon = true) { NearCheck.answer(ch, m, radio) }
                             // It deleted its share by its own user's choice: no longer asked, here or on the vault's other devices.
-                            "cosign_left" -> { left = true; break }
+                            "cosign_left" -> { left = m; break }
                             "bye" -> break
                             else -> (m["id"] as? String)?.let { asks[it] }?.put(m)
                         }
@@ -57,7 +69,14 @@ class CosignPhone(
             asks.values.forEach { it.put(END) }
             ch.close()
             synchronized(lock) { if (session === this) session = null }
-            if (left) vaults.changeCosigners { CosignerEntry.removing(id, it) }
+            left?.let { m ->
+                // The vault it left is the one its message names; with no name, the only vault it helped here.
+                val helped = homes().filter { idIn(it) != null }
+                // (`mark`, and `marks`: every mark it knew that vault by. A vault here that any of them names is the one.)
+                val marks = (listOf(m["mark"]) + ((m["marks"] as? List<*>) ?: emptyList<Any?>())).filterIsInstance<String>().filter { it.isNotEmpty() }.toSet()
+                val of = if (marks.isNotEmpty()) helped.filter { v -> markOf(v)?.let { it in marks } == true } else helped.takeIf { it.size == 1 }.orEmpty()
+                of.forEach { v -> idIn(v)?.let { id -> v.changeCosigners { CosignerEntry.removing(id, it) } } }
+            }
             changed()
         }
 
@@ -99,10 +118,14 @@ class CosignPhone(
 
     private fun reached() { pendingOffer?.let { link.offer(it, name()) } ?: connect() }
 
-    /** The co-signer a session is open with. */
-    val connected: Int? get() = session?.takeIf { it.open }?.id
+    /** The co-signer a session is open with: its id in the front home's vault (or in the first vault it helps). */
+    val connected: Int? get() = session?.takeIf { it.open }?.let { s -> s.idIn(front()) ?: homes().firstNotNullOfOrNull { s.idIn(it) } }
 
-    private fun live(): List<CosignerEntry> = vaults.mainRoster()?.cosigners.orEmpty().filter { !it.gone }
+    private fun homes(): List<Vaults> = try { all().ifEmpty { listOf(front()) } } catch (_: Exception) { listOf(vaults) }
+    private fun live(v: Vaults): List<CosignerEntry> = try { v.mainRoster()?.cosigners.orEmpty().filter { !it.gone } } catch (_: Exception) { emptyList() }
+    private fun markOf(v: Vaults): String? = try { v.homeVault()?.let { vaultMark(it) } } catch (_: Exception) { null }
+    /** The home [v] is of (its real vault or its decoy), or the one in front. */
+    private fun homeOf(v: VaultSession): Vaults = v.homeVaults ?: front()
 
     // ------------------------------------------------------------ sessions
 
@@ -126,20 +149,23 @@ class CosignPhone(
 
     /** Offers the watch a session, unless one is open or there is no co-signer. Returns at once. */
     fun connect() {
-        val entries = live()
-        if (entries.isEmpty() || connected != null) return
+        // Every home's co-signers: the one session serves each vault the watch helps.
+        val entries = homes().flatMap { live(it) }
+        if (entries.isEmpty() || session?.open == true) return
         synchronized(lock) { if (!active || opening) return; opening = true }
         thread(name = "vulti-watch-open", isDaemon = true) {
             try {
-                val o = make(SessionPurpose.SYNC, entries.map { it.pin })
+                val pins = ArrayList<ByteArray>()
+                for (e in entries) if (pins.none { Pins.same(it, e.pin) }) pins.add(e.pin)
+                val o = make(SessionPurpose.SYNC, pins)
                 val got = try {
                     link.offer(o.initiator.qr(), name())
                     o.answered.poll(8, TimeUnit.SECONDS)
                 } finally { offers.remove(o) } ?: return@thread
                 val (conn, secure) = got
-                val id = entries.firstOrNull { Pins.same(it.pin, secure.peerIdentity()) }?.id
+                val pin = entries.firstOrNull { Pins.same(it.pin, secure.peerIdentity()) }?.pin
                 val events = LinkedBlockingQueue<Any>()
-                val s = id?.let { Session(it, Channel(conn, secure, events), events) }
+                val s = pin?.let { Session(it, Channel(conn, secure, events), events) }
                 val kept = synchronized(lock) { (s != null && active).also { if (it) session = s } }
                 if (!kept) { conn.close(); return@thread }
                 s!!.ch.startReader()
@@ -149,28 +175,36 @@ class CosignPhone(
         }
     }
 
-    /** Co-signer [id] was removed here: nothing more goes over its session. */
-    fun removed(id: Int) { synchronized(lock) { session?.takeIf { it.id == id }?.also { session = null } }?.ch?.close() }
+    /** Co-signer [id] was removed from [of]'s vault: nothing more goes over its session, unless it still helps the other home's vault. */
+    fun removed(id: Int, of: Vaults = front()) {
+        val s = session ?: return
+        val was = s.idIn(of)
+        if (was != null && was != id) return
+        if (homes().any { it !== of && s.idIn(it) != null }) return
+        endSession(s)
+    }
 
-    /** A vault was deleted here: with no co-signer left, the watch is not told "Ready" any more. */
-    fun vaultDeleted() { if (live().isEmpty()) connected?.let(::removed) }
+    private fun endSession(s: Session) { synchronized(lock) { if (session === s) session = null }; s.ch.close() }
+
+    /** A vault was deleted here: with no vault left that the watch helps, it is not told "Ready" any more. */
+    fun vaultDeleted() { session?.let { s -> if (homes().none { s.idIn(it) != null }) endSession(s) } }
 
     // -------------------------------------------------------------- unlock
 
     class Helped(val partial: ByteArray, val cosigner: CosignerEntry, val near: String)
 
-    /** The co-signers worth asking about [state]: on its key change. */
-    fun candidates(state: VaultState): List<CosignerEntry> {
+    /** The co-signers worth asking about [state], a vault (or its decoy) of the home [of]: on its key change. */
+    fun candidates(state: VaultState, of: Vaults = front()): List<CosignerEntry> {
         val epoch = KeyShare.fromBytes(state.share).epoch().toLong()
-        return live().filter { it.epoch == epoch }
+        return live(of).filter { it.epoch == epoch }
     }
 
     /**
      * Unlock: the watch's partial, or null once [WAIT_MS] are over (then the
      * QR). [state] may be the decoy vault's: it is asked the same way. Blocks.
      */
-    fun unlock(state: VaultState, cancelled: () -> Boolean = { false }): Helped? {
-        val all = candidates(state)
+    fun unlock(state: VaultState, of: Vaults = front(), cancelled: () -> Boolean = { false }): Helped? {
+        val all = candidates(state, of)
         if (all.isEmpty()) return null
         val end = System.nanoTime() + WAIT_MS * 1_000_000
         fun left() = (end - System.nanoTime()) / 1_000_000
@@ -181,9 +215,13 @@ class CosignPhone(
             Thread.sleep(50)
             s = session
         }
-        val entry = all.firstOrNull { it.id == s.id } ?: return null
+        val entry = all.firstOrNull { Pins.same(it.pin, s.pin) } ?: return null
+        // The mark names the home, never what is being opened in it: a decoy unlock carries the same one as a
+        // real unlock, so the co-signer cannot tell them apart. (A home with no vault of its own: the one asked for.)
+        val mark = unlockAs ?: vaultMark(try { of.homeVault() } catch (_: Exception) { null } ?: state.vault)
+        unlockMarked = mark
         val m = s.ask(mapOf("t" to "cosign_unlock", "challenge" to B64.encode(Vault.fromBytes(state.vault).unlockChallenge()),
-            "epoch" to entry.epoch), maxOf(100, left()))
+            "epoch" to entry.epoch, "mark" to mark), maxOf(100, left()))
         if (m?.type != "cosign_partial" || cancelled()) return null
         return try { Helped(m.bytes("partial"), entry, m["near"] as? String ?: "") } catch (e: Exception) { null }
     }
@@ -196,33 +234,55 @@ class CosignPhone(
      * locked Get gives a piece and not its entry's id. The real vault only.
      */
     fun sendPieces(v: VaultSession) {
-        if (v.isDecoy || v.isLocked || live().isEmpty()) return
+        // The vault's own home keeps them, and the watch keeps them for that vault only.
+        val of = homeOf(v)
+        if (v.isDecoy || v.isLocked || !of.isHomeVault(v.vaultBytes) || live(of).isEmpty()) return
         val entries = v.contents.entries
         val ids = v.codePieces(entries).mapNotNull { e -> e.totp?.takeIf { it.piece.toInt() != 0 }?.let { pieceId(it) to e.id } }.toMap()
-        vaults.keepCosignCodes(ids)
+        of.keepCosignCodes(ids)
         val s = session?.takeIf { it.open } ?: return
-        val pieces = v.cosignerPieces(s.id) ?: return
+        val id = s.idIn(of) ?: return
+        val pieces = v.cosignerPieces(id) ?: return
+        val mark = vaultMark(v.vaultBytes)
+        val key = try { v.slot.state?.share?.let { B64.encode(KeyShare.fromBytes(it).vaultPublicKey()) } } catch (e: Exception) { null } ?: return
         val now = hex(MessageDigest.getInstance("SHA-256").digest(Json.write(mapOf("p" to pieces.sortedBy { it["entry"] as String })).toByteArray()))
-        if (s.sentPieces == now) return
-        s.sentPieces = now
-        try { s.ch.send(mapOf("t" to "cosign_pieces", "pieces" to pieces)) } catch (e: Exception) { s.sentPieces = null }
+        if (s.sentPieces[mark] == now) return
+        s.sentPieces[mark] = now
+        // `mark` and `vault_key` say whose they are: a co-signer of two vaults keeps each vault's apart.
+        try { s.ch.send(mapOf("t" to "cosign_pieces", "pieces" to pieces, "mark" to mark, "vault_key" to key)) } catch (e: Exception) { s.sentPieces.remove(mark) }
+    }
+
+    /** The home whose vault's codes have [mine], this device's piece: the one its code is asked of. */
+    private fun homeWith(mine: Totp): Vaults? {
+        if (mine.piece.toInt() == 0) return null
+        val id = pieceId(mine)
+        return homes().firstOrNull { try { it.mainRoster()?.cosignCodes?.containsKey(id) == true } catch (_: Exception) { false } }
     }
 
     /** The co-signer that can be asked for the rest of this piece's code now: its name. */
     fun canGive(mine: Totp): String? {
         val s = session?.takeIf { it.open } ?: return null
-        val r = vaults.mainRoster() ?: return null
-        if (mine.piece.toInt() == 0 || pieceId(mine) !in r.cosignCodes) return null
-        return r.cosigners.firstOrNull { it.id == s.id && !it.gone }?.name
+        val of = homeWith(mine) ?: return null
+        return live(of).firstOrNull { Pins.same(it.pin, s.pin) }?.name
     }
+
+    /** Tests: false sends `cosign_code` with no `mark`, as an owner from before marks does. */
+    @Volatile internal var marks = true
+    /** For the tests: the mark a `cosign_unlock` carries, in place of its vault's. Null outside tests. */
+    @Volatile internal var unlockAs: String? = null
+    /** For the tests: the mark the last `cosign_unlock` carried. */
+    @Volatile internal var unlockMarked: String? = null
 
     /** The whole code of [mine] with the watch's piece, or null in [WAIT_MS]. For showing now, in memory only. Blocks. */
     fun code(mine: Totp): Totp? {
         val s = session?.takeIf { it.open } ?: return null
-        val entry = vaults.mainRoster()?.cosignCodes?.get(pieceId(mine)) ?: return null
-        val m = s.ask(mapOf("t" to "cosign_code", "entry" to entry), WAIT_MS)?.takeIf { it.type == "cosign_piece" } ?: return null
-        val theirs = codePieceFrom(m["totp"])?.takeIf { it.piece.toInt() == s.id } ?: return null
-        return try { totpJoin(mine, theirs).also { vaults.usedCosigner(s.id) } } catch (e: VultiException) { null }
+        val of = homeWith(mine) ?: return null
+        val id = s.idIn(of) ?: return null
+        val entry = of.mainRoster()?.cosignCodes?.get(pieceId(mine)) ?: return null
+        val mark = markOf(of) ?: return null
+        val m = s.ask(mapOf("t" to "cosign_code", "entry" to entry) + (if (marks) mapOf("mark" to mark) else emptyMap()), WAIT_MS)?.takeIf { it.type == "cosign_piece" } ?: return null
+        val theirs = codePieceFrom(m["totp"])?.takeIf { it.piece.toInt() == id } ?: return null
+        return try { totpJoin(mine, theirs).also { of.usedCosigner(id) } } catch (e: VultiException) { null }
     }
 
     // -------------------------------------------------------------- adding
@@ -251,6 +311,7 @@ class CosignPhone(
     fun add(v: VaultSession, helper: (id: Int, seed: ByteArray) -> Helper, asked: () -> Unit, check: () -> Unit): CosignerEntry {
         val state = v.slot.state ?: throw ProtocolException("no vault")
         val share = KeyShare.fromBytes(state.share)
+        val vaults = homeOf(v)
         // The lowest id neither in this device's shares nor kept (removed ones too: never used again).
         val taken = vaults.mainRoster()?.cosigners.orEmpty().map { it.id }.toSet()
         var id = nextCosignerId(share).toInt()
@@ -291,6 +352,7 @@ class CosignPhone(
                 "owners" to state.roster.entries.associate { it.key.toString() to B64.encode(it.value) },
                 "names" to (state.names + (state.deviceId to name())).filterKeys { it in state.roster.keys }.mapKeys { it.key.toString() },
                 "vault_key" to B64.encode(share.vaultPublicKey()),
+                "mark" to (vaults.homeVault()?.let { vaultMark(it) } ?: vaultMark(state.vault)),
                 "pieces" to if (v.isDecoy) emptyList() else v.cosignerPieces(id).orEmpty()))
             s.expect("cosign_saved", 30_000)
             val entry = CosignerEntry(id, pin, key, named, nowSeconds(), false, share.epoch().toLong())

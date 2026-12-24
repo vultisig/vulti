@@ -320,8 +320,8 @@ class Link internal constructor(
             vault.cosignNews()?.let { send(it) }
             lastReceived = System.currentTimeMillis()
             if (linked) {
-                Connections.learn(channel.session.peerIdentity(), peerName)
-                Connections.set(this, peerName, route)
+                Connections.learn(channel.session.peerIdentity(), peerName, vault.home)
+                Connections.set(this, peerName, route, vault.home)
             }
             pending.forEach { handle(it) }
             settle()
@@ -350,7 +350,7 @@ class Link internal constructor(
                 if (unsettled && events.isEmpty()) settle()
                 if (!unsettled && events.isEmpty()) checkFingerprints()
                 noteMoving()
-                Connections.set(this, peerName, route) // the Inbox's row follows; nothing is told unless it changed
+                Connections.set(this, peerName, route, vault.home) // the Inbox's row follows; nothing is told unless it changed
                 route.let { r -> if (r != toldRoute) { val first = toldRoute == null; toldRoute = r; if (!first) listeners.forEach { it.onRoute(peerName) } } }
                 val now = System.currentTimeMillis()
                 // By arrival, not handling: frames queued behind a long reconcile are not silence.

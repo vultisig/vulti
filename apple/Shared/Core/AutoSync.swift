@@ -310,6 +310,9 @@ extension SharedContainer {
     /// The main vault's mark, or nil without a main vault.
     var mainMark: String? { vaultBytes().map(ShareOps.mark) }
 
+    /// What the log summary is cached under (`HeldLog`): the vault's mark, then the folder.
+    fileprivate var logKey: String { (mainMark ?? "") + "\u{0}" + dir.path }
+
     private func deviceSync() -> JSON {
         (try? Data(contentsOf: deviceSyncURL)).flatMap { try? Wire.parse($0) } ?? ["v": 1]
     }
@@ -366,7 +369,7 @@ extension SharedContainer {
             for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL, relayURL, mainLogURL, inboxLogURL, newsNotesURL] {
                 try? FileManager.default.removeItem(at: u)
             }
-            HeldLog.forget(dir)
+            HeldLog.forget(logKey)
         }
         PeerBoxes.lock.withLock { try? FileManager.default.removeItem(at: peerActivityURL) }
     }
@@ -390,7 +393,7 @@ extension SharedContainer {
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 try log.write(to: mainLogURL, options: [.atomic, .completeFileProtectionUnlessOpen])
             } catch { Log.net("auto: log copy: \(error)") }
-            HeldLog.forget(dir)
+            HeldLog.forget(logKey)
         }
     }
 
@@ -419,9 +422,9 @@ extension SharedContainer {
     func heldSummary() -> Data? {
         HeldLog.lock.withLock {
             guard FileManager.default.fileExists(atPath: mainLogURL.path) else { return nil }
-            if let s = HeldLog.cached(dir) { return s }
+            if let s = HeldLog.cached(logKey) { return s }
             guard let s = try? heldLogLocked()?.log.summary() else { return nil }
-            HeldLog.remember(dir, s)
+            HeldLog.remember(logKey, s)
             return s
         }
     }
@@ -456,7 +459,7 @@ extension SharedContainer {
                 Log.net("auto: inbox log: \(error)")
                 return 0
             }
-            HeldLog.forget(dir)
+            HeldLog.forget(logKey)
             return Int(added.recordsAdded)
         }
     }
@@ -476,7 +479,7 @@ extension SharedContainer {
             guard let inbox = try? VaultLog.fromBytes(bytes: bytes) else {
                 Log.net("auto: inbox log unreadable, dropped")
                 try? FileManager.default.removeItem(at: inboxLogURL)
-                HeldLog.forget(dir)
+                HeldLog.forget(logKey)
                 return nil
             }
             do {
@@ -497,7 +500,7 @@ extension SharedContainer {
         HeldLog.lock.withLock {
             if let merged, (try? Data(contentsOf: inboxLogURL)) != merged { return }
             try? FileManager.default.removeItem(at: inboxLogURL)
-            HeldLog.forget(dir)
+            HeldLog.forget(logKey)
         }
     }
 
@@ -511,7 +514,7 @@ extension SharedContainer {
             guard let inbox = try? VaultLog.fromBytes(bytes: bytes) else {
                 Log.net("auto: inbox log unreadable, dropped")
                 try? FileManager.default.removeItem(at: inboxLogURL)
-                HeldLog.forget(dir)
+                HeldLog.forget(logKey)
                 return nil
             }
             guard let delta = try? inbox.deltaFor(theirSummary: summary) else { return nil }
@@ -738,16 +741,23 @@ extension SharedContainer {
 }
 
 /// The copy of the main vault's log and the inbox log are written and read
-/// under one lock; their joint summary (`log_summary`) is cached per
-/// folder, dropped whenever either is written.
+/// under one lock; their joint summary (`log_summary`) is cached per vault
+/// (`SharedContainer.logKey`: its mark, then its folder), dropped whenever
+/// either is written and when the vault is deleted: a folder that comes to
+/// hold another vault never answers with the summary of the one before.
 enum HeldLog {
     static let lock = NSLock()
     private final class Cache: @unchecked Sendable { var summaries: [String: Data] = [:] }
     private static let cache = Cache()
     /// Under `lock`.
-    static func cached(_ dir: URL) -> Data? { cache.summaries[dir.path] }
-    static func remember(_ dir: URL, _ summary: Data) { cache.summaries[dir.path] = summary }
-    static func forget(_ dir: URL) { cache.summaries[dir.path] = nil }
+    static func cached(_ key: String) -> Data? { cache.summaries[key] }
+    static func remember(_ key: String, _ summary: Data) { cache.summaries[key] = summary }
+    static func forget(_ key: String) { cache.summaries[key] = nil }
+    /// The vault with `mark` left this device.
+    static func forget(mark: String?) {
+        guard let mark, !mark.isEmpty else { return }
+        lock.withLock { cache.summaries = cache.summaries.filter { !$0.key.hasPrefix(mark + "\u{0}") } }
+    }
 }
 
 /// A device's activity box as kept here: its bytes and its owner's
@@ -839,7 +849,7 @@ struct PendingPackages: Sendable {
             }
             return QuickRefresh(entries: p.entries, commit: {
                 main.usedDevicePackage(seq: p.seq, sealed: sealed)
-                PasskeyList.replace(with: p.entries)
+                PasskeyList.replace(with: p.entries, main: main)
             }, recent: p.recent, shared: false)
         } catch VultiError.DeviceKey(let why) {
             // The approval did not cover it: try again at the next Get.
@@ -1411,13 +1421,14 @@ enum NewsNotes {
 
 /// The automatic-sync host of one unlocked vault (docs/APP-PROTOCOL.md
 /// "Who advertises, who connects"). Runs from unlock to lock.
-final class AutoSyncHost: SyncHosting, @unchecked Sendable {
+final class AutoSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
     let device: UnlockedDevice
     let identity: IdentityKeyProvider
     /// "Shared by" on share packages.
     let from: String
     let timing: Link.Timing
-    private let listener: NWListener
+    /// Nil: a room behind the device's door (`SyncDoor`), which listens for it.
+    private let listener: NWListener?
     private let queue = DispatchQueue(label: "vulti.autohost")
     private let lock = NSLock()
     private var stopped = false
@@ -1448,18 +1459,19 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
     private(set) var served = 0
 
     /// The name it advertises under (tests: other Vulti hosts on the network are skipped).
-    var serviceName: String? { listener.service?.name }
+    var serviceName: String? { listener?.service?.name }
 
     /// `advertise` false: no Bonjour (the harness, on loopback).
+    /// `room`: no listener of its own; the device's door hands it its connections.
     init(device: UnlockedDevice, identity: IdentityKeyProvider, from: String, advertise: Bool = true,
          loopbackOnly: Bool = false, timing: Link.Timing = Link.Timing(),
-         tailcat: TailcatNode? = TailcatNode.shared) throws {
+         tailcat: TailcatNode? = TailcatNode.shared, room: Bool = false) throws {
         self.device = device
         self.tailcat = tailcat
         self.identity = identity
         self.from = from
         self.timing = timing
-        listener = try AutoSync.listener(advertise: advertise, loopbackOnly: loopbackOnly)
+        listener = room ? nil : try AutoSync.listener(advertise: advertise, loopbackOnly: loopbackOnly)
     }
 
     /// The listener failed (the network changed under it, the system's
@@ -1469,6 +1481,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
 
     /// Starts listening; returns the port.
     func start() async throws -> UInt16 {
+        guard let listener else { return 0 }
         let ready = OneShot<UInt16>()
         listener.stateUpdateHandler = { [listener, weak self] state in
             switch state {
@@ -1486,8 +1499,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
     /// Lock: stop advertising; every device and member session gets `bye`.
     /// (Links are the device's and close with it.)
     func stop() {
-        tailcat?.stopHosting(sync: self)
-        listener.cancel()
+        if listener != nil { tailcat?.stopHosting(sync: self) }
+        listener?.cancel()
         let all: [KeptSession] = lock.withLock {
             stopped = true
             defer { sessions = [:]; deviceSessions = [:] }
@@ -1534,11 +1547,42 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             let hello = try await withTimeout(15) {
                 try await ch.next { $0.t == "sync_hello" || CodePieces.scanOnlyTypes.contains($0.t) }
             }
+            await serve(ch, hello: hello)
+        } catch {
+            Log.net("auto: \(error)")
+            ch.close()
+        }
+    }
+
+    // MARK: a room behind the device's one door (`SyncDoor`)
+
+    var roomMark: String? { relayMark ?? (try? device.session.stored.vault.toBytes()).map(ShareOps.mark) }
+    func roomPeers() -> [Data]? { isStopped || device.isLocked ? nil : allowedPeers() }
+    func roomKnows(_ peer: Data) -> Bool { allowedPeers().contains { Pin.same($0, peer) } }
+    /// The home's vault's mark, and the open vault's: with the home's decoy
+    /// open, its members and its other devices say the decoy's.
+    func roomAnswers(_ mark: String) -> Bool {
+        return mark == relayMark || mark == (try? device.session.stored.vault.toBytes()).map(ShareOps.mark)
+    }
+    func roomHasDevice(_ peer: Data) -> Bool {
+        let stored = device.session.stored
+        return stored.peers(except: stored.deviceId).contains { Pin.same($0, peer) }
+    }
+
+    /// The mark of the home's vault (the same while its decoy is open): what
+    /// the code relay scopes this host's sessions by, and what is said to
+    /// the vault's own devices. Never to a member of the decoy: `SessionMark`.
+    private var relayMark: String? { device.homeMark }
+
+    /// A connection whose first message was read (here, or at the door).
+    func serve(_ ch: SecureChannel, hello: JSON) async {
+        do {
+            guard !isStopped, !paused, !device.isLocked else { ch.close(); return }
             let stored = device.session.stored
             // A scan-only connection: from one of the vault's own devices, taken; then closed.
             if hello.t != "sync_hello" {
                 if let id = stored.roster.id(of: ch.session.peerIdentity()), id != stored.deviceId {
-                    CodePieces.shared.takeScanOnly(hello)
+                    CodePieces.shared.takeScanOnly(hello, mark: relayMark, peer: ch.session.peerIdentity())
                     // An AutoFill sheet waiting for the code: it goes back over this connection.
                     if CodePieces.wantsBack(hello) { await CodePieces.shared.keepForBack(ch, piece: hello); return }
                 }
@@ -1569,7 +1613,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             } else if ShareOps.state(device.state.contents).members.contains(where: { $0.kind == "phone" && Pin.same($0.identity, peer) }) {
                 // A member keeps our tailcat address too, to reach this device from any network,
                 // and the other devices' as this one knows them.
-                try await serveMember(ch, peer, first: device.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: nil))
+                try await serveMember(ch, peer, said: hello["mark"] as? String, first: device.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: nil))
             } else {
                 ch.close()
             }
@@ -1672,6 +1716,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             // so the device's locked Get lists them as this one's does.
             let used = device.recentUses()
             let contents = device.state.contents
+            // Locking empties what the device shows: a package made from that
+            // would empty the other device's quick store.
+            if device.isLocked { return }
             let now = PackageContents(entries: EntryList.byRecent(contents.entries, used: used),
                                       recent: used.keys.sorted())
             let entries = now.entries
@@ -1788,9 +1835,11 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             boxes.announce()
         }
         let watch = device.watch { _ in coalesce.trigger(); announce.trigger() }
-        let codes = CodePieces.shared.register(session)
+        let relayMark = self.relayMark, relayPeer = ch.session.peerIdentity()
+        Connections.shared.vault(of: session, mark: relayMark)
+        let codes = CodePieces.shared.register(session, mark: relayMark)
         session.start(handle: { [weak self] m in
-            if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }
+            if CodePieces.shared.handle(m, mark: relayMark, peer: relayPeer, reply: { session.send($0) }) { return true }
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             if await pieces.handle(m) { return true }
@@ -1874,7 +1923,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
     /// as this one knows them (`tc`, `tcs`, with their stamps), on the first
     /// message, so a member on another network (vulti-agent on a server)
     /// reaches every owner device, not only the one it joined.
-    private func serveMember(_ ch: SecureChannel, _ peer: Data, first: JSON = [:]) async throws {
+    private func serveMember(_ ch: SecureChannel, _ peer: Data, said: String?, first: JSON = [:]) async throws {
         let sh = try await withTimeout(15) { try await ch.next("share_hello") }
         let memberId = sh["member"] as? String ?? ""
         let key = (try? sh.bytes("key")) ?? Data()
@@ -1898,8 +1947,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         /// `first`'s addresses, on the first message.
         let tcFirst = Box<Bool>()
         tcFirst.value = true
+        // To a member every mark is the one its `sync_hello` said: the decoy's, for a member of the decoy.
+        let marks = SessionMark(home: relayMark, session: said)
         let send: @Sendable (JSON) -> Void = { m in
-            var m = m
+            var m = marks.out(m)
             if tcFirst.value == true {
                 tcFirst.value = false
                 for (k, v) in first { m[k] = v }
@@ -1941,6 +1992,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         // vault's values differ from what this session sent, so a password
         // the owner changed reaches the bot.
         let lastGrants = Box<[String: LoginGrant]>()
+        let grantMark = relayMark
         let pushGrants: @Sendable () -> Void = {
             guard session.isOpen, !device.isLocked else { return }
             let c = device.state.contents
@@ -1950,7 +2002,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             let had = lastGrants.value ?? [:]
             for g in now where had[g.id] != g {
                 guard let sealed = try? sealLoginGrant(memberKey: m.key, grant: g) else { continue }
-                send(["t": "login_grant", "id": g.id, "grant": Wire.b64(sealed)])
+                // With the mark of the vault it is of, as the grant an Allow sends has (`LoginAsks.allow`).
+                var msg: JSON = ["t": "login_grant", "id": g.id, "grant": Wire.b64(sealed)]
+                if let grantMark { msg["mark"] = grantMark }
+                send(msg)
             }
             lastGrants.value = Dictionary(now.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         }
@@ -1958,7 +2013,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let watch = device.watch { _ in coalesce.trigger() }
         // A member asking for a code: its asks wait here, for a login shared with a code.
         let asks = CodeAsks.shared
-        let asking = asks.registerOwner(member: memberId, send: send, isOpen: { session.isOpen })
+        let asking = asks.registerOwner(member: memberId, mark: relayMark, send: send, isOpen: { session.isOpen })
         let allowed: (String, String) -> Bool = { h, u in
             !device.isLocked && CodeAsks.sharedWithCode(device.state.contents, host: h, username: u, member: memberId)
         }
@@ -1968,7 +2023,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let bot: @Sendable () -> LoginAsks.Member? = {
             device.isLocked ? nil : LoginAsks.member(device.state.contents, id: memberId)
         }
-        let loginSession = logins.registerOwner(member: memberId, send: send, isOpen: { session.isOpen })
+        let loginSession = logins.registerOwner(member: memberId, mark: relayMark, answers: { [weak self] in self?.roomAnswers($0) ?? false },
+                                                send: send, isOpen: { session.isOpen })
         if sh["login_asks"] != nil || sh["login_used"] != nil, let b = bot() {
             logins.take(sh["login_asks"], member: b, session: loginSession)
             logins.used(sh["login_used"], member: b)
@@ -2075,7 +2131,10 @@ final class AutoSyncGuest: @unchecked Sendable {
     private var sessions: [UUID: KeptSession] = [:]
     /// The host identity of each open session: one per pair of devices.
     private var hostOf: [UUID: Data] = [:]
+    /// `end` was called: this guest connects no more.
     private var closed = false
+    /// Counts `closeAll`: a connect that began before the last one keeps no session.
+    private var epoch = 0
 
     init(timing: Link.Timing = Link.Timing(), yield: TimeInterval = 3,
          context: @escaping @Sendable () -> AutoSyncContext?,
@@ -2087,11 +2146,30 @@ final class AutoSyncGuest: @unchecked Sendable {
     }
 
     /// Ends every session (`bye`): the app went to the background, or the
-    /// device locked or unlocked (it connects again in its new role).
+    /// device locked or unlocked (it connects again in its new role). A
+    /// connect still under way (dialing, in its handshake, waiting its
+    /// turn) ends too: when it gets there it closes its connection and
+    /// keeps no session, so nothing outlives this call.
     func closeAll() {
-        let all: [KeptSession] = lock.withLock { defer { sessions = [:]; hostOf = [:] }; return Array(sessions.values) }
+        let all: [KeptSession] = lock.withLock {
+            epoch += 1
+            defer { sessions = [:]; hostOf = [:] }
+            return Array(sessions.values)
+        }
         all.forEach { $0.close() }
     }
+
+    /// `closeAll`, for good: whoever held this guest replaces it (the app
+    /// makes new guests at each start), so it never connects again and
+    /// never holds a session nobody would close.
+    func end() {
+        lock.withLock { closed = true }
+        closeAll()
+    }
+
+    /// A connect that began at `began` may still keep a session: no `closeAll` or `end` since.
+    private func current(_ began: Int) -> Bool { lock.withLock { !closed && epoch == began } }
+    private var isEnded: Bool { lock.withLock { closed } }
 
     var openSessions: Int { lock.withLock { sessions.count } }
 
@@ -2118,6 +2196,7 @@ final class AutoSyncGuest: @unchecked Sendable {
     /// not yet learned of this membership, until a sync brings it).
     @discardableResult
     func connect(_ endpoint: NWEndpoint) async -> UInt64? {
+        guard !isEnded else { return nil }
         guard context() != nil else { return Self.retryShort }
         return await run(FramedConnection(endpoint: endpoint))
     }
@@ -2129,12 +2208,17 @@ final class AutoSyncGuest: @unchecked Sendable {
     @discardableResult
     func connect(tailcat address: String, node: TailcatNode,
                  report: (@Sendable (Connections.Attempt) -> Void)? = nil) async -> UInt64? {
+        guard !isEnded else { return nil }
         guard context() != nil else { return Self.retryShort }
+        let began = lock.withLock { epoch }
         guard let conn = try? await node.dial(address, port: Tailcat.syncPort) else { report?(.noAnswer); return Self.retryShort }
-        return await run(conn, report: report)
+        return await run(conn, report: report, began: began)
     }
 
-    private func run(_ conn: FramedConnection, report: (@Sendable (Connections.Attempt) -> Void)? = nil) async -> UInt64? {
+    /// `began`: the `closeAll` count when the connect was asked for (nil: now).
+    private func run(_ conn: FramedConnection, report: (@Sendable (Connections.Attempt) -> Void)? = nil,
+                     began: Int? = nil) async -> UInt64? {
+        let began = began ?? lock.withLock { epoch }
         guard let ctx = context() else { conn.close(); return Self.retryShort }
         do {
             try await conn.start()
@@ -2184,10 +2268,12 @@ final class AutoSyncGuest: @unchecked Sendable {
             let urgent = (offer[Wire.nowKey] as? NSNumber)?.intValue == 1 || CodePieces.shared.hasWaiting
             // Already in a session with that device by the other way: one per pair.
             if isConnected(to: host) { ch.close(); return Self.recheck }
+            // Closed since this began (the app locked, unlocked, or started sync again): not this one's to keep.
+            guard current(began) else { ch.close(); return isEnded ? nil : Self.retryShort }
             if let own, let hostId = own.roster.id(of: host), hostId != own.device {
-                try await asOwner(ch, ctx, device: own.device, host: hostId, urgent: urgent)
+                try await asOwner(ch, ctx, device: own.device, host: hostId, urgent: urgent, began: began)
             } else if let membership, memberPeers.contains(where: { Pin.same($0, host) }) {
-                try await asMember(ch, ctx, membership)
+                try await asMember(ch, ctx, membership, began: began)
             } else {
                 ch.close()
             }
@@ -2201,9 +2287,11 @@ final class AutoSyncGuest: @unchecked Sendable {
     }
 
     /// Nil: a session with `host` is open already (the other way got there first).
-    private func keep(_ s: KeptSession, host: Data) -> UUID? {
+    /// Nil too when this guest was closed since the connect began (`began`): the caller closes the connection.
+    private func keep(_ s: KeptSession, host: Data, began: Int) -> UUID? {
         let id = UUID()
         return lock.withLock {
+            if closed || epoch != began { return nil }
             if hostOf.contains(where: { Pin.same($0.value, host) && sessions[$0.key]?.isOpen == true }) { return nil }
             sessions[id] = s
             hostOf[id] = host
@@ -2214,7 +2302,7 @@ final class AutoSyncGuest: @unchecked Sendable {
     private func drop(_ id: UUID) { lock.withLock { sessions[id] = nil; hostOf[id] = nil } }
 
     private func asOwner(_ ch: SecureChannel, _ ctx: AutoSyncContext, device me: UInt8, host: UInt8,
-                         urgent: Bool = false) async throws {
+                         urgent: Bool = false, began: Int) async throws {
         guard let mark = ctx.main.mainMark else { ch.close(); return }
         if let unlocked = ctx.unlocked {
             // Two unlocked devices: the lower id connects at once, the higher
@@ -2224,6 +2312,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: UInt64(yield * 1_000_000_000))
                 guard !unlocked.isLinked(to: host) else { ch.close(); return }
             }
+            guard current(began) else { ch.close(); return }
             var hello: JSON = ["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": true, "member": ""]
             for (k, v) in unlocked.tailcatFields(own: ctx.tailcat, at: ctx.tailcatAt, to: host) { hello[k] = v }
             try ch.send(hello)
@@ -2232,6 +2321,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             unlocked.rememberTailcat(first["tc"] as? String, at: Tailcat.stamp(first), for: host)
             unlocked.hearTailcats(first)
             ch.mailbox.putBack(first)
+            guard current(began) else { ch.close(); return }
             unlocked.attachLink(channel: ch, peerId: host, peerName: unlocked.name(of: host), timing: timing)
             events(.linked)
             return
@@ -2250,7 +2340,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         let items = main.inboxEntries()
         let done = main.doneList()
         let session = KeptSession(channel: ch, timing: timing)
-        guard let token = keep(session, host: ch.session.peerIdentity()) else { ch.close(); return }
+        guard let token = keep(session, host: ch.session.peerIdentity(), began: began) else { ch.close(); return }
         let events = self.events
         let sync = LockedInboxSync(session: session, main: main, blobs: ctx.blobs, noteKey: ctx.ownKey, name: ctx.name,
                                    timing: timing, changed: { events(.inbox) })
@@ -2297,14 +2387,16 @@ final class AutoSyncGuest: @unchecked Sendable {
         let records = RecordsExchange.locked(main, send: { session.send($0) })
         // And the activity boxes it holds: the host is sent what it lacks ("Activity while locked").
         let boxes = BoxesExchange.locked(main, send: { session.send($0) }, myId: { me })
-        let codes = CodePieces.shared.register(session)
+        let relayMark = mark, relayPeer = ch.session.peerIdentity()
+        Connections.shared.vault(of: session, mark: relayMark)
+        let codes = CodePieces.shared.register(session, mark: relayMark)
         session.start(handle: { m in
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             switch m.t {
             case "code_piece", "code_piece_ack", "code_piece_code", "code_ask_done", "code_ask_fwd", "scan_ask", "scan_ask_end",
                  "ssh_ask", "ssh_signed", "ssh_declined", "ssh_done", "login_ask_done", "login_end":
-                CodePieces.shared.handle(m) { session.send($0) }
+                CodePieces.shared.handle(m, mark: relayMark, peer: relayPeer) { session.send($0) }
                 return true
             case "sync_none":
                 events(.route(session.channel.conn.stream.routeName)); events(.synced)
@@ -2408,7 +2500,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         boxes.poll(every: poll) { session.isOpen }
     }
 
-    private func asMember(_ ch: SecureChannel, _ ctx: AutoSyncContext, _ m: Membership) async throws {
+    private func asMember(_ ch: SecureChannel, _ ctx: AutoSyncContext, _ m: Membership, began: Int) async throws {
         let member = ctx.main.member
         let queued = member.queuedSaves()
         try ch.send(["t": "sync_hello", "mark": m.mark, "device": 0, "unlocked": false, "member": m.member])
@@ -2417,13 +2509,13 @@ final class AutoSyncGuest: @unchecked Sendable {
                            "notes": queued.map { member.peerNotes(of: $0.url) }]
         // Its open asks for a code ("A member asking for a code").
         let asks = CodeAsks.shared
-        let open = asks.openAsks()
+        let open = asks.openAsks(mark: m.mark)
         if !open.isEmpty { hello["asks"] = open }
         try ch.send(hello)
         let session = KeptSession(channel: ch, timing: timing)
-        guard let token = keep(session, host: ch.session.peerIdentity()) else { ch.close(); return }
+        guard let token = keep(session, host: ch.session.peerIdentity(), began: began) else { ch.close(); return }
         session.shown(as: m.from)
-        let asking = asks.registerMember(send: { session.send($0) }, isOpen: { session.isOpen })
+        let asking = asks.registerMember(mark: m.mark, send: { session.send($0) }, isOpen: { session.isOpen })
         let delivered = Box<Bool>()
         let events = self.events
         let host = ch.session.peerIdentity()
@@ -2464,7 +2556,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                 // And any ask made on this session from now on: the owner device holds that one too.
                 let since = Date()
                 Task.detached {
-                    while session.isOpen, asks.anyOpen(held) || asks.anyOpen(madeSince: since) {
+                    while session.isOpen, asks.anyOpen(held) || asks.anyOpen(madeSince: since, mark: m.mark) {
                         try? await Task.sleep(nanoseconds: 500_000_000)
                     }
                     session.close()
@@ -2594,13 +2686,19 @@ final class AutoSyncDialer: @unchecked Sendable {
     /// Device ids being dialed; a member's owner devices above `memberKeys`.
     private var dialing: Set<Int> = []
     private static let memberKeys = 1000
+    /// The home this dialer is of: its keys are `(home, id)`, as
+    /// `home * homeKeys + id` (docs/APP-PROTOCOL.md "Sessions and asks, by vault").
+    let home: Int
+    static let homeKeys = 10_000
+    private var base: Int { home * Self.homeKeys }
 
     /// The local network's head start before the first round.
     let after: TimeInterval
 
     init(node: TailcatNode, guest: AutoSyncGuest, main: SharedContainer, interval: TimeInterval = Tailcat.syncInterval,
-         after: TimeInterval = Tailcat.headStart,
+         after: TimeInterval = Tailcat.headStart, home: Int = 0,
          connected: @escaping @Sendable (_ id: UInt8) -> Bool = { _ in false }) {
+        self.home = home
         self.node = node
         self.guest = guest
         self.main = main
@@ -2625,7 +2723,7 @@ final class AutoSyncDialer: @unchecked Sendable {
     func stop() {
         lock.withLock { loop?.cancel(); loop = nil }
         // Nothing is tried any more: nothing to say of tries.
-        Connections.shared.keepAttempts([])
+        Connections.shared.keepAttempts([], home: home)
     }
 
     /// One round: a dial for each device with an address and no session.
@@ -2635,36 +2733,36 @@ final class AutoSyncDialer: @unchecked Sendable {
         var tried: Set<Int> = []
         if let r = main.mainRoster() {
             for (id, identity) in r.roster.sorted(by: { $0.key < $1.key }) where id != r.device {
-                let key = Int(id)
+                let key = base + Int(id)
                 tried.insert(key)
                 if connected(id) || guest.isConnected(to: identity) { Connections.shared.settled(key); continue }
-                guard let tc = r.tcs[id] else { Connections.shared.attempt(key, identity: identity, .noAddress); continue }
+                guard let tc = r.tcs[id] else { Connections.shared.attempt(key, identity: identity, .noAddress, mark: main.mainMark); continue }
                 dial(key, tc, identity) { [connected] in connected(id) }
             }
         }
         if let m = main.member.membership() {
             for (id, tc) in m.tcs.sorted(by: { $0.key < $1.key }) {
                 guard let identity = m.roster[id] else { continue }
-                let key = Self.memberKeys + Int(id)
+                let key = base + Self.memberKeys + Int(id)
                 tried.insert(key)
                 if guest.isConnected(to: identity) { Connections.shared.settled(key); continue }
                 dial(key, tc, identity) { false }
             }
         }
-        Connections.shared.keepAttempts(tried)
+        Connections.shared.keepAttempts(tried, home: home)
     }
 
     private func dial(_ key: Int, _ tc: String, _ identity: Data, linked: @escaping @Sendable () -> Bool) {
         let claimed: Bool = lock.withLock { dialing.insert(key).inserted }
         guard claimed else { return }
-        Connections.shared.attempt(key, identity: identity, .trying)
+        Connections.shared.attempt(key, identity: identity, .trying, mark: main.mainMark)
         Task.detached { [weak self] in
             guard let self else { return }
             let said = Said()
             await self.guest.connect(tailcat: tc, node: self.node) { said.set($0) }
             _ = self.lock.withLock { self.dialing.remove(key) }
             if linked() || self.guest.isConnected(to: identity) { Connections.shared.settled(key) }
-            else { Connections.shared.attempt(key, identity: identity, said.value ?? .failed) }
+            else { Connections.shared.attempt(key, identity: identity, said.value ?? .failed, mark: main.mainMark) }
         }
     }
 
@@ -2858,6 +2956,25 @@ final class ScanRelay: @unchecked Sendable {
 /// other device of the roster has shown it or set it aside
 /// (`code_piece_ack` with its `device`), for at most `keepFor`. All in
 /// memory only.
+/// A mark names a home, not what is open in it (docs/APP-PROTOCOL.md
+/// "Sessions and asks, by vault"): between a vault's own devices and to its
+/// co-signers it is the home's real vault's, also while the decoy is open.
+/// A member's session is the exception: every mark sent on it is the one
+/// its `sync_hello` said (`session`: the decoy's, for a member of the
+/// decoy) and no other, so a decoy's member never hears the real vault's.
+struct SessionMark: Sendable {
+    let home: String?
+    let session: String?
+
+    /// What goes to the member: the home's mark becomes the session's.
+    func out(_ m: JSON) -> JSON {
+        guard let home, let session, home != session, m["mark"] as? String == home else { return m }
+        var m = m
+        m["mark"] = session
+        return m
+    }
+}
+
 final class CodePieces: @unchecked Sendable {
     static let shared = CodePieces()
     /// How long a piece is sent again until acknowledged, and how long its
@@ -2877,6 +2994,8 @@ final class CodePieces: @unchecked Sendable {
         /// The sender has a code field waiting (`"back":true`): Send code
         /// here returns the code to it (`code_piece_code`).
         var back = false
+        /// The mark of the vault it is of (its home's colour is the sheet's); nil: not said.
+        var mark: String? = nil
     }
 
     /// A code another device of the vault made for a piece this one sent
@@ -2922,7 +3041,7 @@ final class CodePieces: @unchecked Sendable {
 
     /// Deny: the device waiting for the code of piece `id` hears there is none.
     func denyBack(id: String, now: Date = Date()) {
-        let m: JSON = ["t": "code_piece_code", "id": id, "declined": true]
+        let m = stamped(["t": "code_piece_code", "id": id, "declined": true])
         lock.withLock { backOut[id] = (m, now) }
         broadcast(m)
         sendToKept(m, id: id)
@@ -2951,6 +3070,7 @@ final class CodePieces: @unchecked Sendable {
         guard !t.fixed, var m = CodeAsks.answer(t, now: now) else { return false }
         m["t"] = "code_piece_code"
         m["id"] = id
+        m = stamped(m)
         lock.withLock { backOut[id] = (m, now) }
         broadcast(m)
         sendToKept(m, id: id)
@@ -2982,7 +3102,8 @@ final class CodePieces: @unchecked Sendable {
     /// Pieces a Get here sent with `"both":true`, and what came back. In memory only.
     private var bothWanted: [String: (totp: Totp, at: Date, value: Shown?)] = [:]
     /// Pieces that came here with `"both":true`: how to answer the device
-    /// that sent each, and the answer once given.
+    /// that sent each, and the answer once given (it gets its vault's mark as
+    /// it goes: a piece first taken by guess may be put right in between).
     private var bothHere: [String: (totp: Totp, at: Date, reply: @Sendable (JSON) -> Void, answer: JSON?)] = [:]
 
     /// The code of `piece`, once it was shown on another device for the last
@@ -3021,7 +3142,7 @@ final class CodePieces: @unchecked Sendable {
                 return (m, h.reply)
             }
         }
-        for (m, reply) in go { reply(m) }
+        for (m, reply) in go { reply(stamped(m)) }
         return !go.isEmpty
     }
 
@@ -3131,11 +3252,52 @@ final class CodePieces: @unchecked Sendable {
     private struct Peer {
         let send: @Sendable (JSON) -> Void
         let isOpen: @Sendable () -> Bool
+        /// The mark of the vault the session is of (docs/APP-PROTOCOL.md
+        /// "Sessions and asks, by vault"); nil: not said (one vault).
+        var mark: String? = nil
+        /// A message of the vault with `mark` goes over this session:
+        /// always when either names no vault.
+        func carries(_ m: String?) -> Bool { mark == nil || m == nil || mark == m }
     }
     private var sessions: [UUID: Peer] = [:]
+    /// The vault each message id is of, as said when it came or went
+    /// (`keepFor`): its answers carry the same mark, and go only over that
+    /// vault's sessions.
+    private var markOf: [String: (mark: String, at: Date)] = [:]
+
+    /// Under `lock`. `assumed`: the mark is a guess (a first message that
+    /// named no vault): it never replaces one that was said.
+    private func noteMark(_ m: JSON, assumed: Bool = false) {
+        guard let id = m["id"] as? String, let mark = m["mark"] as? String, !mark.isEmpty, mark.count <= 64 else { return }
+        if assumed, markOf[id] != nil { return }
+        markOf[id] = (mark, Date())
+    }
+
+    /// The ask or piece `id` is of the vault with `mark` (a member's ask
+    /// taken on a session of that vault's home): what is sent about it
+    /// later carries the mark and goes to that vault's devices only.
+    func noteMark(id: String, mark: String?) {
+        guard let mark, !mark.isEmpty else { return }
+        lock.withLock { markOf[id] = (mark, Date()) }
+    }
+
+    /// `m` with the mark of the vault its id is of, when it has none and
+    /// that is known.
+    private func stamped(_ m: JSON) -> JSON {
+        guard m["mark"] == nil, let id = m["id"] as? String, let mark = lock.withLock({ markOf[id]?.mark }) else { return m }
+        var j = m
+        j["mark"] = mark
+        return j
+    }
+
+    /// The open sessions of the vault `m` is of. Under `lock`.
+    private func openPeers(for m: JSON) -> [Peer] {
+        let mark = m["mark"] as? String
+        return sessions.values.filter { $0.carries(mark) && $0.isOpen() }
+    }
     private var arrivedHandler: (@Sendable (Piece) -> Void)?
     /// This device's id in the main vault's roster, and every id of it.
-    private var rosterProvider: (@Sendable () -> (me: UInt8, all: Set<UInt8>)?)?
+    private var rosterProvider: (@Sendable (_ mark: String?) -> (me: UInt8, all: Set<UInt8>)?)?
     /// A piece sent: its message, when, and the devices still to show it
     /// (`anyAck`: the roster was not known, so any acknowledgement ends it).
     private struct Sent {
@@ -3151,8 +3313,11 @@ final class CodePieces: @unchecked Sendable {
     /// Ids of pieces that arrived here (`keepFor`), and whether shown or set
     /// aside here: one sent again shows no second ask; once shown, it is
     /// acknowledged again.
-    private var seen: [String: (at: Date, shown: Bool)] = [:]
-    /// Ids that arrived here and are not yet shown, by site and username.
+    /// `mark`: the vault it was taken for; `assumed`: that was a guess (it
+    /// came first by a connection that named no vault), put right when the
+    /// same piece comes again and says.
+    private var seen: [String: (at: Date, shown: Bool, mark: String?, assumed: Bool)] = [:]
+    /// Ids that arrived here and are not yet shown, by vault, site and username.
     private var here: [String: Set<String>] = [:]
 
     private var postedHandler: (@Sendable () -> Void)?
@@ -3179,16 +3344,30 @@ final class CodePieces: @unchecked Sendable {
     /// Every message of this relay that came over a session or link between
     /// two of the owner's devices: `code_piece`, `code_piece_ack` and
     /// `code_ask_done`. False: not one of them. `reply` sends on the
-    /// session it came over.
-    @discardableResult func handle(_ m: JSON, reply: @escaping @Sendable (JSON) -> Void) -> Bool {
+    /// session it came over. `mark`: the vault that session is of, taken
+    /// for a message that names none; `peer`: the sender's identity key.
+    /// On a session the session's vault wins: a message that names another
+    /// vault than its session's is dropped. `assumed`: `mark` is only the
+    /// home a connection that named no vault was given to (`takeScanOnly`).
+    @discardableResult func handle(_ m: JSON, mark: String? = nil, peer: Data? = nil, assumed: Bool = false,
+                                   reply: @escaping @Sendable (JSON) -> Void) -> Bool {
+        var m = m
+        if let mark, !mark.isEmpty {
+            if let own = m["mark"] as? String, !own.isEmpty, own != mark {
+                // Of another vault than the session it came on: not taken, and not passed on.
+                return Self.relayTypes.contains(m.t)
+            }
+            m["mark"] = mark
+        }
+        lock.withLock { noteMark(m, assumed: assumed) }
         switch m.t {
-        case "code_piece": received(m, reply: reply)
+        case "code_piece": received(m, assumed: assumed, reply: reply)
         case "code_piece_ack": acked(m)
         case "code_piece_code": cameBack(m)
         case "code_ask_done": lock.withLock { askDoneHandler }?(m)
         case "code_ask_fwd": lock.withLock { askFwdHandler }?(m)
         // Another device of the owner's shows a code these devices scan.
-        case "scan_ask": scanAsked(m)
+        case "scan_ask": scanAsked(m, peer: peer)
         case "scan_ask_end": scanEnded(m)
         // A bot's ask for logins answered, or its access ended (SPEC.md 6.33).
         case "login_ask_done", "login_end": LoginAsks.shared.handleOwn(m)
@@ -3198,10 +3377,18 @@ final class CodePieces: @unchecked Sendable {
         return true
     }
 
+    /// Every message type `handle` takes.
+    static let relayTypes: Set<String> = [
+        "code_piece", "code_piece_ack", "code_piece_code", "code_ask_done", "code_ask_fwd", "scan_ask", "scan_ask_end",
+        "login_ask_done", "login_end", "ssh_ask", "ssh_signed", "ssh_declined", "ssh_done",
+    ]
+
     /// `m` on every session and link open with another of the owner's
-    /// devices. Returns whether any took it.
+    /// devices: those of the vault `m` is of when it says (or its id is
+    /// known to be of one), every one otherwise. Returns whether any took it.
     @discardableResult func broadcast(_ m: JSON) -> Bool {
-        let open: [Peer] = lock.withLock { sessions.values.filter { $0.isOpen() } }
+        let m = stamped(m)
+        let open: [Peer] = lock.withLock { noteMark(m); return openPeers(for: m) }
         for s in open { s.send(m) }
         return !open.isEmpty
     }
@@ -3211,6 +3398,7 @@ final class CodePieces: @unchecked Sendable {
     /// somewhere (`CodeAsks.lifetime`), so a device that was in the
     /// background or away closes the ask when Vulti opens there.
     func broadcastDone(_ m: JSON, id: String) {
+        let m = stamped(m)
         lock.withLock { askDone[id] = (m, Date()); askFwd[id] = nil }
         broadcast(m)
     }
@@ -3222,6 +3410,7 @@ final class CodePieces: @unchecked Sendable {
     func broadcastAsk(_ m: JSON, id: String) {
         let ok: Bool = lock.withLock {
             guard askDone[id] == nil else { return false }
+            noteMark(m)
             askFwd[id] = (m, Date())
             return true
         }
@@ -3247,21 +3436,28 @@ final class CodePieces: @unchecked Sendable {
     /// Where this device's roster id and the other devices' come from (the
     /// main vault's roster, kept beside it). Without it, a piece sent waits
     /// for any one acknowledgement, and an acknowledgement names no device.
-    func useRoster(_ f: (@Sendable () -> (me: UInt8, all: Set<UInt8>)?)?) { lock.withLock { rosterProvider = f } }
+    /// `mark`: the vault asked about; nil: the one in front.
+    func useRosters(_ f: (@Sendable (_ mark: String?) -> (me: UInt8, all: Set<UInt8>)?)?) { lock.withLock { rosterProvider = f } }
+    /// One vault's roster, whatever the mark (a device with one home; the harness).
+    func useRoster(_ f: (@Sendable () -> (me: UInt8, all: Set<UInt8>)?)?) {
+        lock.withLock { rosterProvider = f.map { f in { _ in f() } } }
+    }
 
-    private func roster() -> (me: UInt8, all: Set<UInt8>)? { lock.withLock { rosterProvider }?() }
+    private func roster(_ mark: String? = nil) -> (me: UInt8, all: Set<UInt8>)? { lock.withLock { rosterProvider }?(mark) }
 
     /// A session between two of the owner's devices: pieces go over it
     /// while it is open. Returns the token for `unregister`.
-    func register(_ s: KeptSession) -> UUID {
-        register(send: { [weak s] m in s?.send(m) }, isOpen: { [weak s] in s?.isOpen == true })
+    /// `mark`: the vault the session is of.
+    func register(_ s: KeptSession, mark: String? = nil) -> UUID {
+        register(send: { [weak s] m in s?.send(m) }, isOpen: { [weak s] in s?.isOpen == true }, mark: mark)
     }
 
     /// The same for any channel between two of the owner's devices (a link
     /// between two unlocked ones).
-    func register(send: @escaping @Sendable (JSON) -> Void, isOpen: @escaping @Sendable () -> Bool) -> UUID {
+    func register(send: @escaping @Sendable (JSON) -> Void, isOpen: @escaping @Sendable () -> Bool,
+                  mark: String? = nil) -> UUID {
         let id = UUID()
-        lock.withLock { sessions[id] = Peer(send: send, isOpen: isOpen) }
+        lock.withLock { sessions[id] = Peer(send: send, isOpen: isOpen, mark: mark) }
         return id
     }
 
@@ -3280,11 +3476,12 @@ final class CodePieces: @unchecked Sendable {
             return (sessions[id], pending.values.sorted { $0.at < $1.at }.map(\.m) + back + done + fwd + scan)
         }
         guard let peer, peer.isOpen() else { return }
-        for m in waiting { peer.send(m) }
+        // Only what is of this session's vault.
+        for m in waiting where peer.carries(m["mark"] as? String) { peer.send(m) }
         // And the SSH asks still waiting for a device to answer.
-        for m in SshAsks.shared.openAsks() { peer.send(m) }
+        for m in SshAsks.shared.openAsks() where peer.carries(m["mark"] as? String) { peer.send(m) }
         // And bots' asks for logins answered here, and grants ended, within their time.
-        for m in LoginAsks.shared.ownMessages() { peer.send(m) }
+        for m in LoginAsks.shared.ownMessages() where peer.carries(m["mark"] as? String) { peer.send(m) }
     }
 
     /// Under `lock`.
@@ -3302,6 +3499,7 @@ final class CodePieces: @unchecked Sendable {
         scanOut = scanOut.filter { now.timeIntervalSince($0.value.at) < Self.scanAskLife }
         scanSeen = scanSeen.filter { now.timeIntervalSince($0.value) < Self.scanAskLife }
         scanDialed = scanDialed.filter { now.timeIntervalSince($0.value.at) < Self.scanAskLife }
+        markOf = markOf.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
     }
 
     // MARK: asks to scan (`scan_ask`, docs/APP-PROTOCOL.md)
@@ -3318,7 +3516,7 @@ final class CodePieces: @unchecked Sendable {
     static let scanAskKinds: Set<String> = ["unlock", "rename", "add", "export"]
     /// How long an ask is sent again, and its id remembered where it came.
     static let scanAskLife: TimeInterval = 120
-    private var scanAskHandler: (@Sendable (ScanAsk) -> Void)?
+    private var scanAskHandler: (@Sendable (ScanAsk, _ mark: String?, _ peer: Data?) -> Void)?
     private var scanEndHandler: (@Sendable (String) -> Void)?
     /// This device's own asks, open while it shows its code, by id.
     private var scanOut: [String: (m: JSON, at: Date)] = [:]
@@ -3327,7 +3525,15 @@ final class CodePieces: @unchecked Sendable {
 
     /// Called (on any thread) for each new ask to scan, once per id, and for
     /// each `scan_ask_end`.
+    /// With the ask: the mark of the vault its code is of (nil: an older
+    /// build named none) and the sender's identity key where known, so the
+    /// app finds the home (`Homes.home(mark:peer:)`).
     func onScanAsk(_ ask: @escaping @Sendable (ScanAsk) -> Void, end: @escaping @Sendable (String) -> Void) {
+        onScanAskOf({ a, _, _ in ask(a) }, end: end)
+    }
+
+    func onScanAskOf(_ ask: @escaping @Sendable (ScanAsk, _ mark: String?, _ peer: Data?) -> Void,
+                     end: @escaping @Sendable (String) -> Void) {
         lock.withLock { scanAskHandler = ask; scanEndHandler = end }
     }
 
@@ -3335,10 +3541,17 @@ final class CodePieces: @unchecked Sendable {
     /// scans: `scan_ask` on every session and link open now, and again, with
     /// the seconds it has left, on each that opens until `endScanAsk` or
     /// `scanAskLife`. Returns the ask's id.
-    @discardableResult func askScan(for what: String, by name: String) -> String {
+    /// `mark`: the vault the code is of; the ask goes to its devices only.
+    @discardableResult func askScan(for what: String, by name: String, mark: String? = nil) -> String {
         let id = UUID().uuidString
-        let m: JSON = ["t": "scan_ask", "id": id, "for": what, "by": name, "left": Int(Self.scanAskLife)]
-        let relay: ScanRelay? = lock.withLock { scanOut[id] = (m, Date()); return scanRelay }
+        var m: JSON = ["t": "scan_ask", "id": id, "for": what, "by": name, "left": Int(Self.scanAskLife)]
+        if let mark { m["mark"] = mark }
+        let relay: ScanRelay? = lock.withLock {
+            scanOut[id] = (m, Date())
+            let r = scanRelays?(mark)
+            scanRelayOf[id] = r
+            return r
+        }
         broadcast(m)
         dialAll(m)
         relay?.start(id) { [weak self] in self?.openScanAsk(id) }
@@ -3357,19 +3570,26 @@ final class CodePieces: @unchecked Sendable {
     }
 
     /// Asks over tailcat too (`ScanRelay`); nil: local only.
-    func useScanRelay(_ r: ScanRelay?) { lock.withLock { scanRelay = r } }
-    private var scanRelay: ScanRelay?
+    func useScanRelay(_ r: ScanRelay?) { lock.withLock { scanRelays = r.map { r in { _ in r } } } }
+    /// The same, by vault: the relay to the devices of the vault with `mark`.
+    func useScanRelay(_ f: @escaping @Sendable (_ mark: String?) -> ScanRelay?) { lock.withLock { scanRelays = f } }
+    private var scanRelays: (@Sendable (String?) -> ScanRelay?)?
+    /// The relay each open ask of this device's goes by.
+    private var scanRelayOf: [String: ScanRelay] = [:]
 
     /// The code is no longer shown (scanned, done, cancelled, failed or
     /// locked): `scan_ask_end` on every session open now; the ask is not
     /// sent again.
     func endScanAsk(_ id: String) {
-        let was = lock.withLock { scanOut.removeValue(forKey: id) != nil }
-        guard was else { return }
-        let end: JSON = ["t": "scan_ask_end", "id": id]
+        let (was, relay): ((m: JSON, at: Date)?, ScanRelay?) = lock.withLock {
+            (scanOut.removeValue(forKey: id), scanRelayOf.removeValue(forKey: id))
+        }
+        guard let was else { return }
+        var end: JSON = ["t": "scan_ask_end", "id": id]
+        if let mark = was.m["mark"] as? String { end["mark"] = mark }
         broadcast(end)
         dialAll(end)
-        lock.withLock { scanRelay }?.end(id, end)
+        relay?.end(id, end)
     }
 
     /// How a scan-only connection is made (`ScanDial`), and the hosts the
@@ -3419,26 +3639,30 @@ final class CodePieces: @unchecked Sendable {
 
     /// The first message of a scan-only connection, from one of the vault's
     /// own devices: taken as if it came over a session.
-    func takeScanOnly(_ m: JSON) {
+    /// `mark`: the vault of the home that took the connection, for a
+    /// message that names none; `peer`: the sender's identity key.
+    func takeScanOnly(_ m: JSON, mark: String? = nil, peer: Data? = nil) {
         guard Self.scanOnlyTypes.contains(m.t) else { return }
-        handle(m) { _ in }
+        // It named no vault (an older build): the home is the listener's guess.
+        let assumed = (m["mark"] as? String ?? "").isEmpty
+        handle(m, mark: mark, peer: peer, assumed: assumed) { _ in }
     }
 
     /// This device's asks still open (the harness).
     var scanAsksOpen: Int { lock.withLock { dropOld(Date()); return scanOut.count } }
 
-    private func scanAsked(_ m: JSON) {
+    private func scanAsked(_ m: JSON, peer: Data? = nil) {
         guard let id = m["id"] as? String, !id.isEmpty, id.count <= 64,
               let what = m["for"] as? String, Self.scanAskKinds.contains(what),
               let left = (m["left"] as? NSNumber)?.intValue, left > 1 else { return }
         let by = String((m["by"] as? String ?? "").prefix(64))
-        let handler: (@Sendable (ScanAsk) -> Void)? = lock.withLock {
+        let handler: (@Sendable (ScanAsk, String?, Data?) -> Void)? = lock.withLock {
             dropOld(Date())
             guard scanSeen[id] == nil else { return nil }
             scanSeen[id] = Date()
             return scanAskHandler
         }
-        handler?(ScanAsk(id: id, what: what, by: by, left: min(left, Int(Self.scanAskLife))))
+        handler?(ScanAsk(id: id, what: what, by: by, left: min(left, Int(Self.scanAskLife))), m["mark"] as? String, peer)
     }
 
     private func scanEnded(_ m: JSON) {
@@ -3468,44 +3692,52 @@ final class CodePieces: @unchecked Sendable {
 
     private func ack(_ id: String) -> JSON {
         var j: JSON = ["t": "code_piece_ack", "id": id]
-        if let me = roster()?.me { j["device"] = Int(me) }
+        let mark = lock.withLock { markOf[id]?.mark }
+        if let mark { j["mark"] = mark }
+        if let me = roster(mark)?.me { j["device"] = Int(me) }
         return j
     }
 
     /// After a fill from the browser: the same for what `QuickTier.get` found.
-    @discardableResult func send(_ found: [Credential], host: String) -> Bool {
-        send(found.map { FoundLogin(site: host, username: $0.username, password: "", totp: $0.totp) }, both: false)
+    @discardableResult func send(_ found: [Credential], host: String, mark: String? = nil) -> Bool {
+        send(found.map { FoundLogin(site: host, username: $0.username, password: "", totp: $0.totp) }, mark: mark, both: false)
     }
 
     /// How long a browser Get's pieces wait for the login the user picks
     /// (the extension holds its list as long: background.js HELD_TTL_MS).
     static let holdFor: TimeInterval = 60
-    private var held: (host: String, logins: [FoundLogin], at: Date)?
+    private var held: (host: String, logins: [FoundLogin], at: Date, marks: [String?])?
 
     /// A browser Get: its pieces wait here, in memory, until the extension
     /// fills one of its logins (`sendHeld`), so a Get on a site with several
     /// logins sends no code until one is picked. A new Get replaces them.
-    func hold(_ found: [Credential], host: String) {
+    /// `marks`: the vault each login is of, in step with `found` (a list
+    /// from two homes); `mark`: the one vault all are of.
+    func hold(_ found: [Credential], host: String, mark: String? = nil, marks: [String?]? = nil) {
         let h = Sites.lookupHost(host) ?? host
         // A login found on one of its alternate sites is named by the site it is saved for.
-        hold(found.map { FoundLogin(site: $0.home.isEmpty ? h : $0.home, username: $0.username, password: "", totp: $0.totp) }, host: h)
+        hold(found.map { FoundLogin(site: $0.home.isEmpty ? h : $0.home, username: $0.username, password: "", totp: $0.totp) }, host: h,
+             mark: mark, marks: marks)
     }
 
     /// The app's own Get with several logins: the same, until one is opened
     /// from its list (`sendHeld(_:)`).
-    func hold(_ found: [FoundLogin], host: String = "") {
-        let logins = found.filter { !$0.shared && $0.totp?.isPiece == true }
-        lock.withLock { held = logins.isEmpty ? nil : (host, logins, Date()) }
+    func hold(_ found: [FoundLogin], host: String = "", mark: String? = nil, marks: [String?]? = nil) {
+        let all: [(FoundLogin, String?)] = found.enumerated().map { i, f in
+            (f, (marks.flatMap { i < $0.count ? $0[i] : nil }) ?? mark)
+        }.filter { !$0.0.shared && $0.0.totp?.isPiece == true }
+        lock.withLock { held = all.isEmpty ? nil : (host, all.map(\.0), Date(), all.map(\.1)) }
     }
 
     /// A login opened from the app's Get list: its held piece goes out.
     @discardableResult func sendHeld(_ login: FoundLogin) -> Bool {
-        let found: FoundLogin? = lock.withLock {
-            guard let held, Date().timeIntervalSince(held.at) < Self.holdFor else { return nil }
-            return held.logins.first { $0.site == login.site && $0.username == login.username }
+        let found: (FoundLogin, String?)? = lock.withLock {
+            guard let held, Date().timeIntervalSince(held.at) < Self.holdFor,
+                  let i = held.logins.firstIndex(where: { $0.site == login.site && $0.username == login.username }) else { return nil }
+            return (held.logins[i], held.marks[i])
         }
         guard let found else { return false }
-        return send([found])
+        return send([found.0], mark: found.1)
     }
 
     /// The extension filled `username` on `host`: that login's held piece
@@ -3517,28 +3749,33 @@ final class CodePieces: @unchecked Sendable {
     /// The same, with the ask to send the code back (the extension fills it
     /// into the page): the piece's id, to ask `backState` with; nil: no
     /// piece was held for that login.
-    func sendHeldForCode(host: String, username: String) -> String? {
+    /// `mark`: the vault the filled login is of, where the held list is of two.
+    func sendHeldForCode(host: String, username: String, mark wanted: String? = nil) -> String? {
         let h = Sites.lookupHost(host) ?? host
-        let login: FoundLogin? = lock.withLock {
-            guard let held, held.host == h, Date().timeIntervalSince(held.at) < Self.holdFor else { return nil }
-            return held.logins.first { $0.username == username }
+        let got: (FoundLogin, String?)? = lock.withLock {
+            guard let held, held.host == h, Date().timeIntervalSince(held.at) < Self.holdFor,
+                  let i = held.logins.indices.first(where: {
+                      held.logins[$0].username == username && (wanted == nil || held.marks[$0] == nil || held.marks[$0] == wanted)
+                  }) else { return nil }
+            return (held.logins[i], held.marks[i])
         }
-        guard let login, !login.shared, let t = login.totp, t.isPiece else { return nil }
+        guard let login = got?.0, !login.shared, let t = login.totp, t.isPiece else { return nil }
         let id = UUID().uuidString
-        _ = post(id: id, host: login.site, username: login.username, totp: t, at: Date(), back: true)
+        _ = post(id: id, host: login.site, username: login.username, totp: t, at: Date(), back: true, mark: got?.1)
         return t.fixed ? nil : id
     }
 
     /// Sends this device's pieces of the found logins' codes. A whole code
-    /// is never sent. Returns whether any session took one. `both`: the
-    /// app's own Get shows them, so what is shown there shows here too
+    /// is never sent. Returns whether any session took one.
+    /// `mark`: the vault they are of; they go to its devices only. `both`:
+    /// the app's own Get shows them, so what is shown there shows here too
     /// (`shownThere`).
-    @discardableResult func send(_ found: [FoundLogin], both: Bool = true) -> Bool {
+    @discardableResult func send(_ found: [FoundLogin], mark: String? = nil, both: Bool = true) -> Bool {
         let pieces = found.filter { !$0.shared && $0.totp?.isPiece == true }.prefix(Self.maxPerGet)
         var any = false
         for f in pieces {
             guard let t = f.totp else { continue }
-            if post(id: UUID().uuidString, host: f.site, username: f.username, totp: t, at: Date(), both: both) { any = true }
+            if post(id: UUID().uuidString, host: f.site, username: f.username, totp: t, at: Date(), mark: mark, both: both) { any = true }
         }
         return any
     }
@@ -3546,10 +3783,10 @@ final class CodePieces: @unchecked Sendable {
     /// Pieces a fill in the AutoFill extension left in the shared container
     /// (`SharedContainer.takeCodesOut`): sent as after a Get here, each
     /// kept for `keepFor` from its fill. Returns whether any session took one.
-    @discardableResult func send(_ out: [CodeOut]) -> Bool {
+    @discardableResult func send(_ out: [CodeOut], mark: String? = nil) -> Bool {
         var any = false
         for o in out where o.totp.isPiece {
-            if post(id: o.id, host: o.host, username: o.username, totp: o.totp, at: o.at, back: o.back) { any = true }
+            if post(id: o.id, host: o.host, username: o.username, totp: o.totp, at: o.at, back: o.back, mark: mark) { any = true }
         }
         return any
     }
@@ -3560,14 +3797,17 @@ final class CodePieces: @unchecked Sendable {
     @discardableResult func send(_ t: Totp, host: String, username: String, ask: AskRef) -> Bool {
         var a: JSON = ["id": ask.id, "member": ask.member]
         if let agent = ask.agent { a["agent"] = agent }
-        return post(id: UUID().uuidString, host: host, username: username, totp: t, at: Date(), ask: a)
+        // Of the vault the member's ask is of.
+        let mark = lock.withLock { markOf[ask.id]?.mark }
+        return post(id: UUID().uuidString, host: host, username: username, totp: t, at: Date(), ask: a, mark: mark)
     }
 
     private func post(id: String, host: String, username: String, totp t: Totp, at: Date, ask: JSON? = nil,
-                      back: Bool = false, both: Bool = false) -> Bool {
+                      back: Bool = false, mark: String? = nil, both: Bool = false) -> Bool {
         guard t.isPiece, Date().timeIntervalSince(at) < Self.keepFor else { return false }
-        let others = roster().map { r in Set(r.all.subtracting([r.me]).map(Int.init)) } ?? []
+        let others = roster(mark).map { r in Set(r.all.subtracting([r.me]).map(Int.init)) } ?? []
         var m = Self.pieceMessage(id: id, host: host, username: username, totp: t)
+        if let mark { m["mark"] = mark }
         if let ask { m["ask"] = ask }
         // A code field waits on this device: the code is wanted back.
         if back, !t.fixed { m["back"] = true }
@@ -3578,14 +3818,17 @@ final class CodePieces: @unchecked Sendable {
             pending[id] = Sent(m: m, at: at, waiting: others, anyAck: others.isEmpty)
             if back, !t.fixed { backWanted[id] = at }
             if both { bothWanted[id] = (t, at, nil) }
-            return sessions.values.filter { $0.isOpen() }
+            noteMark(m)
+            return openPeers(for: m)
         }
         for s in open { s.send(m) }
         lock.withLock { postedHandler }?()
         return !open.isEmpty
     }
 
-    private static func key(_ host: String, _ username: String) -> String { host + "\u{0}" + username }
+    private static func key(_ mark: String?, _ host: String, _ username: String) -> String {
+        (mark ?? "") + "\u{0}" + host + "\u{0}" + username
+    }
 
     /// A `code_piece` message.
     static func pieceMessage(id: String, host: String, username: String, totp t: Totp, back: Bool = false) -> JSON {
@@ -3598,7 +3841,7 @@ final class CodePieces: @unchecked Sendable {
     /// here once (`onArrived`). It is acknowledged only once shown or set
     /// aside here (`shown`), so the device that sent it keeps sending it
     /// until then; `reply` sends on the session it came over.
-    func received(_ m: JSON, reply: @escaping @Sendable (JSON) -> Void) {
+    func received(_ m: JSON, assumed: Bool = false, reply: @escaping @Sendable (JSON) -> Void) {
         guard let host = m["host"] as? String,
               let username = m["username"] as? String, username.count <= 512,
               let t = Self.totp(m["totp"]) else { return }
@@ -3613,27 +3856,43 @@ final class CodePieces: @unchecked Sendable {
             ask = AskRef(id: aid, member: member, agent: DeviceNames.clean(o["agent"] as? String))
         }
         let wireId = (m["id"] as? String).flatMap { (1...64).contains($0.count) ? $0 : nil }
+        let mark = (m["mark"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         if let id = wireId {
             let now = Date()
             let wantsBoth = ask == nil && (m["both"] as? NSNumber)?.boolValue == true
-            let (before, answer): ((at: Date, shown: Bool)?, JSON?) = lock.withLock {
+            // `again`: seen before, and nothing new about it. `answer`: what Show code here already sent for it.
+            let (before, again, answer): ((at: Date, shown: Bool, mark: String?, assumed: Bool)?, Bool, JSON?) = lock.withLock {
                 seen = seen.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
                 here = here.mapValues { $0.filter { seen[$0] != nil } }.filter { !$0.value.isEmpty }
                 let b = seen[id]
-                if b == nil {
-                    seen[id] = (now, false)
-                    here[Self.key(h, username), default: []].insert(id)
+                guard let b else {
+                    seen[id] = (now, false, mark, assumed)
+                    here[Self.key(mark, h, username), default: []].insert(id)
+                    if wantsBoth { bothHere[id] = (t, now, reply, nil) }
+                    return (nil, false, nil)
                 }
-                guard wantsBoth else { return (b, nil) }
                 // Come again (its session was cut): answered over this one from now on.
-                if b == nil { bothHere[id] = (t, now, reply, nil) } else { bothHere[id]?.reply = reply }
-                return (b, bothHere[id]?.answer)
+                if wantsBoth { bothHere[id]?.reply = reply }
+                let answer = wantsBoth ? bothHere[id]?.answer : nil
+                // It came first by a connection that named no vault and was
+                // given to a home by guess; now it says which vault it is of:
+                // it is that vault's, and shows again as such.
+                if b.assumed, !assumed, let mark, b.mark != mark {
+                    seen[id] = (b.at, false, mark, false)
+                    here = here.mapValues { $0.subtracting([id]) }.filter { !$0.value.isEmpty }
+                    here[Self.key(mark, h, username), default: []].insert(id)
+                    return (b, false, answer)
+                }
+                return (b, true, answer)
             }
-            if let answer { reply(answer) }
-            if before?.shown == true { reply(ack(id)); return }
-            if before != nil { return }
+            if let answer { reply(stamped(answer)) }
+            if again {
+                if before?.shown == true { reply(ack(id)) }
+                return
+            }
         }
         var p = Piece(host: h, username: username, totp: t, at: Date(), wireId: wireId)
+        p.mark = mark
         p.back = wireId != nil && !t.fixed && (m["back"] as? NSNumber)?.boolValue == true
         if let ask {
             lock.withLock { askPieceHandler }?(p, ask)
@@ -3647,28 +3906,38 @@ final class CodePieces: @unchecked Sendable {
     func settled(_ id: String) {
         let (known, open): (Bool, [Peer]) = lock.withLock {
             guard let s = seen[id] else { return (false, []) }
-            seen[id] = (s.at, true)
+            seen[id] = (s.at, true, s.mark, s.assumed)
             here = here.mapValues { $0.subtracting([id]) }.filter { !$0.value.isEmpty }
             return (true, sessions.values.filter { $0.isOpen() })
         }
         guard known else { return }
         let a = ack(id)
-        for s in open { s.send(a) }
+        for s in open where s.carries(a["mark"] as? String) { s.send(a) }
     }
 
     /// "<site> 2FA" for `host` (as `Piece.host`) and `username` was shown
     /// here, or set aside (Done, dismissed, replaced by another login's):
     /// each device that sent a piece of it hears so now, on every session
     /// and link open, and again if it sends the piece once more.
-    func shown(host: String, username: String) {
+    /// `mark`: the vault the shown piece was of. The same site and
+    /// username in the device's other vault is another login: its piece is
+    /// not shown by this, and is not acknowledged. nil (the piece named no
+    /// vault): every piece that arrived for that site and username.
+    func shown(host: String, username: String, mark: String? = nil) {
         let (ids, open): ([String], [Peer]) = lock.withLock {
-            let ids = here.removeValue(forKey: Self.key(host, username)) ?? []
-            for id in ids { if let s = seen[id] { seen[id] = (s.at, true) } }
+            var ids = Set<String>()
+            if let mark, !mark.isEmpty {
+                ids = here.removeValue(forKey: Self.key(mark, host, username)) ?? []
+            } else {
+                let end = "\u{0}" + host + "\u{0}" + username
+                for k in here.keys where k.hasSuffix(end) { ids.formUnion(here.removeValue(forKey: k) ?? []) }
+            }
+            for id in ids { if let s = seen[id] { seen[id] = (s.at, true, s.mark, s.assumed) } }
             return (Array(ids), sessions.values.filter { $0.isOpen() })
         }
         for id in ids {
             let a = ack(id)
-            for s in open { s.send(a) }
+            for s in open where s.carries(a["mark"] as? String) { s.send(a) }
         }
     }
 

@@ -45,7 +45,21 @@ class VaultSession(
      * Null: no activity is kept beyond what the log already holds.
      */
     private val activity: Vaults? = null,
+    /**
+     * The home whose slot this vault was opened from, for a session that
+     * keeps no [activity] (the emergency key's): so it is known as that
+     * home's open vault all the same (a fill outside the app, Send code,
+     * automatic sync).
+     */
+    private val of: Vaults? = null,
 ) {
+    /** The home this vault is in (APP-PROTOCOL.md "Homes"); 0 when it was opened outside one. */
+    val home: Int get() = (activity ?: of)?.home ?: homeHint
+    /** For a session opened outside a home: the home it was opened in, said by the app. */
+    @Volatile var homeHint: Int = 0
+    /** The files of that home, as the session was opened from them. */
+    internal val homeVaults: Vaults? get() = activity ?: of
+
     interface Listener {
         /** New list contents (after every reconcile). Called on the thread that made the change. */
         fun onContents(contents: VaultContents) {}
@@ -87,12 +101,12 @@ class VaultSession(
     internal fun cosignHelp(host: Int): CosignLinkHelp? {
         val a = activity ?: return null
         val st = slot.state ?: return null
-        if (isDecoy || host == st.deviceId || host > 3 || host !in st.roster.keys || !a.isMain(vaultBytes)) return null
+        if (isDecoy || host == st.deviceId || host > 3 || host !in st.roster.keys || !a.isHomeVault(vaultBytes)) return null
         return CosignLinkHelp(KeyShare.fromBytes(st.share), st.deviceId, host, unlocked) { a.keepCosigner(it); cosignersChanged() }
     }
 
     /** The main vault, open, and not its decoy: where its co-signers are kept. */
-    private val book: Vaults? get() = activity?.takeIf { !isDecoy && it.isMain(vaultBytes) }
+    private val book: Vaults? get() = activity?.takeIf { !isDecoy && it.isHomeVault(vaultBytes) }
 
     /** What a linked device is told of the co-signers; null with nothing to tell. */
     internal fun cosignNews(): JsonObject? = book?.mainRoster()?.let { CosignerEntry.news(it.cosigners, unlocked) }
@@ -210,7 +224,7 @@ class VaultSession(
                 // it may see (main vault only; written only when that changes). On [worker]:
                 // when the decoy changed it seals every cell's second half again.
                 val a = activity
-                if (a != null && a.isMain(real.vault)) {
+                if (a != null && a.isHomeVault(real.vault)) {
                     val dv = decoyVault!!
                     worker.execute {
                         try { a.changeActivity { box -> unlocked.setActivityDecoy(box, dv, shown) } } catch (e: Exception) {}
@@ -1012,7 +1026,7 @@ class VaultSession(
 
     /** This device's quick key and the main vault's other devices' (at most [Vaults.MAX_PEERS]); none on failure. */
     private fun noteKeys(ownKey: ByteArray?): List<ByteArray> = try {
-        val peers = activity?.takeIf { it.isMain(vaultBytes) }?.peerKeys().orEmpty()
+        val peers = activity?.takeIf { it.isHomeVault(vaultBytes) }?.peerKeys().orEmpty()
         (listOfNotNull(ownKey?.takeIf(Vaults::isDeviceKey)) + peers).distinctBy { hex(it) }.take(Vaults.MAX_PEERS)
     } catch (_: Exception) { emptyList() }
 

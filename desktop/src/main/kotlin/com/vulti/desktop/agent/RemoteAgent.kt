@@ -107,7 +107,7 @@ class RemoteAgent(
     private val identity = loadKeyPair(secrets, "identity.key").let { (k, pub) -> SoftIdentityKey(pub, k, PqSeedBlob.loadOrCreate(secrets, "identity-pq.key")) }
     /** No hardware and no user on a server: a software key, opened for each call. */
     private val key = loadKeyPair(secrets, "device.key").let { (k, pub) -> SoftwareDeviceKey(k, pub) }
-    val store = DesktopStore(dir.resolve("store"))
+    val store = DesktopStore.flat(dir.resolve("store"))
     val vaults = Vaults(store, key).also { it.ensureSlots() }
     private val quick = QuickTier(vaults, key, WINDOW_MS, publicKey = { key.publicKey })
     private val lock = Any()

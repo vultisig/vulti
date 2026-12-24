@@ -56,10 +56,17 @@ class WatchLink(private val link: MessageLink) {
         return FrameConnection(s)
     }
 
-    /** The other device went away: every stream ends. */
+    /**
+     * Every stream ends: the other device went away, or this app left the
+     * screen. The other device is told of each (the stream's own `close`),
+     * if it can still be reached: it may hold a session over one that this
+     * side never had (the phone has its session once it sent `finish`, the
+     * watch only once it has read it), and would keep it, and offer no
+     * other, if a stream ended here alone.
+     */
     fun closeAll() {
         val all = synchronized(lock) { streams.values.toList().also { streams.clear() } }
-        all.forEach { it.fail(null) }
+        all.forEach { it.fail(null); post(CLOSE, it.id) }
     }
 
     /** A message from the other device, in the order they were sent. Never blocks. */

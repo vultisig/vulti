@@ -265,11 +265,11 @@ class VultiAutofillService : AutofillService() {
         // A username alone (a username-first step) is offered too: an empty answer
         // there and Chrome does not ask again on the password step in the same tab.
         val app = form.app
-        val served = form.site != null || (app != null && (form.appSignIn || controller.quick.appSiteKnown(app, form.appPage) != null))
+        val served = form.site != null || (app != null && (form.appSignIn || controller.outsideOnce.appSiteKnown(app, form.appPage) != null))
         if (!served || (form.passwordIds.isEmpty() && form.codeIds.isEmpty() && form.usernameIds.isEmpty())) return callback.onSuccess(null)
         // Fill uses the main vault. Without one there is nothing to offer; while a
         // vault is unlocked a new login can still be saved into it.
-        if (!controller.hasMain()) {
+        if (!controller.hasVault()) {
             val save = saveInfo(form)
             return callback.onSuccess(if (controller.isUnlocked && save != null) FillResponse.Builder().setSaveInfo(save).build() else null)
         }
@@ -308,9 +308,9 @@ class VultiAutofillService : AutofillService() {
         val form = FormParser.parse(this, structure)
         val controller = Controller.get(this)
         // From an app: the site it is linked to, else a guess from its name, for the user to check in the form.
-        val site = form.site ?: form.app?.let { form.appPage ?: controller.quick.appSiteKnown(it, null) ?: AppLinks.siteGuess(it.packageName) }
+        val site = form.site ?: form.app?.let { form.appPage ?: controller.outsideOnce.appSiteKnown(it, null) ?: AppLinks.siteGuess(it.packageName) }
         // Unlocked: a normal entry in that vault. Locked: a locked save, which needs a main vault.
-        if (site == null || form.password.isEmpty() || !(controller.isUnlocked || controller.hasMain())) return callback.onSuccess()
+        if (site == null || form.password.isEmpty() || !(controller.isUnlocked || controller.hasVault())) return callback.onSuccess()
         val token = SaveHandoff.put(SaveHandoff.Request(site, form.username, form.password))
         val open = Intent(this, MainActivity::class.java).putExtra(EXTRA_SAVE_TOKEN, token)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

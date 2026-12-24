@@ -413,4 +413,52 @@ class AgentRotationTest : LoopbackHarness() {
         assertTrue(d.await("dropped at end") { it.pending.isEmpty() }.pending.isEmpty())
         lockBoth(d, a)
     }
+
+    /** Two vaults on this computer (SPEC.md 6.37): an agent's access is for the open one, never the other, whatever their names and logins. */
+    @Test fun anAgentsAccessIsForTheOpenVaultNotTheOtherOne() {
+        val (d, a, _) = newVault()
+        d.add("shop.example", "me", "password1")
+        val first = d.await("the first vault's login") { s -> s.entries.any { it.host == "shop.example" } }.entries.first { it.host == "shop.example" }
+        d.lock()
+        // A second vault with the same name and the same login.
+        d.await("(+)") { it.homes.canAdd }
+        d.model.addAnotherVault(false)
+        d.await("its colour first") { it.homes.picking }
+        d.model.colourPicked()
+        d.screen<Screen.VaultName>("the new vault's name")
+        val c = phone("Phone C"); val e = phone("Phone D")
+        setup(d, c, e)
+        d.await("two vaults") { it.homes.two && !it.homes.picking }
+        d.add("shop.example", "me", "password2")
+        val second = d.await("the second vault's login") { s -> s.entries.any { it.host == "shop.example" } }.entries.first { it.host == "shop.example" }
+        assertTrue(first.id != second.id)
+
+        @Suppress("UNCHECKED_CAST")
+        val r = requestAccess(d) { ask ->
+            assertEquals(listOf(second.id), ask.logins.map { it.id }, "only the open vault's logins are offered")
+            ask.logins.map { it.id }.toSet()
+        }["structuredContent"] as JsonObject
+        @Suppress("UNCHECKED_CAST")
+        assertEquals(listOf<Any?>(second.id), (r["logins"] as List<JsonObject>).map { it["login_id"] })
+        // The other vault's login, by its id: refused, and nothing is begun on the same site and username here.
+        val refused = toolError(d, "vulti_start_rotation", mapOf("login_id" to first.id))
+        assertTrue(refused.startsWith("That login is not one the user allowed.") && refused.contains("another vault on this device"), refused)
+        assertTrue(d.state.pending.isEmpty(), "no rotation was started on the open vault's login")
+        assertFalse(tool(d, "vulti_list_logins").toString().contains(first.id))
+
+        // The other vault brought to the front and opened: the access ends; it is not carried to a vault of the same name.
+        // (From the list: the other vault comes to the front only from where a flow starts, never from under a login's page.)
+        d.model.back()
+        d.await("the list") { it.screen == Screen.VaultList }
+        d.model.switchHome()
+        d.await("the first vault in front, locked") { !it.unlocked && it.screen is Screen.Home && it.homes.front == 0 }
+        assertTrue(eventually { c.link?.linked != true })
+        c.lock()
+        unlockHosted(d, a)
+        assertEquals("Access ended: another vault is open. Ask again.", toolError(d, "vulti_start_rotation", mapOf("login_id" to second.id)))
+        assertTrue(toolError(d, "vulti_start_rotation", mapOf("login_id" to first.id)).startsWith("No access yet"))
+        assertTrue(d.state.pending.isEmpty())
+        assertNull(d.await("the banner is gone") { it.agentGrant == null }.agentGrant)
+        lockBoth(d, a)
+    }
 }

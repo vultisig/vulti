@@ -136,7 +136,7 @@ class PictureLink internal constructor(
     private var checkedSent = false
 
     /** The picture key, kept to check pictures that come after [picture] was dropped; null once the key screens end or the connection closes. */
-    private var key: HiddenPicture? = picture
+    private var key: HeldPicture? = picture?.let { HeldPicture(it) }
     /** [close] was called: nothing more goes to the listener. */
     @Volatile private var ended = false
     @Volatile private var listener: Listener? = null
@@ -203,7 +203,7 @@ class PictureLink internal constructor(
                     // A host counts without it; a guest's one connection: the picture key goes with it.
                     if (isHost) recount()
                     else {
-                        val tell = synchronized(lock) { (!closed).also { closed = true; picture = null; key = null } }
+                        val tell = synchronized(lock) { (!closed).also { closed = true; picture = null; key?.drop(); key = null } }
                         asm = null
                         if (tell) listener.onClosed()
                     }
@@ -302,11 +302,11 @@ class PictureLink internal constructor(
     }
 
     /** On [checker]: [png] goes to the listener only if it holds this device's picture key [k]. */
-    private fun check(by: String, n: Long, png: ByteArray, k: HiddenPicture) {
+    private fun check(by: String, n: Long, png: ByteArray, k: HeldPicture) {
         val px = try { decode(png) } catch (_: Throwable) { null } ?: return
         val ok = try {
             val read: EmergencyKey = EmergencyKey.fromPicture(px.rgba, px.width.toUInt(), px.height.toUInt())
-            try { read.isKeyOf(k) } finally { read.destroy() }
+            try { k.isIn(read) } finally { read.destroy() }
         } catch (_: Throwable) { false }
         if (!ok) return
         val l = synchronized(lock) {
@@ -377,7 +377,7 @@ class PictureLink internal constructor(
 
     /** This device's key screens ended: drops the picture key and closes the connection(s), after what is already being sent. */
     fun close() {
-        synchronized(lock) { picture = null; key = null; ended = true; if (closed && out.isShutdown) return; closed = true }
+        synchronized(lock) { picture = null; key?.drop(); key = null; ended = true; if (closed && out.isShutdown) return; closed = true }
         checker.shutdownNow()
         val shut = {
             for (p in peers) { p.open = false; try { p.close() } catch (_: Exception) {} }
@@ -385,5 +385,26 @@ class PictureLink internal constructor(
         }
         try { out.execute(shut) } catch (_: Exception) { shut() }
         out.shutdown()
+    }
+}
+
+/**
+ * A link's own hold on the picture key, for its checks. The key's owner
+ * destroys its object when its key screens end, on another thread than the
+ * check's; a destroyed object passed as an argument is read after it was
+ * freed. So the link holds the same key through an object of its own, and
+ * a check and [drop] never overlap.
+ */
+internal class HeldPicture(from: HiddenPicture) {
+    private val own: HiddenPicture? = try { HiddenPicture(uniffi.vulti_ffi.UniffiWithHandle, from.uniffiCloneHandle()) } catch (_: Throwable) { null }
+    private var gone = own == null
+
+    /** [read] holds this picture key; false once dropped. */
+    @Synchronized fun isIn(read: EmergencyKey): Boolean = !gone && read.isKeyOf(own!!)
+
+    @Synchronized fun drop() {
+        if (gone) return
+        gone = true
+        try { own?.destroy() } catch (_: Exception) {}
     }
 }

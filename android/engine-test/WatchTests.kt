@@ -10,12 +10,15 @@ private class MemLink(override val maxMessage: Int = 700) : MessageLink {
     @Volatile var peer: WatchLink? = null
     /** Loses the nth message from now on (0: none). */
     @Volatile var lose = 0
-    /** Set: each message waits here before it arrives. */
+    /** A stream's data is taken as delivered and never arrives (offers, opens and closes go through). */
+    @Volatile var holdData = false
+    /** Set: a stream's data waits here before it arrives. */
     @Volatile var hold: java.util.concurrent.CountDownLatch? = null
     override fun send(message: ByteArray) {
         check(message.size <= maxMessage) { "message too large" }
         val to = peer ?: throw java.io.IOException("not reachable")
         // Kind 4, a stream's data: offers still go.
+        if (holdData && message[0].toInt() == 4) return
         if (message[0].toInt() == 4) hold?.await()
         if (lose > 0 && --lose == 0) return
         to.received(message)
@@ -23,7 +26,9 @@ private class MemLink(override val maxMessage: Int = 700) : MessageLink {
 }
 
 /** A watch paired with [phone]: the watch app's engine, answering Yes as [name]. */
-private class TestWatch(phone: Device, val name: String = "Al's watch") {
+private class TestWatch(val name: String = "Al's watch", make: (WatchLink, NearRadio) -> CosignPhone) {
+    constructor(phone: Device, name: String = "Al's watch") : this(name, { l, r -> CosignPhone(l, { phone.identity }, phone.vaults, r, { phone.name }) })
+
     val toPhone = MemLink(); val toWatch = MemLink()
     private val phoneLink = WatchLink(toWatch)
     val watchLink = WatchLink(toPhone)
@@ -36,7 +41,7 @@ private class TestWatch(phone: Device, val name: String = "Al's watch") {
     val asked = LinkedBlockingQueue<String>()
     val joined = LinkedBlockingQueue<Any>()
     val events = LinkedBlockingQueue<CosignerServe.Event>()
-    val phone = CosignPhone(phoneLink, { phone.identity }, phone.vaults, radio, { phone.name })
+    val phone = make(phoneLink, radio)
     val watch = CosignWatch(watchLink, { identity }, CosignerStore(secrets), radio, object : CosignWatch.Hooks {
         override fun ask(host: String): String? { asked.put(host); return says }
         override fun joined(error: Throwable?) { joined.put(error ?: "ok") }
@@ -126,6 +131,17 @@ fun watchTest(net: LocalNet) {
     check(unlock("wrist") == null && t.phone.connected == null, "watch: out of reach, the code at once")
     t.reach(true)
     check(unlock("wrist")?.also { it.lock() } != null, "watch: back in reach, it helps again")
+    // The watch app leaves its screen after the phone sent `finish` and before the watch read it: the phone has a
+    // session the watch never had. The watch's close tells the phone, which ends it and offers again.
+    t.reach(false)
+    t.toWatch.holdData = true
+    t.reach(true)
+    check(eventually { t.phone.connected == 6 }, "watch: the phone has its session as soon as it sent finish")
+    t.watch.close()
+    t.toWatch.holdData = false
+    check(eventually { t.phone.connected == null }, "watch: a close before the watch had the session ends the phone's too")
+    t.watchLink.here()
+    check(eventually { t.phone.connected == 6 } && unlock("wrist")?.also { it.lock() } != null, "watch: and the phone offers again when the watch app is back")
 
     // ---- Remove: the keys change without it ----
     m.biometrics()
@@ -188,4 +204,101 @@ fun watchTest(net: LocalNet) {
     val v = h?.let { a.vaults.openWithPartial(at, it.partial, it.cosigner.id) }
     check(v != null && !v.isDecoy && h.near == "uwb", "watch: it unlocks a three-device vault too")
     v?.lock(); ta.stop()
+}
+
+/**
+ * One phone in two vaults, one watch that helps both ("Homes"): the same
+ * site, username and code in each, with different secrets. Each vault's
+ * pieces, co-signer record and unlock stay its own, on the phone and on the
+ * watch.
+ */
+fun coupleWatchTest(net: LocalNet) {
+    val secA = "JBSWY3DPEHPK3PXP"; val secB = "KRSXG5CTMVRXEZLUKRSXG5CT"
+    fun totp(secret: String) = Totp(secret, "", "", 6u, 30u, TotpAlgorithm.SHA1, 0u, false)
+    val p = HomePhone("Couple W", net)
+    val h0 = p.homes.front
+    p.biometrics()
+    val setA = OneDevice.prepare(h0.vaults.locate("wrist-a"), ownIdentity(p.identity))
+    val sA = OneDevice.commit(h0.vaults, setA)
+    val eA = sA.add("bank.example", "sam", "pw-A", "", totp = totp(secA))
+    val h1 = p.homes.addSecond()!!
+    p.biometrics()
+    val setB = OneDevice.prepare(h1.vaults.locate("wrist-b"), ownIdentity(p.identity))
+    val sB = OneDevice.commit(h1.vaults, setB)
+    check(p.homes.keepNew(h1), "couple watch: a second one-device vault in home 1")
+    val eB = sB.add("bank.example", "sam", "pw-B", "", totp = totp(secB))
+    val t = TestWatch { l, r -> CosignPhone(l, { p.identity }, h0.vaults, r, { p.name }, front = { p.homes.front.vaults }, all = { p.homes.all.map { it.vaults } }) }
+    val addA = p.run(h0) { it.hostWatch(sA, t.phone, setA.qrKey, emptyList()) }.next()
+    t.asked.next(); t.joined.next()
+    val addB = p.run(h1) { it.hostWatch(sB, t.phone, setB.qrKey, emptyList()) }.next()
+    t.asked.next(); t.joined.next()
+    fun live(h: Home) = h.vaults.mainRoster()!!.cosigners.filter { !it.gone }
+    check(addA is Outcome.WatchAdded && addB is Outcome.WatchAdded && live(h0).size == 1 && live(h1).size == 1 && t.watch.store.all().size == 2,
+        "couple watch: the watch is added to each vault, and each home keeps its own record of it ($addA / $addB, ${live(h0).size} ${live(h1).size})")
+    val markA = vaultMark(sA.vaultBytes); val markB = vaultMark(sB.vaultBytes)
+    fun state(mark: String) = t.watch.store.all().firstOrNull { it.mark == mark }
+    check(state(markA) != null && state(markB) != null && state(markA)!!.pieces.keys == setOf(eA.id) && state(markB)!!.pieces.keys == setOf(eB.id),
+        "couple watch: the watch keeps each vault's piece under that vault (${t.watch.store.all().map { it.mark to it.pieces.keys }})")
+    check(eventually { t.phone.connect(); t.phone.connected != null }, "couple watch: one session serves both")
+    // Unlocked in turn, as switching vaults does: each vault's pieces go out and are kept for it alone.
+    p.homes.bringToFront(0); t.phone.sendPieces(sA)
+    p.homes.bringToFront(1); t.phone.sendPieces(sB)
+    Thread.sleep(500)
+    check(h0.vaults.mainRoster()!!.cosignCodes.values.toSet() == setOf(eA.id) && h1.vaults.mainRoster()!!.cosignCodes.values.toSet() == setOf(eB.id),
+        "couple watch: this phone's own pieces are noted beside each vault's own roster (${h0.vaults.mainRoster()!!.cosignCodes.values} / ${h1.vaults.mainRoster()!!.cosignCodes.values})")
+    check(state(markA)!!.pieces.keys == setOf(eA.id) && state(markB)!!.pieces.keys == setOf(eB.id),
+        "couple watch: after both went out the watch still has alpha's piece for alpha and beta's for beta (${t.watch.store.all().map { it.mark to it.pieces.keys }})")
+    val mineA = sA.codePieces(sA.contents.entries).first { it.host == "bank.example" }.totp!!
+    val mineB = sB.codePieces(sB.contents.entries).first { it.host == "bank.example" }.totp!!
+    val codeA = t.phone.code(mineA)?.secret; val codeB = t.phone.code(mineB)?.secret
+    check(t.phone.canGive(mineA) != null && t.phone.canGive(mineB) != null && codeA == secA && codeB == secB,
+        "couple watch: a locked Get's piece of each vault is joined with the watch's piece of the same vault (${codeA == secA} ${codeB == secB})")
+    // An owner from before marks asks with no mark, and the watch holds two vaults: the one vault that keeps the entry answers.
+    t.phone.marks = false
+    val oldA = t.phone.code(mineA)?.secret; val oldB = t.phone.code(mineB)?.secret
+    t.phone.marks = true
+    check(oldA == secA && oldB == secB,
+        "couple watch: a code asked with no mark, of a watch with two vaults, is answered by the one vault that keeps that entry (${oldA == secA} ${oldB == secB})")
+    sA.lock(); sB.lock()
+    fun unlock(h: Home, name: String): VaultSession? {
+        p.biometrics()
+        val at = h.vaults.locate(name)
+        val helped = t.phone.unlock(at.slot.state!!, h.vaults)
+        return helped?.let { h.vaults.openWithPartial(at, it.partial, it.cosigner.id) } ?: run { at.close(); null }
+    }
+    // Home 1 is in front; alpha is unlocked from home 0 all the same, and beta from home 1.
+    val openA = unlock(h0, "wrist-a"); val openB = unlock(h1, "wrist-b")
+    check(openA != null && !openA.isDecoy && openA.entry(eA.id)?.password == "pw-A" && openA.entry(eB.id) == null &&
+        openB != null && !openB.isDecoy && openB.entry(eB.id)?.password == "pw-B" && openB.entry(eA.id) == null,
+        "couple watch: the watch opens each vault with that vault's own share")
+    openA?.lock(); openB?.lock()
+    // The mark of an unlock names the home, never the vault being opened in it (a decoy's would tell the watch which it is).
+    val atB = h1.vaults.locate("wrist-b")
+    p.biometrics()
+    t.phone.unlock(atB.slot.state!!, h0.vaults)
+    atB.close()
+    check(t.phone.unlockMarked == vaultMark(h0.vaults.homeVault()!!) && t.phone.unlockMarked != markB,
+        "couple watch: cosign_unlock carries the home's own vault's mark, whatever is being opened in it")
+    // An unlock that asks alpha's challenge and names beta is not what it says: refused. An empty mark is no mark.
+    t.phone.unlockAs = markB
+    check(unlock(h0, "wrist-a") == null, "couple watch: an unlock whose mark is another vault's here is refused")
+    t.phone.unlockAs = ""
+    check(unlock(h0, "wrist-a")?.also { it.lock() } != null, "couple watch: an empty mark is no mark")
+    t.phone.unlockAs = null
+    // The watch stops helping alpha: beta's record of it stays.
+    // (Said as a list of marks alone, as a watch that knew the vault by more than one says it.)
+    t.watch.leftFields = { mapOf("marks" to listOf("00".repeat(8), it)) }
+    t.watch.stop(t.watch.store.all().first { it.mark == markA }.vaultKey)
+    t.watch.leftFields = null
+    check(eventually { live(h0).isEmpty() } && run { Thread.sleep(500); live(h1).size == 1 } && t.watch.store.all().map { it.mark } == listOf(markB),
+        "couple watch: it leaves alpha by its own choice; it is still beta's co-signer (${live(h0).size} ${live(h1).size})")
+    check(eventually { t.phone.connect(); t.phone.connected != null } && t.phone.code(mineB)?.secret == secB && t.phone.code(mineA) == null && t.phone.canGive(mineA) == null,
+        "couple watch: beta's code still comes with its piece; alpha's is not asked of it")
+    // The one vault left on the watch, as one enrolled before marks: the first mark it hears is bound to it, and answered.
+    t.watch.store.all().single().let { t.watch.store.save(it.with(it.pieces, null)) }
+    check(t.watch.store.all().single().mark == null, "couple watch: (the watch's one vault has no mark, as before marks)")
+    val bound = t.phone.code(mineB)?.secret
+    check(bound == secB && t.watch.store.all().single().mark == markB,
+        "couple watch: a mark not heard before, with one vault enrolled before marks: bound to it and answered (${bound == secB}, bound ${t.watch.store.all().single().mark == markB})")
+    t.stop()
 }

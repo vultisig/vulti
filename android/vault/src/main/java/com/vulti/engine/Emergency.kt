@@ -105,7 +105,7 @@ object Emergency {
         val unlocked = vault.unlock(own.publicShares(), listOf(own.partialUnlock(challenge), emergency.partialUnlock(challenge)))
         val log = VaultLog.fromBytes(state.log)
         if (!at.isDecoy) vaults.importInbox(slot, log)
-        val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy)
+        val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy, of = vaults)
         session.ensureReady()
         return Outcome.Recovered(session, emergency)
     }
@@ -272,9 +272,11 @@ object OneDevice {
 
     fun commit(vaults: Vaults, a: AloneSetup): VaultSession {
         val vaultBytes = a.vault.toBytes()
+        // A restore from (+) of the vault this device has in its other home.
+        if (vaults.inAnotherHome(vaultBytes)) throw ProtocolException(ALREADY_SET_UP)
         a.at.slot.save(VaultState(a.share.toBytes(), a.roster, vaultBytes, a.log.toBytes()))
+        vaults.keepVault(vaultBytes, a.roster)
         a.at.decoy!!.save(VaultState(a.share.toBytes(), a.roster, a.decoy.toBytes(), VaultLog().toBytes()))
-        vaults.setMainIfNone(vaultBytes, a.roster)
         a.pictureKey.destroy(); a.share.destroy()
         val session = VaultSession(a.vault, a.log, a.unlocked, a.at.slot, vaults.blobs, a.at.decoy, activity = vaults)
         session.ensureReady()

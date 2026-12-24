@@ -92,7 +92,8 @@ class DemoActivity : ComponentActivity(), Detached {
     private fun load(intent: Intent?) {
         name = intent?.getStringExtra("demo") ?: "list"
         stack.clear()
-        state = demoState(name)
+        // "colour": the vault's (docs/APP-UI.md "Homes"), to see a screen as a second vault shows it.
+        state = demoState(name).let { d -> intent?.getStringExtra("colour")?.let { c -> com.vulti.app.ui.FrontColour.name = c; d.copy(homes = d.homes.copy(colour = c)) } ?: d }
         // The screens a demo screen was opened from, for back.
         when (val s = state.screen) {
             is Screen.Preview -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.Detail(s.id)) }

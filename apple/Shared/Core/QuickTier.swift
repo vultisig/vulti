@@ -22,6 +22,12 @@ actor QuickTier {
     /// `member/blobs/`, which accepting a share package prunes.
     let pending: PendingPackages?
 
+    /// The gate of the home this tier's stores are in (`HomeGate`): once
+    /// that home is removed, the tier reads empty stores and saves nothing.
+    /// Its paths were made for `homes/<n>`, which may be another vault's now.
+    private let gate: HomeGate?
+    private var gone: Bool { gate?.gone == true }
+
     init(url: URL, sharedURL: URL? = nil, key: QuickKey, auth: Authenticator, throttle: GetThrottle? = nil,
          activity: SharedContainer? = nil, packages: SharedContainer? = nil, memberBlobs: BlobStore? = nil) {
         self.url = url
@@ -30,6 +36,7 @@ actor QuickTier {
         self.auth = auth
         self.throttle = throttle
         self.activity = activity
+        gate = (packages ?? activity)?.gate
         pending = (packages ?? activity).map { c in
             PendingPackages(main: c, ownKey: { [key] in try key.publicKey() }, memberBlobs: memberBlobs)
         }
@@ -102,13 +109,13 @@ actor QuickTier {
         let run = rebuildRun
         let jobs = opened.map { ($0, target($0)) }
         let before = rebuilding
-        let key = self.key
+        let key = self.key, gate = self.gate
         rebuilding = Task.detached(priority: .utility) {
             await before?.value
             let start = Date()
             for (r, at) in jobs {
                 do {
-                    try Self.write(r.entries, key.provider(grant), recent: r.recent, to: at)
+                    try Self.write(r.entries, key.provider(grant), recent: r.recent, to: at, gate: gate)
                     try r.commit()
                 } catch {
                     Log.net("quick refresh: \(error)")
@@ -125,6 +132,11 @@ actor QuickTier {
         if run == rebuildRun { rebuilding = nil }
     }
 
+    private func checked(reason: String) async throws -> AuthGrant { try await auth.authenticate(reason: reason) }
+
+    /// The Get limit's count of a lookup.
+    private func counted(found: Bool) { throttle?.record(found: found) }
+
     /// The rate limit, before the user check. A refusal is recorded too.
     private func allowed() throws {
         do { try throttle?.check() } catch {
@@ -137,12 +149,15 @@ actor QuickTier {
     /// that found nothing, whose site is not kept.
     private func note(_ kind: String, _ site: String, _ found: [FoundLogin]) {
         guard let activity else { return }
-        if found.isEmpty { activity.recordActivity("get_none") } else { activity.recordActivity(kind, site: site, found: found) }
+        if found.isEmpty { noteNone() } else { activity.recordActivity(kind, site: site, found: found) }
     }
+
+    private func noteNone() { activity?.recordActivity("get_none") }
 
     nonisolated var storage: KeyStorage { key.storage }
 
     private func load(_ at: URL? = nil) -> QuickStore {
+        guard !gone else { return QuickStore() }
         guard let d = try? Data(contentsOf: at ?? url), let s = try? QuickStore.fromBytes(bytes: d) else { return QuickStore() }
         return s
     }
@@ -160,15 +175,28 @@ actor QuickTier {
         try loadTagged().flatMap { s in try find(s.store).map { var f = $0; f.shared = s.shared; return f } }
     }
 
-    private func save(_ s: QuickStore, to at: URL? = nil) throws { try Self.save(s, to: at ?? url) }
+    private func save(_ s: QuickStore, to at: URL? = nil) throws {
+        guard !gone else { throw StorageError(message: shown("This vault is no longer on this device")) }
+        try Self.save(s, to: at ?? url, gate: gate)
+    }
 
-    private static func save(_ s: QuickStore, to: URL) throws {
-        try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try s.toBytes().write(to: to, options: [.atomic, .completeFileProtectionUnlessOpen])
+    /// Every write of a store ends here, the ones made off the actor too
+    /// (`startRebuild`): the paths were fixed when the tier was made, and
+    /// the gate is asked once the bytes are ready, right before they go.
+    private static func save(_ s: QuickStore, to: URL, gate: HomeGate?) throws {
+        let bytes = try s.toBytes()
+        guard gate?.gone != true else { throw StorageError(message: shown("This vault is no longer on this device")) }
+        let folder = to.deletingLastPathComponent()
+        // (`member/` is made here; the home's own folder never is: a home that went stays gone.)
+        if !FileManager.default.fileExists(atPath: folder.path) {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: gate == nil)
+        }
+        try bytes.write(to: to, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     /// Removes the store (this device's main vault changed or went).
     func erase() {
+        guard !gone else { return }
         try? FileManager.default.removeItem(at: url)
         try? FileManager.default.removeItem(at: memoURL)
         try? FileManager.default.removeItem(at: decoyURL)
@@ -186,13 +214,15 @@ actor QuickTier {
     /// kept, as the share is now (a key change makes a new one). A vault
     /// with no root keeps nothing. Sealing needs no key operation.
     func keepSshShare(_ share: KeyShare) {
+        guard !gone else { return }
         guard share.hasSigningRoot(), let own = try? key.publicKey(),
               let sealed = try? share.sshSealedShare(deviceKey: own) else {
             try? FileManager.default.removeItem(at: sshRootURL)
             return
         }
         do {
-            try FileManager.default.createDirectory(at: sshRootURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // (In a home its folder is there or the home is gone: never made again here.)
+            if gate == nil { try FileManager.default.createDirectory(at: sshRootURL.deletingLastPathComponent(), withIntermediateDirectories: true) }
             try sealed.write(to: sshRootURL, options: [.atomic, .completeFileProtectionUnlessOpen])
         } catch { Log.net("ssh share: \(error)") }
     }
@@ -206,7 +236,7 @@ actor QuickTier {
         guard let sealed = try? Data(contentsOf: sshRootURL) else {
             throw VultiError.DeviceKey(reason: "no signing share on this device")
         }
-        let grant = try await auth.authenticate(reason: reason)
+        let grant = try await checked(reason: reason)
         defer { grant.invalidate() }
         return try sshOpenShare(key: key.provider(grant), ownKey: try key.publicKey(), sealed: sealed)
     }
@@ -229,7 +259,7 @@ actor QuickTier {
     private func saveMemo(_ memo: QuickKeyMemo, _ unlocked: UnlockedVault) {
         // Empty: nothing to keep, or the session locked meanwhile (which
         // clears it); either way the sealed one on disk stays.
-        guard memo.count() > 0 else { return }
+        guard memo.count() > 0, !gone else { return }
         do {
             try memo.seal(unlocked: unlocked, devicePublic: try key.publicKey())
                 .write(to: memoURL, options: [.atomic, .completeFileProtectionUnlessOpen])
@@ -237,7 +267,7 @@ actor QuickTier {
     }
 
     /// Removes the shared store (the device left, or was removed).
-    func eraseShared() { if let sharedURL { try? FileManager.default.removeItem(at: sharedURL) } }
+    func eraseShared() { if !gone, let sharedURL { try? FileManager.default.removeItem(at: sharedURL) } }
 
     /// The Get flow: a fresh user check every time, then one lookup.
     /// Returns nil for something that is not a site.
@@ -250,13 +280,13 @@ actor QuickTier {
     func get(site: String, rebuildFirst: [Entry]? = nil, recent: [String] = []) async throws -> [Credential]? {
         guard let host = Sites.lookupHost(site) else { return nil }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Get {0}", host))
+        let grant = try await checked(reason: tr("Get {0}", host))
         defer { grant.invalidate() }
         if let entries = rebuildFirst { await settled(); try rebuild(entries, grant, recent: recent) } else { await applyPending(grant) }
         let k = key.provider(grant)
         let found = try lockedFirst(Self.recentFirst(loadAll().flatMap { try $0.get(key: k, host: host) }, \.recent),
                                     site: { _ in host }, user: { $0.username }, mark: { $0.recent = true })
-        throttle?.record(found: !found.isEmpty)
+        counted(found: !found.isEmpty)
         note("fill", host, found.map { FoundLogin(site: host, username: $0.username, password: $0.password) })
         return found
     }
@@ -270,7 +300,7 @@ actor QuickTier {
         let host = theirs.fixed ? nil : Sites.lookupHost(site)
         guard theirs.isPiece, theirs.fixed || host != nil else { return nil }
         try allowed()
-        let grant = try await auth.authenticate(reason: theirs.fixed ? tr("Show the CVV for {0}", site) : tr("Show the code for {0}", host ?? site))
+        let grant = try await checked(reason: theirs.fixed ? tr("Show the CVV for {0}", site) : tr("Show the code for {0}", host ?? site))
         defer { grant.invalidate() }
         await applyPending(grant)
         let k = key.provider(grant)
@@ -282,7 +312,7 @@ actor QuickTier {
                 $0.card != nil && $0.site == site && $0.username == username && $0.totp?.fixed == true && $0.totp?.isPiece == true
             }?.totp
         }
-        throttle?.record(found: mine != nil)
+        counted(found: mine != nil)
         guard let mine, mine.piece != theirs.piece, let whole = try? totpJoin(mine: mine, theirs: theirs) else { return nil }
         activity?.recordActivity(theirs.fixed ? "cvv_shown" : "code_shown", site: host ?? site)
         return whole
@@ -296,14 +326,14 @@ actor QuickTier {
     func codeForAsk(site: String, username: String, member: String, theirs: Totp?) async throws -> Totp? {
         guard let host = Sites.lookupHost(site) else { return nil }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Send {0} the code for {1}", member, host))
+        let grant = try await checked(reason: tr("Send {0} the code for {1}", member, host))
         defer { grant.invalidate() }
         await applyPending(grant)
         let k = key.provider(grant)
         let mine = try load().get(key: k, host: host).first {
             $0.username == username && $0.totp.map { !$0.secret.isEmpty && !$0.fixed } == true
         }?.totp
-        throttle?.record(found: mine != nil)
+        counted(found: mine != nil)
         guard let mine else { return nil }
         if let theirs {
             guard mine.isPiece, theirs.isPiece, mine.piece != theirs.piece else { return mine.isPiece ? nil : mine }
@@ -318,7 +348,7 @@ actor QuickTier {
     func find(site: String) async throws -> [FoundLogin]? {
         guard let host = Sites.lookupHost(site) else { return nil }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Get {0}", host))
+        let grant = try await checked(reason: tr("Get {0}", host))
         var kept = false
         defer { if !kept { grant.invalidate() } }
         let k = key.provider(grant)
@@ -326,7 +356,7 @@ actor QuickTier {
         kept = r.keptGrant
         // `find` leaves files out; the in-memory answer is `findWithFiles`'.
         let found = lockedFirst(Self.recentFirst(r.found.filter { $0.file == nil }, \.recent))
-        throttle?.record(found: !found.isEmpty)
+        counted(found: !found.isEmpty)
         note("get", host, found)
         return found
     }
@@ -343,7 +373,7 @@ actor QuickTier {
             : Sites.lookupHost(site)
         guard let query, !query.isEmpty else { return nil }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Get {0}", query))
+        let grant = try await checked(reason: tr("Get {0}", query))
         var kept = false
         defer { if !kept { grant.invalidate() } }
         var extra: [QuickRefresh] = []
@@ -359,7 +389,7 @@ actor QuickTier {
         let r = try lookupFirst(grant, extra: extra, query: query) { try $0.findWithFiles(key: k, query: query) }
         kept = r.keptGrant
         let found = lockedFirst(Self.recentFirst(r.found, \.recent))
-        throttle?.record(found: !found.isEmpty)
+        counted(found: !found.isEmpty)
         note("get", query, found)
         return found
     }
@@ -373,7 +403,7 @@ actor QuickTier {
         let query = Sites.isBareName(site) ? Sites.clean(site) : Sites.lookupHost(site)
         guard let query, !query.isEmpty else { return nil }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Get {0}", query))
+        let grant = try await checked(reason: tr("Get {0}", query))
         defer { grant.invalidate() }
         await settled()
         let k = key.provider(grant)
@@ -382,7 +412,7 @@ actor QuickTier {
         let found = try stores.flatMap { s in
             try s.store.findWithFiles(key: k, query: query).map { var f = $0; f.shared = s.shared; f.recent = false; return f }
         }
-        throttle?.record(found: !found.isEmpty)
+        counted(found: !found.isEmpty)
         note("get", query, found)
         return found
     }
@@ -404,7 +434,7 @@ actor QuickTier {
     func fill(site: String) async throws -> FillMatches? {
         guard let host = Sites.lookupHost(site) else { return nil }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Get {0}", host))
+        let grant = try await checked(reason: tr("Get {0}", host))
         defer { grant.invalidate() }
         await applyPending(grant)
         let stores = loadAll()
@@ -412,12 +442,12 @@ actor QuickTier {
         // A bare host ("intranet") is already a name lookup: nothing is exact.
         let exact = host.contains(".") || host.contains(":") ? try lockedFirst(Self.recentFirst(stores.flatMap { try $0.find(key: k, query: host) }, \.recent)) : []
         guard exact.isEmpty, let name = Sites.siteName(host) else {
-            throttle?.record(found: !exact.isEmpty)
+            counted(found: !exact.isEmpty)
             note("fill", host, exact)
             return FillMatches(exact: exact, similar: [])
         }
         let similar = try lockedFirst(Self.recentFirst(stores.flatMap { try $0.find(key: k, query: name) }.filter { $0.site != host }, \.recent))
-        throttle?.record(found: !similar.isEmpty)
+        counted(found: !similar.isEmpty)
         note("fill", host, similar)
         return FillMatches(exact: [], similar: similar)
     }
@@ -433,7 +463,7 @@ actor QuickTier {
     /// each note is opened with the device key. This device's own saves,
     /// then the ones for the owner of the shared logins.
     func unsynced(main: SharedContainer) async throws -> UnsyncedList {
-        let grant = try await auth.authenticate(reason: tr("Show unsynced changes"))
+        let grant = try await checked(reason: tr("Show unsynced changes"))
         defer { grant.invalidate() }
         return unsynced(main: main, key: key.provider(grant), own: try key.publicKey())
     }
@@ -441,15 +471,26 @@ actor QuickTier {
     /// The Inbox (docs/APP-UI.md "Inbox"): one user check for both lists,
     /// what arrived from the other devices and what waits for the vault.
     func inbox(main: SharedContainer) async throws -> InboxList {
-        let grant = try await auth.authenticate(reason: tr("Open your Inbox"))
+        let grant = try await checked(reason: tr("Open your Inbox"))
         defer { grant.invalidate() }
         let k = key.provider(grant)
         let own = try key.publicKey()
         return InboxList(arrived: news(main: main, key: k, own: own), waiting: unsynced(main: main, key: k, own: own))
     }
 
-    private func unsynced(main: SharedContainer, key k: DeviceKeyProvider, own: Data) -> UnsyncedList {
-        let mine = main.unsynced(key: k, ownKey: own)
+    /// The Inbox's waiting saves while a vault is open: read under the
+    /// unlock's own user check, never a new one. When that check is no
+    /// longer held, the saves are counted and not listed. `decoy`: the
+    /// decoy vault is open, so nothing that waits for the real one shows.
+    func waiting(main: SharedContainer, session: SessionGrant, decoy: Bool) throws -> UnsyncedList {
+        guard let grant = session.held else {
+            return UnsyncedList(changes: [], more: (decoy ? 0 : main.unsyncedCount()) + main.member.unsyncedCount())
+        }
+        return unsynced(main: main, key: key.provider(grant), own: try key.publicKey(), decoy: decoy)
+    }
+
+    private func unsynced(main: SharedContainer, key k: DeviceKeyProvider, own: Data, decoy: Bool = false) -> UnsyncedList {
+        let mine = decoy ? (changes: [], more: 0) : main.unsynced(key: k, ownKey: own)
         let theirs = main.member.unsynced(key: k, ownKey: own, shared: true, limit: UnsyncedChange.maxListed - mine.changes.count)
         return UnsyncedList(changes: mine.changes + theirs.changes, more: mine.more + theirs.more)
     }
@@ -460,7 +501,7 @@ actor QuickTier {
     /// device used itself while locked (its own uses reach the vault's
     /// Recent through its activity box, so they come back with the rest).
     func news(main: SharedContainer) async throws -> NewsList {
-        let grant = try await auth.authenticate(reason: tr("Show changes from your other devices"))
+        let grant = try await checked(reason: tr("Show changes from your other devices"))
         defer { grant.invalidate() }
         return news(main: main, key: key.provider(grant), own: try key.publicKey())
     }
@@ -524,7 +565,7 @@ actor QuickTier {
                      main: SharedContainer) async throws -> Bool {
         guard let host = Sites.lookupHost(site), !password.isEmpty else { throw SiteError() }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Save {0}", host))
+        let grant = try await checked(reason: tr("Save {0}", host))
         defer { grant.invalidate() }
         await applyPending(grant)
         let k = key.provider(grant)
@@ -556,7 +597,7 @@ actor QuickTier {
     func browserAddCode(site: String, username: String, code: Totp, main: SharedContainer) async throws -> AddedCode? {
         guard let host = Sites.lookupHost(site) else { throw SiteError() }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Save {0}", host))
+        let grant = try await checked(reason: tr("Save {0}", host))
         defer { grant.invalidate() }
         await applyPending(grant)
         let k = key.provider(grant)
@@ -589,7 +630,7 @@ actor QuickTier {
     /// check for the whole drop, before any is saved ([lockedAddFile]).
     func fileDropCheck(count: Int, first: String) async throws {
         let reason = count == 1 ? tr("Add {0}", first) : trn(count, "Add {0} files")
-        let grant = try await auth.authenticate(reason: reason)
+        let grant = try await checked(reason: reason)
         grant.invalidate() // no key operation: the check is the user's yes
     }
 
@@ -632,7 +673,7 @@ actor QuickTier {
         guard photos.isEmpty || (ScanPhotos.kept(item.kind) && blobs != nil) else { throw SiteError() }
         guard main.vault() != nil else { throw StorageError(message: "No vault") }
         let title = Items.title(item)
-        let grant = try await auth.authenticate(reason: tr("Add {0}", title))
+        let grant = try await checked(reason: tr("Add {0}", title))
         grant.invalidate() // no key operation: the check is the user's yes
         var entry = entry
         if let blobs, !photos.isEmpty {
@@ -671,7 +712,7 @@ actor QuickTier {
               entry.passkey == nil, entry.file == nil, !entry.deleted else { throw SiteError() }
         let member = main.member
         guard member.vault() != nil else { throw StorageError(message: "No shared vault") }
-        let grant = try await auth.authenticate(reason: tr("Save {0}", Items.title(item)))
+        let grant = try await checked(reason: tr("Save {0}", Items.title(item)))
         grant.invalidate() // no key operation: the check is the user's yes
         try member.addProposal(entry, noteKey: noteKey)
     }
@@ -679,7 +720,7 @@ actor QuickTier {
     func lockedAdd(_ entry: Entry, shared: Bool = false, propose: @Sendable (Entry) throws -> Void) async throws {
         guard let host = Sites.lookupHost(entry.host) else { throw SiteError() }
         guard !entry.password.isEmpty else { throw SiteError() }
-        let grant = try await auth.authenticate(reason: tr("Add {0}", host))
+        let grant = try await checked(reason: tr("Add {0}", host))
         defer { grant.invalidate() }
         // A package waiting would otherwise replace the store without this save.
         await applyPending(grant)
@@ -704,12 +745,12 @@ actor QuickTier {
     func passkeys(rpId: String, allow: [Data]) async throws -> [Passkey] {
         guard Sites.lookupHost(rpId) != nil else { throw SiteError() }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Sign in to {0}", rpId))
+        let grant = try await checked(reason: tr("Sign in to {0}", rpId))
         defer { grant.invalidate() }
         await applyPending(grant)
         let found = try load().passkeys(key: key.provider(grant), rpId: rpId, allow: allow)
-        throttle?.record(found: !found.isEmpty)
-        if found.isEmpty { activity?.recordActivity("get_none") } else { activity?.recordActivity("passkey", site: rpId) }
+        counted(found: !found.isEmpty)
+        if found.isEmpty { noteNone() } else { activity?.recordActivity("passkey", site: rpId) }
         return found
     }
 
@@ -720,7 +761,7 @@ actor QuickTier {
     func signIn(rpId: String, allow: [Data], site: String) async throws -> SignInChoices {
         guard Sites.lookupHost(rpId) != nil else { throw SiteError() }
         try allowed()
-        let grant = try await auth.authenticate(reason: tr("Sign in to {0}", rpId))
+        let grant = try await checked(reason: tr("Sign in to {0}", rpId))
         defer { grant.invalidate() }
         await applyPending(grant)
         let k = key.provider(grant)
@@ -740,8 +781,8 @@ actor QuickTier {
             logins = try lockedFirst(Self.recentFirst(all, \.recent))
             if !logins.isEmpty { note("fill", hosts[0], logins) }
         }
-        throttle?.record(found: !keys.isEmpty || !logins.isEmpty)
-        if keys.isEmpty && logins.isEmpty { activity?.recordActivity("get_none") }
+        counted(found: !keys.isEmpty || !logins.isEmpty)
+        if keys.isEmpty && logins.isEmpty { noteNone() }
         else if !keys.isEmpty { activity?.recordActivity("passkey", site: rpId) }
         return SignInChoices(passkeys: keys, logins: logins)
     }
@@ -756,7 +797,7 @@ actor QuickTier {
         let pk = try passkeyCreate(rpId: rpId, userHandle: userHandle, userName: userName,
                                    userDisplayName: "", now: VaultOps.now())
         guard let host = Sites.lookupHost(pk.rpId) else { throw SiteError() }
-        let grant = try await auth.authenticate(reason: tr("Save a passkey for {0}", pk.rpId))
+        let grant = try await checked(reason: tr("Save a passkey for {0}", pk.rpId))
         defer { grant.invalidate() }
         await applyPending(grant)
         let s = load()
@@ -937,7 +978,7 @@ actor QuickTier {
         if let decoyIds {
             // Retired logins the decoy shows ("Use retired logins as decoy") are in use there.
             let decoy = entries.filter { decoyIds.contains($0.id) }.map { e in var c = e; c.retiredAt = 0; return c }
-            do { try Self.write(decoy, key.provider(grant), memo: memo, to: decoyURL) } catch {
+            do { try Self.write(decoy, key.provider(grant), memo: memo, to: decoyURL, gate: gate) } catch {
                 Log.net("decoy quick store: \(error)")
             }
         }
@@ -948,17 +989,17 @@ actor QuickTier {
     /// cost a key operation (with a big vault a full rebuild is thousands).
     private func rebuild(_ entries: [Entry], _ grant: AuthGrant, to at: URL? = nil, memo: QuickKeyMemo? = nil,
                          recent: [String] = []) throws {
-        try Self.write(entries, key.provider(grant), memo: memo, recent: recent, to: at ?? url)
+        try Self.write(entries, key.provider(grant), memo: memo, recent: recent, to: at ?? url, gate: gate)
     }
 
     private static func write(_ entries: [Entry], _ k: DeviceKeyProvider, memo: QuickKeyMemo? = nil,
-                              recent: [String] = [], to at: URL) throws {
+                              recent: [String] = [], to at: URL, gate: HomeGate?) throws {
         let decoys = UInt32(16 - quickSites(entries) % 16)
         let s = recent.isEmpty
             ? try memo.map { try QuickStore.rebuildWith(key: k, memo: $0, entries: entries, decoys: decoys) }
                 ?? QuickStore.rebuild(key: k, entries: entries, decoys: decoys)
             : try QuickStore.rebuildRanked(key: k, memo: memo ?? QuickKeyMemo(), entries: entries, recent: recent, decoys: decoys)
-        try save(s, to: at)
+        try save(s, to: at, gate: gate)
     }
 
     /// Distinct registrable domains with a quick, live login or one-time
@@ -997,6 +1038,9 @@ final class SessionGrant: @unchecked Sendable {
     private var pending: Task<AuthGrant, Error>?
 
     init(_ grant: AuthGrant? = nil) { current = grant }
+
+    /// The check already given, if it still holds; never asks for one.
+    var held: AuthGrant? { lock.withLock { current } }
 
     func grant(_ auth: Authenticator, reason: String) async throws -> AuthGrant {
         let (have, task): (AuthGrant?, Task<AuthGrant, Error>?) = lock.withLock {

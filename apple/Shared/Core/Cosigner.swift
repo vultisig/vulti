@@ -109,6 +109,19 @@ struct CosignerState: @unchecked Sendable {
     var pieces: [String: Totp]
     var vaultKey: Data
     var tcs: [UInt8: String] = [:]
+    /// The marks its owners' asks name this vault by (the vault's and its
+    /// decoy's, which change with the keys): the co-signer cannot work a
+    /// mark out, so it keeps the ones it was told, newest last. A phone in
+    /// two vaults it helps asks on one session: the mark says for which.
+    var marks: [String] = []
+    static let keptMarks = 8
+
+    /// `mark` names this vault from now on. False: it already did.
+    mutating func bind(_ mark: String?) -> Bool {
+        guard let mark, !mark.isEmpty, mark.count <= 64, !marks.contains(mark) else { return false }
+        marks = Array((marks + [mark]).suffix(Self.keptMarks))
+        return true
+    }
 
     var id: UInt8 { share.deviceId() }
     var epoch: UInt32 { share.epoch() }
@@ -126,7 +139,7 @@ struct CosignerState: @unchecked Sendable {
         return try Wire.json(["v": 1, "share": Wire.b64(try share.toBytes()), "part_key": Wire.b64(partKey),
                               "owners": Wire.idMap(owners), "names": Cosign.namesJSON(names),
                               "challenges": challenges.map(Wire.b64), "pieces": pieces,
-                              "vault_key": Wire.b64(vaultKey), "tcs": Cosign.namesJSON(tcs)])
+                              "vault_key": Wire.b64(vaultKey), "tcs": Cosign.namesJSON(tcs), "marks": marks])
     }
 
     static func parse(_ data: Data) throws -> CosignerState {
@@ -137,7 +150,8 @@ struct CosignerState: @unchecked Sendable {
         return CosignerState(share: try KeyShare.fromBytes(bytes: try j.bytes("share")), partKey: try j.bytes("part_key"),
                              owners: try Wire.parseIdMap(j["owners"], field: "owners"), names: Cosign.names(j["names"]),
                              challenges: ((j["challenges"] as? [String]) ?? []).compactMap { Data(base64Encoded: $0) },
-                             pieces: pieces, vaultKey: try j.bytes("vault_key"), tcs: Cosign.names(j["tcs"]))
+                             pieces: pieces, vaultKey: try j.bytes("vault_key"), tcs: Cosign.names(j["tcs"]),
+                             marks: Array(((j["marks"] as? [String]) ?? []).filter { !$0.isEmpty && $0.count <= 64 }.suffix(keptMarks)))
     }
 }
 
@@ -199,12 +213,16 @@ struct CosignEnrollMessage: @unchecked Sendable {
     var names: [UInt8: String]
     var vaultKey: Data
     var pieces: [CosignerPiece] = []
+    /// The vault's mark, as its devices' asks will name it. nil: not said (an older build).
+    var mark: String?
 
     var json: JSON {
-        ["t": "cosign_enroll", "id": Int(id), "public": Wire.b64(publicShares), "parts": parts.map(Wire.b64),
+        var m: JSON = ["t": "cosign_enroll", "id": Int(id), "public": Wire.b64(publicShares), "parts": parts.map(Wire.b64),
          "challenges": challenges.map(Wire.b64), "owners": Wire.idMap(owners), "names": Cosign.namesJSON(names),
          "vault_key": Wire.b64(vaultKey),
          "pieces": pieces.map { ["entry": $0.entryId, "totp": TotpWire.json($0.piece)] as JSON }]
+        if let mark, !mark.isEmpty { m["mark"] = mark }
+        return m
     }
 
     init(id: UInt8, publicShares: Data, parts: [Data], challenges: [Data], owners: [UInt8: Data],
@@ -221,6 +239,7 @@ struct CosignEnrollMessage: @unchecked Sendable {
                   challenges: ((m["challenges"] as? [String]) ?? []).compactMap { Data(base64Encoded: $0) },
                   owners: try Wire.parseIdMap(m["owners"], field: "owners"), names: Cosign.names(m["names"]),
                   vaultKey: try m.bytes("vault_key"))
+        mark = (m["mark"] as? String).flatMap { $0.isEmpty || $0.count > 64 ? nil : $0 }
     }
 
     /// The code pieces of a `cosign_enroll`.
@@ -246,8 +265,10 @@ struct CosignEnrollMessage: @unchecked Sendable {
         guard !challenges.isEmpty, !owners.isEmpty else { throw ProtocolError.malformed("cosign_enroll") }
         var pieces: [String: Totp] = old?.pieces ?? [:]
         for p in self.pieces where p.piece.piece == id { pieces[p.entryId] = p.piece }
-        return CosignerState(share: share, partKey: partKey, owners: owners, names: names, challenges: challenges,
-                             pieces: pieces, vaultKey: vaultKey, tcs: old?.tcs ?? [:])
+        var state = CosignerState(share: share, partKey: partKey, owners: owners, names: names, challenges: challenges,
+                                  pieces: pieces, vaultKey: vaultKey, tcs: old?.tcs ?? [:], marks: old?.marks ?? [])
+        _ = state.bind(mark)
+        return state
     }
 }
 
@@ -274,6 +295,7 @@ enum CosignJoin {
             let m = try await withTimeout(60) { try await ch.next("cosign_enroll") }
             var msg = try CosignEnrollMessage(m)
             msg.pieces = CosignEnrollMessage.pieces(m)
+            if let mark = msg.mark, store.all().contains(where: { $0.vaultKey != msg.vaultKey && $0.marks.contains(mark) }) { msg.mark = nil }
             let state = try msg.state(partKey: partKey.rawRepresentation, old: nil)
             guard state.owners.values.contains(where: { Pin.same($0, info.identity) }) else { throw ProtocolError.mismatch("owners") }
             try store.save(state)
@@ -295,6 +317,8 @@ enum CosignJoin {
             throw VultiError.UnknownDevice
         }
         msg.pieces = CosignEnrollMessage.pieces(m)
+        // A mark another vault here is named by is not this one's too.
+        if let mark = msg.mark, store.all().contains(where: { $0.vaultKey != msg.vaultKey && $0.marks.contains(mark) }) { msg.mark = nil }
         let state = try msg.state(partKey: old.partKey, old: old)
         try store.save(state)
         return state
@@ -317,17 +341,93 @@ enum CosignerServe {
 
     static let asks: Set<String> = ["cosign_unlock", "cosign_code", "cosign_pieces", "cosign_enroll", "bye"]
 
+    /// The vaults the session's peer is an owner device of, with its id in
+    /// each. A phone in two vaults this device helps has two.
+    static func vaults(of peer: Data, in store: CosignerStore) -> [(state: CosignerState, asker: UInt8)] {
+        store.all().compactMap { s in s.owners.first { Pin.same($0.value, peer) }.map { (s, $0.key) } }
+    }
+
+    /// Which of `all` an ask is for.
+    enum Which {
+        case one(CosignerState, UInt8)
+        /// None of them, with `cosign_none`'s reason.
+        case none(String)
+    }
+
+    /// The vault `m` is about, among those the peer is an owner device of
+    /// (docs/APP-PROTOCOL.md "The co-signer's sessions"): an unlock's is
+    /// the one whose challenge it asks; a code's and the pieces' is the
+    /// one the ask's mark names. A mark that names another vault here is
+    /// never answered from this one. With no mark (an older build): the
+    /// only vault it can be, else none.
+    static func which(_ m: JSON, among all: [(state: CosignerState, asker: UInt8)], store: CosignerStore) -> Which {
+        let mark = (m["mark"] as? String).flatMap { $0.isEmpty || $0.count > 64 ? nil : $0 }
+        let named = mark.flatMap { mark in all.first { $0.state.marks.contains(mark) } }
+        func bound(_ c: (state: CosignerState, asker: UInt8)) -> Which {
+            var s = c.state
+            if s.bind(mark) { try? store.save(s) }
+            return .one(s, c.asker)
+        }
+        switch m.t {
+        case "cosign_unlock":
+            guard let challenge = try? m.bytes("challenge"),
+                  let c = all.first(where: { $0.state.challenges.contains(challenge) }) else { return .none("challenge") }
+            // Its mark is another vault's: the ask is not what it says.
+            if let named, named.state.vaultKey != c.state.vaultKey { return .none("challenge") }
+            // Never bound here: an unlock may be the decoy's, whose mark is not the
+            // vault's, and a mark kept for it would turn away the vault's own asks
+            // for a code. Marks are learned from the pieces (by the vault's key),
+            // the enrolment, and the one-vault rule of `cosign_code` only.
+            return .one(c.state, c.asker)
+        case "cosign_code":
+            if let named { return .one(named.state, named.asker) }
+            if mark == nil {
+                // An older build names no vault: the one that keeps this entry, if only one does.
+                let entry = m["entry"] as? String ?? ""
+                let with = all.filter { $0.state.pieces[entry] != nil }
+                return with.count == 1 ? .one(with[0].state, with[0].asker) : .none("none")
+            }
+            // Named by a mark not heard before: the only vault here with no mark yet, kept from before marks.
+            let unnamed = all.filter { $0.state.marks.isEmpty }
+            return unnamed.count == 1 && all.count == 1 ? bound(unnamed[0]) : .none("none")
+        case "cosign_pieces":
+            // By the vault's key when the owner says it: the mark it says is that vault's from now on.
+            if let key = m["vault_key"] as? String {
+                guard let k = Data(base64Encoded: key), let c = all.first(where: { $0.state.vaultKey == k }),
+                      named == nil || named?.state.vaultKey == k else { return .none("none") }
+                // Said with the vault's own key, so it is the real vault's mark: kept as the newest,
+                // which is the one `cosign_left` names in `mark` (an older build may have kept a decoy's after it).
+                var s = c.state
+                if let mark, s.marks.last != mark {
+                    s.marks = Array((s.marks.filter { $0 != mark } + [mark]).suffix(CosignerState.keptMarks))
+                    try? store.save(s)
+                }
+                return .one(s, c.asker)
+            }
+            if let named { return .one(named.state, named.asker) }
+            if all.count == 1, mark == nil || all[0].state.marks.isEmpty { return bound(all[0]) }
+            return .none("none")
+        default:
+            return .none("none")
+        }
+    }
+
+    /// `vaultKey`, `asker`: the vault the session was opened for and the
+    /// peer's id in it, said when no state can be read (a locked device).
     static func run(_ ch: SecureChannel, vaultKey: Data, asker: UInt8, store: CosignerStore,
                     conditions: CosignConditions, event: @Sendable (Event) -> Void = { _ in }) async {
+        let peer = ch.session.peerIdentity()
         while true {
             guard let m = try? await ch.next({ asks.contains($0.t) }) else { return }
+            // Read at each message: a vault may have joined or left since.
+            let all = vaults(of: peer, in: store)
             switch m.t {
             case "bye":
                 ch.close()
                 return
             case "cosign_enroll":
                 do {
-                    let s = try CosignJoin.again(m, from: ch.session.peerIdentity(), store: store)
+                    let s = try CosignJoin.again(m, from: peer, store: store)
                     try? ch.send(["t": "cosign_saved", "epoch": Int(s.epoch)])
                 } catch {
                     // Refused, and the session stays: an `error` would close it.
@@ -335,21 +435,30 @@ enum CosignerServe {
                 }
             case "cosign_pieces":
                 // A locked device reads nothing: the pieces wait for the next session.
-                guard var s = store.find(vaultKey: vaultKey) else { continue }
+                // Pieces of a vault it cannot tell are not kept: they are never another vault's.
+                guard case .one(var s, _) = which(m, among: all, store: store) else { continue }
                 if CosignAnswer.takePieces(m, into: &s) { try? store.save(s) }
             default:
                 guard let id = m["id"] as? String else { continue }
-                guard let s = store.find(vaultKey: vaultKey) else {
+                guard !all.isEmpty else {
                     try? ch.send(["t": "cosign_none", "id": id, "reason": "locked"])
                     event(.refused(asker: asker, reason: "locked"))
                     continue
                 }
-                if let reply = await CosignAnswer.handle(m, state: s, asker: asker, conditions: conditions, ch: ch) {
+                let w = which(m, among: all, store: store)
+                guard case .one(let s, let from) = w else {
+                    if case .none(let reason) = w {
+                        try? ch.send(["t": "cosign_none", "id": id, "reason": reason])
+                        event(.refused(asker: asker, reason: reason))
+                    }
+                    continue
+                }
+                if let reply = await CosignAnswer.handle(m, state: s, asker: from, conditions: conditions, ch: ch) {
                     guard (try? ch.send(reply)) != nil else { continue }
                     switch reply.t {
-                    case "cosign_partial": event(.unlocked(asker: asker))
-                    case "cosign_piece": event(.code(asker: asker))
-                    default: event(.refused(asker: asker, reason: reply["reason"] as? String ?? ""))
+                    case "cosign_partial": event(.unlocked(asker: from))
+                    case "cosign_piece": event(.code(asker: from))
+                    default: event(.refused(asker: from, reason: reply["reason"] as? String ?? ""))
                     }
                 }
             }

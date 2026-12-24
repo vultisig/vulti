@@ -119,6 +119,9 @@
  "m3f4d1f45": {
   "message": "Rellenado."
  },
+ "m0ec14d5d": {
+  "message": "Termina primero lo que está abierto en Vulti"
+ },
  "m867a6ea6": {
   "message": "Generar una contraseña"
  },
@@ -139,6 +142,9 @@
  },
  "mcd577cde": {
   "message": "Ocultar contraseña"
+ },
+ "m7cd5c40e": {
+  "message": "Bloquea Vulti para cambiar de bóveda"
  },
  "me689ee73": {
   "message": "Accesos"
@@ -251,6 +257,9 @@
  "mf15d4eaf": {
   "message": "Carácter especial"
  },
+ "m1280d3b3": {
+  "message": "Cambiar a tu otra bóveda"
+ },
  "m2fb418c2": {
   "message": "Eso no es una clave de configuración."
  },
@@ -295,6 +304,9 @@
  },
  "mc55afb5b": {
   "message": "¿Para qué acceso es este código 2FA?"
+ },
+ "m5e63a4b7": {
+  "message": "Has cambiado de bóveda. Vuelve a pulsar Obtener."
  },
  "m2c29f04d": {
   "message": "cualquiera"

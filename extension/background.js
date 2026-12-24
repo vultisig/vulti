@@ -33,7 +33,7 @@ const NATIVE_HOST = "com.vulti.host";
 // other. Brave and Chrome read an unpacked popup from disk on every open but
 // keep this worker until the extension reloads; the popup reloads it when
 // the numbers differ (popup.js API).
-const API = 12;
+const API = 13;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
 const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 // English text the popup translates and shows (popup.js: say; scripts/i18n.py finds it here).
@@ -92,6 +92,43 @@ function native(message) {
       }
     });
   });
+}
+
+// A device may hold two vaults (docs/SPEC.md 6.37). The app answers the
+// extension from the one in front only, and every row it sends (a login,
+// a found login, a card) carries "mark": which vault served it. What is
+// then asked about a row (used, code-ask, edit, add-code) echoes that
+// mark; when another vault is in front by then the app answers "gone" and
+// does nothing, and what this tab held of the row is dropped. Nothing
+// else about the vaults is kept here: no vault is ever named in a save.
+const marked = (message, mark) => (typeof mark === "string" && mark ? { ...message, mark } : message);
+// The vaults for the popup's two logos, the one in front first, from the
+// app's status; none with one vault. [{ colour, mark, active }]
+const vaultsOf = (status) => (Array.isArray(status?.homes) ? status.homes : [])
+  .filter((h) => typeof h?.mark === "string" && h.mark)
+  .map((h) => ({ colour: String(h.colour || "").slice(0, 16), mark: h.mark, active: h.active === true }))
+  .slice(0, 2);
+// What this tab holds of a vault's rows: the login last filled, a code
+// asked for it, the list being picked from.
+async function dropRows(tabId) {
+  await chrome.storage.session.remove([lastKey(tabId), askKey(tabId)]);
+  const held = await getHeld();
+  if (held && held.tabId === tabId) await setHeld(null);
+}
+// A row this tab still holds, when the app says another vault is in front
+// now: it is dropped, and nothing of it is filled or shown. True: gone.
+async function rowGone(tab, mark, status = null) {
+  if (typeof mark !== "string" || !mark) return false;
+  const front = vaultsOf(status || (await native({ type: "status" }).catch(() => null))).find((v) => v.active)?.mark;
+  if (!front || front === mark) return false;
+  if (tab) await dropRows(tab.id);
+  return true;
+}
+// A request about a row, with its mark; "gone": this tab's rows go.
+async function aboutRow(tab, message, mark) {
+  const reply = await native(marked(message, mark));
+  if (reply?.error === "gone" && tab) await dropRows(tab.id);
+  return reply;
 }
 
 async function activeTab() {
@@ -159,9 +196,12 @@ async function getPending(tabId, host) {
 // The "+" on the toolbar button: a captured login waits to be saved. The
 // browser drops a tab's badge whenever the tab loads a page, so it is put
 // back for each page of the site while the login waits.
-function showPendingBadge(tabId) {
-  chrome.action.setBadgeBackgroundColor({ color: "#7d581d" });
+// In the colour of the vault in front, whose save it will be (the popup's light accents).
+const BADGE = { gold: "#7d581d", teal: "#206967", blue: "#2a5fa5", violet: "#753ec9", magenta: "#a13183", red: "#a93830", green: "#246c33", grey: "#5c5f66" }; // colours: ok
+async function showPendingBadge(tabId) {
   chrome.action.setBadgeText({ tabId, text: "+" }).catch(() => {});
+  const front = vaultsOf(await native({ type: "status" }).catch(() => null)).find((v) => v.active);
+  chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE[front?.colour] || BADGE.gold }).catch(() => {});
 }
 
 async function clearPending(tabId) {
@@ -934,6 +974,8 @@ async function fill(tab, host, credential) {
   else stepWatch.delete(tab.id);
   // The popup opens on this login's card while the tab stays on the site.
   await chrome.storage.session.set({ [lastKey(tab.id)]: {
+    // The vault that served it: what is asked about this login later says so.
+    ...marked({}, credential.mark),
     host, username: credential.username, hasCode: !!credential.totp || credential.codeElsewhere === true || credential.ownerCode === true,
     ownerCode: credential.ownerCode === true,
     // The code waits on another device: the popup says so when opened again, and gets it here if the vault unlocks.
@@ -944,7 +986,7 @@ async function fill(tab, host, credential) {
   // send the code back and names the ask ("codeId"), and the code is
   // filled into this page when it comes (docs/SPEC.md 6.23).
   const elsewhere = !credential.totp && credential.codeElsewhere === true;
-  const used = native({ type: "used", host, username: credential.username }).catch(() => null);
+  const used = aboutRow(tab, { type: "used", host, username: credential.username }, credential.mark).catch(() => null);
   let codeAsked = false;
   if (elsewhere) {
     const reply = await used;
@@ -959,6 +1001,7 @@ async function fill(tab, host, credential) {
   return {
     ok: true, filledUser: false, filledPassword: false, filledCode: false, ...result?.result,
     username: credential.username, password: credential.password, totp: credential.totp || null,
+    ...marked({}, credential.mark),
     codeElsewhere: elsewhere,
     // Asked of the other devices: Send code there fills it here.
     codeAsked,
@@ -1146,8 +1189,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const pending = host ? await getPending(tab.id, host) : null;
       // Offered in the popup now: kept long enough to press Save.
       if (pending) await chrome.storage.session.set({ [pendingKey(tab.id)]: { ...pending, shown: Date.now() } });
-      const last = host ? (await chrome.storage.session.get(lastKey(tab.id)))[lastKey(tab.id)] : null;
       const status = await native({ type: "status" });
+      // The login last filled here was another vault's than the one in front now: not shown again.
+      const was = host ? (await chrome.storage.session.get(lastKey(tab.id)))[lastKey(tab.id)] : null;
+      const last = was && (await rowGone(tab, was.mark, status)) ? null : was;
       const asked = (await chrome.storage.session.get(askKey(tab.id)))[askKey(tab.id)];
       return {
         // A code asked of another device for this tab, still open or just come: the popup follows it,
@@ -1159,11 +1204,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Why the app did not answer, as the browser or the helper put it: shown small under the notice.
         ...(status.ok ? {} : { appError: String(status.error || "").slice(0, 200) }),
         ...(typeof status.locked === "boolean" ? { locked: status.locked } : {}),
+        // Two vaults on this device, the one in front first: the popup's two logos.
+        ...(status.ok && vaultsOf(status).length === 2 ? { vaults: vaultsOf(status) } : {}),
         pending: pending && { username: pending.username },
         // The login last filled in this tab, while it is still on that site.
         // hasCode: it has a 2FA code (Get 2FA code), or not (Save 2FA code there).
         // ownerCode: a shared login whose code its owner keeps (Ask owner for code, docs/SPEC.md 6.30).
-        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username, hasCode: last.hasCode === true, ownerCode: last.ownerCode === true, elsewhere: last.elsewhere === true } : null,
+        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username, hasCode: last.hasCode === true, ownerCode: last.ownerCode === true, elsewhere: last.elsewhere === true, ...marked({}, last.mark) } : null,
         // The page has a card form: the popup offers Fill card.
         ...(await cardState(tab, host)),
       };
@@ -1207,7 +1254,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // The open popup asks each second or two: whether the vault is locked (the apps tell; an older one does not).
     if (msg.type === "locked?") {
       const status = await native({ type: "status" }).catch(() => null);
-      return { ok: true, ...(typeof status?.locked === "boolean" ? { locked: status.locked } : {}) };
+      // `front`: the mark of the vault in front, with two; the popup starts again when it is another.
+      const front = vaultsOf(status).find((v) => v.active)?.mark;
+      return { ok: true, ...(typeof status?.locked === "boolean" ? { locked: status.locked } : {}), ...(front ? { front } : {}) };
+    }
+    // A press on the other vault's logo: the app brings that vault to the
+    // front, only while none is open ("open"). What this tab held was the
+    // other vault's.
+    if (msg.type === "front") {
+      const mark = String(msg.mark || "");
+      if (!mark) return { ok: false, error: "gone" };
+      // (Both names of the request's kind: the apps read either.)
+      const reply = await native({ type: "front", t: "front", mark });
+      if (reply?.ok || reply?.error === "gone") { if (tab) await dropRows(tab.id); }
+      return reply?.ok ? { ok: true, vaults: vaultsOf(reply) } : reply;
     }
     if (msg.type === "code-again") {
       const found = await query(tab);
@@ -1242,6 +1302,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await setHeld(null);
         return { ok: false, error: shown("That took too long. Press Get again.") };
       }
+      // Picked from a list another vault served, and that vault is no longer in front: nothing of it is filled.
+      if (await rowGone(tab, credential.mark)) return { ok: false, error: "gone" };
       await setHeld({ ...mine, used: Date.now() });
       // The code's seconds count from the lookup.
       const left = credential.totp ? credential.totp.remaining - Math.floor((Date.now() - mine.at) / 1000) : 0;
@@ -1262,7 +1324,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const host = tabHost(tab);
       if (!host) return noHost(tab);
       const username = String(msg.username || "");
-      const reply = await native({ type: "code-ask", host, username });
+      const reply = await aboutRow(tab, { type: "code-ask", host, username }, msg.mark);
       if (reply.ok) await chrome.storage.session.set({ [askKey(tab.id)]: { id: reply.id, host, username, at: Date.now(), filled: false } });
       return reply;
     }
@@ -1279,6 +1341,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true, state: "none" };
       }
       const reply = await native({ type: "code-ask-status", id: ask.id });
+      // "gone": the ask was the other vault's. Said once: the ask is dropped here, so the popup,
+      // which starts again on hearing it, is not told the same on every start.
+      if (reply.error === "gone") await chrome.storage.session.remove(askKey(tab.id));
       if (!reply.ok) return reply;
       // This device's own ask: the worker fills it (awaitOwnCode); the popup only shows where it stands.
       if (ask.own) {
@@ -1318,7 +1383,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // the new site in its answer; an older app leaves the site as it was.
       const newSite = String(msg.newSite || "").trim();
       if (newSite) request.new_host = newSite;
-      const reply = await native(request);
+      const reply = await aboutRow(tab, request, msg.mark);
       if (reply.ok && newSite) reply.siteChanged = typeof reply.site === "string" && reply.site !== "";
       // What changed, onto the page too: a new password into a change-password
       // or sign-up form, and a new username into the box that holds the old one.
@@ -1340,13 +1405,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!host) return noHost(tab);
       const username = String(msg.username || ""), password = String(msg.password || ""), site = String(msg.site || "");
       if (!site || !password) return { ok: false, error: shown("Nothing to fill") };
+      // Another vault is in front since the search found it: it is not filled from here any more.
+      if (await rowGone(tab, msg.mark)) return { ok: false, error: "gone" };
       // Filled and sent, as Get does: the press is the user's sign-in.
       const result = { result: await fillFrames(tab, [host, username, password, "", false, true]) };
       if (result?.result?.moved) return { ok: false, error: shown("The page changed; nothing was filled") };
       if (result?.result?.filledPassword) await noteFilled(tab.id, host, password);
       const filled = result?.result?.filledUser === true || result?.result?.filledPassword === true;
       // Only a login that went into the page gains the site.
-      const used = await native({ type: "used", host: site, username, ...(filled ? { on: host } : {}) }).catch(() => null);
+      const used = await aboutRow(tab, { type: "used", host: site, username, ...(filled ? { on: host } : {}) }, msg.mark).catch(() => null);
       return { ok: true, filledUser: false, filledPassword: false, ...result?.result, host, added: used?.added === true };
     }
     // Fill, on the page of a login the popup just got: what the page shows
@@ -1358,6 +1425,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const last = (await chrome.storage.session.get(lastKey(tab.id)))[lastKey(tab.id)];
       const username = String(msg.username || ""), password = String(msg.password || "");
       if (!last || last.host !== host || last.username !== username || !password) return { ok: false, error: shown("Press Get again.") };
+      if (await rowGone(tab, last.mark)) return { ok: false, error: "gone" };
       stepWatch.delete(tab.id);
       const r = await fillFrames(tab, [host, username, password, String(msg.code || ""), false, true, true]);
       if (r?.moved) return { ok: false, error: shown("The page changed; nothing was filled") };
@@ -1404,7 +1472,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!host) return noHost(tab);
       const text = String(msg.text || "");
       const images = text ? [] : await pageCodes(tab);
-      const reply = await native({ type: "add-code", host, username: String(msg.username || ""), images, text });
+      const reply = await aboutRow(tab, { type: "add-code", host, username: String(msg.username || ""), images, text }, msg.mark);
       // Saved in the open vault: the app gives its code now. Into the page's
       // code box when its setup asks for one (this page's own login only);
       // not sent: the user confirms the setup.

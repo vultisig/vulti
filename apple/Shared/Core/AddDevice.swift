@@ -467,6 +467,10 @@ enum AddDeviceGuest {
             }
             let vaultMsg = got
             let vault = try Vault.fromBytes(bytes: try vaultMsg.bytes("vault"))
+            // The vault this device's other home already holds: refused here, the
+            // moment its bytes are known. Nothing is saved, no `saved` is sent, and
+            // so the host and the other device save nothing either (they save after).
+            if existing == nil, store.main.heldElsewhere(try vaultMsg.bytes("vault")) { throw VaultNameError.alreadySetUp }
             let decoy = vaultMsg["decoy"] == nil ? nil : try Vault.fromBytes(bytes: try vaultMsg.bytes("decoy"))
             if let existing {
                 // Rejoin: this device's own vault and everything in its slot
@@ -509,10 +513,22 @@ enum AddDeviceGuest {
                                      tcs: TailcatBook(Tailcat.addresses(rosterMsg["tcs"]).filter { $0.key != me && roster[$0.key] != nil }),
                                      decoySlot: decoySlot,
                                      keyCheck: KeyCheckFlag(one ? share.epoch() : nil))
-            try store.saveSetup(stored, decoy: decoy)
-            hooks.progress(join.completed())
-            let saved = EndUnlocked.reloaded(stored, store: store)
-            try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
+            // Until `saved` is sent the host and the other device have saved nothing: a failure
+            // here leaves this device with a share of a key change nobody made, so its own slot
+            // goes again and the home holds nothing (a home (+) made is then discarded as ever).
+            let saved: StoredVault?
+            // (In a home (+) made: not opened here yet, `homes/<n>/unopened`. Written before the save,
+            // while the home is surely still marked new, and taken back if the save fails.)
+            store.markUnopened()
+            do {
+                try store.saveSetup(stored, decoy: decoy)
+                hooks.progress(join.completed())
+                saved = EndUnlocked.reloaded(stored, store: store)
+                try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
+            } catch {
+                store.dropUnsaved(stored)
+                throw error
+            }
 
             // 10. A one-device vault: the new key, to show here too. Saved:
             // Cancel no longer ends the run, and the host has

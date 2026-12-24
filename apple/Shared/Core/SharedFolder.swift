@@ -402,8 +402,9 @@ final class MacMember: @unchecked Sendable {
     /// account's own vault.
     func offers() -> [SharedFolder.Offer] {
         guard member.membership() == nil else { return [] }
-        let own = main.vaultBytes().map(ShareOps.mark)
-        return folder.offers().filter { $0.mark != own }
+        // Nor the vault of this device's other home.
+        let own = main.heldMarks
+        return folder.offers().filter { !own.contains($0.mark) }
     }
 
     /// Use: under one approval, open the package and accept it, pinning the
@@ -417,7 +418,7 @@ final class MacMember: @unchecked Sendable {
               let a = try MemberOps.check(p, sealed: sealed, current: nil, ownKey: ownKey, owner: offer.owner) else {
             throw ProtocolError.mismatch("share package")
         }
-        if p.vault == main.vaultBytes() { throw ShareError.ownVault }
+        if main.heldHere(p.vault) { throw ShareError.ownVault }
         try await MemberOps.accept(a, member: member, quick: quick, grant: grant, blobs: blobs)
         lock.withLock { seen = Data(SHA256.hash(data: sealed)) }
         noteSeen(a.membership)

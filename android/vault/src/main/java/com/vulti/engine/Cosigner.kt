@@ -47,6 +47,9 @@ object Cosign {
 
     internal fun name(v: Any?): String = (v as? String)?.trim()?.take(64)?.takeIf { it.isNotEmpty() } ?: "Other device"
 
+    /** A vault mark as a message or a kept state has it: 16 lowercase hex characters, or null. */
+    internal fun mark(v: Any?): String? = (v as? String)?.takeIf { m -> m.length == 16 && m.all { it in '0'..'9' || it in 'a'..'f' } }
+
     internal fun random(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }
 }
 
@@ -217,18 +220,24 @@ class PartKey private constructor(private val private: ECPrivateKey, val publicK
 class CosignerState(
     val share: KeyShare, val partKey: PartKey, val owners: Map<Int, ByteArray>, val names: Map<Int, String>,
     val challenges: List<ByteArray>, val pieces: Map<String, Totp>, val vaultKey: ByteArray,
+    /**
+     * The vault's mark, once an owner said it (`cosign_enroll`, or
+     * `cosign_pieces` with the vault's key): a `cosign_code` is answered only
+     * for the vault whose mark it carries. Null: enrolled by an older owner.
+     */
+    val mark: String? = null,
 ) {
     val id: Int get() = share.deviceId().toInt()
     val epoch: Long get() = share.epoch().toLong()
     val account: String get() = account(vaultKey)
 
-    fun with(pieces: Map<String, Totp>) = CosignerState(share, partKey, owners, names, challenges, pieces, vaultKey)
+    fun with(pieces: Map<String, Totp>, mark: String? = this.mark) = CosignerState(share, partKey, owners, names, challenges, pieces, vaultKey, mark)
 
     /** SECRET. */
     fun toBytes(): ByteArray = Json.write(mapOf("v" to 1, "share" to B64.encode(share.toBytes()), "part_key" to B64.encode(partKey.toBytes()),
         "owners" to owners.entries.associate { it.key.toString() to B64.encode(it.value) }, "names" to names.mapKeys { it.key.toString() },
         "challenges" to challenges.map { B64.encode(it) }, "pieces" to pieces.mapValues { codePieceJson(it.value) },
-        "vault_key" to B64.encode(vaultKey))).toByteArray()
+        "vault_key" to B64.encode(vaultKey)) + (mark?.let { mapOf("mark" to it) } ?: emptyMap())).toByteArray()
 
     companion object {
         /** The store's name for it: from the vault key's hash, so two vaults never meet. */
@@ -239,7 +248,8 @@ class CosignerState(
             if ((j["v"] as? Number)?.toInt() != 1) throw ProtocolException("co-signer state")
             return CosignerState(KeyShare.fromBytes(j.bytes("share")), PartKey.from(j.bytes("part_key")), Cosign.pins(j["owners"]), Cosign.names(j["names"]),
                 (j["challenges"] as? List<*>).orEmpty().map { B64.decode(it as String) },
-                (j["pieces"] as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) -> codePieceFrom(v)?.let { k as String to it } }.toMap(), j.bytes("vault_key"))
+                (j["pieces"] as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) -> codePieceFrom(v)?.let { k as String to it } }.toMap(), j.bytes("vault_key"),
+                Cosign.mark(j["mark"]))
         }
     }
 }
@@ -277,7 +287,8 @@ private fun enrolled(m: JsonObject, key: PartKey, old: CosignerState?): Cosigner
     val owners = Cosign.pins(m["owners"])
     val challenges = (m["challenges"] as? List<*>).orEmpty().map { B64.decode(it as? String ?: throw ProtocolException("challenges")) }
     if (owners.isEmpty() || challenges.isEmpty()) throw ProtocolException("cosign_enroll")
-    return CosignerState(share, key, owners, Cosign.names(m["names"]), challenges, old?.pieces.orEmpty() + piecesOf(m, id), vaultKey)
+    return CosignerState(share, key, owners, Cosign.names(m["names"]), challenges, old?.pieces.orEmpty() + piecesOf(m, id), vaultKey,
+        Cosign.mark(m["mark"]) ?: old?.mark)
 }
 
 private fun piecesOf(m: JsonObject, id: Int): Map<String, Totp> = (m["pieces"] as? List<*>).orEmpty().take(4096).mapNotNull { v ->
@@ -369,7 +380,18 @@ object CosignerServe {
 
     private val asks = setOf("cosign_unlock", "cosign_code", "cosign_pieces", "cosign_enroll", "bye")
 
-    fun run(s: CosignSession, vaultKey: ByteArray, store: CosignerStore, conditions: CosignConditions, event: (Event) -> Unit = {}) {
+    fun run(s: CosignSession, vaultKey: ByteArray, store: CosignerStore, conditions: CosignConditions, event: (Event) -> Unit = {}) =
+        run(s, store, { listOfNotNull(store.find(vaultKey)) }, conditions, event)
+
+    /**
+     * Every vault this co-signer helps that the session's owner device is of
+     * ([states], read again for each message): one device can be in two
+     * vaults ("Homes"), and each message is answered for its own vault only.
+     * An unlock's vault is the one whose challenge it is; pieces name their
+     * vault by its key (and say its mark); a code is asked by mark. A message
+     * that names a vault not kept here is refused, never answered by another.
+     */
+    fun run(s: CosignSession, store: CosignerStore, states: () -> List<CosignerState>, conditions: CosignConditions, event: (Event) -> Unit = {}) {
         while (true) {
             val m = try { s.next { it.type in asks }!! } catch (e: Throwable) { s.ch.close(); return }
             try {
@@ -382,9 +404,9 @@ object CosignerServe {
                         mapOf("t" to "cosign_refused", "reason" to (e.message ?: "refused"))
                     })
                     // A locked device reads nothing: the pieces wait for the next session.
-                    "cosign_pieces" -> store.find(vaultKey)?.let { st -> store.save(st.with(piecesOf(m, st.id))) }
+                    "cosign_pieces" -> piecesFor(m, states())?.let { st -> store.save(st.with(piecesOf(m, st.id), Cosign.mark(m["mark"]) ?: st.mark)) }
                     else -> {
-                        val reply = answer(m, store.find(vaultKey), s, conditions) ?: continue
+                        val reply = answer(m, states(), s, conditions) { st, mark -> st.with(st.pieces, mark).also { store.save(it) } } ?: continue
                         s.ch.send(reply)
                         event(when (reply.type) {
                             "cosign_partial" -> Event.Unlocked
@@ -397,14 +419,40 @@ object CosignerServe {
         }
     }
 
-    private fun answer(m: JsonObject, st: CosignerState?, s: CosignSession, c: CosignConditions): JsonObject? {
+    /** The vault a `cosign_pieces` is of: by its key; from an owner that sends none (older), the only vault here, or the one with its mark. */
+    private fun piecesFor(m: JsonObject, all: List<CosignerState>): CosignerState? {
+        val key = try { (m["vault_key"] as? String)?.let { B64.decode(it) } } catch (e: Exception) { return null }
+        if (key != null) return all.firstOrNull { it.vaultKey.contentEquals(key) }
+        // (An empty mark is no mark.)
+        val mark = m["mark"].takeIf { it != "" }
+        if (mark != null) return Cosign.mark(mark)?.let { k -> all.firstOrNull { it.mark == k } }
+        return all.singleOrNull()
+    }
+
+    /** [bind]: a vault enrolled before marks hears its mark for the first time: kept with it from then on. */
+    private fun answer(m: JsonObject, all: List<CosignerState>, s: CosignSession, c: CosignConditions,
+                       bind: (CosignerState, String) -> CosignerState = { st, _ -> st }): JsonObject? {
         val ask = m["id"] as? String ?: return null
         fun none(reason: String) = mapOf("t" to "cosign_none", "id" to ask, "reason" to reason)
-        if (st == null) return none("locked")
+        if (all.isEmpty()) return none("locked")
         val unlock = m.type == "cosign_unlock"
         val challenge = if (!unlock) null else try { m.bytes("challenge") } catch (e: Exception) { return none("challenge") }
+        // An unlock is of the vault whose challenge it is (the vault's or its decoy's); a code, of the vault whose mark it carries.
+        val st = if (challenge != null) all.firstOrNull { st -> st.challenges.any { it.contentEquals(challenge) } } ?: return none("challenge")
+            else if (m["mark"] != null && m["mark"] != "") {
+                val k = Cosign.mark(m["mark"]) ?: return none("none")
+                all.firstOrNull { it.mark == k }
+                    // A mark not heard before, and the one vault here was enrolled before marks: it is that vault's, from now on.
+                    ?: all.singleOrNull()?.takeIf { it.mark == null }?.let { bind(it, k) }
+                    ?: return none("none")
+            }
+            // No mark (an owner from before marks): the only vault here; with two, the one vault that keeps this entry, or none.
+            else all.singleOrNull() ?: all.filter { it.pieces.containsKey(m["entry"] as? String) }.singleOrNull() ?: return none("none")
         if (challenge != null) {
-            if (st.challenges.none { it.contentEquals(challenge) }) return none("challenge")
+            // Its mark is another vault's here: the ask is not what it says. (A mark that is no vault's here may be
+            // the decoy's, which this device does not know; and no mark is bound by an unlock.)
+            val named = (m["mark"] as? String)?.takeIf { it.isNotEmpty() }?.let { k -> all.firstOrNull { it.mark == k } }
+            if (named != null && named !== st) return none("challenge")
             if ((m["epoch"] as? Number)?.toLong()?.let { it != st.epoch } == true) return none("epoch")
         }
         val piece = if (unlock) null else st.pieces[m["entry"] as? String] ?: return none("none")

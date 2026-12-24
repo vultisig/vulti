@@ -23,6 +23,8 @@ import com.vulti.engine.tr
 @Immutable
 data class UiState(
     val screen: Screen,
+    /** The vaults on this phone: the colour in front, the other one's logo, (+), the colour picker. */
+    val homes: HomesUi = HomesUi(),
     val entries: List<Entry> = emptyList(),
     val pending: List<PendingSave> = emptyList(),
     /** The unlocked vault has its first contents (false: still waiting for them). */
@@ -183,6 +185,8 @@ data class UiState(
     val replacing: String? = null,
     /** The unlocked vault is on this device alone (no Rename, no Export emergency key). */
     val oneDevice: Boolean = false,
+    /** Logins are shared with this device, beside the vault in front: Delete vault removes them too, and says so. */
+    val sharedHere: Boolean = false,
     /** The list's top line (one-device vaults): back up, the vault changed since the last backup. */
     val backupDue: Boolean = false,
     /** One-device vaults: when the last backup was saved (unix seconds); null: none yet. */
@@ -203,6 +207,8 @@ data class UiState(
 /** The locked home's one-device main vault has a watch: Unlock asks it. */
 val LocalHasWatch = androidx.compose.runtime.staticCompositionLocalOf { false }
 val LocalMainOneDevice = androidx.compose.runtime.staticCompositionLocalOf { false }
+/** [HomesUi.unopened], for the locked home. */
+val LocalUnopened = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 interface Actions {
     /** After a lost identity, when the user asks: a new key (Keys.kt), then Add device. */
@@ -213,6 +219,20 @@ interface Actions {
     fun cancel()
 
     fun startScan()
+    /** A tap on the other vault's logo (or a swipe across the logos): it comes to the front; an open vault locks first. */
+    fun switchHome() {}
+    /** Storage unread, Try again: the move into homes is run again. */
+    fun retryStorage() {}
+    /** Storage unread, "Set aside and continue": what the move left is renamed out of the way, kept. */
+    fun setStorageAside() {}
+    /** "Remove this vault" ([HomesUi.unopened]), confirmed. */
+    fun removeUnopened() {}
+    /** (+), "Add another vault": Add vault ([scan] false) or Scan, in a second vault kept only when one is saved. */
+    fun addAnotherVault(scan: Boolean) {}
+    /** A colour for the vault in front. */
+    fun setColour(colour: String) {}
+    /** Done on "Pick a colour for this vault". */
+    fun colourPicked() {}
     /** Unlock (host): opens the "Vault name" screen. */
     fun startUnlock()
     /** Host: the typed vault name; then biometrics and the QR, whatever was typed. */

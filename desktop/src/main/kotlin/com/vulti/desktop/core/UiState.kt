@@ -580,7 +580,9 @@ data class CodeAskState(val host: String, val username: String, val code: uniffi
                         /** A card's CVV (SPEC.md 6.24): [host] is the card's title, [username] its holder. */
                         val cvv: Boolean = false,
                         /** A code field waits on the device that asked: Share (fills it there and closes) and Show code; closing declines. */
-                        val back: Boolean = false)
+                        val back: Boolean = false,
+                        /** The home whose vault the login is in: the sheet wears its colour. */
+                        val home: Int = 0)
 
 /**
  * A member asks for a shared login's code (SPEC.md 6.30): Share sends it
@@ -595,8 +597,31 @@ data class MemberAskState(val ask: com.vulti.engine.MemberAsk, val second: Boole
  */
 data class LoginAskState(val ask: com.vulti.engine.LoginAsk, val allowing: Boolean = false)
 
+/**
+ * What the screens know of the vaults on this device. [colour]: the app's
+ * colour, of the vault in front. [other]: the other vault's colour, null
+ * with one vault. [otherInbox]: what waits in its Inbox. [canAdd]: (+) is
+ * offered. [picking]: "Pick a colour for this vault" is up.
+ */
+data class HomesUi(val front: Int = 0, val colour: String = com.vulti.engine.HomeColour.GOLD, val other: String? = null, val otherInbox: Int = 0,
+                   val canAdd: Boolean = false, val picking: Boolean = false, val reduceMotion: Boolean = false,
+                   /** Storage unread: the locked home is replaced by the storage screen. */
+                   val unread: Boolean = false,
+                   /** The vault in front was saved by Add device and never opened here: its locked home offers "Remove this vault". */
+                   val unopened: Boolean = false,
+                   /** [unread], and the move has run to its end: "Set aside and continue" is offered. */
+                   val canSetAside: Boolean = false,
+                   /** The picker's "In use" colour while a second vault is being added (the first vault's); null: [other]. */
+                   val inUse: String? = null) {
+    /** The colour of vault [home], for a sheet or a row that is that vault's. */
+    fun colourOf(home: Int): String = if (home == front || other == null) colour else other
+    val two: Boolean get() = other != null
+}
+
 data class UiState(
     val screen: Screen = Screen.Loading,
+    /** The vaults on this computer: the colour in front, the other one's logo, (+), the colour picker. */
+    val homes: HomesUi = HomesUi(),
     /** A bot's ask for logins ([LoginAskState]); shown over any screen, after the code asks, only while unlocked. */
     val loginAsk: LoginAskState? = null,
     /** Bots' Allows running now (no passwords): each bot's page lists its own, with End access. */
@@ -789,6 +814,8 @@ data class UiState(
     val openedWithKey: Boolean = false,
     /** The unlocked vault is a one-device vault (SPEC.md 6.27): the lines that count devices say so. */
     val oneDevice: Boolean = false,
+    /** Logins are shared with this computer, beside the vault in front: Delete vault removes them too, and says so. */
+    val sharedHere: Boolean = false,
     /** Locked: the main vault is a one-device vault. Unlock opens with the key; the hint and a locked Get's codes say "key". */
     val mainOneDevice: Boolean = false,
     /** The one-device key screen that is up, or null (any other key screen, or none). */
@@ -820,6 +847,23 @@ interface DesktopActions {
     fun done()
     /** Any key or mouse input in the window: restarts the auto-lock idle time. */
     fun touch()
+
+    // ---- two vaults on this computer (docs/APP-UI.md "Homes")
+
+    /** A click on the other vault's logo: it comes to the front; an open vault locks first. */
+    fun switchHome() {}
+    /** Storage unread, Try again: the move into homes is run again. */
+    fun retryStorage() {}
+    /** Storage unread, "Set aside and continue": what the move left is renamed out of the way, kept. */
+    fun setStorageAside() {}
+    /** "Remove this vault" ([HomesUi.unopened]), confirmed. */
+    fun removeUnopened() {}
+    /** (+), "Add another vault": Add vault ([scan] false) or Scan, in a second home kept only when a vault is saved in it. */
+    fun addAnotherVault(scan: Boolean) {}
+    /** A colour for the vault in front (one of the eight); refused when the other vault has it. */
+    fun setColour(colour: String) {}
+    /** Done on "Pick a colour for this vault". */
+    fun colourPicked() {}
 
     // ---- locked home, unlock, scan
 
@@ -864,6 +908,7 @@ interface DesktopActions {
      * of a shared login, or no vault of its own) it goes to their owner.
      */
     fun saveLocked(site: String, username: String, password: String, notes: String = "", toShared: Boolean? = null, loginPage: String = "")
+    /** "Save to" on an Add with two vaults on this computer: the next save of this form goes to vault [home]. */
     /** The locked home's "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form, locked ([Screen.AddItemLocked]). */
     fun openAddItemLocked(kind: String, preset: Map<String, String> = emptyMap())
     /**
@@ -1287,7 +1332,11 @@ const val MAX_ITEM_PHOTOS = 4
 /** Settings, Add device: [ADD_DEVICE_LINE], or in a two-device vault [ADD_DEVICE_LINE_TWO]. */
 fun addDeviceLine(twoDevices: Boolean, oneDevice: Boolean = false) = if (oneDevice) ADD_DEVICE_LINE_ONE else if (twoDevices) ADD_DEVICE_LINE_TWO else ADD_DEVICE_LINE
 /** Delete vault: [DELETE_LINE], or in a two-device vault [DELETE_LINE_TWO]. */
-fun deleteLine(twoDevices: Boolean, oneDevice: Boolean = false) = if (oneDevice) DELETE_LINE_ONE else if (twoDevices) DELETE_LINE_TWO else DELETE_LINE
+/** [otherVault]: two vaults on this computer; the other one is not touched. */
+/** [sharedHere]: logins shared with this computer are kept beside the vault, and go with it. */
+fun deleteLine(twoDevices: Boolean, oneDevice: Boolean = false, otherVault: Boolean = false, sharedHere: Boolean = false) =
+    (if (oneDevice) DELETE_LINE_ONE else if (twoDevices) DELETE_LINE_TWO else DELETE_LINE) +
+        (if (sharedHere) " ${com.vulti.engine.SHARED_GO_TOO}" else "") + if (otherVault) " " + tr("Your other vault on this device stays.") else ""
 /** Rename vault's hint: who has to scan. */
 /** [oneDevice]: none (it renames here alone). */
 fun renameHint(twoDevices: Boolean, oneDevice: Boolean = false) = if (oneDevice) null else if (twoDevices) tr("Needs your other device") else tr("Needs both other devices")

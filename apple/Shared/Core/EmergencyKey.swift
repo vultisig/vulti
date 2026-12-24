@@ -1154,9 +1154,14 @@ enum RestoreOnNewDevice {
 
     /// `head` is the backup's preamble and head (`VaultBackup.head`); `a`
     /// and `b` the code and the key, in either order.
+    /// `main`: the files of the home it is restored into. The vault the
+    /// device's other home already holds is refused here, as soon as the
+    /// backup's vault is known: before any new key is made or shown
+    /// (docs/APP-PROTOCOL.md "Homes": a device holds a vault once).
     static func prepare(head: Data, _ a: EmergencyKey, _ b: EmergencyKey, identity: IdentityKeyProvider,
-                        name: String, slot: VaultSlot, decoySlot: VaultSlot?) throws -> Prepared {
+                        name: String, slot: VaultSlot, decoySlot: VaultSlot?, main: SharedContainer? = nil) throws -> Prepared {
         let r = try restoreUnlock(head: head, a: a, b: b)
+        if let main, main.heldElsewhere(try r.vault.toBytes()) { throw VaultNameError.alreadySetUp }
         let opened = try r.unlocked.openBackup(vault: r.vault, head: head)
         let log = VaultLog()
         _ = try log.apply(vault: r.vault, delta: try opened.log.deltaFor(theirSummary: try log.summary()))

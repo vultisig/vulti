@@ -466,7 +466,7 @@ interface TailcatLab {
  * endpoint is up whenever the server is, the address it gives out has the
  * iroh one inside, and a dial to such an address goes both ways at once.
  */
-class TailcatNode private constructor(private val files: DeviceStore, private val idleMs: Long = 30_000,
+class TailcatNode private constructor(private val files: TailcatStore, private val idleMs: Long = 30_000,
                                       /** Tests only ([TailcatLab]): null in the apps. */
                                       val lab: TailcatLab? = null) {
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") private val lock = Object()
@@ -931,18 +931,18 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
     fun dial(address: String, port: Int, timeoutMs: Long = Tailcat.DIAL_TIMEOUT_MS): FrameConnection? = Dial(address, port, timeoutMs).run()
 
     companion object {
-        private val nodes = java.util.WeakHashMap<DeviceStore, TailcatNode>()
+        private val nodes = java.util.WeakHashMap<TailcatStore, TailcatNode>()
 
         /** The node of the device whose files are [files]; null when the library is not there. */
-        fun of(files: DeviceStore): TailcatNode? {
+        fun of(files: TailcatStore): TailcatNode? {
             synchronized(nodes) { nodes[files]?.let { if (it.lab != null) return it } }
             if (!Tailcat.available) return null
             return synchronized(nodes) { nodes.getOrPut(files) { TailcatNode(files) } }
         }
 
         /** Tests only: the node of the device whose files are [files] is on [lab]'s network, with or without the library. */
-        fun forLab(files: DeviceStore, lab: TailcatLab): TailcatNode =
-            synchronized(nodes) { TailcatNode(files, lab = lab).also { nodes[files] = it } }
+        fun forLab(files: TailcatStore, lab: TailcatLab): TailcatNode =
+            (if (files is DeviceStore) files.device else files).let { d -> synchronized(nodes) { TailcatNode(d, lab = lab).also { nodes[d] = it } } }
 
         /** The device's network changed, or the app is in front again: every node's iroh endpoint is told (the Android app; iroh does not watch the network there). */
         fun networkChanged() {

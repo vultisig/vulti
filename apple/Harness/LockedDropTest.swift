@@ -7,7 +7,7 @@ enum LockedDropTest {
     static func run() async throws {
         print("-- files dropped on the locked app")
         try mac.reload(); try phone.reload()
-        try phone.store.setMain(phone.stored)
+        try phone.store.setVault(phone.stored)
         let main = phone.store.main
         let before = phone.store.unsyncedCount()
         let pdf = Data((0..<5_000).map { UInt8($0 % 251) })

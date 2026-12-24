@@ -33,23 +33,29 @@ enum SshAgentSetting {
 
 @MainActor
 final class SshAgentService {
-    private let store: VaultStore
+    private let homes: Homes
     private var socket: SshAgentSocket?
 
-    init(store: VaultStore) {
-        self.store = store
+    /// The device's homes: the key list is one for them all, each key says
+    /// which home's vault it is in, and the agent offers the active one's.
+    init(homes: Homes) {
+        self.homes = homes
     }
 
     var running: Bool { socket != nil }
 
     func start() {
         guard socket == nil else { return }
-        let dir = store.dir
-        let secrets = store.secrets
-        let main = store.main
+        let homes = homes
+        let dir = homes.dir
+        let secrets = homes.secrets
         let name = MacPlatform.macName
-        let agent = SshAgent(keys: { SshKeyList.load(dir) }) { ask, data in
-            await Self.sign(ask, data, secrets: secrets, me: main.mainRoster()?.device ?? 0, name: name)
+        let root = homes.sharedDir
+        // The active vault's keys only, as it is at each request.
+        let agent = SshAgent(keys: { let front = homes.front; return SshKeyList.load(dir, active: front.number, mark: front.mark) }) { ask, data in
+            // This Mac's id in the vault the key is in.
+            let me = homes.home(ask.key.homeNumber)?.main.mainRoster()?.device ?? 0
+            return await Self.sign(ask, data, secrets: secrets, me: me, name: name, root: root)
         }
         let s = SshAgentSocket(path: SshAgentSocket.defaultPath(), agent: agent)
         do {
@@ -66,7 +72,7 @@ final class SshAgentService {
     }
 
     /// One user check per signature, naming the key, the use and the program.
-    private static func sign(_ ask: SshAsk, _ data: Data, secrets: SecretStore, me: UInt8, name: String) async -> Data? {
+    private static func sign(_ ask: SshAsk, _ data: Data, secrets: SecretStore, me: UInt8, name: String, root: URL) async -> Data? {
         if ask.key.isCoSigned {
             // Touch ID here, then another device's answer (SshAsks).
             return await SshAsks.shared.sign(ask, data, me: me, name: name)
@@ -78,7 +84,8 @@ final class SshAgentService {
         // Shown as "Vulti is trying to <reason>."
         let reason = ask.reason(for: say(ask.program))
         do {
-            let grant = try await DeviceOwnerAuthenticator().authenticate(reason: reason)
+            // (Counted as a check that holds the home in front: `AppModel.frontBusy`.)
+            let grant = try await FrontHoldingAuthenticator(inner: DeviceOwnerAuthenticator(), root: root).authenticate(reason: reason)
             return try sshDeviceSignature(der: try key.sign(data, grant: grant))
         } catch {
             Log.net("ssh agent: not signed (\(ask.what))")

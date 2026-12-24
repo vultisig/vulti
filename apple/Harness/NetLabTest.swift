@@ -287,12 +287,12 @@ enum NetLabTest {
             }
         }
         let hr = try await withTimeout(90) { try await ht.value }
-        try h.store.setMain(hr.stored)
+        try h.store.setVault(hr.stored)
         hr.link?.end()
         for (g, task) in zip(guests, gts) {
             let r = try await withTimeout(30) { try await task.value }
             try g.0.store.saveSetup(r.stored, decoy: r.decoy)
-            try g.0.store.setMain(r.stored)
+            try g.0.store.setVault(r.stored)
             r.link?.end()
         }
     }

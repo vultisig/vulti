@@ -39,7 +39,7 @@ enum LockedInboxTest {
     static func run() async throws {
         print("-- two locked devices carry each other's saves")
         try mac.reload(); try phone.reload(); try android.reload()
-        for d in [mac, phone, android] { try d.store.setMain(d.stored) }
+        for d in [mac, phone, android] { try d.store.setVault(d.stored) }
         // Start from empty inboxes and done lists.
         for d in [phone, android] {
             d.store.main.removeItems(d.store.main.inboxEntries(limit: Int.max).map(\.url))
@@ -160,6 +160,98 @@ enum LockedInboxTest {
         v.lock()
         try mac.reload(); try phone.reload(); try android.reload()
         try await review()
+        try await once()
+    }
+
+    /// One copy of a save, and one session: a guest that was closed keeps no
+    /// session from a connect that was still under way; the same save brought
+    /// by several sessions at one moment is kept once; and a save an older
+    /// build left twice in an inbox joins the vault once.
+    static func once() async throws {
+        print("-- one session, one copy")
+        for d in [mac, phone, android] {
+            d.store.main.removeItems(d.store.main.inboxEntries(limit: Int.max).map(\.url))
+        }
+        // The Android device (id 3) waits its turn before a locked host with a lower id; closed meanwhile.
+        let (mh, mAt) = try await lockedHost(mac)
+        let key = try android.key.publicKey()
+        let g = AutoSyncGuest(yield: 1.5, context: {
+            AutoSyncContext(identity: android.identity, name: android.name, main: android.store.main, ownKey: key, unlocked: nil,
+                            blobs: android.store.blobs, lockedSession: { _ in false }, pollInterval: poll)
+        }, events: { _ in })
+        let dialing = Task { await g.connect(mAt) }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        g.closeAll()
+        _ = await dialing.value
+        check(g.openSessions == 0 && !mh.hasSession(with: 3),
+              "a guest closed while its connect was under way keeps no session when the connect gets there (\(g.openSessions) open)")
+        // Closed is not ended: it connects again in its new role.
+        let again = Task { await g.connect(mAt) }
+        check(await eventually { g.openSessions == 1 && mh.hasSession(with: 3) }, "the same guest connects again afterwards")
+        _ = await again.value
+        // Ended (the app replaced it): for good.
+        g.closeAll()
+        check(await eventually { !mh.hasSession(with: 3) }, "closed, its session ends at the host")
+        let late = Task { await g.connect(mAt) }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        g.end()
+        _ = await late.value
+        let open = g.openSessions
+        let never = await g.connect(mAt)
+        check(open == 0 && g.openSessions == 0 && never == nil && !mh.hasSession(with: 3),
+              "a guest that was ended keeps no session, from a connect under way (\(open) open) or a later one, which is not tried")
+        _ = await eventually { !mh.hasSession(with: 3) }
+        mh.stop()
+
+        // The same save from several sessions at one moment: read-then-write is one step for a home's inbox.
+        let main = phone.store.main
+        guard let bytes = main.vaultBytes() else { check(false, "the phone holds its vault"); return }
+        var most = 0, keptSum = 0
+        let rounds = 60
+        for r in 0..<rounds {
+            let save = Data((0..<96).map { UInt8(($0 &* 7 &+ r) % 251) }) + withUnsafeBytes(of: UInt64(r)) { Data($0) }
+            let kept = Gathered<Int>()
+            DispatchQueue.concurrentPerform(iterations: 8) { _ in
+                kept.add(main.keepMemberSaves([save], member: "member-one", name: "Member", noteKey: nil))
+            }
+            let hash = SharedContainer.itemHash(SharedContainer.inboxMark(bytes) + save)
+            most = max(most, main.inboxEntries(limit: Int.max).filter { $0.hash == hash }.count)
+            keptSum += kept.all.reduce(0, +)
+        }
+        check(most == 1 && keptSum == rounds,
+              "a save that eight sessions bring at the same moment is kept once (most copies of one save: \(most); kept \(keptSum) of \(rounds))")
+        main.removeItems(main.inboxEntries(limit: Int.max).map(\.url))
+
+        // Twice in an inbox (as a build before this could leave it): once in the vault.
+        try await android.quick.lockedAdd(EntryList.new(site: "twice.example", username: "tess", password: "twice-pw"),
+                                          main: android.store.main)
+        guard let item = own(android).first else { check(false, "the Android device's locked save"); return }
+        for d in [mac, phone] {
+            for _ in 0..<2 { _ = d.store.main.tryKeepCopy(item.item, blob: "", from: android.name, noteKey: try d.key.publicKey(), held: []) }
+        }
+        check(carried(mac).filter { $0.hash == item.hash }.count == 2 && carried(phone).filter { $0.hash == item.hash }.count == 2,
+              "the same save is twice in the phone's inbox and twice in the Mac's")
+        let phoneRows = (try await phone.quick.unsynced(main: phone.store.main)).changes.count
+        let u = try await unlock(host: phone, guest: android)
+        check(await settled(u), "the phones unlock together")
+        func twice(_ d: UnlockedDevice) async -> (Int, Int) {
+            let c = await d.session.contents
+            return (c.entries.filter { $0.isLive && $0.host == "twice.example" }.count, c.pending.count)
+        }
+        let onPhone = await twice(u.host), onAndroid = await twice(u.guest)
+        check(onPhone.0 == 1 && onAndroid.0 == 1 && onPhone.1 == 0 && onAndroid.1 == 0 && carried(phone).isEmpty,
+              "a save held twice in the inbox joins the vault once on unlock: one login, nothing to review (phone \(onPhone), Android \(onAndroid); the locked phone listed \(phoneRows) unsynced)")
+        // And handed over by a locked device that holds it twice.
+        let (h, hAt) = try await AutoSyncTest.host(u.host, phone)
+        let (mg, me) = lockedGuest(mac)
+        await mg.connect(hAt)
+        check(await eventually { me.count(.synced) >= 1 && mac.store.main.inboxEntries().isEmpty }, "the locked Mac hands its two copies to the unlocked phone")
+        _ = await settled(u)
+        let after = await twice(u.host), afterG = await twice(u.guest)
+        check(after == (1, 0) && afterG == (1, 0), "and there is still one login, nothing to review (phone \(after), Android \(afterG))")
+        mg.closeAll(); h.stop()
+        u.lock()
+        try mac.reload(); try phone.reload(); try android.reload()
     }
 
     /// A locked save that needs review, carried by both phones: resolved on

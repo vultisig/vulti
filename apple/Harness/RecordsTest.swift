@@ -223,7 +223,7 @@ enum RecordsTest {
         print("-- records while locked")
         for d in [mac, phone, android] {
             try d.reload()
-            try d.store.setMain(d.stored)
+            try d.store.setVault(d.stored)
             d.store.main.removeItems(d.store.main.inboxEntries(limit: Int.max).map(\.url))
             d.store.main.dropInboxLog()
         }
@@ -234,7 +234,7 @@ enum RecordsTest {
         },
               "each device keeps a plain copy of its main vault's log, written when the vault is saved")
         let fresh = Device("Records Fresh")
-        try fresh.store.setMain(mac.stored.vault)
+        try fresh.store.setVault(mac.stored.vault)
         check(mainLog(fresh).flatMap { try? VaultLog.fromBytes(bytes: $0).count() } == 0 && fresh.store.main.heldSummary() != nil,
               "a vault that just became the main vault has an empty copy")
         fresh.store.main.clearSyncFiles()
@@ -431,9 +431,9 @@ enum RecordsTest {
             .map { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }
         check(times[1] != nil && times[0] == times[1], "activity: the kept boxes are levelled with the other files beside the main vault")
         let other = Device("Records Boxes")
-        try other.store.setMain(mac.stored.vault)
+        try other.store.setVault(mac.stored.vault)
         try Data(contentsOf: mac.store.main.peerActivityURL).write(to: other.store.main.peerActivityURL)
-        other.store.clearMain()
+        other.store.clearVault()
         check(!AutoSyncTest.exists(other.store.main.peerActivityURL), "activity: they go with the main vault's other files")
         try mac.reload(); try phone.reload(); try android.reload()
     }
@@ -574,7 +574,7 @@ extension RecordsTest {
         print("-- changes by way of a locked device")
         for d in [mac, phone, android] {
             try d.reload()
-            try d.store.setMain(d.stored)
+            try d.store.setVault(d.stored)
             d.store.main.removeItems(d.store.main.inboxEntries(limit: Int.max).map(\.url))
             d.store.main.dropInboxLog()
         }

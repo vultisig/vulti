@@ -55,7 +55,7 @@ object Reminder {
      */
     fun update(c: Context) {
         val app = c.applicationContext
-        val waiting = try { FileStore.unsyncedSaves(app) } catch (e: Exception) { emptyList() }
+        val waiting = try { HomeDirs.unsyncedSaves(app) } catch (e: Exception) { emptyList() }
         if (!enabled(app) || waiting.isEmpty()) { disarm(app); dismiss(app); return }
         arm(app)
     }
@@ -63,7 +63,7 @@ object Reminder {
     /** The alarm went off: show the reminder if a save is old enough, and arm the next day. */
     fun fire(c: Context) {
         val app = c.applicationContext
-        val waiting = try { FileStore.unsyncedSaves(app) } catch (e: Exception) { emptyList() }
+        val waiting = try { HomeDirs.unsyncedSaves(app) } catch (e: Exception) { emptyList() }
         if (!enabled(app) || waiting.isEmpty()) { disarm(app); dismiss(app); return }
         val now = System.currentTimeMillis()
         if (waiting.any { now - it > OLD_MS }) notify(app, waiting.size)

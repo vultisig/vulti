@@ -233,6 +233,8 @@ class MainActivity : FragmentActivity(), Ui {
 
     override fun onStart() {
         super.onStart()
+        // Storage unread: tried again each time the app comes to the front.
+        controller.retryStorage()
         wifiAt = 0L
         controller.ui = this
         controller.onChange = { render() }
@@ -305,10 +307,15 @@ class MainActivity : FragmentActivity(), Ui {
             held = controller.held,
             preview = controller.preview,
             hasMain = facts.hasMain,
+            homes = com.vulti.app.ui.HomesUi(front = controller.frontHome, colour = controller.frontColour, other = controller.otherColour,
+                otherInbox = controller.otherInbox, canAdd = facts.hasMain && controller.canAddVault, picking = controller.pickingColour,
+                reduceMotion = reduceMotion(), unread = controller.storageUnread, canSetAside = controller.canSetStorageAside, inUse = controller.colourInUse,
+                unopened = controller.unopenedHere()),
             unsynced = controller.unsyncedCount,
             news = controller.newsCount,
-            connections = com.vulti.engine.Connections.now(),
-            connectionsWaiting = com.vulti.engine.Connections.waiting(),
+            // The Inbox is the front vault's: its connections only.
+            connections = com.vulti.engine.Connections.now(controller.frontHome),
+            connectionsWaiting = com.vulti.engine.Connections.waiting(controller.frontHome),
             inboxRefs = controller.inboxRefs(),
             quickBuilding = controller.quickBuilding,
             getting = controller.getting,
@@ -378,6 +385,7 @@ class MainActivity : FragmentActivity(), Ui {
             oneStep = controller.oneStep,
             replacing = controller.replacing,
             oneDevice = controller.oneDevice,
+            sharedHere = controller.sharedHere(),
             backupDue = controller.backupDue,
             lastBackupAt = controller.lastBackupAt,
             autoBackup = controller.autoBackup != null,
@@ -477,6 +485,11 @@ class MainActivity : FragmentActivity(), Ui {
 
     // ----------------------------------------------------------- actions
 
+    /** The system's "Remove animations": the logos swap with no motion. */
+    private fun reduceMotion(): Boolean = try {
+        android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    } catch (e: Exception) { false }
+
     private val actions = object : Actions {
         override fun makeNewIdentity() = controller.makeNewIdentity()
         private val c get() = controller
@@ -484,6 +497,13 @@ class MainActivity : FragmentActivity(), Ui {
         override fun home() = c.home()
         override fun cancel() = c.cancel()
         override fun startScan() = c.startScan()
+        override fun switchHome() = c.switchHome()
+        override fun retryStorage() = c.retryStorage()
+        override fun setStorageAside() = c.setStorageAside()
+        override fun removeUnopened() = c.removeUnopened()
+        override fun addAnotherVault(scan: Boolean) = c.addAnotherVault(scan)
+        override fun setColour(colour: String) { c.setColour(colour) }
+        override fun colourPicked() = c.colourPicked()
         override fun startUnlock() = c.startUnlock()
         override fun unlock(name: String, error: (String) -> Unit) = c.unlock(name, error)
         override fun get(site: String, decoy: Boolean) = c.get(site, decoy)

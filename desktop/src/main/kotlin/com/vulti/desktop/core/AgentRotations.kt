@@ -227,7 +227,8 @@ class AgentRotations(
      * vault unlocked ends it. [session]: the unlock it is working in; a lock
      * pauses it, and the next unlock of the same vault takes it on.
      */
-    class Grant(val ids: Set<String>, val until: Long, val vault: String, val session: VaultSession)
+    /** [of]: the vault's public bytes. A device can hold two vaults, and they may share a name: the grant is for this one only. */
+    class Grant(val ids: Set<String>, val until: Long, val vault: String, val session: VaultSession, val of: ByteArray = session.vaultBytes)
 
     companion object {
         const val ARM_MS = 120_000L
@@ -302,13 +303,13 @@ class AgentRotations(
         // Locked: the grant waits for the next unlock.
         val s = session() ?: throw AgentFailure(LOCKED)
         if (s !== g.session) {
-            if (s.slot.name != g.vault) { end(); throw AgentFailure("Access ended: another vault is open. Ask again.") }
+            if (s.slot.name != g.vault || !s.vaultBytes.contentEquals(g.of)) { end(); throw AgentFailure("Access ended: another vault is open. Ask again.") }
             // Unlocked again: rotations begun before the lock end; those that
             // filled a change form stay pending saves for the user.
             dropUnfilled(s)
             synchronized(lock) {
                 val now = grant ?: throw AgentFailure("No access yet: call vulti_request_access first.")
-                g = Grant(now.ids, now.until, now.vault, s)
+                g = Grant(now.ids, now.until, now.vault, s, now.of)
                 grant = g
                 rotations.clear()
             }
@@ -365,7 +366,7 @@ class AgentRotations(
 
     private fun allowed(loginId: String): Pair<VaultSession, Entry> {
         val (s, g) = granted()
-        if (loginId !in g.ids) throw AgentFailure("That login is not one the user allowed.")
+        if (loginId !in g.ids) throw AgentFailure("That login is not one the user allowed. Access is for the logins of the open vault that the user picked; a login of another vault on this device is not among them.")
         val e = s.contents.entries.firstOrNull { it.id == loginId && !it.deleted } ?: throw AgentFailure("No such login.")
         return s to e
     }

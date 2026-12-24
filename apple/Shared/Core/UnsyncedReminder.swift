@@ -33,8 +33,8 @@ enum UnsyncedReminder {
 
     // MARK: the setting (on the device, not in the vault)
 
-    private static func offURL(_ main: SharedContainer) -> URL { main.dir.appendingPathComponent("remind-off") }
-    private static func askedURL(_ main: SharedContainer) -> URL { main.dir.appendingPathComponent("remind-asked") }
+    private static func offURL(_ main: SharedContainer) -> URL { main.deviceDir.appendingPathComponent("remind-off") }
+    private static func askedURL(_ main: SharedContainer) -> URL { main.deviceDir.appendingPathComponent("remind-asked") }
 
     /// Settings: "Remind me about unsynced passwords", on by default.
     static func isOn(_ main: SharedContainer) -> Bool { !FileManager.default.fileExists(atPath: offURL(main).path) }
@@ -43,7 +43,7 @@ enum UnsyncedReminder {
         if on {
             try? FileManager.default.removeItem(at: offURL(main))
         } else {
-            try? FileManager.default.createDirectory(at: main.dir, withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(at: main.deviceDir, withIntermediateDirectories: true)
             try? Data().write(to: offURL(main))
         }
         reschedule(main)
@@ -51,12 +51,14 @@ enum UnsyncedReminder {
 
     // MARK: when
 
-    /// The saves waiting and when each fires, or nil for no reminder.
+    /// The saves waiting and when each fires, or nil for no reminder. One
+    /// reminder for the device: the saves of every home are counted
+    /// together (docs/APP-PROTOCOL.md "Sessions and asks, by vault").
     static func plan(_ main: SharedContainer, now: Date = Date(), calendar: Calendar = .current) -> (count: Int, dates: [Date])? {
-        guard isOn(main), main.vault() != nil, main.member.membership() == nil else { return nil }
+        guard isOn(main) else { return nil }
         // This device's own saves: not the copies it carries for another
         // locked device (docs/APP-PROTOCOL.md "Two locked devices").
-        let items = main.ownUnsyncedItems()
+        let items = main.homes.filter { $0.vault() != nil && $0.member.membership() == nil }.flatMap { $0.ownUnsyncedItems() }
         guard !items.isEmpty else { return nil }
         let oldest = items.compactMap {
             try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
@@ -104,7 +106,7 @@ enum UnsyncedReminder {
     /// which asks the next time it runs with a save waiting.
     static func askOnce(_ main: SharedContainer) {
         guard enabled, isOn(main), !FileManager.default.fileExists(atPath: askedURL(main).path),
-              main.vault() != nil, main.member.membership() == nil, !main.ownUnsyncedItems().isEmpty else { return }
+              main.homes.contains(where: { $0.vault() != nil && $0.member.membership() == nil && !$0.ownUnsyncedItems().isEmpty }) else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, error in
             if error == nil {
                 try? Data().write(to: askedURL(main))

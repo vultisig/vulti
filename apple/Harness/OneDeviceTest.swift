@@ -39,8 +39,8 @@ enum OneDeviceTest {
         try SetupHost.commit(alone, store: m.store)
         let saved = try m.load(vault)!
         check(saved.isOneDevice && !saved.keyNotChecked && !saved.spareNotChecked, "saved, with no key flagged")
-        try m.store.setMain(saved)
-        check(m.store.mainIsOneDevice, "the locked home knows its main vault is on one device")
+        try m.store.setVault(saved)
+        check(m.store.vaultIsOneDevice, "the locked home knows its main vault is on one device")
         let d = try await UnlockedDevice.start(stored: saved, unlocked: r.unlocked, store: m.store, outcome: nil,
                                                quick: nil, grant: nil, onState: { _ in })
         try await d.save(EntryList.new(site: "solo.example", username: "ann", password: "pw-solo", notes: ""))

@@ -29,6 +29,8 @@ jobs:
         run: python3 flows/vflows.py status
       - name: Every language has every text
         run: python3 scripts/i18n.py check
+      - name: Every vault colour is the theme's
+        run: python3 scripts/colours.py
       - name: Harness unit tests
         run: python3 -m unittest discover -s flows/tests -v
       - name: Agent MCP fake stdio

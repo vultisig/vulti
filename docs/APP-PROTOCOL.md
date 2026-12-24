@@ -953,6 +953,280 @@ answer once a device has a vault.
   writes new fillers), the main vault's files and the blob store: the device
   is left with no vault either way.
 
+## Homes
+
+SPEC.md 6.37. A device keeps everything it has for a vault in a **home**,
+and has one or two homes. Every rule in "Vaults on a device" and "The
+decoy vault" above holds inside one home; "the main vault" there reads
+"the home's vault". Screens: APP-UI.md "Homes".
+
+### Where a home is
+
+- **A home's number never changes.** No home folder is ever renamed. A
+  device with one home may have it at `homes/1` (its `homes/0` was
+  deleted). `homes/<n>` is a home only if it has `slots` or `new` in the
+  private root, or `home.json` or the public vault bytes in the shared
+  root; a bare folder is not.
+- **Folders.** `homes/0` and `homes/1` under each root the app has: its
+  private directory, and on Apple the App Group container too (what the
+  AutoFill extension, the share sheet and the Mac's AutoFill read).
+  Everything that was at a root for the one vault is under `homes/<n>` at
+  the same relative path: `slots/`, `no-vault`, `blobs/`, the public vault
+  (`vault.bin`; `main.vault`), `quick.bin`, `quick-decoy.bin`,
+  `quick-memo.bin`, `inbox/` and its lists, `activity.bin`, `uses.bin`,
+  the roster copy (`roster.json`; `main.roster`) with the co-signers, the
+  sync files beside it, the member's files (`member/`; `member.json`),
+  the passkey list and the app links (Android), the reminder's switches.
+- **Kept once, at the root:** the device's identity keys and quick device
+  key (Keychain, Keystore, the desktop's key files), the Get limit, the
+  device name, the network identity (`tailcat.json` and iroh's), the
+  settings, the SSH agent's key list, the sockets (`browser.sock`,
+  `agent.sock`, `ssh-agent.sock`, Safari's), `front` and each home's
+  `home.json` (below). `codes-in.json` and `codes-out.json` (Apple) are
+  per home; the `codes-out` notification stays one, and every home is
+  read when it fires.
+- **`homes/<n>/home.json`**, plain: `{"v":1,"colour":"<name>"}`, `colour`
+  one of `gold`, `teal`, `blue`, `violet`, `magenta`, `red`, `green`,
+  `grey`. Missing or unreadable: `gold` for home 0, `teal` for home 1. A
+  name this version does not know is shown as gold (teal when the other
+  home is gold) and kept as it is. Never sent to another device, never in
+  a backup.
+- **`front`** at the root, plain: `0` or `1`, the home in front. Missing,
+  or naming a home that is not there: the home that is there (the lower
+  number of two). Written when the user brings a
+  home to the front and when a home is removed.
+- **One store per home.** Each platform builds its store (Apple
+  `VaultStore` with its `SharedContainer`; the engine's `Vaults` over a
+  `DeviceStore`) for one home's folder, and its quick tier and locked
+  inbox with it. Nothing reads another home's folder through a store.
+  `levelLocked` levels the files of every home, in one pass, so file
+  times do not say which home was used.
+- **Moving in.** At start, before anything else reads storage: when
+  `homes/` is missing at a root, the app makes `homes/0` and moves every
+  per-home path above from the root into it, then writes `home.json`
+  (gold). The move runs, at each start, until a pass ends with no failed
+  move; then `homes/moved` (plain, empty) is written at that root and
+  nothing at the root is moved or read again. Only the app moves in: an
+  extension that finds per-home paths at its root and no `homes/moved`
+  moves nothing, reads nothing and says "Open Vulti first". Once marked,
+  a root `slots` that still holds a file (a name both had) can be set
+  aside by the user (APP-UI.md "Homes"): renamed `slots.aside` (then
+  `slots.aside.2` and on when the name is taken), kept, never read.
+  Nothing that could be the only copy is deleted. When `homes/0` already
+  has that name: a directory (`slots`, `blobs`, `inbox`, `member`) is
+  merged, each child moved in where the home has no child of that name,
+  one that both have left at the root, and the root's directory removed
+  only once it is empty; a plain file is left at the root. A move that
+  fails (a locked device, a protected file) leaves its path for the next
+  start. While a root still has a `slots` directory with a file in it,
+  the device does not count as having no vault: no fillers and no
+  `no-vault` are written in `homes/0`, Add vault and Scan are not
+  offered, and the app says "Vulti could not read its storage. Unlock
+  this device and open Vulti again." The old paths are otherwise never
+  read again.
+
+### No main vault
+
+`setMain`, `setMainIfNone`, `clearMain` and `isMain` go. A home's vault is
+the vault in its real slot; its public bytes are written beside the slots
+when the vault is saved there (setup, Add device, restore) and removed
+with the home. An unlock never writes them for another vault, so an
+unlock in one home never clears the other's quick store, notes or sync
+files. Where the rules above say "if it is the main vault": always, for
+a real vault; never, for the decoy, as before.
+A real unlock in its own home, from that home's own slot, does repair
+them: when the public bytes there are missing or are not the opened
+vault's, they are written, and what was kept for the old bytes (quick
+stores, notes, sync files) goes, as it always did. Never for a decoy, a
+removed home, or a vault the other home holds.
+
+**A mark names a home, not what is open in it.** Between a vault's own
+devices and to its co-signers (`cosign_unlock` too) a mark is always the
+home's real vault's, also while the decoy is open, so nothing that
+carries one tells a decoy unlock from a real one. Two exceptions:
+`sync_hello` names the vault being synced; and on a member's session
+every mark sent is the one that member's `sync_hello` said and no other,
+so a decoy's member is never told the real vault's mark.
+
+### The home in front, and one open vault
+
+- The app keeps one model of the locked home for the home in front and
+  swaps it when the front changes: its Get field, its unsynced count, its
+  Inbox, "Synced <time>".
+- **Bringing a home to the front** while a vault is open locks it first
+  (as Lock does), then writes `front`.
+- **Unlock** runs in the home in front. An unlock that a scan chose for
+  the other home (below) brings that home to the front first.
+- **Outside the app is the active vault only** (system AutoFill on
+  iPhone, Mac and Android; the browser extension through the app; the
+  share sheet; a file dropped on the locked Mac app's Dock icon; the
+  passkeys given to the system; the SSH agent):
+  - a lookup reads the quick store of the home in front and no other; a
+    save goes to the home in front, resolved once when the request
+    arrives; the passkey list given to the system is the front home's,
+    given again when the front changes; the SSH agent offers and signs
+    with the front home's keys;
+  - nothing there reads or writes the other home: its stores, Inbox and
+    activity box are untouched by any request from outside the app;
+  - the browser's rows (every login, card and item) carry `"mark":"<hex>"`,
+    the mark of the vault that gave them, and nothing else about homes.
+    Its requests about a row (`used`, `code-ask`, `edit`, `add-code`) send
+    that `"mark"` back; when it is not the front home's mark the answer is
+    `{"ok":false,"error":"gone"}` and nothing is done (the vault was
+    switched, deleted or replaced since). The extension then drops what
+    it held for that tab and asks again;
+  - the browser's `status` answer gains, with two homes only,
+    `"homes":[{"home":<n>,"colour":"<name>","mark":"<hex>","active":true},
+    ...]`, the active one first;
+  - `{"t":"front","mark":"<hex>"}` from the browser brings that vault to
+    the front and answers with a fresh `status`. While a vault is open:
+    `{"ok":false,"error":"open"}`. A mark no home has: `"error":"gone"`.
+    While anything is in progress on the device (a user check, a setup,
+    the colour choice, a sheet outside the app): `"error":"busy"`, and
+    the popup says "Finish what is open in Vulti first". Checked in this
+    order: gone; the vault already in front (ok, nothing changes); open;
+    busy. The bridge's own key is `type`; either `type` or `t` is read.
+- **Decoy Get** (holding Get) searches the decoy quick store of the home
+  in front, with that home's shared logins.
+
+### Finding the vault
+
+- **Typed name** (Unlock): `find` / `locate` in the home in front.
+- **Scanned unlock code:** `splitQr`, `readOffer`, then, after the one
+  user check:
+  1. `find` the name in the home in front, then in the other. A home
+     whose real slot holds a vault is the one. When both do (two vaults may
+     have one name), the one whose roster has the offer's identity, the one
+     in front if both or neither has it.
+  2. Otherwise both gave their decoy (or nothing). Take the homes whose
+     roster copy has the offer's identity (`roster.id(of:)`, the P-256
+     half): the one in front if it is among them, else the other.
+  3. No home has it: as a device with one home does (the front home's
+     decoy; "No vault on this device" when it has none).
+  The join then checks the full pin and the vault's challenge as always.
+- **Scanned Add device code** on a locked device: step 1 and 2 pick the
+  home for a rejoin (the previous share, SPEC.md 6.8). A code whose host
+  no home's roster has is refused "Already set up", unless the scan came
+  from (+).
+- **Emergency key and backup** (Opening with the emergency key, restore):
+  in the home in front; from (+), in the new home.
+
+### Adding the second home
+
+1. (+) makes the number not in use (`homes/1`, or `homes/0`) with `slots/` and its fillers and a `home.json`
+   whose colour is the first of the eight that the other home does not have, and
+   marks it **new**: a plain file `new` in it, holding the fillers' file
+   names, one a line (empty until the fillers are written).
+2. The app asks for the home's colour first (APP-UI.md "Homes"), then
+   runs, with that home's store, exactly what a device with no vault runs: Add vault (every form), Scan of a setup or Add device
+   code, restore from a backup with a key. "Already set up" is said only
+   if the code's vault is the other home's (its mark equals that home's).
+3. When a vault is saved in the home, `new` is removed, the home comes to
+   the front.
+4. Cancel or a failure: the folder is removed. Nothing of it was sent
+   anywhere but the run's own messages. A start that finds `homes/<n>/new`
+   removes the folder only if the home holds no vault. It holds one (the
+   app stopped between the save and step 3) when its public vault bytes
+   are there and not empty, or its `slots` has a file that `new` does not
+   list; with no list in `new`, when `slots` has a file and the public
+   bytes' file exists. Such a home is kept, `new` removed and `front` left
+   as it is. The list is gone with `new`, so it never marks the fillers
+   of a home in use.
+
+5. **Saved but not opened.** A join in a home (+) made writes
+   `homes/<n>/unopened` (plain, empty) just before it saves the vault. The
+   first unlock there removes it, the real vault's or the decoy's: a mark
+   that outlived an unlock would say that the decoy was what opened. While it is there the locked home
+   offers "Remove this vault", which deletes that home as Delete vault
+   does; no other home offers it. When the join fails before its `saved`
+   was sent, what it wrote goes again and the home is discarded.
+6. A run that saved the vault but did not finish keeps the home and says
+   "Vulti could not finish saving this vault here. Unlock it to finish.":
+   the next real unlock there writes what is missing.
+7. (+) is refused with "Finish what is open in Vulti first" while anything
+   is in progress for the home in front, and with "Vulti could not clear
+   the old vault. Restart Vulti and try again." while a deleted vault's
+   files under the free number cannot be removed.
+
+A share scan (becoming a member) never makes a home: the shared logins go
+to the home in front, beside its vault, as they went beside the one vault.
+
+### Deleting a home
+
+Delete vault, from the vault or its decoy, removes the open vault's home
+folder at every root, after that home's sync, rebuilds and other
+workers have stopped. The other home stays where it is, under its number,
+and `front` is written with that number. The removal is noted in
+`homes/removing` in the private root until the folder is gone at every
+root; a start finishes it. The note is plain: the number and a random id
+(`<n> <hex id>`), and the id is also written in the folder as
+`homes/<n>/removing`: a start removes only a folder that holds that id,
+and the note is cleared whenever a home is made under that number, so a
+vault made after a removal that could not finish is never taken for it.
+(+) is refused, with a message, while what a deleted vault left under the
+free number cannot be removed.
+
+On Apple, a locked save that an older extension still running after an
+update queued at the root after `homes/moved` is moved, at the app's
+start, into `homes/0`'s inbox: it was sealed for the vault that moved in.
+Once `homes/0` has been deleted (`homes/moved-gone`, plain, empty, at the
+root) such saves stay at the root, never moved and never deleted.
+
+On Apple, the extensions and the SSH agent, being other processes, hold
+the front during their user check with a file `homes/holds/<uuid>` at the
+App Group root; one older than 120 s, or dated ahead of now, counts for
+nothing and is deleted. A check still up dates its file again every 30 s.
+Deleting the vault of
+`homes/0` also removes any per-home path still at each root and
+`slots.aside`, and writes `homes/moved`.
+If it was the only home, `homes/0` is made again, empty, with `no-vault`
+and fresh fillers. "Delete everything" in the decoy's Delete vault is
+this too: one home.
+
+### Sessions and asks, by vault
+
+Two devices can be in two vaults together, so nothing is keyed by device
+alone.
+
+- **Automatic sync.** One `AutoSync` for the device, with a list of
+  homes. A host (locked or unlocked) pins the union of every home's
+  roster and kept members. The guest's first message, `sync_hello`,
+  carries `mark`; the host takes the home whose vault has that mark and
+  whose roster (or members) has the peer, and answers `sync_none` if none
+  does. `device_hello` follows on the same session and is of that home.
+  A guest dials a peer once **for each home whose roster has it**, and
+  "one session per pair" becomes one per pair and mark. Session and
+  dialler keys are `(home, id)`, members `(home, 1000 + id)`; the
+  engine's `Connections` likewise. A host keeps one session per device
+  for a vault: when the same device opens a newer one for that vault, the
+  older is closed. A guest that closes its session takes nothing more
+  from it, a message already on its way included.
+- **`mark` on first messages.** These gain `"mark":"<vault mark>"`, the
+  mark of the vault they are about: `scan_ask`, `scan_ask_end`,
+  `code_piece` and its answers, `code_ask_fwd`, `code_ask_done`,
+  `login_ask` and its answers (`login_grant`, `login_declined`,
+  `login_ask_done`, an own device's `login_end`), `ssh_ask` (the mark of
+  the vault its key is in; `ssh_signed`, `ssh_declined` and `ssh_done`
+  repeat it), `cosign_unlock`, `cosign_code`. A receiver takes the home
+  with that mark, and drops a `login_ask` or `ssh_ask` whose mark is not
+  the vault of its session or of the key it names. Without `mark` (an
+  older build): the vault of the session it came on; with none, the home
+  whose roster has the sender, else the home that knows it as a member,
+  the lower number first within each. An
+  older build ignores the field.
+- **What the app is told** carries the home: `onScanAsk`, the 2FA ask,
+  a member's ask, a bot's login ask each name their home, and the sheet
+  is drawn in its colour. A camera ask for the home that is not in front
+  locks an open vault, brings that home to the front and opens the
+  camera, as it locks an open vault today.
+- **The mark on an inbox item** is unchanged; an item whose mark is not
+  its home's vault is left alone, as before.
+- **The daily reminder** counts each home's unsynced saves and sends one
+  notification with the sum. Its switch is one, for the device.
+- **Co-signers** are kept per home (in that home's roster copy). A watch
+  or phone that co-signs for both vaults holds two co-signer slots, as it
+  would for any two vaults.
+
 ## Renaming the vault
 
 The name is how each device finds the vault, so every device of the vault
@@ -1993,7 +2267,7 @@ A device is a member exactly when it has a membership. Then:
 - A device with a vault of its own can become a member, and a member can
   set up or join a vault, keeping what is shared. One of the shared vault's
   own devices (its identity is in the vault's roster) that still holds it
-  (its `share_hello` `holds` is this vault's mark) is refused by the host
+  (its `share_hello` `holds` is this vault's mark, or `holds_also` has it) is refused by the host
   with `share_denied`, before anything is asked; so is one that sends no
   `holds` (a version before this). One that deleted the vault is asked
   about like a new phone. **Leaving** removes
@@ -2084,7 +2358,7 @@ on the local network only. Transport, `hello` and `finish` are as for every sess
   the package MUST be opened under an approval that is still valid, asking
   again if it is not. The host waits up to 120 s for `share_done`.
 
-1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","holds":"<vault mark of the guest's own main vault, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...],"notes":[{"<key id>":"<b64 note>"},...]}` (`notes` beside `saves`: each save's notes sealed to the owner's devices, `{}` for none; an older member sends none).
+1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","holds":"<vault mark of the guest's own main vault, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...],"notes":[{"<key id>":"<b64 note>"},...]}` (`notes` beside `saves`: each save's notes sealed to the owner's devices, `{}` for none; an older member sends none). `holds` is the mark of the vault of the home in front. A guest with two homes adds `"holds_also":["<mark>"]`: the marks of the vaults in its other homes that the host is a device of (the host reads at most 4). It is left out when there is none, so a host is never told of a vault it is not in.
    vulti-agent adds `"agent":true` (an owner device marks the member a bot, `SharedMember.agent`; SPEC.md 6.33).
    `saves` is the guest's inbox, at most 256 items; a non-member, or a member reaching a device its roster does not hold, sends none.
 2. If `member` is not empty and `mark` is not the vault mark of the vault
@@ -3370,7 +3644,9 @@ first it has of these:
    "Be a co-signer for <host name>?" and, at **Be a co-signer**, answers
    the handshake unpinned (`allowedPeers` null, as a new device does).
    G→H `{"t":"cosign_hello","key":"<b64 its device key X9.63>","name":"<name>"}`.
-3. H→G `{"t":"cosign_enroll","id":<id>,"public":"<b64 publicShares()>","parts":["<b64 sealed>","<b64 sealed>"],"challenges":["<b64>",...],"owners":{"<id>":"<b64 pin>",...},"names":{...},"addrs":{...},"tcs":{...},"pieces":[...],"vault_key":"<b64 vaultPublicKey()>"}`.
+3. H→G `{"t":"cosign_enroll","id":<id>,"public":"<b64 publicShares()>","parts":["<b64 sealed>","<b64 sealed>"],"challenges":["<b64>",...],"owners":{"<id>":"<b64 pin>",...},"names":{...},"addrs":{...},"tcs":{...},"pieces":[...],"vault_key":"<b64 vaultPublicKey()>","mark":"<vault mark>"}`.
+   `mark` is the real vault's, which the vault's asks will name; an older
+   host sends none, and the co-signer then keeps the first it hears.
    `challenges` are the real vault's and the decoy's unlock challenges in
    random order; `pieces` as in "Code pieces" below.
 4. The co-signer opens both parts (`open_enroll_part`), makes its share
@@ -3397,7 +3673,12 @@ that pin and not `gone`, keeps the session open with pings and answers
 nothing else; any other host answers `sync_none`. An owner host adds the
 pins of its co-signers to its `allowedPeers`. On that session:
 
-- **Unlock.** O→C `{"t":"cosign_unlock","id":"<uuid>","challenge":"<b64>","epoch":<n>}`.
+- **Unlock.** O→C `{"t":"cosign_unlock","id":"<uuid>","challenge":"<b64>","epoch":<n>,"mark":"<vault mark>"}`.
+  A co-signer of two vaults finds the vault by the challenge. `mark` is
+  always the home's real vault's, also when the challenge is the decoy's
+  ("Homes"). When it is the mark of another vault the co-signer helps,
+  the answer is `cosign_none` / `"challenge"`; one it does not know, or
+  none, changes nothing.
   The co-signer checks: the challenge is one of `challenges`; Vulti is in
   the foreground; the share opens (its device is unlocked); the nearby
   check passes (below). Then C→O
@@ -3413,10 +3694,13 @@ pins of its co-signers to its `allowedPeers`. On that session:
   (`totp_join`) and shows or fills the code. At most 3 s, then the code
   ask of "One-time code pieces".
 - **Pieces.** An unlocked owner device sends, on such a session,
-  `{"t":"cosign_pieces","pieces":[{"entry":"<id>","totp":{...}},...]}`
+  `{"t":"cosign_pieces","pieces":[{"entry":"<id>","totp":{...}},...],"mark":"<vault mark>","vault_key":"<b64 vaultPublicKey()>"}`
   (`cosigner_pieces(entries, id)`, all of them, at most 4096) whenever
   they differ from what it last sent this co-signer. The co-signer
-  replaces what it keeps. No condition but online.
+  replaces what it keeps for that vault, never another's. No condition
+  but online. The vault is the one with `vault_key`, and `mark` is that
+  vault's from then on; a `vault_key` it does not help is ignored. With no
+  `vault_key` (an older owner) it is the vault with `mark`, or the only one.
 - **The nearby check** runs on the same session, before each answer:
   C→O `{"t":"near_start","id":"<uuid>","uwb":"<b64 ranging token>","ble":"<b64 16 random bytes>"}`
   (`uwb` left out by a co-signer without UWB), then O→C
@@ -3428,9 +3712,12 @@ pins of its co-signers to its `allowedPeers`. On that session:
   UUID and C scans for it: heard at -65 dBm or more. All within 2.2 s of
   `near_start`. Only the co-signer decides; the owner device takes `near`
   as said.
-- **Leaving.** C→O `{"t":"cosign_left"}`: its user stopped it being a
-  co-signer and its share is deleted. The owner device marks it `gone`.
-  A session still opening at that moment sends it as its first message.
+- **Leaving.** C→O `{"t":"cosign_left","mark":"<vault mark>","marks":["<vault mark>",...]}`:
+  its user stopped it being a co-signer and its share is deleted. `mark`
+  is the newest mark it knew the vault by, `marks` every one it kept. The
+  owner device marks it `gone` in the vault that any of them names. With
+  neither (an older co-signer), in the only vault it helped there. A
+  session still opening at that moment sends it as its first message.
 
 ### A watch and its phone
 

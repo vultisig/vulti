@@ -464,7 +464,7 @@ enum EmergencyTest {
             let v = try await AddDeviceGuest.join(qr: s.qr, name: s.vaultName, slot: f.slot, decoySlot: f.decoySlot,
                                                   store: newDevice.store, identity: newDevice.identity, locator: loc,
                                                   existing: f.vault, hooks: hooks)
-            if !newDevice.store.hasMain { try newDevice.store.setMain(v.vault) }
+            if !newDevice.store.hasVault { try newDevice.store.setVault(v.vault) }
             return openedView(opened.value)
         }
         do {
@@ -625,7 +625,7 @@ enum KeyChangeTest {
               && after.vaultPublicKey == before.vaultPublicKey,
               "all three hold the next key and no previous share (the host's went when the other device said saved)")
         check(try after.log.toBytes() == before.log.toBytes() && !(try after.log.toBytes()).isEmpty
-              && after.vault.toBytes() == before.vault.toBytes() && a.store.isMain(after.vault)
+              && after.vault.toBytes() == before.vault.toBytes() && a.store.isVault(after.vault)
               && a.find(other).vault?.share.epoch() == e + 3,
               "it kept its records and log, and its decoy vault took the new share too")
         r = try await opens(a, m)
@@ -711,7 +711,7 @@ enum KeyChangeTest {
             try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: pSlots)
         })
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: pSlots)
-        if !n.store.hasMain { try n.store.setMain(try n.load(typed)!.vault) }
+        if !n.store.hasVault { try n.store.setVault(try n.load(typed)!.vault) }
         check(silent.hostError as? KeyChangeError == .survivorNotConfirmed(p.name)
               && silent.hostError.map(FailureText.describe) == "\(p.name) did not confirm the key change. Bring it back with Add device"
               && silent.hostOpened == nil && silent.newError == nil && silent.newOpened?.isDecoy == false && silent.survivorError != nil,
@@ -857,7 +857,7 @@ enum KeyChangeTest {
             slow(p, after: e + 2, wait + 1.5)
         })
         p.store.beforeSave = nil
-        if !q.store.hasMain { try q.store.setMain(try q.load(typed)!.vault) }
+        if !q.store.hasVault { try q.store.setVault(try q.load(typed)!.vault) }
         check(stalled.hostError as? KeyChangeError == .survivorNotConfirmed(p.name) && stalled.hostTook < wait + 1.5 && stalled.hostTook >= wait
               && stalled.hostOpened == nil && stalled.newError == nil && stalled.newOpened?.isDecoy == false
               && stalled.newOpened?.entries.isEmpty == false && stalled.survivorError != nil,
@@ -894,7 +894,7 @@ enum KeyChangeTest {
         // knows the host, and would come back as device 2 over the new one.
         let x = Device("Kc Fifth")
         let swap = try await addDeviceRun(host: m, typed: typed, survivor: n, newPhone: x)
-        if !x.store.hasMain { try x.store.setMain(try x.load(typed)!.vault) }
+        if !x.store.hasVault { try x.store.setVault(try x.load(typed)!.vault) }
         let text = try await EmergencyTest.export(host: m, typed: typed, guests: [n, x])
         let withKey = try EmergencyTest.recover(m, text, typed: typed)
         let pWas = try snap(p), hostWas = try snap(m)

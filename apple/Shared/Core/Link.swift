@@ -180,6 +180,9 @@ final class Link: @unchecked Sendable {
 
     /// Set before `start()`: fields added to the first `summary`.
     var firstExtra: JSON = [:]
+    /// Set before `start()`: the mark of the home's vault this link is of
+    /// (the same for its decoy): what the code relay sends over it.
+    var relayMark: String?
 
     init(channel: SecureChannel, session: VaultSession, peerId: UInt8, peerName: String, timing: Timing = Timing()) {
         self.channel = channel
@@ -220,7 +223,7 @@ final class Link: @unchecked Sendable {
         lock.unlock()
         if open {
             Connections.shared.learn(channel.session.peerIdentity(), name: peerName)
-            Connections.shared.set(self, name: peerName, way: channel.conn.stream.routeName)
+            Connections.shared.set(self, name: peerName, way: channel.conn.stream.routeName, mark: relayMark)
         }
         let reader = Task.detached { [weak self] in
             guard let self else { return }
@@ -231,7 +234,8 @@ final class Link: @unchecked Sendable {
             await self.timerLoop()
         }
         let channel = self.channel
-        let codes = CodePieces.shared.register(send: { m in try? channel.send(m) }, isOpen: { [weak self] in self?.isOpen == true })
+        let codes = CodePieces.shared.register(send: { m in try? channel.send(m) }, isOpen: { [weak self] in self?.isOpen == true },
+                                               mark: relayMark)
         lock.lock(); tasks = [reader, timers]; codeToken = codes; lock.unlock()
         Task.detached { [weak self] in
             guard let self else { return }
@@ -357,7 +361,7 @@ final class Link: @unchecked Sendable {
                      "ssh_ask", "ssh_signed", "ssh_declined", "ssh_done", "login_ask_done", "login_end":
                     // Another device's piece of a code, after its Get (SPEC.md 6.23),
                     // or for a member's ask; a member's ask answered on another device.
-                    CodePieces.shared.handle(m) { try? self.channel.send($0) }
+                    CodePieces.shared.handle(m, mark: relayMark, peer: channel.session.peerIdentity()) { try? self.channel.send($0) }
                 case "cosigners":
                     if cosignNews?.hear(m) == true { onCosigners?() }
                 case "cosign_ready", "cosign_part", "cosign_none":
@@ -565,7 +569,7 @@ final class Link: @unchecked Sendable {
             // The side that knows how the link goes says so at once when it changes: a `ping` carries it.
             let stream = channel.conn.stream
             // And the Inbox's row follows (nothing is told unless it changed).
-            Connections.shared.set(self, name: peerName, way: stream.routeName)
+            Connections.shared.set(self, name: peerName, way: stream.routeName, mark: relayMark)
             if !isOpen { Connections.shared.remove(self); return }
             let turned = !pausePings && stream.tellsRoute && stream.direct != nil && stream.direct != toldDirect
             if turned { toldDirect = stream.direct }

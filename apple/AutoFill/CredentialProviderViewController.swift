@@ -80,14 +80,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             // This device's piece of the code: it fills nothing; it goes to
             // the vault's other devices, where the code shows (SPEC.md 6.23).
             if codes, c.totp?.isPiece == true {
-                let quick = self.env.quick, shared = self.env.shared, secrets = self.env.secrets, page = self.pageSite
+                // The home the login came from: its Recent, its code piece.
+                let quick = self.env.quick, shared = quick?.main, secrets = self.env.secrets, page = self.pageSite
                 // With the ask to send the code back: Send code on the other
                 // device, and it is filled here.
                 self.embed(CodeAskElsewhereView(login: c, ask: { took in
-                    if !c.shared {
-                        await quick?.used(site: c.site, username: c.username)
-                        await quick?.usedOn(site: c.site, username: c.username, page: page)
-                    }
+                    if !c.shared { await quick?.used(c, page: page) }
                     // Left for the app too (acknowledged sends, devices away now); the same id.
                     guard let shared, let out = shared.addedCodesOut([c], back: true).first else { return nil }
                     return await ExtensionPiece.ask(out, main: shared, secrets: secrets, took: took)
@@ -110,12 +108,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// for the app to send to the vault's other devices (SPEC.md 6.23),
     /// before the request completes and the system may end this process.
     private func filled(_ c: FoundLogin, then: @escaping @MainActor () -> Void) {
-        let quick = env.quick, shared = env.shared, page = pageSite
+        // The home the login came from: its Recent, its code piece.
+        let quick = env.quick, shared = quick?.main, page = pageSite
         Task {
-            if !c.shared {
-                await quick?.used(site: c.site, username: c.username)
-                await quick?.usedOn(site: c.site, username: c.username, page: page)
-            }
+            if !c.shared { await quick?.used(c, page: page) }
             shared?.addCodesOut([c])
             // The code field that follows names this login (not a shared one: it is not listed).
             if !c.shared, c.totp != nil { await PasskeyList.pickCode(site: c.site, username: c.username) }
@@ -245,7 +241,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     private func embed<V: View>(_ view: V) {
         children.forEach { $0.willMove(toParent: nil); $0.view.removeFromSuperview(); $0.removeFromParent() }
-        let host = UIHostingController(rootView: view)
+        let host = UIHostingController(rootView: view.activeTint(env.quick?.colour))
         addChild(host)
         host.view.frame = self.view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -284,10 +280,12 @@ private struct PasskeySaveView: View {
     }
 
     private func save() {
-        guard let quick = env.quick, let shared = env.shared, shared.vault() != nil else {
-            failed = tr("No vault on this device")
+        // A new passkey is a locked save: it goes to the active vault.
+        guard let tier = env.quick, tier.main.vault() != nil else {
+            failed = Homes.noVaultText(tr("No vault on this device"))
             return
         }
+        let quick = tier.quick, shared = tier.main
         busy = true
         failed = nil
         let r = request
@@ -315,7 +313,7 @@ private struct PasskeySaveView: View {
 /// passkeys; only a lone password is filled at once.
 private struct PasskeySignInView: View {
     let request: PasskeySignIn
-    let quick: QuickTier?
+    let quick: ActiveQuick?
     let site: String?
     let pick: (FoundLogin) -> Void
     /// "Use a password instead", when the site also takes one.
@@ -330,7 +328,7 @@ private struct PasskeySignInView: View {
         NavigationStack {
             Form {
                 if quick == nil {
-                    Text(tr("No vault on this device")).foregroundStyle(.secondary)
+                    Text(Homes.noVaultText(tr("No vault on this device"))).foregroundStyle(.secondary)
                 } else if let found {
                     if found.isEmpty && logins.isEmpty {
                         Text(site == nil ? tr("No passkey for {0} in Vulti.", request.rpId)
@@ -340,7 +338,9 @@ private struct PasskeySignInView: View {
                             ForEach(found, id: \.credentialId) { pk in
                                 Button { done(pk) } label: {
                                     VStack(alignment: .leading) {
-                                        Text(pk.userName.isEmpty ? tr("Passkey") : pk.userName)
+                                        HStack(spacing: 6) {
+                                            Text(pk.userName.isEmpty ? tr("Passkey") : pk.userName)
+                                        }
                                         Text(tr("Passkey · {0}", request.rpId)).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -348,7 +348,9 @@ private struct PasskeySignInView: View {
                             ForEach(Array(logins.enumerated()), id: \.offset) { _, c in
                                 Button { pick(c) } label: {
                                     VStack(alignment: .leading) {
-                                        Text(FillLabel.title(c, codes: false))
+                                        HStack(spacing: 6) {
+                                            Text(FillLabel.title(c, codes: false))
+                                        }
                                         Text(tr("Password · {0}", c.site)).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -358,7 +360,7 @@ private struct PasskeySignInView: View {
                 } else if !busy {
                     Button(tr("Sign in to {0}", request.rpId), action: lookUp)
                 }
-                if let blocked { Text(blocked).foregroundStyle(.orange) }
+                if let blocked { Text(blocked).cautionStyle() }
                 if let usePassword {
                     Button(logins.isEmpty ? tr("Use a password instead") : tr("Search"), action: usePassword)
                 }

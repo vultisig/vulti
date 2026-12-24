@@ -8,6 +8,11 @@
 //   ssh_declined  {"id","device":<device id>}
 //   ssh_done      {"id"}     (the asker: answered elsewhere, or given up)
 //
+// With two homes (docs/APP-PROTOCOL.md "Sessions and asks, by vault") an
+// ask is of the vault its key is in: `ssh_ask` carries that vault's
+// "mark", goes only over that vault's sessions, and is answered with the
+// share kept in that vault's home; the answers follow the ask's id.
+//
 // The asking device commits first and sends its commitment with the bytes;
 // the other device shows what the bytes are (the core parses them there
 // too, `sshDescribe`: nothing else is ever signed), and after one user
@@ -39,6 +44,11 @@ final class SshAsks: @unchecked Sendable {
         let at: Date
         fileprivate let data: Data
         fileprivate let commitment: Data
+        /// The mark the asking device named (or its session's); nil: none.
+        var mark: String? = nil
+        /// The home whose vault the key is in: the sheet's colour, and
+        /// where the share that answers is kept.
+        var home: Int { key.homeNumber }
 
         var what: String { SshAsk(key: key, request: request, program: program).what }
         var whatLine: String { SshAsk(key: key, request: request, program: program).whatLine }
@@ -59,7 +69,8 @@ final class SshAsks: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    private var opener: (@Sendable (String) async throws -> SshShare)?
+    private var opener: (@Sendable (_ reason: String, _ home: Int) async throws -> SshShare)?
+    private var marks: (@Sendable (_ home: Int) -> String?)?
     private var keysProvider: (@Sendable () -> [SshListedKey])?
     private var askHandler: (@Sendable (Incoming) -> Void)?
     private var goneHandler: (@Sendable (String) -> Void)?
@@ -82,7 +93,25 @@ final class SshAsks: @unchecked Sendable {
 
     /// Where this device's kept share comes from: one user check that
     /// shows the reason it is given (`QuickTier.sshShare`).
-    func useShare(_ f: (@Sendable (String) async throws -> SshShare)?) { lock.withLock { opener = f } }
+    func useShare(_ f: (@Sendable (String) async throws -> SshShare)?) {
+        lock.withLock { opener = f.map { f in { reason, _ in try await f(reason) } } }
+    }
+    /// The same with two homes: the share kept in home `home`.
+    func useShares(_ f: (@Sendable (_ reason: String, _ home: Int) async throws -> SshShare)?) { lock.withLock { opener = f } }
+    /// The mark of the vault in home `home` (nil: none there). With it an
+    /// ask names its vault, and one that names another vault than its
+    /// key's is dropped.
+    func useMarks(_ f: (@Sendable (_ home: Int) -> String?)?) { lock.withLock { marks = f } }
+
+    private func mark(ofHome n: Int) -> String? { lock.withLock { marks }?(n) }
+
+    /// `key` is of the vault its home holds now: a home's number can come
+    /// to hold another vault (Delete vault, then (+)), and a key listed for
+    /// the one that was there is never asked for, shown or signed with.
+    private func current(_ key: SshListedKey) -> Bool {
+        guard let marks = lock.withLock({ marks }), let was = key.mark else { return true }
+        return marks(key.homeNumber) == was
+    }
     /// The keys this device signs with (`SshKeyList.load`).
     func useKeys(_ f: (@Sendable () -> [SshListedKey])?) { lock.withLock { keysProvider = f } }
     /// An ask arrived (show its sheet), and an ask is over (close it).
@@ -108,6 +137,7 @@ final class SshAsks: @unchecked Sendable {
     /// or an ask for this key is already open.
     func sign(_ ask: SshAsk, _ data: Data, me: UInt8, name: String) async -> Data? {
         guard let keyId = ask.key.keyId, data.count <= Self.maxData, let opener = lock.withLock({ opener }) else { return nil }
+        guard current(ask.key) else { return nil }
         guard !lock.withLock({ waiting.values.contains { $0.keyId == keyId } }) else {
             Log.net("ssh ask: one is already open for that key")
             return nil
@@ -115,7 +145,7 @@ final class SshAsks: @unchecked Sendable {
         let session: SshSignSession
         do {
             // Shown as "Vulti is trying to <reason>."
-            let share = try await opener(ask.reason(for: say(ask.program)))
+            let share = try await opener(ask.reason(for: say(ask.program)), ask.key.homeNumber)
             guard share.deviceId() == me else { return nil }
             session = try share.sign(keyId: keyId)
         } catch {
@@ -123,9 +153,11 @@ final class SshAsks: @unchecked Sendable {
             return nil
         }
         let id = UUID().uuidString
-        let m: JSON = ["t": "ssh_ask", "id": id, "key_id": keyId.hex, "data": Wire.b64(data),
+        var m: JSON = ["t": "ssh_ask", "id": id, "key_id": keyId.hex, "data": Wire.b64(data),
                        "commitment": Wire.b64(session.commitment()), "from": Int(me), "name": name,
                        "program": String(ask.program.prefix(64))]
+        // Of the key's vault: only that vault's devices get it.
+        if let mark = mark(ofHome: ask.key.homeNumber) { m["mark"] = mark }
         let timeout = Task.detached { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.askFor * 1_000_000_000))
             self?.settle(id, nil)
@@ -181,16 +213,23 @@ final class SshAsks: @unchecked Sendable {
               let commitment = (m["commitment"] as? String).flatMap({ Data(base64Encoded: $0) }), commitment.count <= 256,
               let from = (m["from"] as? NSNumber)?.intValue, (1...255).contains(from) else { return }
         let keys = lock.withLock { keysProvider }?() ?? []
-        guard let key = keys.first(where: { $0.isCoSigned && $0.keyId == keyId }),
+        // The vault the ask names (`CodePieces.handle` puts its session's there when it names none).
+        let said = (m["mark"] as? String).flatMap { $0.isEmpty || $0.count > 64 ? nil : $0 }
+        guard let key = keys.first(where: { $0.isCoSigned && $0.keyId == keyId && current($0) }),
               let request = try? sshDescribe(data: data, key: key.blob) else {
             Log.net("ssh ask: dropped (not a key or a request this device signs)")
+            return
+        }
+        // A key of one vault is never signed with for an ask of another.
+        if let said, let own = mark(ofHome: key.homeNumber), own != said {
+            Log.net("ssh ask: dropped (the key is not in the vault the ask names)")
             return
         }
         let now = Date()
         let ask = Incoming(id: id, key: key, request: request, from: UInt8(from),
                            device: DeviceNames.clean(m["name"] as? String) ?? DeviceNames.fallback,
                            program: DeviceNames.clean(m["program"] as? String) ?? "a program", at: now,
-                           data: data, commitment: commitment)
+                           data: data, commitment: commitment, mark: said)
         let (fresh, under, handler): (Bool, SshShare?, (@Sendable (Incoming) -> Void)?) = lock.withLock {
             seen = seen.filter { now.timeIntervalSince($0.value) < Self.askFor }
             guard seen[id] == nil else { return (false, nil, nil) }
@@ -222,13 +261,14 @@ final class SshAsks: @unchecked Sendable {
     /// Returns false if nothing was signed (declined, cancelled, too late).
     @discardableResult func answer(_ id: String, _ choice: Answer, me: UInt8) async -> Bool {
         guard let ask = lock.withLock({ incoming.removeValue(forKey: id) }) else { return false }
-        guard choice != .decline, Date().timeIntervalSince(ask.at) < Self.askFor,
+        guard choice != .decline, Date().timeIntervalSince(ask.at) < Self.askFor, current(ask.key),
               let opener = lock.withLock({ opener }) else {
             CodePieces.shared.broadcast(["t": "ssh_declined", "id": id, "device": Int(me)])
             return false
         }
         do {
-            let share = try await opener(SshAsk(key: ask.key, request: ask.request, program: ask.program).reason(for: DeviceNames.display(ask.device)))
+            let share = try await opener(SshAsk(key: ask.key, request: ask.request, program: ask.program).reason(for: DeviceNames.display(ask.device)),
+                                         ask.home)
             guard answer(ask, with: share) else { return false }
             if choice == .allow, let keyId = ask.key.keyId {
                 let a = Allowance(keyId: keyId, from: ask.from, keyName: ask.key.name, device: ask.device,

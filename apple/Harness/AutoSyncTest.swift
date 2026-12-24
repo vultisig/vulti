@@ -143,7 +143,7 @@ enum AutoSyncTest {
         let code = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
         let net = CodeNet([1, 2, 3])
         let shared: @Sendable (String, String) -> Bool = { h, u in h == "ask.example" && u == "otto" }
-        for id in [UInt8(1), 2, 3] { net.asks[id]!.allowForwarded(shared) }
+        for id in [UInt8(1), 2, 3] { net.asks[id]!.allowForwarded { h, u, _ in shared(h, u) } }
         net.set(3, up: false)
         let member = CodeAsks(pieces: CodePieces())
         let to1 = AskPipe(member: member, owner: net.asks[1]!, allowed: shared)
@@ -175,8 +175,8 @@ enum AutoSyncTest {
 
         // A device that does not share that login with a code ignores it.
         let strict = CodeNet([1, 2])
-        strict.asks[1]!.allowForwarded(shared)
-        strict.asks[2]!.allowForwarded { _, _ in false }
+        strict.asks[1]!.allowForwarded { h, u, _ in shared(h, u) }
+        strict.asks[2]!.allowForwarded { _, _, _ in false }
         let m2 = CodeAsks(pieces: CodePieces())
         let p2 = AskPipe(member: m2, owner: strict.asks[1]!, allowed: shared)
         _ = m2.ask(host: "ask.example", username: "otto")
@@ -186,7 +186,7 @@ enum AutoSyncTest {
 
         // Declined on a device that had the ask only from device 1, before the member itself comes there.
         let late = CodeNet([1, 2, 3])
-        late.asks[1]!.allowForwarded(shared); late.asks[2]!.allowForwarded(shared)
+        late.asks[1]!.allowForwarded { h, u, _ in shared(h, u) }; late.asks[2]!.allowForwarded { h, u, _ in shared(h, u) }
         for (n, what) in [(UInt8(2), "device 2, which declined it"), (3, "device 3, which only heard it was declined")] {
             let m3 = CodeAsks(pieces: CodePieces())
             late.set(1, up: true)
@@ -215,7 +215,7 @@ enum AutoSyncTest {
         let given = Box<[String]>()
         given.value = []
         for id in [UInt8(1), 2] {
-            net.asks[id]!.onGiven { site, m in given.value = (given.value ?? []) + ["\(id) \(site) \(m)"] }
+            net.asks[id]!.onGiven { site, m, _ in given.value = (given.value ?? []) + ["\(id) \(site) \(m)"] }
         }
         let shared: @Sendable (String, String) -> Bool = { h, u in h == "ask.example" && (u == "otto" || u.hasPrefix("rate")) }
         let to1 = AskPipe(member: member, owner: net.asks[1]!, allowed: shared)
@@ -368,7 +368,7 @@ enum AutoSyncTest {
         let member = CodeAsks(pieces: CodePieces())
         let given = Box<[String]>()
         given.value = []
-        for id in [UInt8(1), 3] { net.asks[id]!.onGiven { site, m in given.value = (given.value ?? []) + ["\(id) \(site) \(m)"] } }
+        for id in [UInt8(1), 3] { net.asks[id]!.onGiven { site, m, _ in given.value = (given.value ?? []) + ["\(id) \(site) \(m)"] } }
         let pipe = AskPipe(member: member, owner: net.asks[3]!, allowed: { h, u in h == "auto-code.example" && u == "otto" })
         let id = member.ask(host: "auto-code.example", username: "otto")
         check(net.asks[3]!.asks().count == 1 && net.asks[1]!.asks().isEmpty, "locked: the ask reaches the device the member reached")
@@ -486,9 +486,9 @@ enum AutoSyncTest {
             var piece = try totpFromSecret(secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", issuer: "X", account: "aj")
             piece.alone = false
             piece.piece = 1
-            let arrived = Box<[CodePieces.Piece]>()
-            arrived.value = []
-            CodePieces.shared.onArrived { p in arrived.value = (arrived.value ?? []) + [p] }
+            // (Two hosts take a piece at the same moment below: each is added under one lock, so none is lost.)
+            let arrived = Gathered<CodePieces.Piece>()
+            CodePieces.shared.onArrived { p in arrived.add(p) }
             defer { CodePieces.shared.onArrived { _ in } }
             func codeOnly(_ id: String, _ host: String) -> JSON { CodePieces.pieceMessage(id: id, host: host, username: "aj", totp: piece) }
             let toLockedId = UUID().uuidString, toUnlockedId = UUID().uuidString, memberId = UUID().uuidString
@@ -496,14 +496,14 @@ enum AutoSyncTest {
             let b = await dial(codeOnly(toUnlockedId, "x-unlocked.example"), unlockedHost, android)
             check(a && b, "scan-only: a code piece goes on a connection of its own")
             check(await eventually(5) {
-                let hosts = (arrived.value ?? []).map(\.host)
+                let hosts = arrived.all.map(\.host)
                 return hosts.contains("x-locked.example") && hosts.contains("x-unlocked.example")
             }, "scan-only: a code piece from an AutoFill sheet shows on a locked and an unlocked host")
             _ = await dial(codeOnly(toLockedId, "x-locked.example"), lockedHost, mac)
             _ = await dial(codeOnly(memberId, "x-member.example"), unlockedHost, member, pinned: memberPins)
             try await Task.sleep(nanoseconds: 500_000_000)
-            check((arrived.value ?? []).filter { $0.host == "x-locked.example" }.count == 1
-                  && !(arrived.value ?? []).contains { $0.host == "x-member.example" },
+            check(arrived.all.filter { $0.host == "x-locked.example" }.count == 1
+                  && !arrived.all.contains { $0.host == "x-member.example" },
                   "scan-only: the same piece again shows once, and a member's is not taken")
 
             // With the ask to send the code back (an iPhone's AutoFill sheet, whose app is asleep):
@@ -520,7 +520,7 @@ enum AutoSyncTest {
             let wantsCode = asks(sendId, "x-back.example", unlockedHost, android)
             let wantsDenied = asks(denyId, "x-deny.example", lockedHost, mac)
             check(await eventually(5) {
-                let got = arrived.value ?? []
+                let got = arrived.all
                 return got.contains { $0.wireId == sendId && $0.back } && got.contains { $0.wireId == denyId && $0.back }
             }, "scan-only: a piece that asks for the code back arrives so, on an unlocked and a locked host")
             try await Task.sleep(nanoseconds: 300_000_000) // the connections are kept by now
@@ -746,8 +746,18 @@ enum AutoSyncTest {
         check(backs.value?.count == 1 && good.contains(backs.value?.first?.code ?? "") && backs.value?.first?.declined == false,
               "code back: the code reaches the device that asked, after the acknowledgement (\(backs.value?.count ?? 0))")
         if case .given(let code, let left, _)? = net3[3].backState(outs[0].id) {
-            // In a code's last 3 seconds it is the next one that is shown, with up to 33 left.
-            check(good.contains(code) && left > 0 && left <= 33, "code back: given, with the seconds it has left")
+            // (In a period's last 3 s the next code is the one to use, with the rest of this period and all of its own.)
+            check(good.contains(code) && left > 0 && left <= 33, "code back: given, with the seconds it has left (\(left))")
+            // The same at chosen instants, whatever the clock says now (docs/APP-PROTOCOL.md: `code` while it has more than 3 s left, then `next`).
+            if let until = (fresh?["until"] as? Int).map({ Date(timeIntervalSince1970: TimeInterval($0)) }), good.count == 2 {
+                check(net3[3].backState(outs[0].id, now: until.addingTimeInterval(-10)) == .given(code: good[0], remaining: 10, next: good[1]),
+                      "code back: 10 s before its period ends, the code with 10 s left")
+                check(net3[3].backState(outs[0].id, now: until.addingTimeInterval(-2)) == .given(code: good[1], remaining: 32, next: nil),
+                      "code back: 2 s before, the next code, with the 32 s until it ends (more than a period: the old bound of 30 failed here)")
+                check(net3[3].backState(outs[0].id, now: until.addingTimeInterval(20)) == .given(code: good[1], remaining: 10, next: nil)
+                      && net3[3].backState(outs[0].id, now: until.addingTimeInterval(28)) == .ended,
+                      "code back: the next code until 3 s before its own end, then none")
+            } else { check(false, "code back: the answer has its period's end and the next code") }
         } else {
             check(false, "code back: the asking device has the code")
         }
@@ -801,6 +811,18 @@ enum AutoSyncTest {
         check(there.map { good2(whole).contains($0.code) && (1...30).contains($0.left ?? 0) } == true, "both: the code shows there too, with its seconds left")
         check(net4[3].shownThere(otp)?.current(Date().addingTimeInterval(61)) == nil, "both: and runs out")
         check(net4.sent.allSatisfy { $0.t != "code_piece_code" || ($0["secret"] == nil && $0["totp"] == nil) }, "both: never the secret")
+        // Answered with its vault's mark, also when it goes again.
+        let marked = CodePieces()
+        let said = Box<[JSON]>(); said.value = []
+        var asked = CodePieces.pieceMessage(id: "both-mark", host: "a.example", username: "u", totp: otp)
+        asked["both"] = true
+        asked["mark"] = "vault-b"
+        let hear: @Sendable (JSON) -> Void = { said.value?.append($0) }
+        marked.handle(asked, reply: hear)
+        check(marked.showThere(whole, theirs: otp), "both: a piece of a named vault is answered")
+        marked.handle(asked, reply: hear)
+        let answers = (said.value ?? []).filter { $0.t == "code_piece_code" }
+        check(answers.count == 2 && answers.allSatisfy { $0["mark"] as? String == "vault-b" }, "both: each answer names the piece's vault")
         // What the app leaves for its extension's waiting sheet.
         let soon = Date().addingTimeInterval(20)
         box.addCodeIn(CodeIn(id: "a", code: "123456", next: "654321", until: soon))
@@ -825,7 +847,7 @@ enum AutoSyncTest {
         print("-- automatic sync: Bonjour")
         // As the apps do at an unlock: a device's real vault is its main
         // vault, with its roster beside it.
-        for d in [mac, phone, android] { try d.store.setMain(d.stored) }
+        for d in [mac, phone, android] { try d.store.setVault(d.stored) }
         try await bonjour()
 
         print("-- automatic sync: a locked device of the vault")
@@ -1075,7 +1097,7 @@ enum AutoSyncTest {
         let memberName = ShareOps.state(await owner.session.contents).members.first { $0.id == memberId }!.name
         let given = Box<[String]>()
         given.value = []
-        CodeAsks.shared.onGiven { site, n in given.value = (given.value ?? []) + ["\(site) \(n)"] }
+        CodeAsks.shared.onGiven { site, n, _ in given.value = (given.value ?? []) + ["\(site) \(n)"] }
         let ask1 = CodeAsks.shared.ask(host: "auto-code.example", username: "otto")
         check(await eventually { CodeAsks.shared.asks().contains { $0.id == ask1 && $0.member == memberName && $0.memberId == memberId } },
               "asks: the ask reaches the unlocked owner over the open member session (code_ask), with the member's name")
@@ -1189,9 +1211,87 @@ enum AutoSyncTest {
         check(await eventually { dae.count(.synced) == 1 }, "a real locked device gets sync_none and sees the usual \"Synced\"")
         check(android.store.main.inboxItems().count == 1 && !exists(android.store.main.devicePackageURL),
               "and keeps its saves; no package")
+        // [P4] The room of a home whose decoy is open answers the home's vault's mark and the decoy's:
+        // the decoy's own devices and members say the decoy's.
+        let decoyMark = ShareOps.mark(try dq.host.session.stored.vault.toBytes()), homeMark = dq.host.homeMark
+        let decoyPeer = dq.host.session.stored.peers(except: dq.host.session.stored.deviceId).first
+        check(homeMark != nil && homeMark != decoyMark && decoyPeer != nil, "the open decoy's mark is not the home's vault's")
+        if let decoyPeer, let homeMark {
+            check(SyncDoor.pick([dh], mark: decoyMark, peer: decoyPeer) === dh,
+                  "[P4] a first message with the open decoy's mark, from a device of the decoy, is taken by that home's room")
+            check(SyncDoor.pick([dh], mark: homeMark, peer: decoyPeer) === dh && SyncDoor.pick([dh], mark: "0000000000000000", peer: decoyPeer) == nil
+                  && SyncDoor.pick([dh], mark: decoyMark, peer: Data(repeating: 7, count: decoyPeer.count)) == nil,
+                  "[P4] the home's own mark is answered too; another mark, or a device the room does not know, is not")
+        }
         let decoyHosts = await hosts(dq.host)
         check(!decoyHosts.contains("android-save.example") && !decoyHosts.contains("rm-save.example"),
               "the decoy took nothing in")
+        // [R6] The Mac and the phone, linked with the decoy open on both: what goes between a vault's own
+        // devices names the home (its real vault's mark), and is delivered as with the real vault open.
+        if let homeMark {
+            let dScan = ScanAsksSeen()
+            CodePieces.shared.onScanAsk({ dScan.ask($0) }, end: { dScan.end($0) })
+            let dAsk = CodePieces.shared.askScan(for: "rename", by: "Mac", mark: homeMark)
+            let dScanGot = await eventually { dScan.asked.contains { $0.id == dAsk } }
+            CodePieces.shared.endScanAsk(dAsk)
+            let dScanEnd = await eventually { dScan.ended.contains(dAsk) }
+            CodePieces.shared.onScanAsk({ _ in }, end: { _ in })
+            check(dScanGot && dScanEnd, "[R6] decoy open on both: an ask to scan goes over their link (\(dScanGot), \(dScanEnd))")
+            let dArrived = Gathered<CodePieces.Piece>()
+            CodePieces.shared.onArrived { p in dArrived.add(p) }
+            var dPiece = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Dl", account: "u")
+            dPiece.piece = 1
+            let dSent = CodePieces.shared.send([Credential(username: "u", password: "p", totp: dPiece)], host: "decoy-link.example", mark: homeMark)
+            let dGot = await eventually { dArrived.all.contains { $0.host == "decoy-link.example" && $0.totp == dPiece && $0.mark == homeMark } }
+            CodePieces.shared.onArrived { _ in }
+            check(dSent && dGot, "[R6] decoy open on both: a code piece goes over their link, under the home's mark")
+            CodePieces.shared.shown(host: "decoy-link.example", username: "u", mark: homeMark)
+            let fwdId = UUID().uuidString
+            CodeAsks.shared.allowForwarded { _, _, _ in true }
+            CodePieces.shared.broadcastAsk(["t": "code_ask_fwd", "id": fwdId, "host": "decoy-ask.example", "username": "u", "member": "Pat",
+                                            "left": 60, "mark": homeMark], id: fwdId)
+            let fwdGot = await eventually(5) { CodeAsks.shared.asks().contains { $0.id == fwdId } }
+            CodeAsks.shared.allowForwarded(nil)
+            CodeAsks.shared.decline(fwdId)
+            check(fwdGot, "[R6] decoy open on both: a member's ask for a code passed on reaches the other device")
+        }
+        // [P5-4] A bot that is a member of the decoy: what it is sent names the decoy (the session's own
+        // vault), never the home's vault, and so it takes its grant.
+        if let homeMark {
+            let lure = EntryList.new(site: "decoybot.example", username: "d", password: "decoy-pass")
+            try await dq.host.save(lure)
+            try await dq.host.setShareKind("login", true)
+            let dbot = Device("Auto Decoy Bot")
+            let (_, dbotId) = try await LoginAsksTest.join(dq.host, dbot)
+            let dask = LoginAsksTest.ask([lure.id])
+            let daskId = dask["id"] as! String
+            let db = try await LoginAsksTest.dial(dAt, dbot, member: dbotId, mark: decoyMark, extra: ["login_asks": [dask]])
+            _ = try await db.next("share_package", 20)
+            try db.send(["t": "share_done"])
+            check(await eventually { LoginAsks.shared.asks().contains { $0.id == daskId } }, "[P5-4] a decoy's bot's ask reaches the device with the decoy open")
+            _ = try LoginAsks.shared.allow(daskId, ids: [lure.id], minutes: 60, entries: dq.host.state.contents.entries,
+                                           memberKey: try dbot.key.publicKey())
+            let dgrant = try await db.next("login_grant")
+            check(dgrant["mark"] as? String == decoyMark && dgrant["mark"] as? String != homeMark,
+                  "[P5-4] its login_grant says the decoy's mark, the session's own vault's: a decoy's member gets its grant (\(dgrant["mark"] as? String == homeMark ? "the home's vault's mark" : "the decoy's"))")
+            let dask2 = LoginAsksTest.ask([lure.id])
+            try db.send(["t": "login_ask"].merging(dask2) { a, _ in a })
+            let dask2Id = dask2["id"] as! String
+            let taken2 = await eventually { LoginAsks.shared.asks().contains { $0.id == dask2Id } }
+            if taken2 {
+                LoginAsks.shared.decline(dask2Id)
+                let dno = try await db.next("login_declined")
+                check(dno["mark"] as? String == decoyMark, "[P5-4] and its login_declined the same")
+            } else { check(false, "[P5-4] a second ask from the decoy's bot is taken") }
+            db.ch.close()
+            let marks = SessionMark(home: homeMark, session: decoyMark)
+            check(marks.out(["t": "login_grant", "mark": homeMark])["mark"] as? String == decoyMark
+                  && marks.out(["t": "x", "mark": "0000000000000000"])["mark"] as? String == "0000000000000000"
+                  && marks.out(["t": "x"])["mark"] == nil
+                  && SessionMark(home: homeMark, session: homeMark).out(["t": "x", "mark": homeMark])["mark"] as? String == homeMark
+                  && SessionMark(home: homeMark, session: nil).out(["t": "x", "mark": homeMark])["mark"] as? String == homeMark,
+                  "[P5-4] to a member the home's mark becomes the one its sync_hello said; another mark, none, and a member of the home's own vault are left as they are")
+        }
         dh.stop()
         dq.lock()
         try mac.reload(); try phone.reload()

@@ -8,7 +8,10 @@ import Foundation
 final class CosignPhone: @unchecked Sendable {
     let link: WatchLink
     private let identity: IdentityKeyProvider
-    private let main: SharedContainer
+    /// The files of the home in front: its roster copy keeps its co-signers
+    /// (docs/APP-PROTOCOL.md "Sessions and asks, by vault").
+    private var main: SharedContainer { lock.withLock { mainNow } }
+    private var mainNow: SharedContainer
     private let radio: NearRadio
     private let name: String
     /// Holds the offers made to the watch; it never listens on a network.
@@ -29,7 +32,7 @@ final class CosignPhone: @unchecked Sendable {
     var offerWait = 8.0
 
     init(link: WatchLink, identity: IdentityKeyProvider, main: SharedContainer, radio: NearRadio, name: String) throws {
-        self.link = link; self.identity = identity; self.main = main; self.radio = radio; self.name = name
+        self.link = link; self.identity = identity; self.mainNow = main; self.radio = radio; self.name = name
         offers = try HostServer(bonjourName: nil, loopbackOnly: true, tailcat: nil)
         link.onStream { [weak self] s in
             guard let self else { return }
@@ -41,6 +44,23 @@ final class CosignPhone: @unchecked Sendable {
             })
         }
         link.onHere { [weak self] in self?.reached() }
+    }
+
+    /// Another home came to the front: its kept co-signers are the ones
+    /// asked from now on. A session open with the other vault's co-signer
+    /// ends, and one for this vault is offered if it has a co-signer.
+    func use(_ main: SharedContainer) {
+        let (same, old): (Bool, SecureChannel?) = lock.withLock {
+            guard mainNow.dir != main.dir else { return (true, nil) }
+            mainNow = main
+            sentPieces = nil
+            defer { session = nil }
+            return (false, session?.ch)
+        }
+        guard !same else { return }
+        old?.close()
+        changed()
+        connect()
     }
 
     /// A session opened or ended, or the watch stopped being a co-signer.
@@ -69,6 +89,8 @@ final class CosignPhone: @unchecked Sendable {
 
     /// Offers the watch a session, unless one is open or there is no co-signer.
     func connect() {
+        // The home in front now: the session is with its vault's co-signer.
+        let main = main
         let entries = CosignerBook.live(main.keptCosigners())
         guard !entries.isEmpty, open() == nil,
               lock.withLock({ active && !opening ? { opening = true; return true }() : false }) else { return }
@@ -80,12 +102,16 @@ final class CosignPhone: @unchecked Sendable {
                 let ch: SecureChannel
                 do { ch = try await withTimeout(offerWait) { try await offer.accept() } } catch { offers.withdraw(offer); throw error }
                 let peer = ch.session.peerIdentity()
-                guard let id = entries.first(where: { $0.pin == peer })?.id, lock.withLock({ active }) else { ch.close(); return }
+                // Still for the home it was offered for.
+                guard let id = entries.first(where: { $0.pin == peer })?.id,
+                      lock.withLock({ active && mainNow.dir == main.dir }) else { ch.close(); return }
                 lock.withLock { session = (id, ch); sentPieces = nil }
                 Task.detached { [radio] in await NearCheck.answer(ch, radio: radio) }
                 Task.detached { [weak self] in
-                    let left = (try? await ch.next("cosign_left")) != nil
-                    if left { self?.left(id) }
+                    let gone = try? await ch.next("cosign_left")
+                    let left = gone != nil
+                    if let gone { self?.left(id, in: main, marks: ((gone["marks"] as? [Any]) ?? []).prefix(8).compactMap { $0 as? String }
+                                                + [gone["mark"] as? String].compactMap { $0 }) }
                     self?.changed()
                     if !left { self?.connectSoon() }
                 }
@@ -110,7 +136,18 @@ final class CosignPhone: @unchecked Sendable {
 
     /// It deleted its share by its own user's choice: no longer asked, here
     /// or (by the gossip) on the vault's other devices.
-    private func left(_ id: UInt8) { main.keepCosigners(CosignerBook.removing(id, from: main.keptCosigners())) }
+    /// The vault it left is the one its message names (`mark`): this
+    /// device may have it for both of its vaults. With no mark, the only
+    /// vault here it helped; with two, nothing is removed.
+    private func left(_ id: UInt8, in main: SharedContainer, marks: [String]) {
+        guard let pin = CosignerBook.live(main.keptCosigners()).first(where: { $0.id == id })?.pin else { return }
+        let helped = main.homes.filter { h in CosignerBook.live(h.keptCosigners()).contains { Pin.same($0.pin, pin) } }
+        let from: SharedContainer?
+        if !marks.isEmpty { from = helped.first { h in h.mainMark.map(marks.contains) == true } }
+        else { from = helped.count == 1 ? helped[0] : nil }
+        guard let from, let its = CosignerBook.live(from.keptCosigners()).first(where: { Pin.same($0.pin, pin) })?.id else { return }
+        from.keepCosigners(CosignerBook.removing(its, from: from.keptCosigners()))
+    }
 
     /// Co-signer `id` was removed here: nothing more goes over its session.
     func removed(_ id: UInt8) {
@@ -148,7 +185,7 @@ final class CosignPhone: @unchecked Sendable {
     func unlock(_ stored: StoredVault) async -> (unlocked: UnlockedVault, cosigner: CosignerEntry, near: String)? {
         let all = candidates(stored), deadline = Date().addingTimeInterval(Cosign.wait)
         guard !all.isEmpty, let s = await waited(until: deadline), let entry = all.first(where: { $0.id == s.id }),
-              let got = await CosignAsk.unlock([s], stored: stored, wait: max(0.1, deadline.timeIntervalSinceNow)) else { return nil }
+              let got = await CosignAsk.unlock([s], stored: stored, home: main.mainMark, wait: max(0.1, deadline.timeIntervalSinceNow)) else { return nil }
         return (got.unlocked, entry, got.near)
     }
 
@@ -157,7 +194,14 @@ final class CosignPhone: @unchecked Sendable {
     /// Unlocked: the watch gets its piece of every code when they changed.
     /// `entries` with this device's own pieces are noted beside the roster
     /// too, for `code`: a locked Get gives a piece and not its entry's id.
-    func sendPieces(_ unlocked: UnlockedVault, entries: [Entry], me: UInt8) {
+    /// `of`: the files of the vault `unlocked` is (the home it was open
+    /// in when this was asked). Another home may be in front by the time
+    /// this runs: then nothing is noted and nothing sent, since the roster
+    /// and the session are the other vault's by now.
+    func sendPieces(_ unlocked: UnlockedVault, entries: [Entry], me: UInt8, of asked: SharedContainer? = nil,
+                    vaultKey: Data? = nil) {
+        let main = main
+        if let asked, asked.dir != main.dir { return }
         guard !CosignerBook.live(main.keptCosigners()).isEmpty else { return }
         if let mine = try? unlocked.codePieces(entries: entries, me: me) {
             var ids: [String: String] = [:]
@@ -166,7 +210,8 @@ final class CosignPhone: @unchecked Sendable {
                 main.setRosterValue("cosign_codes", ids.isEmpty ? nil : ids)
             }
         }
-        guard let s = open(), let m = try? CosignAsk.pieces(unlocked, entries: entries, id: s.id) else { return }
+        guard let s = open(), let m = try? CosignAsk.pieces(unlocked, entries: entries, id: s.id, mark: main.mainMark, vaultKey: vaultKey),
+              lock.withLock({ mainNow.dir == main.dir }) else { return }
         let now = (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys])).map { Data(SHA256.hash(data: $0)) }
         guard lock.withLock({ () -> Bool in defer { sentPieces = now }; return sentPieces != now }) else { return }
         do { try s.ch.send(m) } catch { lock.withLock { sentPieces = nil } }
@@ -187,8 +232,10 @@ final class CosignPhone: @unchecked Sendable {
 
     /// The whole code of `mine` with the watch's piece, or nil in `Cosign.wait` seconds.
     func code(_ mine: Totp) async -> (totp: Totp, cosigner: String)? {
+        // One home for the whole ask: the entry's id, the mark and the name are the same vault's.
+        let main = main
         guard mine.isPiece, let id = (main.rosterValue("cosign_codes") as? [String: String])?[Self.pieceId(mine)],
-              let s = open(), let got = await CosignAsk.code([s], entry: id, mine: mine) else { return nil }
+              let s = open(), let got = await CosignAsk.code([s], entry: id, mine: mine, mark: main.mainMark) else { return nil }
         let name = main.keptCosigners().first { $0.id == got.cosigner }?.name ?? DeviceNames.fallback
         return (got.totp, name)
     }

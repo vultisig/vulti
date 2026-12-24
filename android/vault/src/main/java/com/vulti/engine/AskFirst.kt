@@ -43,6 +43,8 @@ data class LoginAsk(
     /** The logins it asks for that the member has as ask first (unknown ids already left out). */
     val logins: List<AskFirstLogin>,
     val atMs: Long,
+    /** The home whose vault the member is of: the sheet wears its colour. */
+    val home: Int = 0,
 )
 
 /** An Allow that is running: what the member's page shows, with End access. No passwords. */

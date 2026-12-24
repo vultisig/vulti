@@ -440,6 +440,23 @@ private fun hostCombine(vault: Vault, state: VaultState, challenge: ByteArray, t
     }
 }
 
+/**
+ * For the tests of what follows a new device's `saved` (Add device): called
+ * with the home's files once `saved` was sent. It may throw, as a
+ * connection lost there does; true: the host's `done` is taken as one with
+ * no partial (an older host's), so nothing is opened here. Null outside
+ * tests.
+ */
+internal object JoinSeam {
+    @Volatile var saved: ((Vaults) -> Boolean)? = null
+    /** Called just before `saved` is sent; it may throw, as a connection lost there does. */
+    @Volatile var saving: ((Vaults) -> Unit)? = null
+    /** Called just before the desktop's setup host tells the first device `done`; it may throw, as a connection lost there does. */
+    @Volatile var telling: (() -> Unit)? = null
+    /** Called just before a new device writes its slot. */
+    @Volatile var writing: ((Vaults) -> Unit)? = null
+}
+
 class Engine(
     private val identity: IdentityKeyProvider,
     private val vaults: Vaults,
@@ -1064,11 +1081,14 @@ class Engine(
                 slot.save(VaultState(kept.toBytes(), roster, vaultBytes, VaultLog().toBytes(), join.heard(me),
                     keyUnchecked = if (emergency != null) keyShare.epoch() else null, tcs = s.heardTcs(me)))
             } catch (e: Throwable) { emergency?.destroy(); throw e }
+            // At once after the share: a new home with these bytes is never taken for an empty one (Homes).
+            vaults.keepVault(vaultBytes, roster)
+            // Read back: a home that went meanwhile (its (+) run was ended) kept nothing, and no vault is shown open that is not on disk.
+            if (!vaults.holds(slot)) { emergency?.destroy(); throw ProtocolException("not saved") }
             listener.onJoin(join.completed())
             // The decoy vault the Mac made: the same share and roster, its own empty log. A Mac
             // that sends none leaves it to the vault's first unlock (VaultSession).
             if (decoyBytes != null) decoySlot.save(VaultState(kept.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
-            vaults.setMainIfNone(vaultBytes, roster)
             // With a picture key the connection stays open through the key screens ("The picture on every device").
             if (picture == null) conn?.close()
             if (emergency == null) {
@@ -1902,6 +1922,11 @@ class Engine(
             Vault.fromBytes(vaultBytes).unlockChallenge() // parses and is usable
             val decoyBytes = s.decoy
             if (decoyBytes != null) Vault.fromBytes(decoyBytes).unlockChallenge()
+            // A new device that fails from here before it said `saved` removes what it wrote: the other
+            // devices never counted it in, and a share of a reshare nobody has opens nothing.
+            val wrote = ArrayList<Slot>()
+            val noVaultBefore = vaults.noVaultMarked
+            try {
             if (held != null) {
                 // Rejoin: the slot stays as it is (records, log, Recent, backup mark); only the share and
                 // the roster change, in the decoy slot's copy too, and no previous share is kept. The
@@ -1915,6 +1940,8 @@ class Engine(
                 // A decoy vault this device never had: as on a new device.
                 if (decoyBytes != null && decoySlot!!.state == null) decoySlot.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
             } else {
+                // (+) on a device that has this vault in its other home: one device is in a vault once.
+                if (vaults.inAnotherHome(vaultBytes)) throw ProtocolException(ALREADY_SET_UP)
                 // The vault's records from the host, so the vault opens here with its passwords. Parts that do not
                 // apply are left out: the next link brings what is missing.
                 val log = VaultLog().also { l ->
@@ -1922,19 +1949,32 @@ class Engine(
                     for (part in s.logParts) try { l.apply(v, part) } catch (_: Exception) {}
                 }.toBytes()
                 s.logParts.clear()
+                JoinSeam.writing?.invoke(vaults)
+                wrote.add(slot)
                 slot.save(VaultState(share.toBytes(), roster, vaultBytes, log, join.heard(me), tcs = s.heardTcs(me),
                     keyUnchecked = if (one) share.epoch() else null))
-                if (decoyBytes != null) decoySlot!!.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
+                // A (+) join: this home's vault was never opened here ("Remove this vault" is offered until it is).
+                vaults.joined()
+                vaults.keepVault(vaultBytes, roster)
+                if (decoyBytes != null) { wrote.add(decoySlot!!); decoySlot.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes())) }
             }
             listener.onJoin(join.completed())
-            vaults.setMainIfNone(vaultBytes, roster)
+            vaults.keepVault(vaultBytes, roster)
+            // Said only of what is on disk, read back: a home that went meanwhile (its (+) run was ended) kept nothing.
+            if (!vaults.holds(slot)) throw ProtocolException("not saved")
+            JoinSeam.saving?.invoke(vaults)
             send(mapOf("t" to "saved") + partialField(at))
+            } catch (e: Throwable) {
+                if (wrote.isNotEmpty()) try { vaults.unsave(wrote, vaultBytes, noVaultBefore) } catch (_: Throwable) {}
+                throw e
+            }
+            val bare = JoinSeam.saved?.invoke(vaults) == true
 
             // 10.
             pump(s, cancellable = false, by = doneBy()) { s.done }
             conn?.close()
             val added = Outcome.AddedHere(me)
-            added.vault = openHere(at, s.donePartial)
+            added.vault = openHere(at, s.donePartial.takeIf { !bare })
             // 10. A one-device vault: the new key, to show here too. Saved already: a key that
             // does not read is not shown, and the vault says its key is not saved.
             if (one) {
@@ -2682,8 +2722,8 @@ class Engine(
                 joined.forEach { it.send(done) }
                 slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1),
                     keyUnchecked = if (two) share.epoch() else null, tcs = tcs.toMap()))
+                vaults.keepVault(vaultBytes, roster)
                 decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
-                vaults.setMainIfNone(vaultBytes, roster)
                 listener.onJoin(join.completed())
                 Thread.sleep(150) // let `done` leave before the connections close
                 val session = VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults)
@@ -2846,7 +2886,8 @@ class Engine(
             // main vault's mark; missing from a version before this). One that
             // deleted the vault is asked about like a new phone.
             if (session.slot.state?.roster?.values?.any { Pins.same(it, peer) } == true &&
-                (hello["holds"] as? String)?.let { it == vaultMark(session.vaultBytes) } != false) {
+                ((hello["holds"] as? String)?.let { it == vaultMark(session.vaultBytes) } != false ||
+                    (hello["holds_also"] as? List<*>).orEmpty().take(4).any { it == vaultMark(session.vaultBytes) })) {
                 send(mapOf("t" to "share_denied"))
                 conn?.closeSent()
                 return Outcome.Failed("own vault")
@@ -3102,11 +3143,13 @@ class Engine(
             send(mapOf(
                 "t" to "share_hello", "name" to myName, "key" to B64.encode(own),
                 "member" to (m?.member ?: ""), "mark" to (m?.mark ?: ""), "seq" to (m?.seq ?: 0L),
-                "holds" to (vaults.mainVault()?.let(::vaultMark) ?: ""),
+                "holds" to (vaults.homeVault()?.let(::vaultMark) ?: ""),
                 "saves" to sending.map { B64.encode(it.second) },
                 // Beside `saves`: each save's notes for the owner's devices ({} for none).
                 "notes" to sending.map { it.notes },
-            ) + (if (agent) mapOf("agent" to true) else emptyMap()))
+                // The vaults in this device's other home that the host is a device of ("Homes"): the
+                // owner never makes one of its vault's own devices a member of it, whichever home holds it.
+            ) + (vaults.heldAlso(ch.session.peerIdentity()).takeIf { it.isNotEmpty() }?.let { mapOf("holds_also" to it) } ?: emptyMap()) + (if (agent) mapOf("agent" to true) else emptyMap()))
             var reply: JsonObject
             do { reply = next() } while (reply.type != "share_package" && reply.type != "share_denied" && reply.type != "share_removed")
             when (reply.type) {
@@ -3126,8 +3169,8 @@ class Engine(
             if (roster.keys.size < 2 || !roster.keys.all { it in 1..3 } || roster.values.any { !Pins.valid(it) } ||
                 roster.values.none { Pins.same(it, ch.session.peerIdentity()) }) throw ProtocolException("bad package")
             Vault.fromBytes(pkg.vault).unlockChallenge() // parses and is usable
-            // This device's own vault is not shared with it.
-            if (vaults.mainVault()?.contentEquals(pkg.vault) == true) {
+            // This device's own vault is not shared with it: not the vault of this home, and not the other home's.
+            if (vaults.homeVault()?.contentEquals(pkg.vault) == true || vaults.inAnotherHome(pkg.vault)) {
                 try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
                 conn?.closeSent()
                 return Outcome.Failed("own vault")
@@ -3202,7 +3245,7 @@ class Engine(
                 vaults.importInbox(slot, log)
                 // The unlock rebuilds the quick store from the whole vault: a device package
                 // from an automatic sync is older than that.
-                if (vaults.isMain(vault.toBytes())) vaults.dropDevicePackage()
+                if (vaults.isHomeVault(vault.toBytes())) vaults.dropDevicePackage()
             }
             // With its decoy slot the session is the real vault's and keeps the decoy up to date;
             // without one it is the decoy vault's, which manages nothing.

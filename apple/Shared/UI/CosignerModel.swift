@@ -58,13 +58,14 @@ extension AppModel {
 
     /// The vault's 2FA pieces to the watch, while the real vault is open here.
     func sendCosignPieces() {
-        guard let cosign, let device, let stored, !stored.isDecoy, store.isMain(stored.vault) else { return }
-        let unlocked = device.session.unlocked, entries = contents.entries, me = stored.deviceId
+        guard let cosign, let device, let stored, !stored.isDecoy, store.isVault(stored.vault) else { return }
+        let unlocked = device.session.unlocked, entries = contents.entries, me = stored.deviceId, main = store.main
+        let vaultKey = stored.vaultPublicKey
         let before = cosignPieces
         before?.cancel()
         cosignPieces = Task.detached(priority: .utility) {
             await before?.value
-            if !Task.isCancelled { cosign.sendPieces(unlocked, entries: entries, me: me) }
+            if !Task.isCancelled { cosign.sendPieces(unlocked, entries: entries, me: me, of: main, vaultKey: vaultKey) }
         }
     }
 
@@ -95,7 +96,7 @@ extension AppModel {
     /// Add device can offer the watch: an iPhone with one paired, in its main
     /// vault (the decoy vault looks the same), that does not help it yet.
     var canAddWatch: Bool {
-        guard cosign != nil, platform.watch?.hasWatch == true, let stored, stored.isDecoy || store.isMain(stored.vault) else { return false }
+        guard cosign != nil, platform.watch?.hasWatch == true, let stored, stored.isDecoy || store.isVault(stored.vault) else { return false }
         return !cosigners.contains { !$0.leftOut }
     }
 

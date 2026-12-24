@@ -69,7 +69,12 @@ struct VaultList: View {
     /// A flat list (a search, another sort or pill) draws this many rows; Show more adds to it.
     @State private var flatShown = EntryList.flatFirst
     /// Sort Label's groups the user folded, by label ("none" for No label), kept on this device.
-    @AppStorage("list.collapsedLabels") private var collapsedLabels = ""
+    /// Each vault's own (`FoldedLabels`): the other vault's labels are not this one's.
+    @State private var foldedChanged = 0
+    private var collapsedLabels: String {
+        _ = foldedChanged
+        return FoldedLabels.get(mark: model.home.mark, only: model.otherHome == nil)
+    }
     /// Passwords (everything but files) or Files, the file explorer.
     @State private var mode: ListMode = .passwords
     /// The folder the explorer shows ("" for the top).
@@ -534,7 +539,8 @@ struct VaultList: View {
         let key = label.isEmpty ? "none" : label
         var set = Set(collapsedLabels.split(separator: ",").map(String.init))
         if on { set.insert(key) } else { set.remove(key) }
-        collapsedLabels = set.sorted().joined(separator: ",")
+        FoldedLabels.set(set.sorted().joined(separator: ","), mark: model.home.mark)
+        foldedChanged += 1
     }
 
     /// Long lists (docs/APP-UI.md): Recent, letter sections, site rows and
@@ -655,7 +661,7 @@ struct VaultList: View {
                         .accessibilityLabel(tr("Show"))
                     }
                     }
-                    // The Inbox: here, who is connected (nothing waits in an unlocked vault).
+                    // The Inbox: here, who is connected, and any save still waiting; no user check.
                     InboxButton(model: model).vultiAction()
                     Button { settings = true } label: { Image(systemName: "gearshape") }
                         .vultiAction()
@@ -1488,7 +1494,7 @@ struct EntryForm: View {
     /// Locked Add on a device with its own vault and logins someone shared
     /// with it: their name, for "Save to". Nil: no choice.
     private var saveToChoice: String? {
-        guard locked, !lockedEdit, model.hasMain, let m = model.membership else { return nil }
+        guard locked, !lockedEdit, model.hasVault, let m = model.membership else { return nil }
         return m.from
     }
 
@@ -1849,8 +1855,13 @@ struct SettingsView: View {
 
     /// Under Delete vault, and in its dialog.
     private var keepsLine: String {
-        model.oneDeviceVault ? tr("This is the vault's only device. Only a backup and the code and the key bring it back.")
+        let keeps = model.oneDeviceVault ? tr("This is the vault's only device. Only a backup and the code and the key bring it back.")
             : model.twoDeviceVault ? tr("Your other device keeps the vault.") : tr("Your other two devices keep the vault.")
+        return model.otherHome == nil ? keeps : keeps + " " + tr("Your other vault on this device stays.")
+    }
+    /// In the dialog: what goes with the home besides the vault.
+    private var deleteLine: String {
+        model.homes.holdsShared(model.home) ? keepsLine + " " + tr("Logins shared with this device are removed too.") : keepsLine
     }
     @State private var removing: CosignerRow?
     @State private var confirmRemove = false
@@ -1925,6 +1936,13 @@ struct SettingsView: View {
                         HStack(spacing: 10) {
                             Text(model.vaultName)
                             Button(tr("Edit")) { renaming = true }.vultiLink()
+                        }
+                    }
+                    // This vault's colour on this device: the app wears it.
+                    LabeledContent(tr("Colour")) {
+                        HStack(spacing: 10) {
+                            Circle().fill(Palette.primary).frame(width: 16, height: 16)
+                            Button(tr("Change")) { dismiss(); model.pickingColour = true }.vultiLink()
                         }
                     }
                     // Each device, and when it last synced (recorded in the vault).
@@ -2015,7 +2033,7 @@ struct SettingsView: View {
                 .disabled(typed != "DELETE")
                 Button(tr("Cancel"), role: .cancel) {}
             } message: {
-                Text(keepsLine)
+                Text(deleteLine)
             }
             .alert(tr("Remove {0}?", removing?.name ?? ""), isPresented: $confirmRemove, presenting: removing) { c in
                 Button(tr("Remove"), role: .destructive) {
@@ -2040,9 +2058,11 @@ struct SettingsView: View {
                 .vultiTheme()
             }
             .navigationTitle(tr("Settings"))
+            #if !os(macOS)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() }.vultiAction() }
             }
+            #endif
             .navigationDestination(isPresented: $renaming) {
                 RenameVaultView(model: model, cancel: { renaming = false }) { name in
                     dismiss()
@@ -2053,6 +2073,19 @@ struct SettingsView: View {
             }
         }
         #if os(macOS)
+        // Top right, as on the iPhone: a Mac sheet puts its toolbar's buttons at the foot. Over the
+        // title bar, so on Settings' own pages too; not on the forms that have their own Cancel.
+        .overlay(alignment: .topTrailing) {
+            if !renaming && !removeForm {
+                Button { dismiss() } label: {
+                    Text(tr("Done")).fontWeight(.semibold).foregroundStyle(Palette.primary)
+                        .padding(.horizontal, 20).frame(height: 48).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .ignoresSafeArea()
+            }
+        }
         .frame(minWidth: 420, minHeight: 480)
         #endif
     }
