@@ -26,12 +26,12 @@
 //! as the generator measures it, or by the estimate if that is lower.
 
 use crate::genpass::{self, PasswordStyle, PROPER_GUESSES_PER_SEC, SPECIALS};
-use crate::quick::normalize_host;
+use crate::login_page::url_host;
 use crate::vault::Entry;
 use sha1::{Digest, Sha1};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::Ipv6Addr;
 use std::sync::OnceLock;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -828,61 +828,6 @@ pub fn change_password_url(host: &str) -> Option<String> {
         443 => format!("https://{name}/"),
         _ => format!("https://{name}:{port}/"),
     })
-}
-
-/// `host` (lowercase) as an address holds it: an IPv6 address in brackets,
-/// an IPv4 one without, in its usual form. `None` for what is not a host
-/// name or an IP address.
-fn url_host(host: &str) -> Option<String> {
-    normalize_host(host).ok()?;
-    let bare = host
-        .strip_prefix('[')
-        .and_then(|h| h.strip_suffix(']'))
-        .unwrap_or(host);
-    let last = host.rsplit('.').next()?;
-    Some(match bare.parse::<IpAddr>() {
-        Ok(IpAddr::V6(_)) => format!("[{bare}]"),
-        Ok(IpAddr::V4(ip)) => ip.to_string(),
-        // A name never ends in a number: browsers read such a host as an
-        // IPv4 address, or refuse it.
-        Err(_) if last.bytes().all(|b| b.is_ascii_digit()) || number(last).is_some() => {
-            ipv4(host)?.to_string()
-        }
-        Err(_) => host.to_owned(),
-    })
-}
-
-/// An IPv4 address as browsers read one: up to four numbers, the last
-/// filling what is left (`127.1`).
-fn ipv4(host: &str) -> Option<Ipv4Addr> {
-    let parts: Vec<u32> = host.split('.').map(number).collect::<Option<_>>()?;
-    let (last, front) = parts.split_last()?;
-    if front.len() > 3 || front.iter().any(|p| *p > 255) {
-        return None;
-    }
-    let mut ip = u64::from(*last);
-    if ip >= 1 << (8 * (4 - front.len())) {
-        return None;
-    }
-    for (i, p) in front.iter().enumerate() {
-        ip |= u64::from(*p) << (8 * (3 - i));
-    }
-    Some(Ipv4Addr::from(ip as u32))
-}
-
-/// A part of an IPv4 address: decimal, octal after `0`, hex after `0x`.
-fn number(s: &str) -> Option<u32> {
-    let (digits, radix) = match s.strip_prefix("0x") {
-        Some("") => return Some(0),
-        Some(hex) => (hex, 16),
-        None if s.len() > 1 && s.starts_with('0') => (&s[1..], 8),
-        None => (s, 10),
-    };
-    // `from_str_radix` alone would take a sign.
-    if digits.starts_with('+') {
-        return None;
-    }
-    u32::from_str_radix(digits, radix).ok()
 }
 
 #[cfg(test)]

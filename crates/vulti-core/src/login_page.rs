@@ -225,7 +225,7 @@ fn random(part: &str) -> bool {
 /// `host` as an address holds it: an IPv6 address in brackets, an IPv4 one
 /// without, in its usual form. `None` for what is not a host name or an IP
 /// address.
-fn url_host(host: &str) -> Option<String> {
+pub(crate) fn url_host(host: &str) -> Option<String> {
     normalize_host(host).ok()?;
     let bare = host
         .strip_prefix('[')
