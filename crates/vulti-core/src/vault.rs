@@ -484,6 +484,57 @@ struct Record {
     auth: Option<String>,
 }
 
+impl Drop for Record {
+    fn drop(&mut self) {
+        self.body.zeroize();
+    }
+}
+
+/// `serde_json::from_slice`, for JSON that holds secrets. serde_json puts a
+/// text with an escape in it together in a buffer of its own, which it frees
+/// as it is: a password with a quote in it, notes of two lines, and the whole
+/// of a [`Record`]'s body. The buffer cannot be reached, but it is one buffer,
+/// kept from text to text and used from its start. So the JSON is read
+/// between two texts longer than any in it: the first gives the buffer its
+/// full size, so that it never grows and leaves an old one behind, and the
+/// last overwrites it. JSON that is refused half-way leaves the buffer as it
+/// was then.
+fn from_json<T: serde::de::DeserializeOwned>(json: &[u8]) -> Result<T> {
+    /// A text's length, without a copy of it.
+    struct Length;
+    impl serde::de::Visitor<'_> for Length {
+        type Value = usize;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a text")
+        }
+        fn visit_str<E>(self, s: &str) -> std::result::Result<usize, E> {
+            Ok(s.len())
+        }
+    }
+    use serde::Deserializer;
+    if !json.contains(&b'\\') {
+        return serde_json::from_slice(json).map_err(|_| Error::Malformed);
+    }
+    // No text is longer than its JSON. It starts with an escape, or it would
+    // not go through the buffer.
+    let mut filler = br#""\n"#.to_vec();
+    filler.resize(filler.len() + json.len(), b'0');
+    filler.push(b'"');
+    let length = 1 + json.len();
+    let all = Zeroizing::new([&filler, json, &filler].concat());
+    let mut read = serde_json::Deserializer::from_slice(&all);
+    let fill = |read: &mut serde_json::Deserializer<_>| match read.deserialize_str(Length) {
+        Ok(n) if n == length => Ok(()),
+        // Something more after the value: no text of its own is this long.
+        _ => Err(Error::Malformed),
+    };
+    fill(&mut read)?;
+    let value = T::deserialize(&mut read).map_err(|_| Error::Malformed)?;
+    fill(&mut read)?;
+    read.end().map_err(|_| Error::Malformed)?;
+    Ok(value)
+}
+
 fn tag(author: &[u8; 32], body: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(author).expect("any key length is valid");
     mac.update(body.as_bytes());
@@ -850,7 +901,7 @@ impl UnlockedVault {
 
     fn open_body(&self, sealed: &[u8], aad: &[u8]) -> Result<Record> {
         let mut json = self.open_sealed(sealed, aad)?;
-        let record = serde_json::from_slice::<Record>(&json).map_err(|_| Error::Malformed);
+        let record = from_json::<Record>(&json);
         json.zeroize();
         record
     }
@@ -874,7 +925,7 @@ impl UnlockedVault {
                 true
             }
         };
-        let entry = serde_json::from_str(&record.body).map_err(|_| Error::Malformed)?;
+        let entry = from_json(record.body.as_bytes())?;
         Ok((entry, authenticated))
     }
 
@@ -1007,9 +1058,9 @@ impl UnlockedVault {
     /// Open what [`Self::seal_authored`] wrote. Fails unless it was sealed
     /// to this vault and its tag verifies.
     pub(crate) fn open_authored(&self, sealed: &[u8], aad: &[u8]) -> Result<String> {
-        let record = self.open_body(sealed, aad)?;
+        let mut record = self.open_body(sealed, aad)?;
         self.verify(&record.body, record.auth.as_deref().ok_or(Error::Decrypt)?)?;
-        Ok(record.body)
+        Ok(std::mem::take(&mut record.body))
     }
 }
 
@@ -1017,5 +1068,54 @@ impl Drop for UnlockedVault {
     fn drop(&mut self) {
         // The keys wipe themselves (`vault3::Keys`), as do the entries.
         self.cache().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`from_json`] takes and refuses exactly what serde_json does.
+    #[test]
+    fn from_json_is_serde_json() {
+        let entry = Entry {
+            id: "a".into(),
+            password: "q\"\\\u{1}é\u{1F511}\n".into(),
+            notes: "two\nlines".into(),
+            ..Entry::default()
+        };
+        let whole = serde_json::to_string(&entry).unwrap();
+        let mut cases: Vec<Vec<u8>> = (0..=whole.len())
+            .filter(|&n| whole.is_char_boundary(n))
+            .map(|n| whole.as_bytes()[..n].to_vec())
+            .collect();
+        for i in 0..whole.len() {
+            for b in [b'"', b'\\', b'}', b',', b'0', 0xff] {
+                let mut c = whole.as_bytes().to_vec();
+                c[i] = b;
+                cases.push(c);
+            }
+        }
+        // What the texts around the JSON must not make good, or be taken for.
+        for tail in [
+            "\"", "\"\\n", ",\"\\n\"", " \t\n", "x", "}", "\"\\n0\"", "\\",
+        ] {
+            cases.push(format!("{whole}{tail}").into_bytes());
+            cases.push(format!("{tail}{whole}").into_bytes());
+        }
+        for n in 0..40 {
+            cases.push(format!("{whole}\"\\n{}\"", "0".repeat(whole.len() + n)).into_bytes());
+        }
+        let mut good = 0;
+        for c in &cases {
+            let plain = serde_json::from_slice::<Entry>(c).ok();
+            good += plain.is_some() as usize;
+            assert_eq!(from_json::<Entry>(c).ok(), plain, "{}", hex::encode(c));
+        }
+        assert!(
+            good > 100 && good < cases.len() / 2,
+            "{good} of {}",
+            cases.len()
+        );
     }
 }

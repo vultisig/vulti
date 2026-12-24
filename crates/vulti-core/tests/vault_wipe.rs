@@ -142,3 +142,19 @@ fn locking_wipes_every_entry_the_session_read() {
     std::mem::forget(read);
     assert_eq!(left(|| drop(session)).0, 0);
 }
+
+#[test]
+fn opening_a_record_leaves_no_copy() {
+    let (vault, session) = setup();
+    for escaped in [false, true] {
+        let e = entry("a", escaped);
+        let locked = vault.seal_entry(&e, &mut OsRng).unwrap();
+        let sealed = session.seal_entry(&vault, &e, &mut OsRng).unwrap();
+        for (r, authenticated) in [(locked, false), (sealed, true)] {
+            let (n, opened) = left(|| session.open_record(&r).unwrap());
+            assert_eq!(opened.1, authenticated);
+            assert!(opened.0.password == e.password && opened.0.item == e.item);
+            assert_eq!(n, 0, "escaped {escaped}, authenticated {authenticated}");
+        }
+    }
+}
