@@ -1163,7 +1163,7 @@
       "p": "Downloads are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
-      "h": "26.7 · 24 December 2026"
+      "h": "26.7 · 25 December 2026"
      },
      {
       "ul": [
@@ -1175,6 +1175,7 @@
        "The decoy vault no longer shows what waits for the real one.",
        "Declining a 2FA request, stopping a watch or ending a share no longer gets lost on the way to the other device.",
        "A 2FA code you approve is no longer lost when the other device asks again.",
+       "On Android, a bot's request shows only in the vault it is for.",
        "Imports keep the spaces at the ends of passwords and notes.",
        "On Linux, the browser extension and AI agents now work with the .deb and .rpm.",
        "The browser extension fills a sign-in or card form in a frame only when it is on the page's exact address, on Apple's own sign-in, or, for cards, in a known payment provider's frame.",
