@@ -715,7 +715,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertNull(folder.blobFrom(mark, 7001, blobId), "a blob not owned by the owner is ignored")
         assertFalse(acct.model.sharedFileHere(ref))
         owners.set(blobFile, 7001)
-        assertTrue(acct.model.sharedFileHere(ref))
+        // The owner's app, sharing meanwhile, takes away a blob that is not its own and writes it again.
+        assertTrue(eventually { acct.model.sharedFileHere(ref) })
         // One over maxBlobSize() is not read at all.
         val huge = folder.blobsDir(7002, mark).resolve("a".repeat(64))
         java.io.RandomAccessFile(huge.toFile(), "rw").use { it.setLength(uniffi.vulti_ffi.maxBlobSize().toLong() + 1) }
