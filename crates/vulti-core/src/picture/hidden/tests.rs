@@ -621,6 +621,8 @@ fn drawn(w: usize, h: usize, cell: f32, coded: &[u8]) -> Gray {
 
 /// A made picture with a perfect pilot and no key under it: every lattice,
 /// way and map was tried to the end, 15 s at 1.25 px a cell on a Mac.
+/// What is asked is that the count of work ends it, whatever the clock says:
+/// a busy machine takes longer over the same work.
 #[test]
 #[cfg_attr(debug_assertions, ignore)]
 fn a_picture_made_to_be_slow_is_given_up_on() {
@@ -628,10 +630,7 @@ fn a_picture_made_to_be_slow_is_given_up_on() {
     let coded: Vec<u8> = (0..CODED).map(|_| (rng.next() & 1) as u8).collect();
     for cell in [1.25f32, 1.6, 2.5, 5.0, 10.0] {
         let g = drawn(2048, 2048, cell, &coded);
-        let t = std::time::Instant::now();
-        assert!(read_gray(&g, &DEFAULT).is_none());
-        println!("cell {cell} px: {:.2} s", t.elapsed().as_secs_f32());
-        assert!(t.elapsed().as_secs() < 8, "{cell}: {:?}", t.elapsed());
+        assert!(read::gives_up(&g, &DEFAULT), "{cell}: tried to the end");
     }
 }
 

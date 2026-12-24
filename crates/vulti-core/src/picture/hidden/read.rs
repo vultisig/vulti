@@ -91,15 +91,22 @@ pub fn read_gray(g: &Gray, p: &Params) -> Option<Reading> {
     };
     let y = Marked(y);
     let layout = Layout::new(p.cells);
-    search(&y, &layout, lattices(&y, p.cells))
+    search(&y, &layout, lattices(&y, p.cells))?
+}
+
+/// Whether reading `g` stops because the budget is spent.
+#[cfg(test)]
+pub fn gives_up(g: &Gray, p: &Params) -> bool {
+    search(g, &Layout::new(p.cells), lattices(g, p.cells)).is_none()
 }
 
 /// The first of `lats` that gives a key. Those where the pilot stands out
 /// are tried as they come; then the rest, those of small cells last, until
 /// the budget is spent. A page of text around the picture makes many false
 /// lattices of small cells, each up to a hundred times the work of the
-/// true one.
-fn search(y: &Gray, layout: &Layout, lats: Vec<Lattice>) -> Option<Reading> {
+/// true one. `None` when the budget is spent, `Some(None)` when nothing is
+/// left to try.
+fn search(y: &Gray, layout: &Layout, lats: Vec<Lattice>) -> Option<Option<Reading>> {
     let mut left = Budget(WORK_LIMIT);
     let mut later: Vec<(f32, Vec<Way>)> = vec![];
     for lat in lats {
@@ -110,7 +117,7 @@ fn search(y: &Gray, layout: &Layout, lats: Vec<Lattice>) -> Option<Reading> {
         let ways = orientations(&res, layout, &lat, &mut left)?;
         if ways.first().is_some_and(|w| w.z > Z) {
             if let Some(found) = try_ways(&res, layout, cp, &ways, &mut left)? {
-                return Some(found);
+                return Some(Some(found));
             }
         } else if !ways.is_empty() {
             later.push((cp, ways));
@@ -121,10 +128,10 @@ fn search(y: &Gray, layout: &Layout, lats: Vec<Lattice>) -> Option<Reading> {
     for (cp, ways) in later {
         let res = residue(y, cp, &mut left)?;
         if let Some(found) = try_ways(&res, layout, cp, &ways, &mut left)? {
-            return Some(found);
+            return Some(Some(found));
         }
     }
-    None
+    Some(None)
 }
 
 type V = [f32; 2];
