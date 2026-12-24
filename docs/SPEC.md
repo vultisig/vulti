@@ -1585,9 +1585,9 @@ listed twice. So:
 (6.20), otherwise `https://<the entry's host>/`, in the browser; the user
 edits the entry afterwards as usual. Without a login page, only a host a
 browser takes gets a button: a name or an IP address (an IPv6 one goes in
-brackets), with a port if the entry has one, and never a bare word. Sites
-have no agreed address for this that Vulti could rely on, so it does not try
-`/.well-known/change-password`.
+brackets), with a port if the entry has one, and never a bare word. Vulti
+does not try `/.well-known/change-password`: a site without one would show an
+error page.
 
 ### 6.15 Password history
 
