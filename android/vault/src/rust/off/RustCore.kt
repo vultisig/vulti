@@ -11,6 +11,4 @@ object RustCore {
     val sites: Boolean = on
     /** The importer, and how a new login is made (`password_import.rs`). */
     val imports: Boolean = on
-    /** The vault list (`list_model.rs`). */
-    val list: Boolean = on
 }

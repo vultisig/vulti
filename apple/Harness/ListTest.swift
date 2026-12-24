@@ -280,8 +280,8 @@ enum ListTest {
               && QuickTier.order(EntryList.byRecent(all, used: ["c": 5])) != QuickTier.order(all),
               "the store's order changes only when a site's logins move")
         check(QuickTier.order(all, recent: ["c"]) != QuickTier.order(all), "a login put in Recent is a new store")
-        check(EntryList.recentFirst(all, EntryList.recent(all, used: ["c": 5, "o": 9])).map(\.id) == ["o", "c", "a", "b"]
-              && EntryList.recentFirst(all, []).map(\.id) == ["a", "b", "c", "o"],
+        check(HeldList(all).view(sort: .newest, used: ["c": 5, "o": 9]).flat.map(\.id) == ["o", "c", "a", "b"]
+              && HeldList(all).view(sort: .newest).flat.map(\.id) == ["a", "b", "c", "o"],
               "a flat list: Recent first, newest first, then the rest in order")
         check(QuickTier.recentFirst([(1, false), (2, true), (3, false), (4, true)].map { Credential(username: "\($0.0)", password: "x", recent: $0.1) }, \.recent)
                 .map(\.username) == ["2", "4", "1", "3"], "Get results: Recent first, a stable order otherwise")

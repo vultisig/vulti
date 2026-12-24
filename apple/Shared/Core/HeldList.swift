@@ -59,8 +59,7 @@ struct ListRows: Redacted {
 
 /// `entries` as the core lists them. The index is made at the first question,
 /// from what the core kept of the vault state `number` (`VaultContents.list`),
-/// so no entry goes back to it; without one, from `entries`. With
-/// `RustCore.list` off, the list that was written here (`ListBefore`).
+/// so no entry goes back to it; without one, from `entries`.
 final class HeldList: Redacted {
     let entries: [Entry]
     private let number: UInt64
@@ -74,13 +73,7 @@ final class HeldList: Redacted {
     private(set) lazy var passkeys: [(passkey: Entry, login: String)] = {
         // Most vaults hold no passkey: nothing to ask the core then.
         guard entries.contains(where: { $0.passkey != nil && !$0.deleted }) else { return [] }
-        return RustCore.list ? index.passkeys().map { (entries[Int($0.passkey)], entries[Int($0.login)].id) } : ListBefore.passkeys(entries)
-    }()
-
-    /// The entries the lists show: all but a passkey shown with its login.
-    private(set) lazy var listed: [Entry] = {
-        let hidden = Set(passkeys.map(\.passkey.id))
-        return hidden.isEmpty ? entries : entries.filter { !hidden.contains($0.id) }
+        return index.passkeys().map { (entries[Int($0.passkey)], entries[Int($0.login)].id) }
     }()
 
     // MARK: the Passwords side
@@ -92,15 +85,6 @@ final class HeldList: Redacted {
     /// opened on this device.
     func view(query: String = "", sort: EntrySort = .name, filter: EntryFilter = .all, factor: TwoFactor? = nil,
               only: Set<String>? = nil, shared: Bool = false, used: [String: UInt64] = [:]) -> ListRows {
-        guard RustCore.list else {
-            return ListBefore.view(self, query: query, sort: sort, filter: filter, factor: factor, only: only, shared: shared, used: used)
-        }
-        return byCore(query: query, sort: sort, filter: filter, factor: factor, only: only, shared: shared, used: used)
-    }
-
-    /// `view` by the core, whichever is built in.
-    func byCore(query: String, sort: EntrySort, filter: EntryFilter, factor: TwoFactor?, only: Set<String>?, shared: Bool,
-                used: [String: UInt64]) -> ListRows {
         let v = ask(query, sort, filter, factor, only, shared ? .shared : only != nil ? .decoy : .all, used)
         var r = ListRows()
         r.visible = EntryRows(entries, rows: v.rows)
@@ -124,10 +108,6 @@ final class HeldList: Redacted {
 
     /// The 2FA filter's choices, and how many logins (of `only`) go each way.
     func ways(only: Set<String>? = nil) -> [(way: TwoFactor, count: Int)] {
-        RustCore.list ? waysByCore(only: only) : ListBefore.ways(self, only: only)
-    }
-
-    func waysByCore(only: Set<String>?) -> [(way: TwoFactor, count: Int)] {
         index.factors(only: only.map(pick)).map { c in
             let way: TwoFactor = switch c.factor {
             case .vulti: .vulti
@@ -143,39 +123,36 @@ final class HeldList: Redacted {
     /// A site page: the logins of `site` (a `rootKey`), those in Recent
     /// (`used`) first, newest first, then the rest by username.
     func logins(site: String, used: [String: UInt64]) -> [Entry] {
-        RustCore.list ? Array(rows(index.site(host: site, used: used))) : ListBefore.siteLogins(listed, site: site, used: used)
+        Array(rows(index.site(host: site, used: used)))
     }
 
     // MARK: the Files side
 
     func folders(extra: some Sequence<String> = [String]()) -> FolderPaths {
-        RustCore.list ? FolderPaths(index.folders(extra: Array(extra))) : ListBefore.folders(entries, extra: extra)
+        FolderPaths(index.folders(extra: Array(extra)))
     }
     /// The files and notes right inside `folder`, by label.
     func files(in folder: String) -> [Entry] {
-        RustCore.list ? Array(rows(index.filesIn(folder: folder))) : ListBefore.files(in: folder, entries)
+        Array(rows(index.filesIn(folder: folder)))
     }
     /// How many files and notes are in `folder`, at any depth.
     func count(in folder: String) -> Int {
-        RustCore.list ? Int(index.countIn(folder: folder)) : ListBefore.count(in: folder, entries)
+        Int(index.countIn(folder: folder))
     }
     func filesFound(_ query: String) -> [Entry] {
-        RustCore.list ? Array(rows(index.filesFound(query: query))) : ListBefore.search(entries, query)
+        Array(rows(index.filesFound(query: query)))
     }
     /// What to save so that folder `from` becomes `to` (`FileTree.movedFiles`).
     func moved(from: String, to: String) -> [Entry] {
-        RustCore.list ? index.moved(from: from, to: to).map { FileTree.placed(entries[Int($0.row)], in: $0.folder) }
-            : ListBefore.movedFiles(entries, from: from, to: to)
+        index.moved(from: from, to: to).map { FileTree.placed(entries[Int($0.row)], in: $0.folder) }
     }
 
     // MARK: the old names (EntryList), whatever side an entry is on
 
     func visible(query: String, sort: EntrySort, filter: EntryFilter, factor: TwoFactor?, only: Set<String>?) -> [Entry] {
-        RustCore.list ? Array(rows(ask(query, sort, filter, factor, only, nil, [:]).rows))
-            : ListBefore.visible(entries, query: query, sort: sort, filter: filter, factor: factor, only: only)
+        Array(rows(ask(query, sort, filter, factor, only, nil, [:]).rows))
     }
     func filters(current: EntryFilter) -> [EntryFilter] {
-        guard RustCore.list else { return ListBefore.filters(entries, current: current) }
         let held = ask("", .name, .all, nil, nil, nil, [:]).held
         return EntryFilter.allCases.enumerated().filter { i, f in f.itemKind == nil || f == current || held[i] }.map(\.element)
     }

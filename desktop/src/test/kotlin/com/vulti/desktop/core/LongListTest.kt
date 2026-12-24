@@ -14,7 +14,6 @@ import com.vulti.engine.Recents
 import com.vulti.engine.Sort
 import com.vulti.engine.VaultState
 import com.vulti.engine.Vaults
-import com.vulti.engine.isLongList
 import com.vulti.engine.letterOf
 import com.vulti.engine.mergeRecent
 import com.vulti.engine.noting
@@ -82,7 +81,7 @@ class LongListTest {
         assertEquals(1, rowCount(sections(visibleEntries(all, "", Sort.NAME))), "no site row made of a retired login")
         assertFalse(Sort.RETIRED in com.vulti.engine.shownSorts(listOf(live), Sort.NAME), "Retired not offered without one")
         assertTrue(Sort.RETIRED in com.vulti.engine.shownSorts(all, Sort.NAME) && Sort.RETIRED in com.vulti.engine.shownSorts(listOf(live), Sort.RETIRED))
-        assertFalse(com.vulti.engine.hasFiles(listOf(live, old)), "a retired login alone brings no filter")
+        assertFalse(com.vulti.engine.listView(com.vulti.engine.PasskeyFolds.plain(listOf(live, old))).withFiles, "a retired login alone brings no filter")
     }
 
     @Test fun fileTreeFoldersMovesAndSearch() {
@@ -274,12 +273,14 @@ class LongListTest {
     }
 
     @Test fun longListOnlyWithNameNoSearchWholeVault() {
-        assertTrue(isLongList(Sort.NAME, "", wholeVault = true))
-        assertTrue(isLongList(Sort.NAME, "  ", wholeVault = true))
-        assertFalse(isLongList(Sort.NEWEST, "", wholeVault = true))
-        assertFalse(isLongList(Sort.RECENT, "", wholeVault = true))
-        assertFalse(isLongList(Sort.NAME, "mail", wholeVault = true))
-        assertFalse(isLongList(Sort.NAME, "", wholeVault = false))
+        val folds = com.vulti.engine.PasskeyFolds.plain(listOf(login("a", "mail.example")))
+        fun long(sort: Sort, query: String, only: Set<String>? = null) = com.vulti.engine.listView(folds, query, sort, only = only).long
+        assertTrue(long(Sort.NAME, ""))
+        assertTrue(long(Sort.NAME, "  "))
+        assertFalse(long(Sort.NEWEST, ""))
+        assertFalse(long(Sort.RECENT, ""))
+        assertFalse(long(Sort.NAME, "mail"))
+        assertFalse(long(Sort.NAME, "", setOf("a")))
         assertEquals(40, INDEX_FROM)
     }
 

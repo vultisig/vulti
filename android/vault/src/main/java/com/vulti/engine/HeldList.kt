@@ -47,8 +47,7 @@ class ListView(
  */
 fun listView(folds: PasskeyFolds, query: String = "", sort: Sort = Sort.NAME, kind: Kind = Kind.ALL, only: Set<String>? = null,
              shared: Boolean = false, used: Map<String, Long> = emptyMap()): ListView =
-    if (RustCore.list) folds.held.view(query, sort, kind, only, shared, used)
-    else ListBefore.listView(folds.listed, query, sort, kind, only, shared, used)
+    folds.held.view(query, sort, kind, only, shared, used)
 
 /**
  * [entries] as the core lists them. The index is made at the first question, from what the core kept of the

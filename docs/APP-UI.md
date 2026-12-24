@@ -848,9 +848,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
   before "a", "z" before "é", and "é" typed as two characters is not "é"
   typed as one. The other sorts put what they are named for first and keep
   Name order within it. Folders and files go by name the same way,
-  whatever the case: "Year 10" before "Year 9". Until the core's list has
-  shipped, a release build still has the list its platform had, which on
-  the iPhone and the Mac sorts folders and files as the Finder does.
+  whatever the case: "Year 10" before "Year 9".
 - **Long lists.** With sort **Name**, no search and the pill on **All**:
   - **Recent** comes first: up to 5 entries of the current filter opened
     on any device of this vault, newest first, hidden while there are

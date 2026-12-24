@@ -3,6 +3,9 @@ import com.vulti.engine.*
 import com.vulti.engine.fileType // the app's, not the core's of the same name
 import uniffi.vulti_ffi.*
 
+/** The filter is offered for [v]. */
+fun hasFiles(v: List<Entry>): Boolean = listView(PasskeyFolds.plain(v), shared = true).withFiles
+
 /**
  * Password health (docs/APP-UI.md "Password health"): the core's analysis
  * through the bindings, and the breach check with an injected fetch (never
@@ -171,12 +174,14 @@ fun listTests() {
         // Which entries the Passwords side lists: files and notes only in the shared segment, and notes in a search.
         val note = Entry("n1", "", "", "", "text", false, 1u, 1u, false, item = Item("note", "Plan", emptyMap(), ""))
         val some = e + pass + note
-        check(passwordsSide(some, "", shared = false).map { it.id } == listOf("1", "2", "3", "4") &&
-            passwordsSide(some, "plan", shared = false).map { it.id } == listOf("1", "2", "3", "4", "n1") &&
-            passwordsSide(some, "", shared = true) == some,
+        val folds = PasskeyFolds.plain(some)
+        check(listView(folds).visible.map { it.id }.sorted() == listOf("1", "2", "3", "4") &&
+            listView(folds, "plan").visible.map { it.id } == listOf("n1") &&
+            listView(folds, only = some.map { it.id }.toSet(), shared = true).visible.size == some.size,
             "the shared segment lists files and notes too; elsewhere they are on the Files side, and a search finds notes")
         val gone = e[0].copy(retiredAt = 9u)
-        check(kindCount(listOf(gone, e[1]), Kind.PASSWORDS, setOf("1")) == 1 && kindCount(listOf(gone, e[1]), Kind.PASSWORDS, null) == 1 &&
+        val two = PasskeyFolds.plain(listOf(gone, e[1], Entry("w", "", "", "", "", false, 1u, 1u, false, item = Item("wifi", "Home", emptyMap(), ""))))
+        check(listView(two, only = setOf("1")).kindCounts[Kind.PASSWORDS] == 1 && listView(two).kindCounts[Kind.PASSWORDS] == 1 &&
             visibleEntries(listOf(gone, e[1]), "", Sort.NAME, Kind.PASSWORDS, setOf("1")).size == 1,
             "a filter's count is the number of rows it shows, in the decoy segment too")
     }

@@ -103,14 +103,14 @@ enum EntryList {
     static func fileSummary(_ f: FileRef) -> String { "\(fileKind(f.name)) · \(fileSize(f.size))" }
 
     static func fileKind(_ name: String) -> String {
-        let type = RustCore.list ? fileType(name: name) : ListBefore.fileType(name)
+        let type = fileType(name: name)
         return type.isEmpty ? tr("FILE") : type
     }
 
     /// "512 B", "340 KB", "1.2 MB" ("1,2 MB" in German): decimal units,
     /// halves up; the same on every platform.
     static func fileSize(_ bytes: UInt64) -> String {
-        RustCore.list ? coreFileSize(bytes) : ListBefore.fileSize(bytes)
+        coreFileSize(bytes)
     }
 
     /// Entries of the chosen kind matching `query` (a login's root name,
@@ -156,7 +156,7 @@ enum EntryList {
     /// label; one group a label whatever its case, whatever order `rows` is
     /// in (the order inside each kept).
     static func labelGroups(_ rows: [Entry]) -> [(label: String, entries: [Entry])] {
-        RustCore.list ? HeldList(rows).grouped(.label).map { ($0.key, $0.entries) } : ListBefore.labelGroups(rows)
+        HeldList(rows).grouped(.label).map { ($0.key, $0.entries) }
     }
 
     // MARK: usernames
@@ -168,13 +168,11 @@ enum EntryList {
     /// as its first login has it, A to Z, then No username; the order
     /// inside each kept. `key` is "user:" and the lowercased username.
     static func usernameGroups(_ rows: [Entry]) -> [(key: String, name: String, entries: [Entry])] {
-        RustCore.list ? HeldList(rows).grouped(.username) : ListBefore.usernameGroups(rows)
+        HeldList(rows).grouped(.username)
     }
 
     // MARK: long lists (docs/APP-UI.md "Long lists")
 
-    /// Recent, at most this many.
-    static let recentShown = 5
     /// Opened entries kept per vault on this device.
     static let recentKept = 20
     /// How many uses a device's Recent record keeps (`recentEntry`), so each
@@ -237,29 +235,12 @@ enum EntryList {
 
     /// The section of a row titled `title`: its first letter, folded, A-Z;
     /// "#" for anything else.
-    static func letter(_ title: String) -> String { RustCore.list ? titleLetter(title: title) : ListBefore.letter(title) }
+    static func letter(_ title: String) -> String { titleLetter(title: title) }
 
     /// `byName` (in name order) as letter sections, "#" first, with logins
     /// of one site (two or more) as one site row, its logins by username.
     static func sections(_ byName: [Entry]) -> [ListSection] {
-        RustCore.list ? HeldList(byName).sections() : ListBefore.sections(byName)
-    }
-
-    /// Recent: of `shown`, those opened on this device (`used`: id to
-    /// time), newest first, at most `recentShown`.
-    static func recent(_ shown: [Entry], used: [String: UInt64]) -> [Entry] {
-        guard !used.isEmpty else { return [] }
-        return shown.filter { used[$0.id] != nil }
-            .sorted { used[$0.id]! != used[$1.id]! ? used[$0.id]! > used[$1.id]! : $0.id < $1.id }
-            .prefix(recentShown).map { $0 }
-    }
-
-    /// `shown` with `recent` (from `recent(_:used:)`) moved to the top, in
-    /// Recent order: a flat list, a search or a site's logins.
-    static func recentFirst(_ shown: [Entry], _ recent: [Entry]) -> [Entry] {
-        guard !recent.isEmpty else { return shown }
-        let ids = Set(recent.map(\.id))
-        return recent + shown.filter { !ids.contains($0.id) }
+        HeldList(byName).sections()
     }
 
     /// `entries` with the most recently used first (`used`: id to when),
@@ -274,7 +255,7 @@ enum EntryList {
     }
 
     /// Whether a last use at `x` comes before one at `y`: the later first, never used last.
-    static func later(_ x: UInt64?, _ y: UInt64?) -> Bool {
+    private static func later(_ x: UInt64?, _ y: UInt64?) -> Bool {
         guard let x else { return false }
         return y.map { x > $0 } ?? true
     }
@@ -445,7 +426,7 @@ enum FileTree {
 
     /// `paths` in the order a menu shows them.
     static func inOrder(_ paths: some Sequence<String>) -> [String] {
-        RustCore.list ? foldersInOrder(paths: Array(paths)) : paths.sorted(by: ListBefore.before)
+        foldersInOrder(paths: Array(paths))
     }
 
     /// `name` inside `folder`.
@@ -479,7 +460,7 @@ enum FileTree {
 
     /// The folders right inside `folder`, by name.
     static func subfolders(of folder: String, in folders: some Sequence<String>) -> [String] {
-        RustCore.list ? foldersInside(folder: folder, paths: Array(folders)) : ListBefore.subfolders(of: folder, in: folders)
+        foldersInside(folder: folder, paths: Array(folders))
     }
 
     /// The files and notes right inside `folder`, by label.
@@ -490,15 +471,14 @@ enum FileTree {
 
     /// `path` with the folder `from` (and what is in it) renamed to `to`.
     static func moved(_ path: String, from: String, to: String) -> String {
-        RustCore.list ? folderMoved(path: path, from: from, to: to) : ListBefore.moved(path, from: from, to: to)
+        folderMoved(path: path, from: from, to: to)
     }
 
     /// New folder (or a rename) `name` inside `parent`: its path, or nil for a
     /// name that is empty or one of `taken` (`renaming`: the folder that is
     /// renamed, which may keep its name). A "/" becomes "-".
     static func named(_ name: String, in parent: String, taken: FolderPaths, renaming: String? = nil) -> String? {
-        RustCore.list ? folderNamed(parent: parent, name: name, taken: Array(taken), same: renaming)
-            : ListBefore.named(name, in: parent, taken: taken, renaming: renaming)
+        folderNamed(parent: parent, name: name, taken: Array(taken), same: renaming)
     }
 
     /// The files to save so that folder `from` becomes `to`: rename it, or,

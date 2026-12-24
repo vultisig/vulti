@@ -106,9 +106,9 @@ enum LongListTest {
 
         var used: [String: UInt64] = [:]
         for (i, id) in ["a1", "b", "n", "e", "f", "a2"].enumerated() { used = EntryList.noting(used, id, at: UInt64(10 + i)) }
-        check(EntryList.recent(byName, used: used).map(\.id) == ["a2", "f", "e", "n", "b"], "Recent: newest first, at most 5")
-        check(EntryList.recent(EntryList.visible([a1, a2, b, n, e, file], query: "", sort: .name, filter: .files), used: used).map(\.id) == ["f"],
-              "Recent keeps to the filter")
+        check(HeldList([a1, a2, b, n, e, file]).view(shared: true, used: used).recent.map(\.id) == ["a2", "f", "e", "n", "b"], "Recent: newest first, at most 5")
+        check(HeldList([a1, a2, b, n, e, file]).view(used: used).recent.map(\.id) == ["a2", "e", "n", "b", "a1"],
+              "Recent keeps to the side open")
         for i in 0..<30 { used = EntryList.noting(used, "x\(i)", at: UInt64(100 + i)) }
         check(used.count == EntryList.recentKept && used["x29"] == 129 && used["a1"] == nil, "at most 20 kept, the newest")
 

@@ -198,8 +198,8 @@ fun itemsTest(hub: TestHub, a: Device, b: Device) {
         "items: each item filter shows exactly its kind")
     check(visibleEntries(all, "", Sort.NAME, Kind.PASSWORDS).none { it.item != null } && visibleEntries(all, "", Sort.NAME, Kind.FILES).none { it.item != null },
         "items: Passwords and Files show no items")
-    check(hasFiles(made) && Kind.SECRETS in shownKinds(all, Kind.ALL) && Kind.CARDS !in shownKinds(loginsBefore, Kind.ALL) &&
-        Kind.CARDS in shownKinds(loginsBefore, Kind.CARDS),
+    check(hasFiles(made) && Kind.SECRETS in listView(PasskeyFolds.plain(all)).kindCounts && Kind.CARDS !in listView(PasskeyFolds.plain(all.filter { it.id != card.id })).kindCounts &&
+        Kind.CARDS in listView(PasskeyFolds.plain(all.filter { it.id != card.id }), kind = Kind.CARDS).kindCounts,
         "items: the filter offers an item kind once the vault holds one")
     check(visibleEntries(all, "new zealand", Sort.NAME).map { it.id } == listOf(passport.id) &&
         visibleEntries(all, "wi-fi", Sort.NAME).map { it.id } == listOf(wifi.id) &&
