@@ -626,3 +626,46 @@ fn a_deleted_files_key_goes_with_it() {
     assert_eq!(left.blob, file.blob);
     assert!(left.key.is_empty() && left.name.is_empty() && left.label.is_empty());
 }
+
+/// Three devices: one edits a login, one deletes it later, and one, offline
+/// all along, edits its first version later still. That edit beats the
+/// deletion; the other one went with it, in whatever order they meet.
+#[test]
+fn an_edit_a_deletion_beat_does_not_come_back_with_a_later_one() {
+    let (s, k) = common::dkg_k(&common::MEMBERS);
+    let v = common::create(&s, &k).0;
+    let [a, b, c] = [(0, 1), (0, 2), (1, 2)].map(|(x, y)| common::unlock(&v, &s[x], &s[y]));
+    let first = login("a", "bank.com", "al", "pw", 10);
+    let mut start = VaultLog::default();
+    save(&v, &a, &mut start, &first);
+    for u in [&a, &b, &c] {
+        read(&v, u, &mut start, 11);
+    }
+    let edited = |u, log: &mut VaultLog, at, change: &dyn Fn(&mut Entry)| {
+        let mut e = first.clone();
+        e.updated_at = at;
+        change(&mut e);
+        save(&v, u, log, &e);
+    };
+    let mut logs = [start.clone(), start.clone(), start];
+    edited(&a, &mut logs[0], 20, &|e| e.notes = "deleted notes".into());
+    edited(&b, &mut logs[1], 30, &|e| e.deleted = true);
+    edited(&c, &mut logs[2], 40, &|e| e.password = "newer".into());
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        // All three at once, nothing read in between.
+        let mut all = VaultLog::default();
+        for i in order {
+            sync(&v, &mut all, &mut logs[i].clone());
+        }
+        let got = read(&v, &a, &mut all, NOW).entries;
+        assert_eq!((got.len(), &*got[0].password), (1, "newer"));
+        assert_eq!(got[0].notes, "");
+    }
+}

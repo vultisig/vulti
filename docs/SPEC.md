@@ -671,7 +671,8 @@ coded:
    so a delete still beats an older edit that arrives later. A marker keeps
    only the id, the dates and a file's blob id: one written with more (the
    apps' own hold a login's code and passkey) is written again without it,
-   dated one second later. When an older
+   dated one second later. A version no newer than a deletion the log holds
+   went with it: it is not merged into a later one (6.34). When an older
    version holds a newer change of some field than the winner (two devices
    edited the entry apart), the versions merge field by field (6.34).
 3. **Proposals.** A proposal that is a deletion marker, an item that is

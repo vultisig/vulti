@@ -1653,7 +1653,16 @@ impl UnlockedVault {
             let Some(newest) = winners.get_mut(id) else {
                 continue;
             };
-            if let Some(merged) = crate::merge::merge_versions(&newest.entry, others) {
+            // What is older than a deletion went with it, whatever is newer
+            // than both.
+            let deleted = others.iter().filter(|e| e.deleted);
+            let deleted = deleted.map(|e| e.updated_at).max();
+            let others: Vec<Entry> = others
+                .iter()
+                .filter(|e| deleted.is_none_or(|at| e.updated_at > at))
+                .cloned()
+                .collect();
+            if let Some(merged) = crate::merge::merge_versions(&newest.entry, &others) {
                 // Dated by the versions, not by when it is read: every
                 // device that merges them writes the same entry.
                 let entry = Entry {
