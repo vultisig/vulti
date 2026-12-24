@@ -33,8 +33,8 @@ pub const SECRET: &str = "secret";
 /// (not a row of the form), and its name when it has no title.
 pub const SECRET_TYPES: &[&str] = &["Private key", "API key"];
 
-/// What an item entry carries.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What an item entry carries. Its `Debug` shows no value.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     /// One of [`CARD`], [`IDENTITY`], [`WIFI`], [`NOTE`], [`SSH`]; any other
     /// value is an item of a kind this version does not know, shown by its
@@ -53,6 +53,17 @@ pub struct Item {
     /// top level. Only arranges the explorer. Absent on older records.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub folder: String,
+}
+
+/// The kind and the title's length only: the fields hold card numbers,
+/// passwords and keys, and even a title can say more than a log should.
+impl std::fmt::Debug for Item {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Item")
+            .field("kind", &self.kind)
+            .field("title_len", &self.title.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// One field of a kind, as the forms show it.
@@ -805,6 +816,24 @@ mod tests {
         let json = serde_json::to_string(&note).unwrap();
         assert!(json.contains(r#""folder":"Taxes/2025""#));
         assert_eq!(serde_json::from_str::<Item>(&json).unwrap(), note);
+    }
+
+    #[test]
+    fn debug_shows_no_value() {
+        let mut it = item(
+            CARD,
+            "Holiday card",
+            &[("number", "4111111111111111"), ("cvv", "987")],
+        );
+        it.folder = "Taxes".into();
+        assert_eq!(
+            format!("{it:?}"),
+            r#"Item { kind: "card", title_len: 12, .. }"#
+        );
+        let pretty = format!("{it:#?}");
+        for shown in ["Holiday", "4111", "987", "number", "Taxes"] {
+            assert!(!pretty.contains(shown));
+        }
     }
 
     #[test]
