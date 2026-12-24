@@ -1516,7 +1516,8 @@ contents change and never stored or synced: which logins are **reused**
 (same password on another login), **weak**, **old** (the entry unchanged
 for over a year) or **breached**, and which have **no one-time code**. Only
 live logins with a password count (not files, notes or a code saved alone).
-It runs only on an unlocked device, in the app; the quick tier, Get, Fill,
+What it copies of a password it wipes, and no line of it, nor its printed
+form, has one. It runs only on an unlocked device, in the app; the quick tier, Get, Fill,
 Save and the AutoFill extensions never compute or see it. The decoy vault
 computes it the same way on what it holds.
 
