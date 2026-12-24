@@ -6,8 +6,10 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, UnsafeCell};
 mod common;
 
+use vulti_core::cosign::{enroll_part, seal_part};
 use vulti_core::pairing::{Initiator, Offer, Purpose, Responder, SoftwareIdentity};
 use vulti_core::pq_share::{self, Poly};
+use vulti_core::quick::SoftwareDeviceKey;
 use vulti_core::rng::OsRng;
 use vulti_core::sharing::reshare_deal;
 
@@ -162,4 +164,21 @@ fn a_reshare_leaves_no_copy_of_the_weighted_share() {
         reshare_deal(&shares[0], &[1, 2], 2, &mut OsRng).unwrap()
     });
     assert_eq!(n, 0);
+}
+
+#[test]
+fn sealing_an_enrollment_part_leaves_no_copy_of_it() {
+    let shares = common::shares();
+    let part = enroll_part(&shares[0], &[1, 2], 6, &[7; 32]).unwrap();
+    let blob = serde_json::to_value(&part).unwrap();
+    let to = SoftwareDeviceKey::generate(&mut OsRng)
+        .public_key()
+        .unwrap();
+    for half in ["x", "k"] {
+        let text = blob[half].as_str().unwrap();
+        let n = freed_with(text.as_bytes(), || {
+            seal_part(&part, &to, &mut OsRng).unwrap()
+        });
+        assert_eq!(n, 0, "{half}");
+    }
 }

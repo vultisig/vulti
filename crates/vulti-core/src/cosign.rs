@@ -187,7 +187,13 @@ pub fn seal_part(
     cosigner_key: &p256::PublicKey,
     rng: &mut impl rand_core::CryptoRng,
 ) -> Result<Vec<u8>> {
-    let mut plain = serde_json::to_vec(part).map_err(|_| Error::Malformed)?;
+    // Written into room for all of it (a part is about 200 bytes): a
+    // buffer that grows frees its old copy of the share without wiping it.
+    let mut plain = Vec::with_capacity(512);
+    if serde_json::to_writer(&mut plain, part).is_err() {
+        plain.zeroize();
+        return Err(Error::Malformed);
+    }
     let sealed = crate::seal::seal(cosigner_key, &plain, PART_AAD, rng);
     plain.zeroize();
     sealed
