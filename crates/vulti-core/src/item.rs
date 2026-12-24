@@ -153,6 +153,10 @@ pub const CARD_NETWORKS: &[&str] = &[
     "Diners Club",
 ];
 
+/// The fewest digits a card number has (ISO/IEC 7812: 8 to 19). A shorter
+/// one was cut off, or is only the last four.
+pub const CARD_DIGITS: usize = 8;
+
 /// The network a card number belongs to, from its first digits; None when
 /// they match none of [`CARD_NETWORKS`]. Spaces and dashes are ignored.
 pub fn card_network(number: &str) -> Option<&'static str> {
@@ -393,7 +397,9 @@ impl Item {
     /// The name an item gets when its title is empty, so the user rarely
     /// needs to type one:
     /// - a card: bank, network and last four digits ("ANZ Visa •• 4242"),
-    ///   the network read from the number when not picked;
+    ///   the network read from the number when not picked. The digits, and a
+    ///   network read from them, only from [`CARD_DIGITS`] digits on: fewer
+    ///   are not a card number, and four would be shown whole;
     /// - an ID: its [`Item::id_name`] ("AJ Passport AUS");
     /// - an SSH key: the comment at the end of its public key
     ///   ("me@laptop"), else its type ("ed25519 key");
@@ -426,22 +432,33 @@ impl Item {
     }
 
     fn card_name(&self) -> String {
-        let number = self.field("number");
-        let network = match self.field("network").trim() {
-            "" => card_network(number).unwrap_or(""),
-            n => n,
-        };
-        let digits: String = number.chars().filter(char::is_ascii_digit).collect();
-        let last = if digits.len() >= 4 {
+        let digits: String = self
+            .field("number")
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        let last = if digits.len() >= CARD_DIGITS {
             format!("•• {}", &digits[digits.len() - 4..])
         } else {
             String::new()
         };
-        [self.field("issuer").trim(), network, last.as_str()]
+        [self.field("issuer").trim(), self.network(), last.as_str()]
             .into_iter()
             .filter(|p| !p.is_empty())
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    /// A card's network: the one picked, else the one its number says
+    /// (empty for no such number).
+    fn network(&self) -> &str {
+        let number = self.field("number");
+        match self.field("network").trim() {
+            "" if number.bytes().filter(u8::is_ascii_digit).count() >= CARD_DIGITS => {
+                card_network(number).unwrap_or("")
+            }
+            n => n,
+        }
     }
 
     fn ssh_name(&self) -> String {
@@ -638,7 +655,7 @@ mod tests {
                 &[
                     ("issuer", "Chase"),
                     ("network", "Mastercard"),
-                    ("number", "4111")
+                    ("number", "1111 4111")
                 ]
             ),
             "Chase Mastercard •• 4111",
@@ -934,6 +951,24 @@ mod tests {
             assert!(back.field("password") == password);
             assert_eq!(back.fields.contains_key("password"), !password.is_empty());
         }
+    }
+
+    #[test]
+    fn a_title_never_shows_a_whole_number() {
+        for (number, name) in [
+            ("4242", "ANZ"),
+            ("4242 424", "ANZ"),
+            ("4242 4242", "ANZ Visa •• 4242"),
+            (" 4-1-1-1 1111 1111 4242 ", "ANZ Visa •• 4242"),
+            ("•••• 4242", "ANZ"),
+            ("on the back", "ANZ"),
+            ("٤٢٤٢ ٤٢٤٢ ٤٢٤٢ ٤٢٤٢", "ANZ"),
+        ] {
+            let card = item(CARD, "", &[("issuer", "ANZ"), ("number", number)]);
+            assert_eq!(card.display_title(), name);
+        }
+        let only = item(CARD, "", &[("number", "4242")]);
+        assert_eq!(only.display_title(), "Card");
     }
 
     #[test]
