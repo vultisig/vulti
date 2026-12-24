@@ -462,3 +462,31 @@ fn keep_both_keeps_both() {
         assert_eq!(old.password_history[0].password, "one");
     }
 }
+
+/// An early copy without notes or a label says nothing about the login's.
+#[test]
+fn an_early_copy_never_empties_the_login() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    locked_save(&v, &mut log, &login("x", "bank.com", "al", "pw", 20));
+    read(&v, &u, &mut log, NOW);
+    let mut real = login("a", "bank.com", "al", "pw", 10);
+    real.label = "work".into();
+    save(&v, &u, &mut log, &real);
+    // The copy's label would have been "set" to none at the read after next.
+    for i in 1..5 {
+        let got = read(&v, &u, &mut log, NOW + i);
+        assert_eq!((got.entries.len(), got.pending.len()), (1, 0));
+        assert_eq!(got.entries[0].label, "work");
+    }
+    // Nor does it ask to empty the notes.
+    let mut log = VaultLog::default();
+    locked_save(&v, &mut log, &login("x", "bank.com", "al", "new", 20));
+    read(&v, &u, &mut log, NOW);
+    real.notes = "security question: blue".into();
+    save(&v, &u, &mut log, &real);
+    read(&v, &u, &mut log, NOW + 1);
+    let got = read(&v, &u, &mut log, NOW + 2);
+    assert_eq!(got.pending.len(), 1);
+    assert_eq!(got.pending[0].changes.names(), ["password"]);
+}

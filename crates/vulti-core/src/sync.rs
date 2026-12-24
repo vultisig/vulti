@@ -1469,11 +1469,13 @@ impl UnlockedVault {
                 // Nothing can be later than it, not its deletion either.
                 continue;
             }
+            // Only what it holds: what is empty was never set, as far as it
+            // says, and a label would be cleared with no review.
             let mut changes: Vec<String> = Vec::new();
             if copy.password != to.password && !copy.password.is_empty() {
                 changes.push("password".into());
             }
-            if copy.notes != to.notes {
+            if copy.notes != to.notes && !copy.notes.is_empty() {
                 changes.push("notes".into());
             }
             if copy.totp != to.totp && copy.totp.as_ref().is_some_and(|t| t.piece == 0) {
@@ -1482,7 +1484,7 @@ impl UnlockedVault {
             if copy.second_factor != to.second_factor && copy.second_factor.is_some() {
                 changes.push("second_factor".into());
             }
-            if copy.label != to.label {
+            if copy.label != to.label && !copy.label.is_empty() {
                 changes.push("label".into());
             }
             if !changes.is_empty() {
