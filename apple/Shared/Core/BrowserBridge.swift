@@ -193,6 +193,14 @@ enum BrowserLogins {
         }
         return all.filter { Sites.clean($0.host) == host } + all.filter { Sites.clean($0.host) != host }
     }
+
+    /// The site an Edit moves a login to, or nil when `site` (the form's
+    /// Site field) is the one it was opened with, `host`. Another host of
+    /// the same domain counts: the answer names it as the login's new site.
+    static func moved(to site: String, from host: String) -> String? {
+        let to = Sites.clean(site)
+        return to == Sites.clean(host) ? nil : to
+    }
 }
 
 struct BrowserFailure: Error, Equatable {

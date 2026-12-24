@@ -409,8 +409,8 @@ extension AppModel {
         let host = BrowserHomes.shared.home(page: page, username: before) ?? page
         var moved: String?
         if let site {
-            guard let to = Sites.lookupHost(site) else { return .failure(BrowserFailure("Not a site")) }
-            if to != Sites.lookupHost(host) { moved = Sites.clean(site) }
+            guard Sites.lookupHost(site) != nil else { return .failure(BrowserFailure("Not a site")) }
+            moved = BrowserLogins.moved(to: site, from: host)
         }
         if moved != nil, device == nil {
             return .failure(BrowserFailure("Unlock Vulti to change a login's site."))

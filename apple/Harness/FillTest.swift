@@ -22,6 +22,10 @@ enum FillTest {
         check(on("bank.com") == ["main", "sub"], "not the passkey, the note or the retired login with that username (\(on("bank.com")))")
         check(on("login.bank.com") == ["sub", "main"] && on("www.bank.com") == ["main", "sub"], "the login saved for this very host first, then the site's others")
         check(on("bank.com", nil) == ["main", "sub"] && on("bank.com", "nobody").isEmpty && on("").isEmpty, "any username, or none")
+        check(BrowserLogins.moved(to: "bank.com", from: "bank.com") == nil && BrowserLogins.moved(to: "https://Bank.com/x", from: "bank.com") == nil,
+              "Site left as it was: the login stays")
+        check(BrowserLogins.moved(to: "login.bank.com", from: "bank.com") == "login.bank.com" && BrowserLogins.moved(to: "new.com", from: "bank.com") == "new.com",
+              "another site, or another host of the same one: the login moves, as the answer says")
     }
 
     static func run() async throws {
