@@ -19,6 +19,8 @@
 #  4. The daily reminder's systemd user timer (vulti-remind.timer at 10:00),
 #     enabled for every user; each user's systemd picks it up at their next
 #     login. Skipped where there is no systemd.
+#  5. vulti-relay, which browsers and AI agents start, made executable:
+#     jpackage packs everything in lib/app without its execute bit.
 set -e
 
 APP=/opt/vulti
@@ -66,6 +68,13 @@ if service=$(find_file vulti-remind.service) && timer=$(find_file vulti-remind.t
     if command -v systemctl >/dev/null 2>&1; then
         systemctl --global enable vulti-remind.timer >/dev/null 2>&1 || true
     fi
+fi
+
+# 5. The relay.
+if relay=$(find_file vulti-relay); then
+    chmod 0755 "$relay"
+else
+    echo "vulti: vulti-relay not found in $APP; the browser extension will not work" >&2
 fi
 
 exit 0

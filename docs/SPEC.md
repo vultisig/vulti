@@ -2707,8 +2707,9 @@ armed, once per arm (6.22 step 2), only within the grant. The app answers `agent
 only for a helper whose parent process is a browser it registers with
 (Mac: signed by Google, Brave or Mozilla, `PeerCheck.startedByBrowser`;
 Linux: a browser's program owned by root, `BrowserParent`; Windows: the
-helper's stdin pipe was made by a browser's program under Program Files,
-`WindowsBrowser`, as a parent process can be chosen there), since
+helper's stdin pipe was made, and is still held, by a browser's program
+under Program Files, `WindowsBrowser`, as a parent process can be chosen
+there), since
 any program can start the helper and that request has no user check; from
 any other helper the answer is "no fill" and the rotation stays armed.
 Not run with a real browser. **[unverified]** What it does not guarantee: the
