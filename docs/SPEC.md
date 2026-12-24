@@ -2339,7 +2339,7 @@ more than the site does.
   or unlocked) and in Edit while unlocked;
 - the address shared to Vulti from the share sheet (8.5), offered in the
   New login form;
-- a CSV import row's URL (Apple apps), when the row's site came from that
+- a CSV import row's URL, when the row's site came from that
   URL;
 - the page a save came from, where the full address is given: iOS AutoFill
   Save when the system names a URL, and the browser extension's captured

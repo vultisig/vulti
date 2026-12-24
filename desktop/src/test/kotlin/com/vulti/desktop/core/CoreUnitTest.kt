@@ -243,6 +243,36 @@ class PasswordImportTest {
         // A short headerless CSV is not mistaken for Keeper.
         assertFailsWith<ImportException> { PasswordImport.plan("a,b,c\n1,2,3\n".toByteArray(), emptyList()) }
     }
+
+    /** Spaces at the ends of a password, a note or a custom field's value are part of it, in every layout. */
+    @Test fun spacesAreKept() {
+        val keeper = PasswordImport.plan(("Personal,Bank, alice ,  s3 cret\t ,https://bank.example,\"  my note\n\",,Door PIN,  12 34 \n" +
+            "Social,Example,bob,\" \",https://example.com,,\n").toByteArray(), emptyList())
+        assertEquals(listOf("  s3 cret\t ", " "), keeper.entries.map { it.password }, "Keeper")
+        assertEquals("alice", keeper.entries[0].username, "a username is trimmed, as the form does")
+        assertEquals("  my note\n\nDoor PIN:   12 34 ", keeper.entries[0].notes)
+        for (header in listOf("Title,URL,Username,Password,Notes,OTPAuth", "name,url,username,password,note,x", "Name,Url,Login,Pwd,Note,Folder",
+            "name,login_uri,login_username,login_password,notes,x", "title,website,username,password,notes,x")) {
+            val p = PasswordImport.plan("$header\nBank,https://bank.example, me ,  pw ,\"  a note \",\n".toByteArray(), emptyList())
+            assertEquals(listOf("me", "  pw ", "  a note "), p.entries.single().let { listOf(it.username, it.password, it.notes) }, header)
+        }
+        // A code's setup may have spaces round it: they are not part of the secret.
+        val code = PasswordImport.plan("url,username,password,totp\nhttps://a.example,me,pw,  gezd gnbv gy3t qojq  \n".toByteArray(), emptyList())
+        assertEquals("gezd gnbv gy3t qojq", code.entries.single().totp?.secret)
+        // A note an earlier version imported without its outer spaces is the same note.
+        val before = PasswordImport.newEntry("", "", "", "keep this")
+        val again = PasswordImport.plan("url,username,password,notes\n,,,\" keep this\n\"\n".toByteArray(), listOf(before))
+        assertEquals(1, again.duplicates)
+        assertEquals(emptyList(), again.entries.map { it.notes })
+    }
+
+    /** A row's own address is its login page (SPEC.md 6.20), the core's to clean; a site from the title has none. */
+    @Test fun loginPage() {
+        val p = PasswordImport.plan(("title,url,username,password\nBank,https://www.bank.example/login?next=1#top,me,pw\n" +
+            "Mail,https://mail.example/,me,pw2\nshop.example,,me,pw3\nFtp,ftp://files.example/x,me,pw4\n").toByteArray(), emptyList())
+        assertEquals(listOf("bank.example", "mail.example", "shop.example", "files.example"), p.entries.map { it.host })
+        assertEquals(listOf("https://www.bank.example/login", null, null, null), p.entries.map { it.loginUrl })
+    }
 }
 
 /** Codes from authenticator apps (decoding is shared Rust core, reached through the FFI). */

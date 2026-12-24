@@ -8,6 +8,7 @@ package com.vulti.engine
 
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.normalizeLoginUrl
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpFromSecret
 
@@ -133,14 +134,12 @@ object PasswordImport {
         val imports = when {
             cols.usable -> rows.drop(1).map { row ->
                 fun cell(i: Int?) = if (i != null && i < row.size) row[i].trim() else ""
-                // Passwords keep their spaces; only line ends from the export go.
-                val password = cols.password?.let { if (it < row.size) row[it].trim('\r', '\n') else null } ?: ""
-                var notes = cell(cols.notes)
+                var notes = kept(row, cols.notes)
                 for (i in cols.extras) {
                     val extra = cell(i)
                     if (extra.isNotEmpty()) notes = if (notes.isEmpty()) extra else "$notes\n$extra"
                 }
-                ImportRow(cell(cols.title), cell(cols.url), cell(cols.username), password, notes, cell(cols.otp))
+                ImportRow(cell(cols.title), cell(cols.url), cell(cols.username), password(row, cols.password), notes, cell(cols.otp))
             }
             // Keeper exports have no header row: fixed columns, then custom name/value pairs.
             keeperShaped(rows) -> rows.map(::keeperRow)
@@ -151,6 +150,12 @@ object PasswordImport {
         return plan
     }
 
+    /** A password as the export has it: its spaces are part of it, and only line ends at its ends go. */
+    private fun password(row: List<String>, i: Int?): String = i?.let(row::getOrNull)?.trim('\r', '\n').orEmpty()
+
+    /** A note or a custom field's value as the export has it (it may hold a secret, spaces and all); "" when there is nothing but space. */
+    private fun kept(row: List<String>, i: Int?): String = i?.let(row::getOrNull)?.takeIf { it.isNotBlank() }.orEmpty()
+
     /**
      * Keeper's headerless CSV: folder, title, login, password, url, notes,
      * then pairs of custom field name and value. The code is the custom
@@ -158,14 +163,14 @@ object PasswordImport {
      */
     private fun keeperRow(row: List<String>): ImportRow {
         fun cell(i: Int) = row.getOrNull(i)?.trim().orEmpty()
-        var notes = cell(5)
+        var notes = kept(row, 5)
         var otp = ""
         // 0 folder, 1 title, 2 login, 3 password, 4 url, 5 notes, 6 shared
         // folder, then pairs of custom field name and value.
         var i = 7
         while (i + 1 < row.size) {
             val name = cell(i)
-            val value = row.getOrNull(i + 1)?.trim().orEmpty()
+            val value = kept(row, i + 1)
             when {
                 name.equals("TFC:Keeper", true) || name.equals("\$oneTimeCode", true) -> if (otp.isEmpty()) otp = value
                 name.isNotEmpty() && value.isNotEmpty() -> notes = if (notes.isEmpty()) "$name: $value" else "$notes\n$name: $value"
@@ -174,7 +179,7 @@ object PasswordImport {
         }
         // Title is Keeper's own label, url is the site; plan() folds a label
         // with no site into the notes, as it does for every other export.
-        return ImportRow(cell(1), cell(4), cell(2), cell(3).trim('\r', '\n'), notes, otp)
+        return ImportRow(cell(1), cell(4), cell(2), password(row, 3), notes, otp)
     }
 
     /**
@@ -185,17 +190,18 @@ object PasswordImport {
     private fun keeperShaped(rows: List<List<String>>): Boolean =
         rows.isNotEmpty() && rows.all { it.size >= 6 } && rows.any { row ->
             fun cell(i: Int) = row[i].trim()
-            cell(1).isNotEmpty() && (cell(3).isNotEmpty() || cell(4).contains('.'))
+            cell(1).isNotEmpty() && (kept(row, 3).isNotEmpty() || cell(4).contains('.'))
         }
 
     /**
      * What makes two logins the same for an import: root domain (what the list groups by and Get
      * matches on, so beta.example.com is example.com), username and password. Without a
-     * password (a note, or a code alone), the notes and code too, so two different notes are both kept.
+     * password (a note, or a code alone), the notes and code too, so two different notes are both kept
+     * (the spaces round a note aside: earlier versions imported it without them).
      */
     private fun key(e: Entry): String {
         val base = "${rootSiteKey(e.host)}\u0000${e.username.lowercase()}\u0000${e.password}"
-        return if (e.password.isEmpty()) "$base\u0000${e.notes}\u0000${e.totp?.secret ?: ""}" else base
+        return if (e.password.isEmpty()) "$base\u0000${e.notes.trim()}\u0000${e.totp?.secret ?: ""}" else base
     }
 
     private fun keys(entries: List<Entry>): Set<String> =
@@ -226,9 +232,11 @@ object PasswordImport {
             val title = row.title.trim()
             val otp = row.otp.trim()
             var site = Sites.clean(row.url)
+            // The row's own URL is its login page; a site read from the title has none.
+            val page = if (site.isEmpty()) "" else row.url
             if (site.isEmpty() && title.isNotEmpty() && ' ' !in title) site = Sites.clean(title)
 
-            var notes = row.notes.trim()
+            var notes = row.notes.ifBlank { "" }
             if (site.isEmpty() && title.isNotEmpty()) notes = if (notes.isEmpty()) title else "$title\n$notes"
             // The first one-time-code setup that reads becomes the login's code; any other
             // (a second code, or one that does not parse) is kept in the notes so nothing is lost.
@@ -241,7 +249,7 @@ object PasswordImport {
             for (line in leftover) notes = if (notes.isEmpty()) line else "$notes\n$line"
 
             if (site.isEmpty() && row.password.isEmpty() && notes.isEmpty() && totp == null) { unusable++; continue }
-            val entry = newEntry(site, row.username, row.password, notes, quick = site.isNotEmpty(), totp = totp, now = now)
+            val entry = newEntry(site, row.username, row.password, notes, quick = site.isNotEmpty(), totp = totp, loginPage = page, now = now)
             val k = key(entry)
             if (k in inVault) { duplicates++; continue }
             if (!inFile.add(k)) { repeated++; continue }
@@ -250,8 +258,11 @@ object PasswordImport {
         return ImportPlan(entries, duplicates, unusable, repeated)
     }
 
-    /** A new entry as the + form makes it: new id, added now, the site cleaned, the username trimmed. */
+    /** A new entry as the + form makes it: new id, added now, the site cleaned, the username trimmed, [loginPage] as the core keeps it (SPEC.md 6.20). */
     fun newEntry(site: String, username: String, password: String, notes: String = "", quick: Boolean = true,
-                 totp: Totp? = null, now: Long = nowSeconds()): Entry =
-        Entry(newEntryId(), withoutWww(Sites.clean(site)), username.trim(), password, notes, quick, now.toULong(), now.toULong(), false, totp = totp)
+                 totp: Totp? = null, loginPage: String = "", now: Long = nowSeconds()): Entry {
+        val host = withoutWww(Sites.clean(site))
+        val page = if (loginPage.isEmpty()) null else try { normalizeLoginUrl(loginPage, host) } catch (e: Exception) { null }
+        return Entry(newEntryId(), host, username.trim(), password, notes, quick, now.toULong(), now.toULong(), false, totp = totp, loginUrl = page)
+    }
 }

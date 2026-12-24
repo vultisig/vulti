@@ -1613,8 +1613,12 @@ title is its first line with words, without the marks. A note from before
   skipped**, then lists the new ones. A row without a password is the same
   only if its notes and code match too, so different notes are all kept. Nothing is saved before **Import**.
 - Each row becomes a login: Site from the URL (or the title if it is a
-  bare host), the password unchanged (spaces kept), Notes from Notes plus
-  the OTPAuth URI, and the title when there is no site. A row without a site
+  bare host), the URL's page as its login page (SPEC.md 6.20), the username
+  without spaces at its ends, the password and the notes unchanged (spaces
+  at their ends kept, in every layout; Keeper's other fields too), and the
+  title in the notes when there is no site. The first one-time code setup
+  that reads (an `otpauth://` URI or a bare secret) becomes the login's code;
+  a second one, or one that does not read, goes to the notes. A row without a site
   gets `quick = false`. All are saved in one batch (one reconcile, one
   quick-store rebuild) and sync like any other edit.
 - After Import, the sheet offers **Move CSV to Trash** (iPhone, Android:
@@ -1630,8 +1634,8 @@ title is its first line with words, without the marks. A note from before
   Vulti with a one-time token. Locked: the token waits (never the
   passwords) and the home says "Unlock to finish the import"; at unlock the
   accounts are fetched and the same sheet opens, headed "From <app>". A
-  login becomes an entry; its one-time-code setup (as an `otpauth://` URI)
-  and note go to Notes; a note alone becomes a note; items with only
+  login becomes an entry; its first one-time-code setup becomes the login's
+  code and its note goes to Notes (a second setup too); a note alone becomes a note; items with only
   passkeys, cards, IDs and the like are counted as skipped. No file is
   written, so there is no Trash step.
 
