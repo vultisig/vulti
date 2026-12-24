@@ -976,38 +976,58 @@ fn squash(s: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// How well a login's site fits a code's issuer: 2 the same site, 1 the
-/// site's name (bank.com for "Bank"), 0 not at all.
-fn site_fit(host: &str, site: &Option<String>, name: &str) -> u8 {
-    let Ok(root) = crate::quick::normalize_host(host) else {
-        return 0;
-    };
-    if site.as_deref() == Some(root.as_str()) {
-        return 2;
-    }
-    if name.is_empty() {
-        return 0;
-    }
-    // The site's name ("bank" of bank.co.uk), any label in front of it
-    // ("aws" of aws.amazon.com), or the whole root squashed ("bankcouk").
-    let host = host.trim().to_ascii_lowercase();
-    let front = host.strip_suffix(root.as_str()).unwrap_or("");
-    let label = root.split('.').next().unwrap_or("");
-    let fits = std::iter::once(label)
-        .chain(front.split('.'))
-        .any(|l| !l.is_empty() && squash(l) == name)
-        || squash(&root) == name;
-    u8::from(fits)
+/// A login's site, worked out once for all the codes.
+struct Site {
+    /// The registrable domain; None fits no code.
+    root: Option<String>,
+    /// The names it goes by, squashed: the site's own ("bank" of
+    /// bank.co.uk), any label in front of it ("aws" of aws.amazon.com), and
+    /// the whole root ("bankcouk").
+    names: Vec<String>,
 }
 
-fn same_secret(a: &Totp, b: &Totp) -> bool {
-    let norm = |s: &str| {
-        s.chars()
-            .filter(|c| !c.is_whitespace() && *c != '=')
-            .collect::<String>()
-            .to_ascii_uppercase()
-    };
-    norm(&a.secret) == norm(&b.secret)
+impl Site {
+    fn of(host: &str) -> Self {
+        let Ok(root) = crate::quick::normalize_host(host) else {
+            return Self {
+                root: None,
+                names: Vec::new(),
+            };
+        };
+        let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        let front = host.strip_suffix(root.as_str()).unwrap_or("");
+        let names = root
+            .split('.')
+            .take(1)
+            .chain(front.split('.'))
+            .chain([root.as_str()])
+            .map(squash)
+            .filter(|n| !n.is_empty())
+            .collect();
+        Self {
+            root: Some(root),
+            names,
+        }
+    }
+
+    /// How well it fits a code's issuer: 2 the same site, 1 the site's name
+    /// (bank.com for "Bank"), 0 not at all.
+    fn fit(&self, site: &Option<String>, name: &str) -> u8 {
+        if site.is_some() && *site == self.root {
+            2
+        } else {
+            u8::from(self.names.iter().any(|n| n == name))
+        }
+    }
+}
+
+/// A secret to compare: upper case, with no white space and no
+/// padding.
+fn plain_secret(t: &Totp) -> Zeroizing<String> {
+    let mut secret = Zeroizing::new(String::with_capacity(t.secret.len()));
+    let letters = t.secret.chars().filter(|c| !c.is_whitespace() && *c != '=');
+    secret.extend(letters.map(|c| c.to_ascii_uppercase()));
+    secret
 }
 
 /// Where each of `codes` goes among the vault's `entries`:
@@ -1021,25 +1041,41 @@ fn same_secret(a: &Totp, b: &Totp) -> bool {
 ///
 /// Two codes are never put on one login: the second goes to the user.
 pub fn plan(entries: &[Entry], codes: &[Totp]) -> Vec<Placement> {
-    let logins: Vec<&Entry> = entries
+    struct Login<'a> {
+        entry: &'a Entry,
+        site: Site,
+        username: String,
+        /// One of the codes is on it now.
+        taken: bool,
+    }
+    let mut logins: Vec<Login> = entries
         .iter()
         .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none() && !e.host.is_empty())
+        .map(|entry| Login {
+            entry,
+            site: Site::of(&entry.host),
+            username: entry.username.trim().to_lowercase(),
+            taken: false,
+        })
         .collect();
-    let mut taken: Vec<String> = Vec::new();
+    let there: Vec<_> = entries
+        .iter()
+        .filter(|e| !e.deleted)
+        .filter_map(|e| Some((plain_secret(e.totp.as_ref()?), &e.id)))
+        .collect();
     codes
         .iter()
         .map(|code| {
             // A code already in the vault, on any entry: done.
-            if let Some(e) = entries
-                .iter()
-                .find(|e| !e.deleted && e.totp.as_ref().is_some_and(|t| same_secret(t, code)))
-            {
-                return Placement::AlreadyThere(e.id.clone());
+            let secret = plain_secret(code);
+            if let Some((_, id)) = there.iter().find(|(s, _)| *s == secret) {
+                return Placement::AlreadyThere((*id).clone());
             }
             let (site, name) = issuer_keys(&code.issuer);
-            let mut fits: Vec<(u8, &Entry)> = logins
+            let mut fits: Vec<(u8, usize)> = logins
                 .iter()
-                .map(|e| (site_fit(&e.host, &site, &name), *e))
+                .enumerate()
+                .map(|(i, l)| (l.site.fit(&site, &name), i))
                 .filter(|(f, _)| *f > 0)
                 .collect();
             fits.sort_by_key(|(f, _)| std::cmp::Reverse(*f));
@@ -1047,25 +1083,30 @@ pub fn plan(entries: &[Entry], codes: &[Totp]) -> Vec<Placement> {
                 return Placement::NewLogin(site.unwrap_or_default());
             }
             let account = code.account.trim().to_lowercase();
-            let by_account: Vec<&Entry> = fits
+            let mut by_account = fits
                 .iter()
-                .filter(|(_, e)| !account.is_empty() && e.username.trim().to_lowercase() == account)
-                .map(|(_, e)| *e)
-                .collect();
-            let chosen = match (by_account.as_slice(), fits.as_slice()) {
-                ([one], _) => Some(*one),
-                ([], [(_, only)]) if account.is_empty() || only.username.trim().is_empty() => {
+                .map(|(_, i)| *i)
+                .filter(|i| !account.is_empty() && logins[*i].username == account);
+            let chosen = match (by_account.next(), by_account.next(), fits.as_slice()) {
+                (Some(one), None, _) => Some(one),
+                (None, _, [(_, only)])
+                    if account.is_empty() || logins[*only].username.is_empty() =>
+                {
                     Some(*only)
                 }
                 _ => None,
             };
-            match chosen {
-                Some(e) if e.totp.is_none() && !taken.contains(&e.id) => {
-                    taken.push(e.id.clone());
-                    Placement::Attach(e.id.clone())
+            if let Some(l) = chosen.map(|i| &mut logins[i]) {
+                if l.entry.totp.is_none() && !l.taken {
+                    l.taken = true;
+                    return Placement::Attach(l.entry.id.clone());
                 }
-                _ => Placement::Place(fits.iter().map(|(_, e)| e.id.clone()).collect()),
             }
+            Placement::Place(
+                fits.iter()
+                    .map(|(_, i)| logins[*i].entry.id.clone())
+                    .collect(),
+            )
         })
         .collect()
 }

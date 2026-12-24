@@ -718,3 +718,26 @@ fn a_code_twice_in_an_export_is_one_code() {
     let digits: Vec<_> = c.codes.iter().map(|t| t.digits).collect();
     assert_eq!((digits, c.skipped.len()), (vec![6, 8], 1));
 }
+
+#[test]
+fn a_large_vault_takes_no_time_to_plan_for() {
+    let entries: Vec<Entry> = (0..2_000)
+        .map(|i| {
+            common::login(
+                &format!("e{i}"),
+                &format!("www.site{i}.co.uk"),
+                "jo",
+                "pw",
+                1,
+            )
+        })
+        .collect();
+    let codes: Vec<Totp> = (0..1_000)
+        .map(|i| code(&format!("Site{i}"), "jo", KEY))
+        .collect();
+    let start = std::time::Instant::now();
+    let got = plan(&entries, &codes);
+    // Working the sites out for each pair took minutes in a debug build.
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    assert!((0..1_000).all(|i| got[i] == Placement::Attach(format!("e{i}"))));
+}

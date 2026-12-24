@@ -4,7 +4,8 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use vulti_core::code_import::{parse_export, parse_migration};
+use vulti_core::code_import::{parse_export, parse_migration, plan};
+use vulti_core::vault::Entry;
 use vulti_core::Error;
 use zeroize::Zeroize;
 
@@ -111,4 +112,14 @@ fn nothing_freed_still_holds_a_secret() {
         0,
         "cut"
     );
+
+    let codes = parse_migration(link).unwrap().codes;
+    let entries = [Entry {
+        id: "a".into(),
+        host: "shop.com".into(),
+        totp: Some(codes[0].clone()),
+        ..Entry::default()
+    }];
+    let left = left_behind(|| assert_eq!(plan(&entries, &codes).len(), 1));
+    assert_eq!(left, 0, "plan");
 }
