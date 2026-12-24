@@ -75,6 +75,8 @@ fn nothing_freed_still_holds_a_secret() {
         two_fas(TEXT),
         one(TEXT),
         one(&spaced.replace(' ', "%20")),
+        // A letter that counts for nothing.
+        one(&format!("{TEXT}-G")),
         // Skipped, for one reason or another.
         one(&format!("{TEXT}&digits=9")),
         one(&format!("{TEXT}&secret={TEXT}")),

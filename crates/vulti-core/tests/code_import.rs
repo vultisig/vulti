@@ -540,35 +540,54 @@ fn only_time_based_codes_are_taken_for_time_based() {
 }
 
 #[test]
-fn a_secret_with_letters_missing_or_wrong_is_skipped() {
+fn a_secret_of_any_length_gives_google_authenticators_codes() {
     let of = |s: &str| read(link(&format!("otpauth://totp/x?secret={s}")));
-    for good in [
-        "MY",
-        "MZXQ",
-        "MZXW6",
-        "MZXW6YQ",
-        "MZXW6YTB",
-        "mzxw%206yq=",
-        "GEZDGNBV",
+    // floor(5n / 8) bytes, the bits left over ignored; kept in one form.
+    for (key, kept) in [
+        ("MY", "MY"),
+        ("MZXW6YTB", "MZXW6YTB"),
+        ("mzxw%206yq=", "MZXW6YQ"),
+        ("MY==MY==", "MYMQ"),
+        ("GEZD-GNBV", "GEZDGNBV"),
+        ("77777777777777777", "7777777777777777"),
+        ("GEZDGNBVGY3TQOJQG", "GEZDGNBVGY3TQOJQ"),
+        ("GEZDGNBVGY3TQOJQGEZ", "GEZDGNBVGY3TQOJQGE"),
+        ("GEZDGNBVGY3TQOJQGEZDGN", "GEZDGNBVGY3TQOJQGEZDG"),
+        ("JBSWY3DPEHPK3PX", "JBSWY3DPEHPK3PQ"),
+        ("MZ", "MY"),
+        ("MZX", "MY"),
     ] {
-        let letters = good.replace("%20", "").replace('=', "").to_uppercase();
-        assert_eq!(of(good).unwrap().secret, letters);
+        let t = of(key).unwrap();
+        assert_eq!(t.secret, kept, "{key}");
+        // As entered, which is how earlier versions stored it.
+        let mut stored = t.clone();
+        stored.secret = key.replace("%20", " ").replace('-', "");
+        if !key.contains("==M") {
+            assert_eq!(stored.code_at(59).unwrap(), t.code_at(59).unwrap());
+        }
+        // So it is the same code.
+        let mut entry = common::login("e", "shop.com", "jo", "pw", 1);
+        entry.totp = Some(stored);
+        let there = Placement::AlreadyThere("e".into());
+        assert_eq!(plan(&[entry], &[t]), [there], "{key}");
     }
+    // The codes of 17 letters, from Python's hmac over floor(5n / 8) bytes.
+    let t = of("GEZDGNBVGY3TQOJQG").unwrap();
+    assert_eq!(t.code_at(59).unwrap().0, "263420");
+    // Not one whole byte, or a letter base32 does not have.
     for bad in [
-        "",
-        "=",
-        "M",
-        "MZX",
-        "MZXW6Y",
-        "MZ",
-        "MZXW7",
-        "MZXW6YTBG",
-        "MZXW1YTB",
-        "MY==MY==",
-        "GEZD-GNBV",
+        "", "=", "-", "M", "MZXW1YTB", "MZXW0", "MZXW8", "MZ_W", "MZXWÉ",
     ] {
         assert_eq!(of(bad), Err(SkipReason::Unreadable), "{bad}");
     }
+    assert_eq!(of(&"A".repeat(1_025)), Err(SkipReason::Unreadable));
+    // One with dashes, stored by an earlier version, gives no codes there.
+    let good = of("GEZDGNBV").unwrap();
+    let mut entry = common::login("e", "shop.com", "jo", "pw", 1);
+    entry.totp = Some(good.clone());
+    entry.totp.as_mut().unwrap().secret = "GEZD-GNBV".into();
+    let got = plan(&[entry], &[good]);
+    assert_ne!(got, [Placement::AlreadyThere("e".into())]);
 }
 
 #[test]
@@ -713,7 +732,7 @@ fn an_encrypted_export_is_never_an_empty_one() {
 fn a_code_twice_in_an_export_is_one_code() {
     let one = format!("otpauth://totp/Shop:bob?secret={KEY}");
     let c = link(&format!(
-        "{one}\n{one}&digits=8\n{one}&issuer=Shop\n{one}2\n{one}"
+        "{one}\n{one}&digits=8\n{one}&issuer=Shop\n{one}2\n{one}1"
     ));
     let digits: Vec<_> = c.codes.iter().map(|t| t.digits).collect();
     assert_eq!((digits, c.skipped.len()), (vec![6, 8], 1));

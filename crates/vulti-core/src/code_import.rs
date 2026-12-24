@@ -278,7 +278,7 @@ impl Said<'_> {
             return None;
         }
         Some(Totp {
-            secret: whole_secret(secret)?,
+            secret: canonical_secret(secret)?,
             issuer: issuer.to_string(),
             account: account.to_string(),
             digits: digits as u8,
@@ -325,47 +325,36 @@ fn label(name: &str) -> (&str, &str) {
     name.split_once(':').unwrap_or(("", name))
 }
 
+const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
 /// A base32 secret in the one form a code is stored in: upper case, with no
-/// white space and no padding. None unless it is whole: a length no base32
-/// has, or bits left over in the last letter, means that letters are missing
-/// or wrong.
-fn whole_secret(text: &str) -> Option<String> {
+/// white space, dashes or padding. Some sites make keys of a length base32
+/// does not have, or with bits left over in the last letter: they are taken as
+/// Google Authenticator takes them, so what makes no whole byte at the end is
+/// dropped, and the codes are those of the app the export is from. None for
+/// any other character, or for less than one byte.
+fn canonical_secret(text: &str) -> Option<String> {
     let mut out = Zeroizing::new(String::with_capacity(text.len().min(MAX_SECRET)));
-    let mut padded = false;
-    let mut last = 0;
-    for c in text.chars().filter(|c| !c.is_whitespace()) {
+    for c in text.chars() {
         let c = c.to_ascii_uppercase();
-        last = match c {
-            '=' => {
-                padded = true;
-                continue;
-            }
-            'A'..='Z' => c as u32 - 'A' as u32,
-            '2'..='7' => c as u32 - '2' as u32 + 26,
+        match c {
+            'A'..='Z' | '2'..='7' if out.len() < MAX_SECRET => out.push(c),
+            '=' | '-' => {}
+            c if c.is_whitespace() => {}
             _ => return None,
-        };
-        if padded || out.len() == MAX_SECRET {
-            return None;
         }
-        out.push(c);
     }
-    // How many of the last letter's bits are past the last byte.
-    let spare = match out.len() % 8 {
-        0 => 0,
-        2 => 2,
-        4 => 4,
-        5 => 1,
-        7 => 3,
-        _ => return None,
-    };
-    if out.is_empty() || last & ((1 << spare) - 1) != 0 {
-        return None;
-    }
+    let bytes = out.len() * 5 / 8;
+    out.truncate((bytes * 8).div_ceil(5));
+    let last = out.pop()?;
+    let value = BASE32.iter().position(|b| char::from(*b) == last)?;
+    // The last letter's bits past the last byte.
+    let spare = (out.len() + 1) * 5 - bytes * 8;
+    out.push(char::from(BASE32[value >> spare << spare]));
     Some(std::mem::take(&mut *out))
 }
 
 fn encode_base32(bytes: &[u8]) -> Zeroizing<String> {
-    const LETTERS: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     // Room for all of it, so that it never moves and leaves a copy behind.
     let mut out = Zeroizing::new(String::with_capacity((bytes.len() * 8).div_ceil(5)));
     let (mut bits, mut held) = (0u32, 0);
@@ -374,12 +363,12 @@ fn encode_base32(bytes: &[u8]) -> Zeroizing<String> {
         held += 8;
         while held >= 5 {
             held -= 5;
-            out.push(LETTERS[(bits >> held) as usize & 31] as char);
+            out.push(BASE32[(bits >> held) as usize & 31] as char);
         }
         bits &= (1 << held) - 1;
     }
     if held > 0 {
-        out.push(LETTERS[(bits << (5 - held)) as usize & 31] as char);
+        out.push(BASE32[(bits << (5 - held)) as usize & 31] as char);
     }
     out
 }
@@ -1143,18 +1132,19 @@ type Made = (Zeroizing<String>, u8, u8, u32);
 /// period count as `Totp::code_at` takes them. None for a device's piece of a
 /// code and for a fixed value, which are no code to compare with.
 fn makes(t: &Totp) -> Option<Made> {
-    if t.piece != 0 || t.fixed {
+    // An earlier version stored a secret as it came: with dashes it gives no
+    // codes.
+    if t.piece != 0 || t.fixed || t.secret.contains('-') {
         return None;
     }
-    let mut secret = Zeroizing::new(String::with_capacity(t.secret.len()));
-    let letters = t.secret.chars().filter(|c| !c.is_whitespace() && *c != '=');
-    secret.extend(letters.map(|c| c.to_ascii_uppercase()));
+    let secret = canonical_secret(&t.secret)?;
     let period = if t.period == 0 {
         DEFAULT_PERIOD
     } else {
         t.period
     };
-    (!secret.is_empty()).then(|| (secret, t.algorithm as u8, t.digits.clamp(6, 8), period))
+    let digits = t.digits.clamp(6, 8);
+    Some((Zeroizing::new(secret), t.algorithm as u8, digits, period))
 }
 
 /// Where each of `codes` goes among the vault's `entries`:
