@@ -379,3 +379,16 @@ fn a_retired_passkey_is_not_listed_with_the_system() {
     assert_eq!(ids.len(), 1);
     assert_eq!(ids[0].rp_id, "a.example");
 }
+
+/// The length of a credential id has two bytes in a registration, and
+/// WebAuthn allows 1,023: a stored one beyond that made a broken answer.
+#[test]
+fn a_credential_id_of_no_valid_length_is_never_registered() {
+    let mut pk = new_key("example.com", "jo");
+    pk.credential_id = vec![7; 1023];
+    assert!(pk.register(&[0; 32]).is_ok());
+    for len in [0, 1024, 65_536, 65_540] {
+        pk.credential_id = vec![7; len];
+        assert!(pk.register(&[0; 32]).is_err(), "{len}");
+    }
+}

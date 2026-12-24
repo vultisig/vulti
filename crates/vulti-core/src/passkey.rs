@@ -47,6 +47,8 @@ const FLAG_BE: u8 = 0x08;
 const FLAG_BS: u8 = 0x10;
 const FLAG_AT: u8 = 0x40;
 const CREDENTIAL_ID_LEN: usize = 16;
+/// The longest credential id WebAuthn allows.
+const MAX_CREDENTIAL_ID: usize = 1023;
 const MAX_USER_HANDLE: usize = 64;
 
 /// One passkey: who it is for and its private key.
@@ -218,8 +220,12 @@ impl Passkey {
         out.push(flags);
         out.extend_from_slice(&0u32.to_be_bytes());
         if attested {
+            let id_len = self.credential_id.len();
+            if !(1..=MAX_CREDENTIAL_ID).contains(&id_len) {
+                return Err(Error::BadPasskey);
+            }
             out.extend_from_slice(&AAGUID);
-            out.extend_from_slice(&(self.credential_id.len() as u16).to_be_bytes());
+            out.extend_from_slice(&(id_len as u16).to_be_bytes());
             out.extend_from_slice(&self.credential_id);
             out.extend_from_slice(&self.public_key_cose()?);
         }
