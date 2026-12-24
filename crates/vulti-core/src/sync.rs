@@ -1644,8 +1644,12 @@ impl UnlockedVault {
                 };
                 log.add(&vault.seal_entry(&edit, rng)?);
             }
+            // Dated by the copy, not by `now`, when it is read: a change to
+            // the copy made on another device meanwhile is newer than its
+            // deletion, and folds in turn instead of being lost.
+            let _ = now;
             let tombstone = Entry {
-                updated_at: later(now, copy.updated_at),
+                updated_at: copy.updated_at + 1,
                 ..marker(copy)
             };
             self.write(vault, log, &tombstone, rng)?;

@@ -771,3 +771,41 @@ fn debug_shows_no_secret_of_a_waiting_save_or_a_vault() {
         assert!(text.contains(&got.pending[0].record));
     }
 }
+
+/// Two devices with one login twice: "early", the copy a locked save became,
+/// and "real", there before it. The copy, as read.
+fn early_and_real(v: &VaultPublic, u: &UnlockedVault, log: &mut VaultLog) -> Entry {
+    locked_save(v, log, &login("x", "bank.com", "al", "early", 20));
+    read(v, u, log, NOW).entries.remove(0)
+}
+
+/// An edit of the early copy, made on a device that had not seen the login
+/// yet, is newer than the copy but older than the moment another device
+/// folds it: it waits for review like the copy's own, not lost.
+#[test]
+fn an_edit_of_an_early_copy_outlives_its_folding() {
+    let (v, u) = setup();
+    let mut one = VaultLog::default();
+    let copy = early_and_real(&v, &u, &mut one);
+    let mut two = one.clone();
+    let mut edited = copy.clone();
+    edited.password = "edited".into();
+    edited.updated_at = NOW + 5;
+    edited.carry_password_history(&copy, NOW + 5);
+    save(&v, &u, &mut two, &edited);
+    save(
+        &v,
+        &u,
+        &mut one,
+        &login("real", "bank.com", "al", "real", 10),
+    );
+    read(&v, &u, &mut one, NOW + 100);
+    sync(&v, &mut one, &mut two);
+    for log in [&mut one, &mut two] {
+        read(&v, &u, log, NOW + 101);
+        let got = read(&v, &u, log, NOW + 102);
+        assert_eq!(got.entries.len(), 1);
+        assert_eq!(got.entries[0].password, "real");
+        assert!(got.pending.iter().any(|p| p.password == "edited"));
+    }
+}
