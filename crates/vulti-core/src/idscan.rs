@@ -126,6 +126,9 @@ fn with_number(line: &[u8], at: usize, number: &[u8]) -> Vec<u8> {
     line
 }
 
+/// More than any PDF417 barcode holds: 2,710 characters at most.
+const BARCODE_MAX: usize = 8_192;
+
 /// The ID fields in a driver's licence barcode's text (AAMVA, starting
 /// `@` / `ANSI ` or `AAMVA`). `None` for any other text or one with no
 /// licence number.
@@ -134,25 +137,27 @@ pub fn from_aamva(text: &str) -> Option<Item> {
 }
 
 fn from_aamva_fields(text: &str) -> Option<Item> {
-    let head = text.get(..text.len().min(40))?;
-    if !(head.contains("ANSI") || head.contains("AAMVA")) {
+    let is_header =
+        |l: &[u8]| l.windows(4).any(|w| w == b"ANSI") || l.windows(5).any(|w| w == b"AAMVA");
+    if text.len() > BARCODE_MAX || !is_header(&text.as_bytes()[..text.len().min(40)]) {
         return None;
     }
-    let mut data: BTreeMap<&str, String> = BTreeMap::new();
+    let mut data: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut header = false;
     // Elements are a three-letter id and a value, one per line.
     for raw in text.split(['\n', '\r', '\u{1e}']) {
         let mut line = raw.trim();
-        // The header line ("ANSI 636014…DL00410288…DLDAQ…"): the last subfile
-        // marker followed by an element starts the first element.
-        let header = line.contains("ANSI") || line.contains("AAMVA");
-        // Compared as bytes: a letter beyond ASCII is two or more of them.
-        if let Some(i) = line
-            .as_bytes()
-            .windows(5)
-            .rposition(|w| matches!(&w[..2], b"DL" | b"ID") && is_element(&w[2..]))
-            .filter(|_| header)
-        {
-            line = &line[i + 2..];
+        // The header line ("ANSI 636014…DL00410288…DLDAQ…"), the first that
+        // names the format: the first subfile marker followed by an element
+        // starts the first element. The header's version, count, offsets and
+        // lengths are not read, so wrong ones do no harm.
+        if !header && is_header(line.as_bytes()) {
+            header = true;
+            // Compared as bytes: a letter beyond ASCII is two or more of them.
+            let marker = |w: &[u8]| matches!(&w[..2], b"DL" | b"ID") && is_element(&w[2..]);
+            if let Some(i) = line.as_bytes().windows(5).position(marker) {
+                line = &line[i + 2..];
+            }
         }
         if let Some(key) = line
             .get(..3)
@@ -160,64 +165,54 @@ fn from_aamva_fields(text: &str) -> Option<Item> {
         {
             let value = line[3..].trim();
             if !value.is_empty() && !value.eq_ignore_ascii_case("NONE") {
-                data.entry(key).or_insert_with(|| value.to_owned());
+                data.entry(key).or_insert(value);
             }
         }
     }
-    let number = data.get("DAQ").filter(|n| !n.is_empty())?.clone();
-    let (first, middle, last) = match (data.get("DAC").or(data.get("DCT")), data.get("DCS")) {
-        (Some(f), Some(l)) => (
-            f.clone(),
-            data.get("DAD").cloned().unwrap_or_default(),
-            l.clone(),
-        ),
-        _ => {
-            // Version 1: "DAA" is LAST,FIRST,MIDDLE.
-            let full = data.get("DAA").cloned().unwrap_or_default();
-            let mut parts = full.split(',').map(str::trim);
-            let last = parts.next().unwrap_or("").to_owned();
-            let first = parts.next().unwrap_or("").to_owned();
-            (first, parts.collect::<Vec<_>>().join(" "), last)
+    let get = |id: &str| data.get(id).copied();
+    let number = get("DAQ")?;
+    let (given, family) = (get("DAC").or(get("DCT")), get("DCS"));
+    let (first, middle, last) = match get("DAA").filter(|_| given.is_none() || family.is_none()) {
+        // Version 1: "DAA" is LAST,FIRST,MIDDLE.
+        Some(full) => {
+            let (last, rest) = full.split_once(',').unwrap_or((full, ""));
+            let (first, middle) = rest.split_once(',').unwrap_or((rest, ""));
+            (first, middle, last)
         }
+        // One of them alone is the whole name of someone with one name.
+        None => (
+            given.unwrap_or(""),
+            get("DAD").unwrap_or(""),
+            family.unwrap_or(""),
+        ),
     };
-    let name = [first.as_str(), middle.as_str(), last.as_str()]
+    let mut name = String::new();
+    for word in [first, middle, last]
         .iter()
-        .map(|p| title_case(&p.replace(',', " ")))
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let country = data.get("DCG").cloned().unwrap_or_default();
-    let issuer = [data.get("DAJ").cloned().unwrap_or_default(), country]
-        .into_iter()
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join(", ");
+        .flat_map(|p| p.split(|c: char| c == ',' || c.is_whitespace()))
+        .filter(|w| !w.is_empty())
+    {
+        if !name.is_empty() {
+            name.push(' ');
+        }
+        push_title_case(&mut name, word);
+    }
+    let issuer = match (get("DAJ"), get("DCG")) {
+        (Some(state), Some(country)) => format!("{state}, {country}"),
+        (state, country) => state.or(country).unwrap_or("").to_owned(),
+    };
     let mut fields = BTreeMap::new();
     fields.insert("document".to_owned(), "Driver's licence".to_owned());
     put(&mut fields, "name", name);
-    put(&mut fields, "number", number);
+    put(&mut fields, "number", number.to_owned());
     put(&mut fields, "issuer", issuer);
-    put(
-        &mut fields,
-        "birth",
-        data.get("DBB")
-            .and_then(|d| aamva_date(d))
-            .unwrap_or_default(),
-    );
-    put(
-        &mut fields,
-        "issued",
-        data.get("DBD")
-            .and_then(|d| aamva_date(d))
-            .unwrap_or_default(),
-    );
-    put(
-        &mut fields,
-        "expires",
-        data.get("DBA")
-            .and_then(|d| aamva_date(d))
-            .unwrap_or_default(),
-    );
+    for (key, id) in [("birth", "DBB"), ("issued", "DBD"), ("expires", "DBA")] {
+        put(
+            &mut fields,
+            key,
+            get(id).and_then(aamva_date).unwrap_or_default(),
+        );
+    }
     Some(Item {
         kind: IDENTITY.to_owned(),
         title: String::new(),
@@ -771,17 +766,18 @@ fn printed_name(lines: &[String]) -> String {
 
 /// A name in capitals as written: each word capitalised, initials ("AJ") kept in capitals.
 fn name_case(name: &str) -> String {
-    name.split_whitespace()
-        .map(|w| {
-            let initials = w.len() <= 3 && !w.chars().any(|c| "AEIOUY".contains(c));
-            if initials {
-                w.to_owned()
-            } else {
-                title_case(w)
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut out = String::with_capacity(name.len());
+    for w in name.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        if w.len() <= 3 && !w.chars().any(|c| "AEIOUY".contains(c)) {
+            out.push_str(w);
+        } else {
+            push_title_case(&mut out, w);
+        }
+    }
+    out
 }
 
 /// [item] with its title: the holder's first name, the kind of document and
@@ -792,8 +788,9 @@ fn named(mut item: Item) -> Item {
     item
 }
 
+/// An element's id: `D` and two capitals. (None is `DL…`: that is a marker.)
 fn is_element(id: &[u8]) -> bool {
-    id.len() == 3 && id[0] == b'D' && id.iter().all(u8::is_ascii_uppercase)
+    id.len() == 3 && id[0] == b'D' && id[1] != b'L' && id.iter().all(u8::is_ascii_uppercase)
 }
 
 /// An AAMVA date: `MMDDCCYY` (US) or `CCYYMMDD` (Canada), as YYYY-MM-DD.
@@ -1034,17 +1031,14 @@ fn mrz_name(field: &[u8]) -> String {
     out
 }
 
-fn title_case(word: &str) -> String {
-    word.split_whitespace()
-        .map(|w| {
-            let lower = w.to_lowercase();
-            let mut c = lower.chars();
-            c.next()
-                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-                .unwrap_or_default()
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+/// `word` added to `out`, its first letter a capital and the rest small.
+fn push_title_case(out: &mut String, word: &str) {
+    let lower = word.to_lowercase();
+    let mut c = lower.chars();
+    if let Some(first) = c.next() {
+        out.extend(first.to_uppercase());
+        out.push_str(c.as_str());
+    }
 }
 
 fn document(code: u8) -> &'static str {
@@ -1786,5 +1780,57 @@ mod tests {
         assert_eq!(read(&[TD1[0], &short, TD1[2]]), read(&TD1));
         // The last digits not read: they cannot be verified.
         assert!(read(&[TD3[0], &l2[..42]]).is_none());
+    }
+
+    #[test]
+    fn a_barcode_s_header_starts_the_first_element_only() {
+        let code = |body: &str| from_aamva(&format!("@\n\u{1e}\rANSI 636014090102{body}"));
+        let field = |body: &str, key: &str| code(body).unwrap().field(key).to_owned();
+        // "ID" and an element's letters inside the first element's value.
+        let david = "DL00410288DLDCSDAVIDDEAN\nDACJO\nDAQ1234\n";
+        assert_eq!(field(david, "name"), "Jo Daviddean");
+        assert_eq!(field("DL00410288DLDAQX1IDDAB\n", "number"), "X1IDDAB");
+        // "ANSI" in a value does not make its line a header.
+        let hansi = "DL00410288DLDAQ1234\nDCSHANSIDDOE\nDACJO\n";
+        assert_eq!(field(hansi, "name"), "Jo Hansiddoe");
+        // Subfiles before and after the licence's, any version or count: the
+        // header's numbers are not read, so none of them can lead outside.
+        for header in [
+            "DL00410288ZC03290024DL",
+            "ID99999999DL",
+            "DL00000000DL00000000DL",
+            "99DL-1+999ID",
+            "DL",
+            "ID",
+        ] {
+            assert_eq!(
+                field(&format!("{header}DAQ1234\nDAJCA\n"), "number"),
+                "1234"
+            );
+        }
+        // An element given twice: the first counts.
+        assert_eq!(field("DLDAQ1\nDAQ2\n", "number"), "1");
+    }
+
+    #[test]
+    fn a_barcode_with_one_name_or_a_letter_at_the_header_s_end() {
+        let name = |body: &str| {
+            let id = from_aamva(&format!("ANSI 636014DLDAQ1\n{body}")).unwrap();
+            id.field("name").to_owned()
+        };
+        assert_eq!(name("DCSSUKARNO\nDACNONE\n"), "Sukarno");
+        assert_eq!(name("DCSNONE\nDACSUKARNO\n"), "Sukarno");
+        assert_eq!(name("DCSDOE\nDAADOE,JOHN\n"), "John Doe");
+        // Byte 40 is inside the "É".
+        let text = "@\n\u{1e}\rANSI 636014090002DL00310278DLDCSABCÉ\nDAQ1234\n";
+        assert!(!text.is_char_boundary(40));
+        assert_eq!(from_aamva(text).unwrap().field("number"), "1234");
+    }
+
+    #[test]
+    fn more_text_than_a_barcode_holds_is_refused() {
+        let text = |n: usize| format!("ANSI 636014DLDAQ1\nDAG{}", "x".repeat(n));
+        assert!(from_aamva(&text(2_700)).is_some());
+        assert!(from_aamva(&text(1 << 20)).is_none());
     }
 }
