@@ -677,3 +677,34 @@ fn missing_parts_of_a_google_export_are_counted() {
     // A place outside the export says nothing about what is missing.
     assert_eq!(parse_migration(&part(1, 2, 2)), Err(Error::NotCodeExport));
 }
+
+#[test]
+fn an_encrypted_export_is_never_an_empty_one() {
+    for file in [
+        r#"{"services":[],"servicesEncrypted":["c2VhbGVk"]}"#,
+        r#"{"services":[],"servicesEncrypted":"","reference":{"a":1}}"#,
+        r#"{"services":[{"name":"x","secret":"GEZDGNBV","otp":{}}],"servicesEncrypted":"c2VhbGVk"}"#,
+        r#"{"services":null,"servicesEncrypted":"c2VhbGVk"}"#,
+        r#"{"version":1,"kdfParams":{"memLimit":4096},"encryptedData":"c2VhbGVk","encryptionNonce":"x"}"#,
+    ] {
+        assert_eq!(
+            parse_export(file.as_bytes()),
+            Err(Error::EncryptedCodeExport),
+            "{file}"
+        );
+    }
+    // Nor is a file with no list of codes at all.
+    for file in [
+        r#"{"services":null}"#,
+        r#"{"services":"c2VhbGVk"}"#,
+        r#"{"servicesEncrypted":null}"#,
+    ] {
+        assert_eq!(
+            parse_export(file.as_bytes()),
+            Err(Error::NotCodeExport),
+            "{file}"
+        );
+    }
+    let empty = link(r#"{"services":[],"servicesEncrypted":null,"reference":null}"#);
+    assert_eq!((empty.codes.len(), empty.skipped.len()), (0, 0));
+}

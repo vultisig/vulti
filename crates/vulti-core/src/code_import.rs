@@ -544,7 +544,7 @@ fn percent_decode(s: &str) -> Zeroizing<String> {
 /// Read an authenticator app's export: Aegis plain JSON, a 2FAS `.2fas`
 /// backup, or text with one `otpauth://` (or `otpauth-migration://`) link
 /// per line. Fails with [`Error::EncryptedCodeExport`] for an encrypted
-/// Aegis or 2FAS file and [`Error::NotCodeExport`] for anything else.
+/// Aegis, 2FAS or Ente Auth file and [`Error::NotCodeExport`] for anything else.
 pub fn parse_export(data: &[u8]) -> Result<Codes> {
     let text = std::str::from_utf8(data).map_err(|_| Error::NotCodeExport)?;
     let text = text.trim_start_matches('\u{feff}').trim();
@@ -637,6 +637,11 @@ impl<'a> Json<'a> {
         };
         let found = fields.iter().rev().find(|(k, _)| k.as_str() == key);
         found.map(|(_, v)| v)
+    }
+
+    /// Something other than null and blank text.
+    fn has(&self, key: &str) -> bool {
+        !matches!(self.setting(key), Setting::Absent)
     }
 
     fn text(&self, key: &str) -> &str {
@@ -751,6 +756,10 @@ fn read_json(json: &Json, out: &mut Codes) -> Result<()> {
     if json.get("services").is_some() || json.get("servicesEncrypted").is_some() {
         return read_two_fas(json, out);
     }
+    // Ente Auth's: {"version":1,"kdfParams":{..},"encryptedData":"..",..}
+    if json.has("encryptedData") && json.has("kdfParams") {
+        return Err(Error::EncryptedCodeExport);
+    }
     Err(Error::NotCodeExport)
 }
 
@@ -792,9 +801,13 @@ fn read_two_fas(json: &Json, out: &mut Codes) -> Result<()> {
         Some(Json::List(services)) => services.as_slice(),
         _ => &[],
     };
-    let sealed = |key| !json.text(key).is_empty();
-    if services.is_empty() && (sealed("servicesEncrypted") || sealed("reference")) {
+    // Anything sealed is codes that are not in the list.
+    if json.has("servicesEncrypted") || (services.is_empty() && json.has("reference")) {
         return Err(Error::EncryptedCodeExport);
+    }
+    // No list at all is not an export with no codes.
+    if !matches!(json.get("services"), Some(Json::List(_))) {
+        return Err(Error::NotCodeExport);
     }
     for s in services {
         let otp = s.get("otp").unwrap_or(&Json::Null);
