@@ -1935,7 +1935,11 @@ impl UnlockedVault {
                         if by_id.contains_key(&id) || deleted == Some(u64::MAX) {
                             // (Nor can it be newer than a deletion dated at
                             // the end of time.)
-                            accepted(&chosen.record, &chosen.entry, now)
+                            Entry {
+                                created_at: now,
+                                updated_at: now,
+                                ..accepted_together(accepted_id(&chosen.record), &group, now)
+                            }
                         } else {
                             let at = chosen.entry.updated_at.min(now);
                             let at = match deleted {

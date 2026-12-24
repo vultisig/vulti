@@ -937,3 +937,26 @@ fn a_folded_password_outlives_a_rename_but_not_a_deletion() {
         }
     }
 }
+
+/// Several saves for a login that was renamed before they came: the new
+/// login has all their passwords, also where the renamed one, once a locked
+/// save itself, has the id such a login gets.
+#[test]
+fn saves_for_a_renamed_login_all_leave_their_passwords() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let mut renamed = early_and_real(&v, &u, &mut log);
+    renamed.username = "al2".into();
+    renamed.updated_at = NOW + 5;
+    save(&v, &u, &mut log, &renamed);
+    locked_save(&v, &mut log, &login("y", "bank.com", "al", "second", 30));
+    locked_save(&v, &mut log, &login("z", "bank.com", "al", "third", 40));
+    for i in 6..9 {
+        let got = read(&v, &u, &mut log, NOW + i);
+        assert_eq!((got.entries.len(), got.pending.len()), (2, 0));
+        let new = got.entries.iter().find(|e| e.username == "al").unwrap();
+        assert_eq!(new.password, "third");
+        assert_eq!(new.password_history.len(), 1);
+        assert_eq!(new.password_history[0].password, "second");
+    }
+}
