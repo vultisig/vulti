@@ -194,15 +194,16 @@ impl Gray {
     }
 
     /// Fractal noise: octaves from `scale` down to `scale / 2^(octaves-1)`,
-    /// each half as strong; unit standard deviation.
+    /// each half as strong; unit standard deviation. Octaves past the 32nd
+    /// are left out: weaker than one part in 2^32, they are lost in an f32.
     pub fn fbm(w: usize, h: usize, scale: f32, octaves: u32, seed: u64) -> Gray {
         let mut acc = Gray::new(w, h, 0.0);
         let mut amp = 1.0;
-        for o in 0..octaves {
+        for o in 0..octaves.min(32) {
             let n = Gray::noise(
                 w,
                 h,
-                scale / (1 << o) as f32,
+                scale / (1u64 << o) as f32,
                 seed.wrapping_add(o as u64 * 7919),
             );
             acc = acc.zip(&n, |a, b| a + amp * b);
@@ -348,6 +349,14 @@ mod tests {
         for (w, h) in [(usize::MAX, 0), (0, usize::MAX)] {
             assert_eq!(size(&Gray::noise(w, h, 3.0, 1)), (w, h, 0));
             assert_eq!(size(&Gray::fbm(w, h, 3.0, 2, 1)), (w, h, 0));
+        }
+    }
+
+    #[test]
+    fn fbm_octaves_past_the_32nd_add_nothing() {
+        let all = Gray::fbm(64, 64, 9.0, 32, 5);
+        for more in [33, 40, u32::MAX] {
+            assert_eq!(Gray::fbm(64, 64, 9.0, more, 5).px, all.px);
         }
     }
 }
