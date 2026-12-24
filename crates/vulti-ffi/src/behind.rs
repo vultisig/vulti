@@ -49,7 +49,8 @@ pub(crate) fn of_devices(devices: &[DeviceSeen], changes: &[u64]) -> Vec<DeviceB
 /// `VaultContents.behind`: those not seen for `UNSEEN_ASK`, for "<name>
 /// hasn't synced in a month. Still have it?" with Replace device. Every
 /// other device asks the same. `roster`: the vault's device ids now (a
-/// record of a device no longer in the roster is ignored).
+/// record of a device no longer in the roster is ignored). Sorted by id,
+/// each device once (its newest record counts), whatever order they come in.
 #[uniffi::export]
 pub fn unseen_devices(
     behind: Vec<DeviceBehind>,
@@ -57,6 +58,16 @@ pub fn unseen_devices(
     roster: Vec<u8>,
     now: u64,
 ) -> Vec<DeviceBehind> {
+    let mut behind = behind;
+    behind.sort_by(|a, b| {
+        let newest_first = b.last_seen.cmp(&a.last_seen);
+        (a.id.cmp(&b.id))
+            .then(newest_first)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.missing.cmp(&b.missing))
+            .then_with(|| a.oldest_missing.cmp(&b.oldest_missing))
+    });
+    behind.dedup_by_key(|d| d.id);
     behind
         .into_iter()
         .filter(|d| d.id != me && roster.contains(&d.id))
@@ -167,6 +178,30 @@ mod tests {
                 oldest_missing: 200
             }]
         );
+    }
+
+    #[test]
+    fn every_app_gets_the_same_list_whatever_order_it_passes() {
+        let ask = |b: &[DeviceBehind], roster: &[u8]| {
+            let a = unseen_devices(b.to_vec(), 1, roster.to_vec(), NOW);
+            a.into_iter().map(|d| (d.id, d.name)).collect::<Vec<_>>()
+        };
+        let (two, three) = (behind(2, 5, 1, 1), behind(3, 4, 2, 1));
+        let want = vec![(2, "D2".to_string()), (3, "D3".to_string())];
+        assert_eq!(ask(&[two.clone(), three.clone()], &[1, 2, 3]), want);
+        assert_eq!(ask(&[three.clone(), two.clone()], &[3, 1, 2]), want);
+        // Two records of one device: one line, and none once either is recent.
+        let older = DeviceBehind {
+            name: "old".into(),
+            ..behind(2, 3, 9, 1)
+        };
+        assert_eq!(
+            ask(&[older.clone(), three.clone(), two.clone()], &[2, 3]),
+            want
+        );
+        assert_eq!(ask(&[two, older.clone(), three], &[2, 3]), want);
+        assert_eq!(ask(&[older.clone(), behind(2, NOW, 0, 0)], &[2, 3]), vec![]);
+        assert_eq!(ask(&[behind(2, NOW, 0, 0), older], &[2, 3]), vec![]);
     }
 
     #[test]
