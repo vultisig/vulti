@@ -559,6 +559,30 @@ struct ListSection: Identifiable {
     var id: String { "section:" + letter }
 }
 
+/// Folder paths, each once, told apart by their bytes. A `Set<String>` holds
+/// one of two names that only look the same (K and the Kelvin sign), and
+/// the files in the other were in no folder on screen.
+struct FolderPaths: Sequence, Equatable, ExpressibleByArrayLiteral {
+    private var paths: [Data: String] = [:]
+
+    init(_ paths: some Sequence<String> = [String]()) { for p in paths { insert(p) } }
+    init(arrayLiteral paths: String...) { self.init(paths) }
+
+    /// True if it was not there yet.
+    @discardableResult mutating func insert(_ path: String) -> Bool {
+        paths.updateValue(path, forKey: Data(path.utf8)) == nil
+    }
+
+    func contains(_ path: String) -> Bool { paths[Data(path.utf8)] != nil }
+    func makeIterator() -> Dictionary<Data, String>.Values.Iterator { paths.values.makeIterator() }
+    static func == (a: Self, b: Self) -> Bool { a.paths.keys == b.paths.keys }
+}
+
+extension String {
+    /// A folder path as a list's row id: `\.self` is one id for two names that only look the same.
+    var pathBytes: Data { Data(utf8) }
+}
+
 /// The file explorer's folders (docs/APP-UI.md "Files"). A folder is a
 /// path of names joined by "/" ("Taxes/2025"), "" for the top. It is held
 /// on each file (`FileRef.folder`) and each secure note (`Item.folder`); a
@@ -567,13 +591,27 @@ struct ListSection: Identifiable {
 enum FileTree {
     /// The folder above `path` ("" for a top folder).
     static func parent(_ path: String) -> String {
-        guard let i = path.lastIndex(of: "/") else { return "" }
-        return String(path[..<i])
+        guard let i = path.utf8.lastIndex(of: slash) else { return "" }
+        return String(decoding: path.utf8[..<i], as: UTF8.self)
     }
 
     /// The last name of `path`.
     static func name(_ path: String) -> String {
-        path.split(separator: "/").last.map(String.init) ?? ""
+        path.utf8.split(separator: slash).last.map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+
+    private static let slash = UInt8(ascii: "/")
+
+    /// The same folder: the same bytes, not only the same look.
+    static func same(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
+
+    /// Paths or names in the order shown; two that compare as equal by their bytes.
+    static func before(_ a: String, _ b: String) -> Bool {
+        switch a.localizedStandardCompare(b) {
+        case .orderedAscending: true
+        case .orderedDescending: false
+        case .orderedSame: a.utf8.lexicographicallyPrecedes(b.utf8)
+        }
     }
 
     /// `name` inside `folder`.
@@ -610,29 +648,28 @@ enum FileTree {
     }
 
     /// Every folder: those the files and notes sit in, their parents, and `extra`.
-    static func folders(_ entries: [Entry], extra: Set<String> = []) -> Set<String> {
-        var all = Set<String>()
+    static func folders(_ entries: [Entry], extra: some Sequence<String> = [String]()) -> FolderPaths {
+        var all = FolderPaths()
         for p in files(entries).map({ folder($0)! }) + Array(extra) {
             var p = p
-            while !p.isEmpty, all.insert(p).inserted { p = parent(p) }
+            while !p.isEmpty, all.insert(p) { p = parent(p) }
         }
         return all
     }
 
     /// The folders right inside `folder`, by name.
-    static func subfolders(of folder: String, in folders: Set<String>) -> [String] {
-        folders.filter { !$0.isEmpty && parent($0) == folder }
-            .sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
+    static func subfolders(of folder: String, in folders: some Sequence<String>) -> [String] {
+        folders.filter { !$0.isEmpty && same(parent($0), folder) }.sorted { before(name($0), name($1)) }
     }
 
     /// The files and notes right inside `folder`, by label.
     static func files(in folder: String, _ entries: [Entry]) -> [Entry] {
-        files(entries).filter { Self.folder($0) == folder }.sorted(by: byLabel)
+        files(entries).filter { same(Self.folder($0)!, folder) }.sorted(by: byLabel)
     }
 
     /// True when `path` is `folder` or inside it.
     static func within(_ path: String, _ folder: String) -> Bool {
-        folder.isEmpty || path == folder || path.hasPrefix(folder + "/")
+        folder.isEmpty || same(path, folder) || path.utf8.starts(with: (folder + "/").utf8)
     }
 
     /// How many files are in `folder`, at any depth.
@@ -643,7 +680,7 @@ enum FileTree {
     /// `path` with the folder `from` (and what is in it) renamed to `to`.
     static func moved(_ path: String, from: String, to: String) -> String {
         guard within(path, from), !from.isEmpty else { return path }
-        return folderPath(folder: to + path.dropFirst(from.count))
+        return folderPath(folder: to + String(decoding: path.utf8.dropFirst(from.utf8.count), as: UTF8.self))
     }
 
     /// The files to save so that folder `from` becomes `to`: rename it, or,
@@ -652,7 +689,7 @@ enum FileTree {
         files(entries).compactMap { e in
             let old = folder(e)!
             let new = moved(old, from: from, to: to)
-            return new == old ? nil : placed(e, in: new)
+            return same(new, old) ? nil : placed(e, in: new)
         }
     }
 

@@ -576,7 +576,7 @@ struct VaultList: View {
                     .padding(20)
             }
             .onChange(of: mode) { _, m in model.fileFolder = m == .files ? folder : "" }
-            .onChange(of: folder) { _, f in model.fileFolder = mode == .files ? f : "" }
+            .onChange(of: folder.pathBytes) { _, _ in model.fileFolder = mode == .files ? folder : "" }
             .searchable(text: $query)
             .onChange(of: pill) { _, p in if p == .withMe && model.sharedSites == nil { model.loadSharedSites() } }
             .onChange(of: model.membership) { _, m in if m == nil && pill == .withMe { pill = .all } }
@@ -847,7 +847,7 @@ struct FileExplorer<Row: View>: View {
             let folders = FileTree.subfolders(of: folder, in: model.fileFolders)
             let files = FileTree.files(in: folder, entries)
             Section {
-                ForEach(folders, id: \.self) { p in folderRow(p, entries) }
+                ForEach(folders, id: \.pathBytes) { p in folderRow(p, entries) }
                 ForEach(files, id: \.id) { e in row(e) }
                 if folders.isEmpty && files.isEmpty {
                     Text(folder.isEmpty ? tr("No files yet") : tr("This folder is empty")).foregroundStyle(.secondary)
@@ -890,9 +890,9 @@ struct MoveToMenu: View {
 
     var body: some View {
         Menu(tr("Move to"), systemImage: "folder") {
-            ForEach(model.moveTargets, id: \.self) { p in
+            ForEach(model.moveTargets, id: \.pathBytes) { p in
                 Button(p.isEmpty ? tr("Files") : p) { model.moveFile(entry, to: p) }
-                    .disabled(p == FileTree.folder(entry))
+                    .disabled(FileTree.folder(entry).map { FileTree.same($0, p) } == true)
             }
         }
     }
@@ -936,7 +936,7 @@ private struct FileDropTarget: ViewModifier {
             .background(RoundedRectangle(cornerRadius: 8).fill(Palette.primary.opacity(over ? 0.14 : 0)).padding(-4))
             .dropDestination(for: String.self) { items, _ in
                 let ids = Set(items.compactMap(FileDrag.id))
-                let files = model.contents.entries.filter { ids.contains($0.id) && (FileTree.folder($0) ?? folder) != folder }
+                let files = model.contents.entries.filter { ids.contains($0.id) && !FileTree.same(FileTree.folder($0) ?? folder, folder) }
                 for e in files { model.moveFile(e, to: folder) }
                 return !files.isEmpty
             } isTargeted: { over = $0 }
