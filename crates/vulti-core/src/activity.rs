@@ -635,7 +635,7 @@ pub fn add_to(
         return Ok(None);
     }
     let own = all.get(&device);
-    let at = now.max(own.map_or(0, |(_, at)| at + 1));
+    let at = now.max(own.map_or(0, |(_, at)| at.saturating_add(1)));
     let merged: Vec<Event> = all
         .values()
         .flat_map(|(e, _)| e.iter().cloned())
@@ -808,7 +808,11 @@ pub fn keep_decoy_with(
     let devices: BTreeSet<u8> = r.keys().chain(d.keys()).copied().collect();
     for k in devices {
         let old = d.get(&k);
-        let entry = record_entry(k, &desired, now.max(old.map_or(0, |(_, at)| at + 1)));
+        let entry = record_entry(
+            k,
+            &desired,
+            now.max(old.map_or(0, |(_, at)| at.saturating_add(1))),
+        );
         let old_rows: Vec<Row> = old
             .map(|(e, _)| e.iter().map(Event::row).collect())
             .unwrap_or_default();
