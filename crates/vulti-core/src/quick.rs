@@ -1343,3 +1343,85 @@ impl QuickStore {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rng::OsRng;
+
+    /// A slot whose key is known but whose content is damaged, before it is
+    /// sealed and after: an error, never a panic. `VULTI_FUZZ` sets how many.
+    #[test]
+    fn a_damaged_slot_is_an_error() {
+        let cases: u64 = std::env::var("VULTI_FUZZ")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(20_000);
+        let slot = Slot {
+            tag: "00".repeat(32),
+            key: [7; 32],
+        };
+        let cred = |n: usize| Credential {
+            username: "u".repeat(n),
+            password: "pw".into(),
+            ..Credential::default()
+        };
+        let mut store = QuickStore::default();
+        let mut state = 5u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) as usize
+        };
+        let mut read = 0;
+        for i in 0..cases {
+            let creds = vec![cred(next() % 400), cred(3)];
+            let mut plain = padded(&creds).unwrap().to_vec();
+            assert_eq!(plain.len() % BUCKET, 0);
+            for _ in 0..next() % 3 {
+                match next() % 4 {
+                    0 => plain.truncate(next() % (plain.len() + 1)),
+                    1 if plain.len() >= 4 => {
+                        let n = [0, u32::MAX, u32::MAX - 3, plain.len() as u32 - 3][next() % 4];
+                        plain[..4].copy_from_slice(&n.to_be_bytes());
+                    }
+                    _ if !plain.is_empty() => {
+                        let at = next() % plain.len();
+                        plain[at] ^= 1 << (next() % 8);
+                    }
+                    _ => {}
+                }
+            }
+            let nonce = [i as u8; NONCE_LEN];
+            let ct = XChaCha20Poly1305::new((&slot.key).into())
+                .encrypt(XNonce::from_slice(&nonce), plain.as_slice())
+                .unwrap();
+            let blob = hex::encode([nonce.as_slice(), &ct].concat());
+            store.slots.insert(slot.tag.clone(), blob.clone());
+            read += u64::from(store.read::<Credential>(&slot).is_ok());
+            let _ = store.read::<NamedCred>(&slot);
+
+            // After it is sealed, any change is refused.
+            let mut bad = blob.into_bytes();
+            match next() % 3 {
+                0 => bad.truncate(next() % bad.len()),
+                1 => bad.push(b'0'),
+                _ => {
+                    let at = next() % bad.len();
+                    bad[at] = if bad[at] == b'0' { b'1' } else { b'0' };
+                }
+            }
+            store
+                .slots
+                .insert(slot.tag.clone(), String::from_utf8(bad).unwrap());
+            assert!(store.read::<Credential>(&slot).is_err());
+        }
+        assert!(read > cases / 4);
+        store.write(&slot, &[cred(1)], &mut OsRng).unwrap();
+        assert_eq!(
+            store.read::<Credential>(&slot).unwrap(),
+            Some(vec![cred(1)])
+        );
+    }
+}
