@@ -3921,6 +3921,10 @@ Trust rules as coded in `background.js`:
   request), only the very same host counts. Names under a domain whose names
   belong to different owners (`SHARED_SITES`: `github.io`, `amazonaws.com`
   and others) are never one site for a fill, whether or not the list has them.
+- A sandboxed page or frame (`sandbox` without `allow-same-origin`, by the
+  frame or by the response) gets no login, no card and no agent's fill: its
+  address is the site's, and its origin is not. Nor does a frame with no
+  address of its own (`srcdoc`, `about:blank`).
 - A regular fill starts with the popup or Cmd/Ctrl+Shift+L shortcut.
   For agent-assisted fills, the extension also checks for an approved
   pending fill when it detects a password field (6.22).

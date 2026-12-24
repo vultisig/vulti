@@ -226,6 +226,9 @@ function fillInPage(host, username, password, code, codeOnly = false, submit = f
   if (location.hostname !== host || !(location.protocol === "https:" || (location.protocol === "http:" && local))) {
     return { moved: true };
   }
+  // In a sandbox: what the site itself does not trust (a user's upload, a
+  // preview), served from its host. Its address is the site's; its origin is not.
+  if (self.origin === "null") return { moved: true };
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
@@ -449,6 +452,8 @@ function fillInPage(host, username, password, code, codeOnly = false, submit = f
 // next), so each is filled for what it has.
 function cardInPage(hosts, card, providers = []) {
   if (!hosts.includes(location.hostname) || location.protocol !== "https:") return { moved: true };
+  // In a sandbox: on the site's host, and not the site's own (fillInPage).
+  if (self.origin === "null") return { moved: true };
   const provider = providers.includes(location.hostname);
   // A provider's frame too small to be read is not typed into.
   if (provider && (window.innerWidth < 40 || window.innerHeight < 12)) return { moved: true };
@@ -555,6 +560,9 @@ function fillChangeInPage(host, current, next, username = "", was = "") {
   if (location.hostname !== host || !(location.protocol === "https:" || (location.protocol === "http:" && local))) {
     return { moved: true };
   }
+  // In a sandbox: what the site itself does not trust (a user's upload, a
+  // preview), served from its host. Its address is the site's; its origin is not.
+  if (self.origin === "null") return { moved: true };
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);

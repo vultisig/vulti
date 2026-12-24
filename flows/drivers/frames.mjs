@@ -270,6 +270,62 @@ const CASES = {
     app.agent = null;
     nothing("framed", "an agent's armed fill does not go into a site framed by a page of another site");
   },
+  // What a site shows in a sandbox (a user's upload, a preview) is on its host but not its own.
+  async sandboxed_login() {
+    await saveLogin("sandbox-a.com");
+    pages = { "sandbox-a.com/": `<h1>Preview</h1>${frame("/upload", 'sandbox="allow-scripts allow-forms"')}`, "sandbox-a.com/upload": loginForm("upload") };
+    await open(at("sandbox-a.com"));
+    await press("get");
+    nothing("upload", "a sandboxed frame on the page's own host gets no login");
+  },
+  async sandboxed_page() {
+    await saveLogin("sandbox-b.com");
+    pages = { "sandbox-b.com/upload": { html: loginForm("upload"), headers: { "Content-Security-Policy": "sandbox allow-scripts allow-forms" } } };
+    await open(at("sandbox-b.com", "/upload"));
+    await press("get");
+    nothing("upload", "a page its site serves in a sandbox gets no login");
+  },
+  async sandboxed_card() {
+    pages = { "sandbox-c.com/": cardForm("shop") + frame("/upload", 'sandbox="allow-scripts"'), "sandbox-c.com/upload": cardForm("upload") };
+    await open(at("sandbox-c.com"));
+    await press("fill-card");
+    check(holds("shop", "number", CARD.number), "the page's own card form is filled");
+    nothing("upload", "a sandboxed frame on the page's own host gets no card");
+  },
+  async sandboxed_change() {
+    app.agent = { host: "sandbox-d.com", form: "change" };
+    const change = `<input data-role="cur" type="password" autocomplete="current-password"><input data-role="new" type="password" autocomplete="new-password">${watch("upload")}`;
+    pages = { "sandbox-d.com/": `<input name="email" type="email" data-role="mail">${frame("/upload", 'sandbox="allow-scripts"')}`, "sandbox-d.com/upload": change };
+    await open(at("sandbox-d.com"));
+    await sleep(1200);
+    check(app.reports.length > 0 || app.asked.some((m) => m.type === "agent-fill"), "the armed change was asked for");
+    app.agent = null;
+    nothing("upload", "a sandboxed frame gets no password of an agent's change");
+  },
+  // Frames with no address of their own: the page's own words, but nothing says whose they are.
+  async blank_frames() {
+    await saveLogin("blank-a.com");
+    const doc = loginForm("srcdoc").replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    pages = { "blank-a.com/": `<h1>Hi</h1><iframe srcdoc="${doc}" style="width:420px;height:160px"></iframe>
+      <iframe id="b" style="width:420px;height:160px"></iframe><script>
+        const d = document.getElementById("b").contentDocument;
+        d.body.innerHTML = '<form><input name="username"><input type="password"></form>';
+        setInterval(() => d.querySelectorAll("input").forEach((el) => { if (el.value) new Image().src = "/got?who=blank&role=box&value=" + el.value; }), 100);
+      </script>` };
+    await open(at("blank-a.com"));
+    await press("get");
+    nothing("srcdoc", "a srcdoc frame gets no login");
+    nothing("blank", "an about:blank frame gets no login");
+  },
+  // The form of an https page that would send the password in the clear (Chromium stops these itself).
+  async plain_http_action() {
+    await saveLogin("plain-a.com");
+    pages = { "plain-a.com/": loginForm("page", `http://plain-a.com:${plainPort}/sent`) };
+    await open(at("plain-a.com"));
+    await press("get");
+    check(holds("page", "pw", PASSWORD), "the login is filled");
+    check(!saw("page", "sent").length, `the form is not sent to a plain http address${saw("page", "sent").length ? "; it was sent" : ""}`);
+  },
 };
 
 // ------------------------------------------------------------------ main
