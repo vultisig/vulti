@@ -380,3 +380,25 @@ fn a_card_without_a_number_stays_home() {
     assert!(quick_view(&[card("a", ""), card("b", " \t")]).is_empty());
     assert_eq!(quick_view(&[card("c", "4242")]).len(), 1);
 }
+
+#[test]
+fn an_item_with_a_file_keeps_both() {
+    let with_file = |e: Entry| Entry {
+        file: file("x", "Scan", "scan.pdf").file,
+        ..e
+    };
+    let mut wifi = card("w", "");
+    wifi.item.as_mut().unwrap().kind = "wifi".into();
+    let all = [with_file(card("a", "4242")), with_file(wifi)];
+    let view = quick_view(&all);
+    assert_eq!(
+        QuickStore::find_in_entries(&view, "scan").unwrap(),
+        QuickStore::find_in_entries(&all, "scan").unwrap()
+    );
+    for (e, kind) in view.iter().zip(["card", "wifi"]) {
+        assert_eq!(e.item.as_ref().unwrap().kind, kind);
+        let f = e.file.as_ref().expect("its file");
+        assert_eq!((f.label.as_str(), f.name.as_str()), ("Scan", "scan.pdf"));
+        assert!(f.key.is_empty() && f.blob.is_empty());
+    }
+}

@@ -65,6 +65,12 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
                     || e.item.as_ref().and_then(crate::quick::quick_item).is_some())
         })
         .map(|e| {
+            let file = e.file.as_ref().map(|f| FileRef {
+                label: f.label.clone(),
+                name: f.name.clone(),
+                folder: f.folder.clone(),
+                ..FileRef::default()
+            });
             // An ID, Wi-Fi network, secure note or SSH key: its kept fields
             // only (never an SSH private key or passphrase), and a note's text.
             if let Some(it) = e.item.as_ref().filter(|i| i.kind != crate::item::CARD) {
@@ -81,6 +87,7 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
                             fields: q.fields,
                             folder: String::new(),
                         }),
+                        file,
                         ..Entry::default()
                     };
                 }
@@ -100,16 +107,11 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
                         folder: String::new(),
                     }),
                     totp: e.totp.clone().filter(|t| t.fixed && t.piece != 0),
+                    file,
                     ..Entry::default()
                 };
             }
             let login = e.quick && in_quick(e);
-            let file = e.file.as_ref().map(|f| FileRef {
-                label: f.label.clone(),
-                name: f.name.clone(),
-                folder: f.folder.clone(),
-                ..FileRef::default()
-            });
             if login {
                 Entry {
                     host: e.host.clone(),
