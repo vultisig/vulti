@@ -685,7 +685,11 @@ coded:
      before either has seen the other's) so write versions of one entry, not
      two logins. Its `updated_at` and `created_at` are the proposal's own
      (never later than `now`), so those versions agree and the newer save
-     wins; over a deleted entry with that id, `updated_at` is `max(now,
+     wins. The proposal's own times count as `now` when they are later. What
+     the other proposals of the group set that the newest did not (a
+     password it did not change, notes, a 2FA code, a second factor, a
+     label) goes in too, the last to set each, and their other passwords go
+     into the history, so none is lost. Over a deleted entry with that id, `updated_at` is `max(now,
      deleted + 1)`. Should a live entry for another login already have that
      id (one renamed since), and for anything that is not a login (a passkey,
      item, file or note Edit), the id is derived from the proposal's record

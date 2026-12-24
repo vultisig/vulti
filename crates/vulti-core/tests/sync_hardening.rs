@@ -371,3 +371,61 @@ fn many_locked_saves_are_read_in_proportion() {
     let most = few * 10 * 2 + Duration::from_millis(50);
     assert!(many < most, "{few:?} for 300, {many:?} for 3,000");
 }
+
+/// Several locked saves for one new login become one login with what each of
+/// them set, whichever is newest.
+#[test]
+fn locked_saves_for_one_new_login_lose_nothing() {
+    let (v, u) = setup();
+    let mut add = login("x", "bank.com", "al", "one", 10);
+    add.totp = code("JBSWY3DPEHPK3PXP");
+    add.notes = "blue".into();
+    // The password changed from a quick store, which has no whole code.
+    let mut new = add.clone();
+    new.password = "two".into();
+    new.totp = None;
+    // The notes, by a device whose copy of the password is the first one.
+    let mut noted = add.clone();
+    noted.totp = None;
+    noted.notes = "green".into();
+    let saves = [
+        add.clone(),
+        edit(&new, &["password"], 20),
+        edit(&noted, &["notes"], 30),
+    ];
+    let mut log = VaultLog::default();
+    for e in &saves {
+        locked_save(&v, &mut log, e);
+    }
+    let got = read(&v, &u, &mut log, NOW);
+    assert_eq!((got.entries.len(), got.pending.len()), (1, 0));
+    let e = &got.entries[0];
+    assert_eq!((&*e.password, &*e.notes), ("two", "green"));
+    assert_eq!(e.totp, add.totp, "the 2FA code is not lost");
+    let past: Vec<_> = e.password_history.iter().map(|p| &*p.password).collect();
+    assert_eq!(past, ["one"]);
+    assert_eq!((e.updated_at, &e.edit_of, e.changes.len()), (30, &None, 0));
+}
+
+/// A device dates its save as it likes. One dated ahead cannot make the save
+/// of an honest device vanish.
+#[test]
+fn a_locked_save_dated_ahead_does_not_make_another_vanish() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let real = login("x", "bank.com", "al", "real", NOW - 5);
+    locked_save(&v, &mut log, &real);
+    for i in 0..3 {
+        let e = login("y", "bank.com", "al", &format!("other{i}"), u64::MAX - i);
+        locked_save(&v, &mut log, &e);
+    }
+    let got = read(&v, &u, &mut log, NOW);
+    let e = &got.entries[0];
+    let mut all: Vec<_> = e.password_history.iter().map(|p| &*p.password).collect();
+    assert!(all.contains(&"real"));
+    all.push(&e.password);
+    all.sort_unstable();
+    assert_eq!(all, ["other0", "other1", "other2", "real"]);
+    assert_eq!(e.updated_at, NOW);
+    assert!(e.password_history.iter().all(|p| p.replaced_at <= NOW));
+}

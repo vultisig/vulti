@@ -31,7 +31,10 @@
 
 use crate::error::{Error, Result};
 use crate::quick::normalize_host;
-use crate::vault::{Entry, RetireSig, UnlockedVault, VaultPublic};
+use crate::vault::{
+    clean_label, with_note_line, Entry, PastPassword, RetireSig, UnlockedVault, VaultPublic,
+    PASSWORD_HISTORY,
+};
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1117,9 +1120,7 @@ pub fn edit_changes(e: &Entry) -> Changes {
     if e.item.is_some() {
         return Changes::default();
     }
-    let label = !crate::vault::clean_label(&e.label)
-        .unwrap_or_default()
-        .is_empty();
+    let label = !clean_label(&e.label).unwrap_or_default().is_empty();
     let factor = e.second_factor.is_some();
     Changes {
         password: !e.keeps_password,
@@ -1202,7 +1203,8 @@ fn new_login_key(proposal: &Entry) -> Option<(String, String)> {
 }
 
 /// The entry a locked save becomes when it is accepted as a new login. A
-/// locked device cannot write history, and its login page is kept only when
+/// locked device cannot write history ([`accepted_together`] adds what other
+/// saves for it held), and its login page is kept only when
 /// it is on the login's own site.
 fn accepted(record: &str, proposal: &Entry, now: u64) -> Entry {
     accepted_as(accepted_id(record), now, now, proposal)
@@ -1228,6 +1230,69 @@ fn accepted_as(id: String, created_at: u64, updated_at: u64, proposal: &Entry) -
         totp: proposal.totp.clone().filter(|t| t.piece == 0),
         ..proposal.clone()
     }
+}
+
+/// A new login from the locked saves for it, the oldest first: the newest
+/// one, with what an older one set that no later one did, and the other
+/// passwords in its history. Locked, each device knows only its own copy,
+/// so the newest save alone can lack what another holds (a 2FA code, a
+/// password it did not change), and it says itself when it was made.
+fn accepted_together(id: String, saves: &[Version], now: u64) -> Entry {
+    let newest = saves.last().expect("a save");
+    let at = newest.entry.updated_at.min(now);
+    let mut one = accepted_as(id, at, at, &newest.entry);
+    let last = |sets: &dyn Fn(&Entry, bool, Changes) -> bool| {
+        let sets = |v: &Version| sets(&v.entry, v.entry.edit_of.is_none(), edit_changes(&v.entry));
+        saves.iter().rposition(sets)
+    };
+    let passwords: Vec<&Version> = saves
+        .iter()
+        .rev()
+        .filter(|v| edit_changes(&v.entry).password && !v.entry.password.is_empty())
+        .collect();
+    if let Some(v) = passwords.first() {
+        one.password = v.entry.password.clone();
+    }
+    for v in &passwords {
+        let known = |p: &PastPassword| p.password == v.entry.password;
+        if v.entry.password != one.password && !one.password_history.iter().any(known) {
+            one.password_history.push(PastPassword {
+                password: v.entry.password.clone(),
+                replaced_at: v.entry.updated_at.min(now),
+            });
+        }
+    }
+    one.password_history.truncate(PASSWORD_HISTORY);
+    if let Some(i) = last(&|_, _, c| c.username) {
+        one.username = saves[i].entry.username.clone();
+    }
+    let notes = last(&|e, add, c| c.notes || (add && !e.notes.is_empty()));
+    if let Some(i) = notes {
+        one.notes = saves[i].entry.notes.clone();
+    }
+    for v in &saves[notes.map_or(0, |i| i + 1)..] {
+        let line = v.entry.note_line.trim();
+        if edit_changes(&v.entry).note_line && !one.notes.lines().any(|l| l.trim() == line) {
+            one.notes = with_note_line(&one.notes, line);
+        }
+    }
+    let whole = |e: &Entry| e.totp.as_ref().is_some_and(|t| t.piece == 0);
+    if let Some(i) = last(&|e, add, c| whole(e) && (add || c.totp)) {
+        one.totp = saves[i].entry.totp.clone();
+    }
+    if let Some(i) = last(&|e, add, c| e.second_factor.is_some() && (add || c.second_factor)) {
+        one.second_factor = saves[i].entry.second_factor.clone();
+    }
+    if let Some(i) = last(&|e, add, c| !e.label.is_empty() && (add || c.label)) {
+        one.label = saves[i].entry.label.clone();
+    }
+    if one.login_url.is_none() {
+        let pages = saves.iter().rev();
+        one.login_url = pages
+            .filter_map(|v| crate::login_page::of_proposal(&v.entry))
+            .next();
+    }
+    one
 }
 
 /// The id the entry will have if this locked save (a sealed proposal) is
@@ -1597,8 +1662,14 @@ impl UnlockedVault {
                 if group.is_empty() {
                     continue;
                 }
-                // New login: accept the newest proposal, drop the rest.
-                group.sort_by(|a, b| a.rank().cmp(&b.rank()));
+                // New login: the newest proposal, with what the others have
+                // that it lacks. A save is as new as it says, but never
+                // newer than now: a device that dates its own ahead does
+                // not decide so.
+                group.sort_by(|a, b| {
+                    let (x, y) = (a.entry.updated_at.min(now), b.entry.updated_at.min(now));
+                    (x, &a.record).cmp(&(y, &b.record))
+                });
                 let chosen = group.last().expect("group is never empty");
                 // An edit whose login is gone is kept as a new login.
                 let entry = match new_login_key(&chosen.entry) {
@@ -1625,7 +1696,11 @@ impl UnlockedVault {
                                 0 => at,
                                 c => c.min(at),
                             };
-                            accepted_as(id, born, at, &chosen.entry)
+                            Entry {
+                                created_at: born,
+                                updated_at: at,
+                                ..accepted_together(id, &group, now)
+                            }
                         }
                     }
                     None => accepted(&chosen.record, &chosen.entry, now),
@@ -1648,7 +1723,7 @@ impl UnlockedVault {
                 let retire = is_retire(&p.entry);
                 let c = edit_changes(&p.entry);
                 // The label it sets, cleaned as one typed here ("" clears it).
-                let label = crate::vault::clean_label(&p.entry.label).unwrap_or_default();
+                let label = clean_label(&p.entry.label).unwrap_or_default();
                 // Whether keeping it would change login `e` (the label aside).
                 let title = |e: &Entry| e.item.as_ref().map(|i| i.title.clone());
                 let changes = |e: &Entry| {
@@ -1656,9 +1731,7 @@ impl UnlockedVault {
                         || (c.password && e.password != p.entry.password)
                         || (c.username && e.username != p.entry.username)
                         || (c.notes && e.notes != p.entry.notes)
-                        || (c.note_line
-                            && crate::vault::with_note_line(&e.notes, &p.entry.note_line)
-                                != e.notes)
+                        || (c.note_line && with_note_line(&e.notes, &p.entry.note_line) != e.notes)
                         || (c.second_factor && e.second_factor != p.entry.second_factor)
                         || (c.totp && e.totp != p.entry.totp)
                 };
@@ -1882,7 +1955,7 @@ impl UnlockedVault {
                     notes: if c.notes {
                         proposal.entry.notes.clone()
                     } else if c.note_line {
-                        crate::vault::with_note_line(&current.notes, &proposal.entry.note_line)
+                        with_note_line(&current.notes, &proposal.entry.note_line)
                     } else {
                         current.notes.clone()
                     },
@@ -1899,8 +1972,7 @@ impl UnlockedVault {
                     },
                     // A label it sets goes in cleaned (SPEC.md 6.29).
                     label: if c.label {
-                        crate::vault::clean_label(&proposal.entry.label)
-                            .unwrap_or_else(|| current.label.clone())
+                        clean_label(&proposal.entry.label).unwrap_or_else(|| current.label.clone())
                     } else {
                         current.label.clone()
                     },
