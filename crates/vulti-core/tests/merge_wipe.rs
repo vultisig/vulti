@@ -68,8 +68,9 @@ fn version(n: u64, at: u64) -> Entry {
         }),
         item: Some(Item {
             kind: "card".into(),
+            title: String::new(),
             fields: [("number".to_string(), format!("SECRET {n}"))].into(),
-            ..Item::default()
+            folder: String::new(),
         }),
         password_history: (0..9)
             .map(|i| PastPassword {
