@@ -1692,12 +1692,19 @@ it.
 live feed. The platform finds the text or barcode; the core reads an ID
 from it (`idscan.rs`: `from_aamva` for a US or Canadian licence's PDF417,
 `from_mrz_lines` for a passport's or ID card's machine-readable zone,
-TD1/TD2/TD3, whose number and expiry must pass their check digits,
+TD1/TD2/TD3, whose check digits must all pass (the number's, birth date's,
+expiry's, a passport's optional field's and the last, over all of them; a
+visa has the first three); a number that fails its digit is read only when
+the page also prints it, passing, and the two differ in letters and digits
+a reader confuses (O and 0),
 `from_printed_text` for a card's printed text, front and back: a Medicare
 card, a licence's labelled number and dates, any other card's labelled
 number and expiry, the name from the front only; FFI `id_from_barcode`,
 `id_from_text`, `id_from_printed_text`). Scans fill the birth date too
-(the zone's, the barcode's `DBB`, a licence's earliest printed date). The
+(the zone's, the barcode's `DBB`, a licence's earliest printed date). A
+zone has two digits of a year: a birth date is the latest such day that is
+not after today, an expiry the latest such year at most 50 years ahead. A
+date that is not in the calendar is not read. The
 phones crop each photo to a frame in the document's shape; an ID card is
 taken front and back. The photo is kept: saved as a photo
 file entry (folder "Scans"), and the item's `photos` field (`item::PHOTOS`,

@@ -1441,8 +1441,8 @@ device can only add an item, never change or delete one.
     machine-readable lines at the bottom of a passport's photo page or an
     ID card (core `idFromText` over the photo's text lines: Kind
     "Passport" / "ID card", Name as "Given Names Surname", Number, Issuer
-    as the printed country code, Expires; the number and expiry must pass
-    their check digits; Date of birth); else the card's printed text,
+    as the printed country code, Expires, Date of birth; every check digit
+    must pass); else the card's printed text,
     front and back (core `idFromPrintedText`; the name from the front
     only): a **Medicare card** (Kind "Medicare card", Number with the
     holder's reference number as "1234 56789 0, IRN 1", Name, Issuer
@@ -1450,7 +1450,8 @@ device can only add an item, never change or delete one.
     with no barcode the app reads (Australia and others: Number and
     Expires after their labels, read through a lost space or one misread
     letter ("LICENCENO"); else the latest date printed; Issued; Date of
-    birth as the earliest date; Issuer as "NSW, AUS", from the state's
+    birth as the earliest date, when it is over 15 years before the latest;
+    Issuer as "NSW, AUS", from the state's
     name or the address's "VIC 3116"; Name as the capitals near the top);
     any other card (Kind "ID card": a labelled number, a labelled expiry,
     a date or a month; a payment card's number is not taken). Windows and
