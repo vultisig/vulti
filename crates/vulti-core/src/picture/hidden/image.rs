@@ -61,12 +61,17 @@ impl Gray {
         Some(a * (1.0 - fy) + b * fy)
     }
 
-    /// Bilinear sample with the edges extended.
+    /// Bilinear sample with the edges extended; 0 of an empty picture.
     #[inline]
     pub fn sample_clamped(&self, x: f32, y: f32) -> f32 {
-        let x = x.clamp(0.0, (self.w - 1) as f32 - 1e-3);
-        let y = y.clamp(0.0, (self.h - 1) as f32 - 1e-3);
-        let (x0, y0) = (x as usize, y as usize);
+        if self.px.is_empty() {
+            return 0.0;
+        }
+        // One pixel wide or high: 0, not below it. A side past 2^24 may be
+        // rounded up as an f32, so the pixel is held to the last one too.
+        let x = x.clamp(0.0, ((self.w - 1) as f32 - 1e-3).max(0.0));
+        let y = y.clamp(0.0, ((self.h - 1) as f32 - 1e-3).max(0.0));
+        let (x0, y0) = ((x as usize).min(self.w - 1), (y as usize).min(self.h - 1));
         let x1 = (x0 + 1).min(self.w - 1);
         let y1 = (y0 + 1).min(self.h - 1);
         let (fx, fy) = (x - x0 as f32, y - y0 as f32);
@@ -255,5 +260,23 @@ mod tests {
         assert_eq!(g.sample(2.5, 1.5), Some(8.5));
         assert_eq!(g.sample(3.0, 0.0), None);
         assert_eq!(ramp(0, 3).sample(0.0, 0.0), None);
+    }
+
+    #[test]
+    fn thin_and_empty_pictures_sample_and_resize() {
+        // One pixel wide, one high, and both.
+        let g = ramp(1, 3);
+        assert_eq!(g.sample_clamped(5.0, 0.5), 0.5);
+        assert_eq!(g.sample_clamped(-5.0, 9.0), 1.999);
+        assert_eq!(size(&g.resize(4, 6)), (4, 6, 24));
+        assert_eq!(size(&g.resize(1, 1)), (1, 1, 1));
+        assert_eq!(ramp(3, 1).resize(6, 1).px[5], 1.999);
+        assert_eq!(Gray::new(1, 1, 0.25).resize(5, 5).px, [0.25; 25]);
+        assert_eq!(ramp(0, 3).sample_clamped(1.0, 1.0), 0.0);
+        // Past 2^24 a width is rounded as an f32, here up to the width.
+        let w = (1 << 24) + 4;
+        let mut long = Gray::new(w, 1, 0.0);
+        long.px[w - 1] = 1.0;
+        assert_eq!(long.sample_clamped(f32::MAX, 0.0), 1.0);
     }
 }
