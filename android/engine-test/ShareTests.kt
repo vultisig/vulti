@@ -894,6 +894,48 @@ fun autoSyncTest(net: LocalNet) {
     declinedBeforeMemberCame(b, "ask: M asks B after B declined, and hears the decline")
     declinedBeforeMemberCame(c, "ask: M asks C after B declined, and hears the decline from C")
 
+    // ---- a code sent on B before the member itself came there goes only to that member, for that login, while it has the share ----
+    val twin = a.vault!!.add("twin.example", "ask", "tw1n", "", totp = askTotp)
+    a.vault!!.setShared(twin, true)
+    check(eventually { b.vault!!.sharedCodeLogins().contains("twin.example" to "ask") }, "ask: another shared login with a code")
+    fun reach(d: Device) { m.auto.stop(); net.finds["Auto M"] = setOf(d.auto.instance!!); m.auto.start() }
+    /** M asks through A alone, then A goes and B sends the code: the ask's id. */
+    fun givenBeforeMemberCame(): String {
+        check(eventually { listOf(a, b).all { it.auto.instance != null } }, "ask: A and B advertise")
+        reach(a)
+        val ask = m.auto.askCode("asked.example", "ask")!!
+        check(eventually { b.auto.memberAsks().any { it.id == ask } }, "ask: passed on to B")
+        m.auto.stop(); a.auto.stop()
+        check(b.auto.giveCode(ask, "123456", nowSeconds() + 300, 30), "ask: B sends the code while M is away")
+        return ask
+    }
+    val asker = m.vaults.membership()!!.member
+    val withheld = givenBeforeMemberCame()
+    b.vault!!.setOwnChoice(asker, true); b.vault!!.setShared(asked, false, asker)
+    check("asked.example" to "ask" in b.vault!!.sharedCodeLogins() && "asked.example" to "ask" !in b.vault!!.sharedCodeLogins(asker),
+        "ask: the login is no longer shared with M, though others would get it")
+    reach(b)
+    Thread.sleep(2_000)
+    check(m.auto.myAsk(withheld)?.state == MyAsk.State.ASKING, "ask: M, with the share gone, does not get the code")
+    b.vault!!.setOwnChoice(asker, false)
+    reach(b)
+    check(eventually { m.auto.myAsk(withheld)?.state == MyAsk.State.GIVEN } && m.auto.myAsk(withheld)!!.code == "123456", "ask: shared again, it does")
+    m.auto.stop(); a.auto.start()
+    check(eventually { withheld in a.asksDone }, "ask: A hears it was answered")
+    // B's last choice, not the one A had before B's: B's changes come one by one, and an ask in between is dropped.
+    check(eventually { a.vault!!.sharedState().updatedAt == b.vault!!.sharedState().updatedAt && "asked.example" to "ask" in a.vault!!.sharedCodeLogins(asker) },
+        "ask: and that the login is shared with M again")
+    val other = givenBeforeMemberCame()
+    m.auto.askCode("twin.example", "ask", "", other)
+    reach(b)
+    Thread.sleep(2_000)
+    check(m.auto.myAsk(other)?.let { it.host == "twin.example" && it.state == MyAsk.State.ASKING } == true, "ask: the same id for another login does not get the code")
+    m.auto.stop(); a.auto.start()
+    check(eventually { other in a.asksDone }, "ask: A hears that too")
+    net.finds.remove("Auto M")
+    m.auto.start()
+    a.vault!!.delete(a.entry(twin.id)!!)
+
     val stray = m.auto.askCode("private.example", "p")!!
     Thread.sleep(1_000)
     check(listOf(a, b).none { d -> d.codeAsks.any { it.id == stray } }, "ask: a login not shared with M is never shown")
@@ -961,12 +1003,12 @@ fun autoSyncTest(net: LocalNet) {
     check(eventually { m.auto.myAsk(ask3)?.state == MyAsk.State.GIVEN && m.auto.myAsk(ask3)!!.code == code3.code }, "ask, locked: M gets the code")
     check(eventually { ask3 in a.asksDone } && a.auto.memberAsks().none { it.id == ask3 } && eventually { a.auto.codesUnacked == 0 },
         "ask, locked: the ask leaves A, and A's piece is not sent again")
-    // Rate: 10 an hour per member and device. A took 5 (ask1 to ask3, and the two only it was reached for); the stray one was not taken, so not counted.
-    // B and C are away for the next five, so that B has taken fewer (each owner device the member reaches takes an ask).
+    // Rate: 10 an hour per member and device. A took 7 (ask1 to ask3, and the four only it was reached for); the stray one was not taken, so not counted.
+    // B and C are away for the next three, so that B has taken fewer (each owner device the member reaches takes an ask).
     listOf(b, c).forEach { it.auto.stop() }
-    val more = (1..5).map { i ->
+    val more = (1..3).map { i ->
         val id = m.auto.askCode("asked.example", "ask")!!
-        check(eventually { a.codeAsks.any { it.id == id } }, "ask: ask ${5 + i} of the hour reaches A")
+        check(eventually { a.codeAsks.any { it.id == id } }, "ask: ask ${7 + i} of the hour reaches A")
         a.auto.declineAsk(id)
         check(eventually { m.auto.myAsk(id)?.state == MyAsk.State.DECLINED }, "ask: and is declined")
         id
@@ -1274,10 +1316,12 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
 
     // ---- a grant runs out ----
     val ask3 = bot.auto.askLogins(listOf(mail.id), "use", "Once more", "Auto Bot")!!
-    check(eventually { a.auto.loginAsks().any { it.id == ask3 } } && a.auto.allowLoginsUntil(ask3, listOf(mail.id), nowSeconds() + 2, 1_440) != null,
-        "ask first: A allows a grant that ends in 2 seconds")
+    // The owner saves the grant before it sends it, over a second on a busy machine: one of 2 seconds could be over when it came.
+    var ends = 0L
+    check(eventually { a.auto.loginAsks().any { it.id == ask3 } } && run { ends = nowSeconds() + 6; a.auto.allowLoginsUntil(ask3, listOf(mail.id), ends, 1_440) } != null,
+        "ask first: A allows a grant that ends in 6 seconds")
     check(eventually { bot.auto.grantedLogin(mail.id)?.password == "b4nk" }, "ask first: the bot holds it")
-    Thread.sleep(3_100)
+    Thread.sleep(maxOf(0, ends * 1_000 - System.currentTimeMillis()) + 1_100)
     check(bot.auto.grantedLogin(mail.id) == null && a.auto.loginGrants().none { it.id == ask3 } && eventually { b.auto.loginGrants().none { it.id == ask3 } },
         "ask first: at its end the bot no longer has it, and no owner phone shows it running")
 

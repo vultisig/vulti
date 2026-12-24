@@ -298,11 +298,12 @@ final class CodeAsks: @unchecked Sendable {
     /// Asks answered or dropped here: the same id is not taken again.
     private var finished: [String: Date] = [:]
     /// The answer given for each ask answered (the member's id, and the
-    /// message), sent again when that member asks again: its session may
-    /// have ended before the answer went. A code only while it is good. The
-    /// member is empty when the answer came before the member's own ask:
-    /// whoever brings the id then is that member.
-    private var answers: [String: (member: String, msg: JSON)] = [:]
+    /// message), sent again when that member asks again for the same login:
+    /// its session may have ended before the answer went. A code only while
+    /// it is good. The member is empty when the answer came before the
+    /// member's own ask: whoever brings the id, for that login, then is that
+    /// member. `ask` nil: the ask itself never came here.
+    private var answers: [String: (member: String, ask: Pending?, msg: JSON)] = [:]
     private var recorder: (@Sendable (_ site: String, _ member: String) -> Void)?
 
     /// A code given with no prompt (a bot's change grant running, SPEC.md
@@ -379,7 +380,8 @@ final class CodeAsks: @unchecked Sendable {
 
     /// Asks from member `member` (`share_hello`'s `asks`, or one
     /// `code_ask`): each taken that is for a login `allowed` says is shared
-    /// with a code, within the limits; the rest are dropped with no answer.
+    /// with a code, within the limits; the rest are dropped with no answer,
+    /// one already given included: the share may have ended since.
     /// Returns the ids taken (or already waiting, now held by `session` too).
     @discardableResult
     func take(_ asks: Any?, member: String, name: String, session: UUID?,
@@ -392,6 +394,7 @@ final class CodeAsks: @unchecked Sendable {
             guard let o = v as? JSON, let id = o["id"] as? String, (1...64).contains(id.count),
                   let rawHost = o["host"] as? String, let host = Sites.lookupHost(rawHost),
                   let username = o["username"] as? String, username.count <= 512 else { continue }
+            guard allowed(host, username) else { continue }
             let agent = DeviceNames.clean(o["agent"] as? String)
             let already: Bool = lock.withLock {
                 prune(now)
@@ -411,12 +414,12 @@ final class CodeAsks: @unchecked Sendable {
             // Answered while the member was away: the answer again, on this session.
             let again: (Peer, JSON)? = lock.withLock {
                 guard finished[id] != nil, let session, let a = answers[id], a.member.isEmpty || a.member == member,
+                      a.ask.map({ $0.host == host && $0.username == username }) ?? true,
                       Self.stillGood(a.msg, now: now), let peer = ownerSessions[session]?.peer else { return nil }
-                answers[id] = (member, a.msg)
+                answers[id] = (member, a.ask, a.msg)
                 return (peer, a.msg)
             }
             if let again { again.0.send(again.1); continue }
-            guard allowed(host, username) else { continue }
             let ok: Bool = lock.withLock {
                 if finished[id] != nil { return false }
                 if pending.values.contains(where: { $0.memberId == member && $0.host == host && $0.username == username }) { return false }
@@ -485,8 +488,9 @@ final class CodeAsks: @unchecked Sendable {
     /// again, or asks here for the first time (`p` nil: the ask never came).
     private func keepAnswer(_ id: String, _ p: Pending?, _ msg: JSON) {
         // The first answer stands: `code_ask_done` comes again on each new session.
-        if p == nil, answers[id] != nil { return }
-        answers[id] = (p?.memberId ?? "", msg)
+        // And which login a code is for is not known here without the ask: only a decline is kept then.
+        if p == nil, answers[id] != nil || msg.t == "code_give" { return }
+        answers[id] = (p?.memberId ?? "", p, msg)
     }
 
     /// Under `lock`: the ask leaves this device.
