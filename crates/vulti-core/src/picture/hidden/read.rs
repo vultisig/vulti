@@ -384,6 +384,9 @@ struct Range {
     v1: i64,
 }
 
+/// The corners of a `w x h` picture in cells of the map `o + u a + v b`,
+/// and `pad` cells more. A map with no area reaches any cell: the range
+/// stops at an i64's ends, and has no use but to be refused.
 fn range_of(o: V, a: V, b: V, w: usize, h: usize, pad: i64) -> Range {
     let det = a[0] * b[1] - a[1] * b[0];
     let (mut u0, mut u1, mut v0, mut v1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
@@ -402,10 +405,10 @@ fn range_of(o: V, a: V, b: V, w: usize, h: usize, pad: i64) -> Range {
         v1 = v1.max(v);
     }
     Range {
-        u0: u0.floor() as i64 - pad,
-        u1: u1.ceil() as i64 + pad,
-        v0: v0.floor() as i64 - pad,
-        v1: v1.ceil() as i64 + pad,
+        u0: (u0.floor() as i64).saturating_sub(pad),
+        u1: (u1.ceil() as i64).saturating_add(pad),
+        v0: (v0.floor() as i64).saturating_sub(pad),
+        v1: (v1.ceil() as i64).saturating_add(pad),
     }
 }
 
@@ -484,7 +487,10 @@ fn try_lattice(y: &Gray, layout: &Layout, lat: Lattice) -> Option<Reading> {
     let n = layout.n;
     let det = (lat.a[0] * lat.b[1] - lat.a[1] * lat.b[0]).abs();
     let cp = det.sqrt() / n as f32;
-    if cp < 1.0 {
+    // No tile is longer than the picture; the least-squares fit of a few
+    // peaks can say it is, or say what is not a number.
+    let long = y.w.max(y.h) as f32;
+    if !(cp >= 1.0 && len(lat.a) <= long && len(lat.b) <= long) {
         return None;
     }
     // Remove the picture at 1.5 cells, smooth noise at 0.2 of a cell.
@@ -977,4 +983,45 @@ fn solve(mut a: [[f64; 8]; 8], mut b: [f64; 8]) -> Option<[f64; 8]> {
         x[c] = (b[c] - s) / a[c][c];
     }
     Some(x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A lattice with no area, or an edge that is not a number, gives
+    /// ranges past any integer: they used to overflow (a panic in debug, a
+    /// range the wrong way round in release).
+    #[test]
+    fn a_map_with_no_area_has_a_range_that_does_not_wrap() {
+        for a in [
+            [1e-30f32, 0.0],
+            [0.0, 0.0],
+            [f32::NAN, 1.0],
+            [f32::INFINITY, 1.0],
+        ] {
+            for b in [[1e-30f32, 0.0], [0.0, 1e-30], [1.0, 1.0], [-1e30, 1.0]] {
+                for o in [[1024.0, 768.0], [-1e30, 5.0], [f32::NAN, 0.0]] {
+                    let r = range_of(o, a, b, 2048, 1536, 2);
+                    for (x, y) in [(r.u0, r.u1), (r.v0, r.v1)] {
+                        assert!(x <= y || (x > 1 << 40 && y < -(1 << 40)), "{r:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_lattice_that_cannot_be_the_tile_is_not_tried() {
+        let y = Gray::new(256, 256, 0.5);
+        let layout = Layout::new(32);
+        for (a, b) in [
+            ([1e6f32, 0.0], [0.0f32, 1.0]),
+            ([f32::NAN, 0.0], [0.0, 100.0]),
+            ([f32::INFINITY, 0.0], [0.0, 100.0]),
+            ([10.0, 0.0], [0.0, 10.0]),
+        ] {
+            assert!(try_lattice(&y, &layout, Lattice { a, b }).is_none());
+        }
+    }
 }
