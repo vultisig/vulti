@@ -296,14 +296,20 @@ fn licence(front: &[String], upper: &[String]) -> Option<Item> {
         &["DATE OF ISSUE", "ISSUE DATE", "ISSUED"],
         printed_date,
     );
-    // The birth date: the earliest date printed, when there are others (an
-    // expiry, an issue date) to tell it from; it is not the expiry found.
+    // The birth date: the earliest date printed, when it is more than fifteen
+    // years before the latest (an issue date is not: no licence runs longer);
+    // it is not the expiry found.
     let mut dates: Vec<String> = upper.iter().flat_map(|l| all_dates(l)).collect();
     dates.sort();
     dates.dedup();
-    let born = (dates.len() >= 2)
-        .then(|| dates[0].clone())
-        .filter(|d| Some(d) != expires.as_ref());
+    let born = dates
+        .first()
+        .filter(|d| {
+            let year: u32 = d[..4].parse().unwrap_or(0);
+            let end = format!("{:04}{}", year + 15, &d[4..]);
+            dates.last().is_some_and(|last| *last > end) && Some(*d) != expires.as_ref()
+        })
+        .cloned();
     let mut fields = BTreeMap::new();
     fields.insert("document".to_owned(), "Driver's licence".to_owned());
     put(&mut fields, "name", printed_name(front));
@@ -1832,5 +1838,26 @@ mod tests {
         let text = |n: usize| format!("ANSI 636014DLDAQ1\nDAG{}", "x".repeat(n));
         assert!(from_aamva(&text(2_700)).is_some());
         assert!(from_aamva(&text(1 << 20)).is_none());
+    }
+
+    #[test]
+    fn an_issue_date_is_not_a_birth_date() {
+        let born = |lines: &[&str]| {
+            let id = from_printed_text(lines, &[]).unwrap();
+            id.field("birth").to_owned()
+        };
+        // Two dates, neither of them the holder's birth.
+        let two = ["LICENCE", "ISSUED 01/02/2020", "EXPIRY 01/02/2030"];
+        assert_eq!(born(&two), "");
+        // Fifteen years, the longest a licence runs, and a day more.
+        assert_eq!(born(&["LICENCE", "01/02/2015", "EXPIRY 01/02/2030"]), "");
+        assert_eq!(
+            born(&["LICENCE", "31/01/2015", "EXPIRY 01/02/2030"]),
+            "2015-01-31"
+        );
+        assert_eq!(
+            born(&["LICENCE", "03/04/1990", two[1], two[2]]),
+            "1990-04-03"
+        );
     }
 }

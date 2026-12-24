@@ -1450,7 +1450,8 @@ device can only add an item, never change or delete one.
     with no barcode the app reads (Australia and others: Number and
     Expires after their labels, read through a lost space or one misread
     letter ("LICENCENO"); else the latest date printed; Issued; Date of
-    birth as the earliest date; Issuer as "NSW, AUS", from the state's
+    birth as the earliest date, when it is over 15 years before the latest;
+    Issuer as "NSW, AUS", from the state's
     name or the address's "VIC 3116"; Name as the capitals near the top);
     any other card (Kind "ID card": a labelled number, a labelled expiry,
     a date or a month; a payment card's number is not taken). Windows and
