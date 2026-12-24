@@ -1069,10 +1069,14 @@ Unlock: Add vault takes its place (Apple devices and Android).
   locks, it sleeps, or another account is switched to. One exception on
   phones: in the middle of a pair, a share or a sync (unlock or setup
   code, Add device, a second device, Share with a phone and "Share with
-  <name>?", a code ask, a sync moving data), leaving the app neither
-  locks nor cancels it, so a code can be copied and pasted in another
-  app. Auto-lock waits too, and locks only once it is over and the idle
-  time has passed. iPhone gets about 30 s in the background; after that
+  <name>?", an ask waiting here, a sync moving data), leaving the app
+  neither locks nor cancels it, so a code can be copied and pasted in
+  another app. Auto-lock waits too, on every device, and locks only once
+  it is over and the idle time has passed. An ask waiting here (a
+  two-device code ask, a member's ask for a code, a bot's ask for logins,
+  an SSH key's ask to sign) holds auto-lock off for at most 10 minutes
+  more, however many come: a bot that keeps asking must not keep an
+  unattended vault open. iPhone gets about 30 s in the background; after that
   iOS suspends the app until it comes back.
 - An empty vault shows "Nothing here yet" on the Passwords side, and the
   floating **+**.
@@ -2289,7 +2293,7 @@ phone is set. Kept on:
   and picture, "Picture key made on <device>", Check your emergency key
   (camera and passphrase).
 - Another device waiting on this one: a two-device code ask, a member's
-  ask for a code.
+  ask for a code, a bot's ask for logins.
 - A sync moving data, on any screen of an unlocked vault: records or files
   going over a link either way, such as a new device's first download
   ("Getting your vault from <name>") and the phone serving it. It counts

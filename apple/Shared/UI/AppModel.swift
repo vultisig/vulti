@@ -230,12 +230,20 @@ final class AppModel: ObservableObject {
     var hostingShare = false
 
     /// In the middle of something another device may be part of: a pair
-    /// (unlock or setup code, Add device, a second device), a share, a code
-    /// ask, or a sync moving data. Leaving the app (to paste a code in
-    /// another one, say) neither locks nor cancels it, and auto-lock waits
-    /// until it is over.
-    var midFlow: Bool {
-        if hostingShare || syncing || codeAsk != nil || memberAsk != nil { return true }
+    /// (unlock or setup code, Add device, a second device), a share, an ask
+    /// waiting here (`askWaiting`), or a sync moving data. Leaving the app
+    /// (to paste a code in another one, say) neither locks nor cancels it,
+    /// and auto-lock waits (`AutoLock`).
+    var midFlow: Bool { inFlow || askWaiting }
+
+    /// Another device, a member or a bot waits for an answer on this screen:
+    /// a two-device code ask, a member's ask for a code, a bot's ask for
+    /// logins, an SSH key's ask to sign.
+    private var askWaiting: Bool { codeAsk != nil || memberAsk != nil || loginAsk != nil || sshAsk != nil }
+
+    /// A pair, a share or a sync moving data: over when it ends.
+    private var inFlow: Bool {
+        if hostingShare || syncing { return true }
         switch screen {
         case .setupQR, .showQR, .working, .hosting, .approve, .sharing, .shareAsk, .refreshAsk, .secondDevice, .addWatch, .spareKey: return true
         default: return false
@@ -431,8 +439,6 @@ final class AppModel: ObservableObject {
     /// Restore on a new device, read and resharing done: saved once both
     /// new keys are checked.
     var pendingRestore: (prepared: RestoreOnNewDevice.Prepared, grant: AuthGrant, backup: URL)?
-    /// Idle this long, an unlocked vault locks: the same on every device, with no setting.
-    static let autoLockAfter: TimeInterval = 15 * 60
 
     let platform: PlatformInfo
     var isMac: Bool { platform.isMac }
@@ -2139,7 +2145,7 @@ final class AppModel: ObservableObject {
             endAgent()
         }
         #endif
-        if device != nil, !midFlow, Date().timeIntervalSince(lastActivity) > Self.autoLockAfter { lock() }
+        if device != nil, AutoLock.due(idle: Date().timeIntervalSince(lastActivity), flow: inFlow, ask: askWaiting) { lock() }
     }
 
     /// Phone: the app went to the background. Locks, and stops any flow

@@ -112,6 +112,14 @@ fun listTests() {
     check(AutofillPolicy.userField("login email") && AutofillPolicy.userField("j_username") && AutofillPolicy.userField("tel phone") &&
         !AutofillPolicy.userField("search q") && !AutofillPolicy.userField("hotel city"), "autofill: a username-first step's box by its words")
     appFillUnits()
+    run {
+        // Auto-lock (docs/APP-UI.md "Lock"): the same answers as apple/Harness/AutoLockTest.swift.
+        val m = 60_000L
+        fun due(idle: Long, flow: Boolean = false, ask: Boolean = false) = AutoLock.due(idle, flow, ask)
+        check(!due(15 * m) && due(15 * m + 1), "auto-lock: after 15 idle minutes")
+        check(!due(60 * m, flow = true) && !due(60 * m, flow = true, ask = true), "auto-lock waits for a pair, a share or a sync until it is over")
+        check(!due(25 * m, ask = true) && due(25 * m + 1, ask = true), "auto-lock waits for an ask, at most 10 minutes more")
+    }
     check(pendingTitle(1) == "1 saved login to review" && pendingTitle(2) == "2 saved logins to review", "pending banner text")
 
     // Files in the list.
@@ -137,14 +145,6 @@ fun listTests() {
             "c2" !in visibleEntries(n, "", Sort.NAME, Kind.PASSWORDS).map { it.id } &&
             hasFiles(listOf(codeOnly)),
             "filter 2FA: every entry with a code; a code alone is not under Passwords; a code alone offers the filter")
-    }
-    check(visibleEntries(m, "scan", Sort.NAME).map { it.id } == listOf("f1") && visibleEntries(m, "PASS", Sort.NAME).map { it.id } == listOf("f1") &&
-        visibleEntries(m, "a.com", Sort.NAME).map { it.id } == listOf("2") && visibleEntries(m, "tax", Sort.NAME, Kind.PASSWORDS).isEmpty(),
-        "search matches a file's label or file name, a login's site or username")
-    check(hasFiles(m) && !hasFiles(e), "the filter is offered only when the vault holds a file")
-    val inDecoy = setOf("2", "1", "f1")
-    check(visibleEntries(m, "", Sort.NAME, Kind.ALL, inDecoy).map { it.id } == listOf("2", "1", "f1") &&
-        visibleEntries(m, "b.com", Sort.NAME, Kind.PASSWORDS, inDecoy).map { it.id } == listOf("1") &&
         // The same vault and the same answers as the Apple harness (apple/Harness/ListTest.swift, "2FA by kind").
         fun login(id: String, host: String, sf: uniffi.vulti_ffi.SecondFactor? = null, notes: String = "") =
             Entry(id, host, "zed", "p", notes, true, 1u, 1u, false, secondFactor = sf)
@@ -176,6 +176,14 @@ fun listTests() {
         check(kindCount(listOf(gone, e[1]), Kind.PASSWORDS, setOf("1")) == 1 && kindCount(listOf(gone, e[1]), Kind.PASSWORDS, null) == 1 &&
             visibleEntries(listOf(gone, e[1]), "", Sort.NAME, Kind.PASSWORDS, setOf("1")).size == 1,
             "a filter's count is the number of rows it shows, in the decoy segment too")
+    }
+    check(visibleEntries(m, "scan", Sort.NAME).map { it.id } == listOf("f1") && visibleEntries(m, "PASS", Sort.NAME).map { it.id } == listOf("f1") &&
+        visibleEntries(m, "a.com", Sort.NAME).map { it.id } == listOf("2") && visibleEntries(m, "tax", Sort.NAME, Kind.PASSWORDS).isEmpty(),
+        "search matches a file's label or file name, a login's site or username")
+    check(hasFiles(m) && !hasFiles(e), "the filter is offered only when the vault holds a file")
+    val inDecoy = setOf("2", "1", "f1")
+    check(visibleEntries(m, "", Sort.NAME, Kind.ALL, inDecoy).map { it.id } == listOf("2", "1", "f1") &&
+        visibleEntries(m, "b.com", Sort.NAME, Kind.PASSWORDS, inDecoy).map { it.id } == listOf("1") &&
         visibleEntries(m, "", Sort.NEWEST, Kind.ALL, emptySet()).isEmpty() && visibleEntries(m, "", Sort.NAME, Kind.ALL, null).size == 6,
         "decoy pill: the decoy segment shows only what is in the decoy; search, sort and kind apply within it")
     check(fileLine(pass.file!!) == "PDF · 1.2 MB" && fileLine(tax.file!!) == "TXT · 512 B" &&

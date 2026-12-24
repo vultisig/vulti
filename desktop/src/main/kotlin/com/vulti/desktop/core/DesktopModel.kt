@@ -3319,7 +3319,25 @@ class DesktopModel(
             if (config.clock() < g.until) return
             io.execute { agent.end() }
         }
-        if (vault != null && config.clock() - lastActivity > AUTO_LOCK_MS) lockNow()
+        // Idle time counts from when a sync went quiet.
+        if (syncing()) lastActivity = config.clock()
+        if (vault != null && com.vulti.engine.AutoLock.due(config.clock() - lastActivity, inFlow(), askWaiting())) lockNow()
+    }
+
+    /** Records or files are going over a link, either way (`Link.moving`). */
+    private fun syncing(): Boolean = (listOfNotNull(link) + autoLinks).any { it.moving }
+
+    /** Another device, a member or a bot waits for an answer here: auto-lock waits, for a time ([com.vulti.engine.AutoLock]). */
+    private fun askWaiting(): Boolean = codeAsk != null || memberAsk != null || loginAsk != null
+
+    /** In the middle of a pair (a code to scan, Add device, a second device), a share or a sync moving data: auto-lock waits until it is over. */
+    private fun inFlow(): Boolean {
+        if (syncing()) return true
+        return when (val s = screen) {
+            is Screen.ShowCode, is Screen.ShareAsk, is Screen.Busy, Screen.SecondDevice -> true
+            is Screen.Sharing -> s.end == null
+            else -> false
+        }
     }
 
     /**
@@ -3338,6 +3356,8 @@ class DesktopModel(
 
     /** Tests: as if the idle time had run out now. */
     internal fun idleCheckNow() = onMain { checkIdle() }
+    /** Tests: whether a link's data is still moving. */
+    internal fun syncingNow(): Boolean = syncing()
     /** Tests: until what the io thread has queued (a rebuild, a noted use) is done. */
     internal fun awaitIo() { io.submit {}.get(30, TimeUnit.SECONDS) }
 

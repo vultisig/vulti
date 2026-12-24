@@ -102,8 +102,6 @@ import com.vulti.engine.trn
 private const val TAG = "Vulti"
 /** I still have it on the month card: no card for that device for this long (seconds). */
 private const val LOST_KEEP_S = 30L * 86_400
-/** Idle this long, an unlocked vault locks: the same on every device, with no setting. */
-private const val AUTO_LOCK_MS = 15 * 60_000L
 
 private val NOT_THIS_KEY: String get() = tr("That isn't this vault's key")
 private val NO_KEY_IN_PICTURE: String get() = tr("This picture doesn't open a vault")
@@ -2412,15 +2410,21 @@ class Controller private constructor(context: Context) {
 
     /**
      * In the middle of something another device may be part of: a pair (unlock or setup code, Add device,
-     * a second device), a share, a code ask, or a sync moving data. The screen stays on, leaving the app
-     * neither locks nor cancels it, and auto-lock waits until it is over.
+     * a second device), a share, an ask waiting here ([askWaiting]), or a sync moving data. The screen stays on,
+     * leaving the app neither locks nor cancels it, and auto-lock waits ([com.vulti.engine.AutoLock]).
      */
-    fun midFlow(): Boolean {
+    fun midFlow(): Boolean = inFlow() || askWaiting()
+
+    /** Another device, a member or a bot waits for an answer on this screen. */
+    private fun askWaiting(): Boolean = screen.let { it is Screen.CodeAsk || it is Screen.MemberAsk || it is Screen.LoginAsk }
+
+    /** A pair, a share or a sync moving data: over when it ends. */
+    private fun inFlow(): Boolean {
         if (running || hostingShare || syncing()) return true
         val s = screen
         return s is Screen.Busy || s is Screen.ShowCode || s is Screen.ShareCode || s is Screen.ShareAsk || s is Screen.RefreshAsk ||
             (s is Screen.Sharing && s.end == com.vulti.app.ui.ShareEnd.RUNNING) ||
-            s is Screen.CodeAsk || s is Screen.MemberAsk || s is Screen.LoginAsk || s == Screen.SecondDevice
+            s == Screen.SecondDevice || s is Screen.AddWatch || s == Screen.SpareKey
     }
 
     @Volatile var foreground = false
@@ -2429,6 +2433,8 @@ class Controller private constructor(context: Context) {
             field = v
             if (v != was) auto { if (v) it.start() else it.stop() }
             if (v != was) watchReach()
+            // Back after the phone slept through the idle time (left in the middle of a flow): it locks now.
+            if (v && !was) onMain { autoLock.run() }
         }
 
     /**
@@ -4623,18 +4629,25 @@ class Controller private constructor(context: Context) {
 
     // ------------------------------------------------------------- auto-lock
 
-    /** Idle that long: locks, unless in the middle of a pair, share or sync ([midFlow]; then it looks again in 30 s). */
+    /** When the vault was last used (since boot, sleep included: the handler's own clock stops while the phone sleeps). */
+    @Volatile private var usedAt = 0L
+
+    /** Idle long enough: locks, unless in the middle of a pair, share or sync, or an ask waits ([com.vulti.engine.AutoLock]); then it looks again in 30 s. */
     private val autoLock = object : Runnable {
         override fun run() {
             if (vault == null) return
-            if (midFlow()) main.postDelayed(this, 30_000L) else lock(wait = false)
+            main.removeCallbacks(this)
+            val idle = android.os.SystemClock.elapsedRealtime() - usedAt
+            if (com.vulti.engine.AutoLock.due(idle, inFlow(), askWaiting())) lock(wait = false)
+            else main.postDelayed(this, (com.vulti.engine.AutoLock.AFTER_MS - idle + 1).coerceAtLeast(30_000L))
         }
     }
 
     /** Any user interaction restarts the idle timer. */
     fun touch() {
         main.removeCallbacks(autoLock)
-        if (vault != null) main.postDelayed(autoLock, AUTO_LOCK_MS)
+        usedAt = android.os.SystemClock.elapsedRealtime()
+        if (vault != null) main.postDelayed(autoLock, com.vulti.engine.AutoLock.AFTER_MS + 1)
     }
 
     /** The app went to the background: phones lock, unlock attempts stop, Get results clear. */
