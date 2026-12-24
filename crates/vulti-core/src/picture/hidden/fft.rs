@@ -1,5 +1,6 @@
 //! A radix-2 complex FFT, one and two dimensions.
 
+use super::image::MAX_PIXELS;
 use std::ops::{Add, Mul, Sub};
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -53,8 +54,14 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// `n` a power of 2, at most [`MAX_PIXELS`]; of another `n`, a plan
+    /// that leaves every array as it is.
     pub fn new(n: usize) -> Self {
-        assert!(n.is_power_of_two());
+        let n = if n.is_power_of_two() && n <= MAX_PIXELS {
+            n
+        } else {
+            0
+        };
         let tw = (0..n / 2)
             .map(|k| {
                 let a = -2.0 * std::f64::consts::PI * k as f64 / n as f64;
@@ -65,9 +72,12 @@ impl Plan {
         Plan { n, tw, tw_inv }
     }
 
+    /// `a` transformed in place; left as it is unless it is `n` long.
     pub fn run(&self, a: &mut [C], inverse: bool) {
         let n = self.n;
-        debug_assert_eq!(a.len(), n);
+        if n == 0 || a.len() != n {
+            return;
+        }
         let mut j = 0;
         for i in 1..n {
             let mut bit = n >> 1;
@@ -109,7 +119,16 @@ impl Plan {
     }
 }
 
+/// Whether an array of `len` holds a `w x h` one the transforms take: both
+/// powers of 2.
+pub fn ready(len: usize, w: usize, h: usize) -> bool {
+    w.is_power_of_two()
+        && h.is_power_of_two()
+        && w.checked_mul(h).is_some_and(|n| n <= len.min(MAX_PIXELS))
+}
+
 /// In-place 2-D transform of a row-major `w x h` array (both powers of 2).
+/// An array that is not [`ready`] is left as it is.
 pub fn fft2(a: &mut [C], w: usize, h: usize, inverse: bool) {
     fft2_part(a, w, h, inverse, |_| true, |_| true);
 }
@@ -125,6 +144,9 @@ pub fn fft2_part(
     row: impl Fn(usize) -> bool + Sync,
     col: impl Fn(usize) -> bool + Sync,
 ) {
+    if !ready(a.len(), w, h) {
+        return;
+    }
     let pw = Plan::new(w);
     super::par::rows(a, w, |y, r| {
         if row(y) {
@@ -158,8 +180,12 @@ pub fn fft2_part(
 }
 
 /// Cyclic cross-correlation of two real `n x n` arrays:
-/// `out[d] = sum_i f[i + d] * g[i]`.
+/// `out[d] = sum_i f[i + d] * g[i]`. Zeros, as many as `f` has, when either
+/// is not [`ready`].
 pub fn xcorr(f: &[f32], g: &[f32], n: usize) -> Vec<f32> {
+    if !ready(f.len(), n, n) || !ready(g.len(), n, n) {
+        return vec![0.0; f.len()];
+    }
     let mut a: Vec<C> = f.iter().map(|&v| C::new(v, 0.0)).collect();
     let mut b: Vec<C> = g.iter().map(|&v| C::new(v, 0.0)).collect();
     fft2(&mut a, n, n, false);
@@ -273,5 +299,37 @@ mod tests {
             }
             a = want;
         }
+    }
+
+    #[test]
+    fn other_shapes_are_left_as_they_are() {
+        let a: Vec<C> = (0..12).map(|i| C::new(i as f32, 1.0)).collect();
+        for (w, h) in [
+            (3, 4),
+            (4, 3),
+            (0, 4),
+            (4, 0),
+            (4, 4),
+            (1 << 40, 1 << 40),
+            (1 << 62, 4),
+        ] {
+            let mut b = a.clone();
+            fft2(&mut b, w, h, false);
+            assert_eq!(bits(&b), bits(&a), "{w} x {h}");
+        }
+        for n in [0, 3, 12, 1 << 62] {
+            let mut b = a.clone();
+            Plan::new(n).run(&mut b, true);
+            assert_eq!(bits(&b), bits(&a), "{n}");
+        }
+        for len in [0, 3, 5] {
+            let mut b = a[..len].to_vec();
+            Plan::new(4).run(&mut b, false);
+            assert_eq!(bits(&b), bits(&a[..len]));
+        }
+        assert_eq!(xcorr(&[1.0; 9], &[1.0; 9], 3), [0.0; 9]);
+        assert_eq!(xcorr(&[1.0; 16], &[1.0; 4], 4), [0.0; 16]);
+        assert_eq!(xcorr(&[1.0; 4], &[1.0; 16], 4), [0.0; 4]);
+        assert_eq!(xcorr(&[1.0; 4], &[1.0; 4], 1 << 40), [0.0; 4]);
     }
 }
