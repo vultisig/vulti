@@ -268,12 +268,22 @@ impl Gray {
 
     /// Fine texture with the picture removed and the level evened out:
     /// the picture minus a blur at `sigma`, smoothed at `smooth`, divided
-    /// by its local strength, clipped. What the reader works on.
+    /// by its local strength, clipped. What the reader works on, and so
+    /// where pixels that are not numbers end: the result is always within
+    /// -3..=3, 0 where it would be NaN. ([`Gray::from_rgba`] makes only
+    /// numbers; a `Gray` made another way may hold anything.)
     pub fn whiten(&self, sigma: f32, smooth: f32) -> Gray {
         let r = self.zip(&self.blur(sigma), |a, b| a - b).blur(smooth);
         let e = r.map(|v| v * v).blur(3.0 * sigma.max(1.0));
         const FLOOR: f32 = 0.8 / 255.0;
-        r.zip(&e, |v, e| (v / e.sqrt().max(FLOOR)).clamp(-3.0, 3.0))
+        r.zip(&e, |v, e| {
+            let q = (v / e.sqrt().max(FLOOR)).clamp(-3.0, 3.0);
+            if q.is_nan() {
+                0.0
+            } else {
+                q
+            }
+        })
     }
 }
 
@@ -393,5 +403,27 @@ mod tests {
         assert_eq!(size(&Gray::new(usize::MAX, 0, 0.0)), (usize::MAX, 0, 0));
         assert!(fits(1 << 15, 1 << 14) && fits(MAX_PIXELS, 1) && fits(usize::MAX, 0));
         assert!(!fits(1 << 15, (1 << 14) + 1) && !fits(1 << 32, 1 << 32));
+    }
+
+    #[test]
+    fn whiten_makes_only_numbers() {
+        for odd in [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MAX,
+            f32::MIN,
+        ] {
+            let mut g = ramp(40, 40).map(|v| (v * 0.37).fract());
+            let clean = g.whiten(1.0, 0.5);
+            g.px[0] = odd;
+            let r = g.whiten(1.0, 0.5);
+            assert!(r.px.iter().all(|v| (-3.0..=3.0).contains(v)), "{odd}");
+            // Only what the blurs carry it to: not the far corner.
+            assert_eq!(r.get(39, 39), clean.get(39, 39));
+        }
+        let g = ramp(9, 9);
+        assert_eq!(g.whiten(f32::NAN, 0.5).px, [0.0; 81]);
+        assert_eq!(g.whiten(1.0, f32::NAN).px, [0.0; 81]);
     }
 }
