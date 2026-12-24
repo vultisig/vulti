@@ -317,6 +317,21 @@ const CASES = {
     nothing("srcdoc", "a srcdoc frame gets no login");
     nothing("blank", "an about:blank frame gets no login");
   },
+  // Another company's frame (an ad) that holds a payment provider's frame of its own account.
+  async nested_provider() {
+    const P = "provider.vultipay.test";
+    pages = {
+      "nested-shop.com/": frame(at(P, "/shop")) + frame(at("pay.nested-shop.com")) + frame(at("ads.example")),
+      "pay.nested-shop.com/": frame(at(P, "/pay")),
+      "ads.example/": frame(at(P, "/evil")),
+      [`${P}/shop`]: cardForm("shop"), [`${P}/evil`]: cardForm("evil"), [`${P}/pay`]: cardForm("pay"),
+    };
+    await open(at("nested-shop.com"));
+    await press("fill-card");
+    check(holds("shop", "number", CARD.number), "the provider's frame the shop shows is filled");
+    if (!OLD_APP) check(holds("pay", "number", CARD.number), "and the one inside the shop's own payments frame");
+    nothing("evil", "the provider's frame inside another site's frame gets no card");
+  },
   // The form of an https page that would send the password in the clear (Chromium stops these itself).
   async plain_http_action() {
     await saveLogin("plain-a.com");

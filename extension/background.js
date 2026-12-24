@@ -455,6 +455,14 @@ function cardInPage(hosts, card, providers = []) {
   // In a sandbox: on the site's host, and not the site's own (fillInPage).
   if (self.origin === "null") return { moved: true };
   const provider = providers.includes(location.hostname);
+  // Only a provider's frame that the site itself put there: in the tab's page,
+  // or with nothing but the site and its provider above it. One inside another
+  // company's frame (an ad) pays into that company's account. A browser that
+  // does not name the frames above: the tab's own page only.
+  if (provider && window.parent !== window.top) {
+    const above = [...(location.ancestorOrigins || [""])];
+    if (!above.every((o) => { try { return hosts.includes(new URL(o).hostname); } catch { return false; } })) return { moved: true };
+  }
   // A provider's frame too small to be read is not typed into.
   if (provider && (window.innerWidth < 40 || window.innerHeight < 12)) return { moved: true };
   const visible = (el) => {
