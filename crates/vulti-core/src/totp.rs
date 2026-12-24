@@ -40,7 +40,7 @@ pub enum Algorithm {
 /// A time-based one-time-code generator: the shared secret plus its
 /// parameters. The default `digits` (6) and `period` (30) fit almost every
 /// site; the rest come from the QR.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Totp {
     /// The shared secret, base32 (RFC 4648): upper case, unpadded and with no
     /// white space, however the QR / setup key had it. Codes stored by earlier
@@ -73,6 +73,24 @@ pub struct Totp {
     /// it too needs two devices; `code_at` gives it unchanged.
     #[serde(default, skip_serializing_if = "is_false")]
     pub fixed: bool,
+}
+
+/// Everything but the secret (or the piece of it): a `Totp` may end up in a
+/// log or a test's output.
+impl std::fmt::Debug for Totp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Totp")
+            .field("secret", &format_args!("[hidden]"))
+            .field("issuer", &self.issuer)
+            .field("account", &self.account)
+            .field("digits", &self.digits)
+            .field("period", &self.period)
+            .field("algorithm", &self.algorithm)
+            .field("piece", &self.piece)
+            .field("alone", &self.alone)
+            .field("fixed", &self.fixed)
+            .finish()
+    }
 }
 
 /// Wipes the secret, and the names with it. Not done on drop: a `Totp` is
@@ -805,5 +823,17 @@ mod tests {
             }
         }
         assert!(decode_secret("GEZD0").is_err() && decode_secret("GEZDé").is_err());
+    }
+
+    #[test]
+    fn debug_does_not_show_the_secret() {
+        let whole = Totp::from_secret(RFC_SECRET, "Shop", "bob").unwrap();
+        let piece = whole.piece_for(1, &[7; 32]).unwrap();
+        for t in [whole, piece] {
+            for shown in [format!("{t:?}"), format!("{t:#?}")] {
+                assert!(!shown.contains(&t.secret));
+                assert!(shown.contains("[hidden]") && shown.contains("Shop"));
+            }
+        }
     }
 }
