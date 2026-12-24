@@ -332,3 +332,63 @@ fn a_passkey_is_shown_with_its_login() {
     };
     assert!(folds(&[gone, exact]).is_empty());
 }
+
+/// WebAuthn takes a domain name for an rpId, never an address, however a
+/// browser would let it be written.
+#[test]
+fn an_address_in_any_form_is_no_rp_id() {
+    for bad in ["127.1", "10.0.0.01", "0x7f.1", "2130706433", "site.123"] {
+        assert!(
+            Passkey::create(bad, b"u", "jo", "", 0, &mut OsRng).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(Passkey::create("163.com", b"u", "jo", "", 0, &mut OsRng).is_ok());
+}
+
+/// A rebuild puts a passkey in its rpId's slot; so does a locked save.
+#[test]
+fn a_locked_save_puts_a_passkey_where_a_sign_in_looks() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let mut store = QuickStore::default();
+    let pk = new_key("example.com", "jo");
+    let with_key = Credential {
+        passkey: Some(pk.clone()),
+        ..cred("jo", "")
+    };
+    store
+        .upsert(&device, "other.example", with_key, &mut OsRng)
+        .unwrap();
+    assert_eq!(
+        store.passkeys(&device, "example.com", &[]).unwrap(),
+        vec![pk]
+    );
+    assert_eq!(store.get(&device, "other.example").unwrap(), None);
+}
+
+/// A retired passkey is not in the quick store, so the system must not
+/// offer it.
+#[test]
+fn a_retired_passkey_is_not_listed_with_the_system() {
+    let kept = passkey_entry("1", new_key("a.example", "jo"));
+    let retired = Entry {
+        retired_at: 5,
+        ..passkey_entry("2", new_key("b.example", "jo"))
+    };
+    let ids = identities(&[kept, retired]);
+    assert_eq!(ids.len(), 1);
+    assert_eq!(ids[0].rp_id, "a.example");
+}
+
+/// The length of a credential id has two bytes in a registration, and
+/// WebAuthn allows 1,023: a stored one beyond that made a broken answer.
+#[test]
+fn a_credential_id_of_no_valid_length_is_never_registered() {
+    let mut pk = new_key("example.com", "jo");
+    pk.credential_id = vec![7; 1023];
+    assert!(pk.register(&[0; 32]).is_ok());
+    for len in [0, 1024, 65_536, 65_540] {
+        pk.credential_id = vec![7; len];
+        assert!(pk.register(&[0; 32]).is_err(), "{len}");
+    }
+}

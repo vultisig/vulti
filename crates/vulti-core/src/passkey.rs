@@ -47,6 +47,8 @@ const FLAG_BE: u8 = 0x08;
 const FLAG_BS: u8 = 0x10;
 const FLAG_AT: u8 = 0x40;
 const CREDENTIAL_ID_LEN: usize = 16;
+/// The longest credential id WebAuthn allows.
+const MAX_CREDENTIAL_ID: usize = 1023;
 const MAX_USER_HANDLE: usize = 64;
 
 /// One passkey: who it is for and its private key.
@@ -124,10 +126,15 @@ pub struct Identity {
 }
 
 /// A relying party id as WebAuthn allows it: a domain name (not an IP
-/// address), lowercased, without a trailing dot.
+/// address in any form a browser reads: `127.1`, `0x7f.1`), lowercased,
+/// without a trailing dot.
 pub(crate) fn check_rp_id(rp_id: &str) -> Result<String> {
     let r = rp_id.trim().trim_end_matches('.').to_ascii_lowercase();
-    if r.is_empty() || r.starts_with('[') || r.parse::<std::net::IpAddr>().is_ok() {
+    if r.is_empty()
+        || r.starts_with('[')
+        || r.parse::<std::net::IpAddr>().is_ok()
+        || crate::quick::ends_in_number(&r)
+    {
         return Err(Error::BadPasskey);
     }
     crate::quick::normalize_host(&r).map_err(|_| Error::BadPasskey)?;
@@ -152,13 +159,16 @@ impl Passkey {
         let key = SigningKey::generate_from_rng(rng);
         let mut credential_id = vec![0u8; CREDENTIAL_ID_LEN];
         rng.fill_bytes(&mut credential_id);
+        let mut scalar = key.to_bytes();
+        let private_key = scalar.to_vec();
+        scalar.as_mut_slice().zeroize();
         Ok(Self {
             rp_id,
             credential_id,
             user_handle: user_handle.to_vec(),
             user_name: user_name.trim().to_owned(),
             user_display_name: user_display_name.trim().to_owned(),
-            private_key: key.to_bytes().to_vec(),
+            private_key,
             created_at: now,
         })
     }
@@ -213,8 +223,12 @@ impl Passkey {
         out.push(flags);
         out.extend_from_slice(&0u32.to_be_bytes());
         if attested {
+            let id_len = self.credential_id.len();
+            if !(1..=MAX_CREDENTIAL_ID).contains(&id_len) {
+                return Err(Error::BadPasskey);
+            }
             out.extend_from_slice(&AAGUID);
-            out.extend_from_slice(&(self.credential_id.len() as u16).to_be_bytes());
+            out.extend_from_slice(&(id_len as u16).to_be_bytes());
             out.extend_from_slice(&self.credential_id);
             out.extend_from_slice(&self.public_key_cose()?);
         }
@@ -294,12 +308,13 @@ pub fn pick<'a>(
         .collect()
 }
 
-/// What to list with the system after an unlock: every live passkey that is
-/// in the quick tier (only those can be used while locked).
+/// What to list with the system after an unlock: every live passkey (not
+/// deleted, not retired) that is in the quick tier (only those can be used
+/// while locked).
 pub fn identities(entries: &[Entry]) -> Vec<Identity> {
     let mut out: Vec<Identity> = entries
         .iter()
-        .filter(|e| e.quick && !e.deleted)
+        .filter(|e| e.quick && e.is_live())
         .filter_map(|e| e.passkey.as_ref().map(Passkey::identity))
         .collect();
     out.sort_by(|a, b| {
@@ -444,13 +459,19 @@ mod cbor {
     }
 }
 
+/// Bytes as hex. One of them is the private key: no copy is left behind.
 mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
+    use zeroize::Zeroizing;
     pub fn serialize<S: Serializer>(b: &[u8], s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&hex::encode(b))
+        s.serialize_str(&Zeroizing::new(hex::encode(b)))
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
-        hex::decode(String::deserialize(d)?).map_err(serde::de::Error::custom)
+        let text = Zeroizing::new(String::deserialize(d)?);
+        // Its full room first: a list that grows leaves its old copy.
+        let mut out = Zeroizing::new(vec![0u8; text.len() / 2]);
+        hex::decode_to_slice(text.as_bytes(), &mut out).map_err(serde::de::Error::custom)?;
+        Ok(std::mem::take(&mut *out))
     }
 }
 

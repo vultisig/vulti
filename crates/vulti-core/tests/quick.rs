@@ -573,3 +573,174 @@ fn a_login_is_found_on_its_alternate_sites_under_its_own_site() {
     let store = QuickStore::rebuild(&device, &[gone], 0, &mut OsRng).unwrap();
     assert_eq!(store.get(&device, "microsoftonline.com").unwrap(), None);
 }
+
+/// A browser reads a host that ends in a number as an IPv4 address, in
+/// octal, hex or short form too. The suffix list knows nothing of that:
+/// `10.0.0.01` and `5.5.0.01` were both the site `0.01`.
+#[test]
+fn an_ip_address_is_one_site_however_it_is_written() {
+    for (typed, site) in [
+        ("10.0.0.01", "10.0.0.1"),
+        ("5.5.0.01", "5.5.0.1"),
+        ("010.0.0.1", "8.0.0.1"),
+        ("127.1", "127.0.0.1"),
+        ("0x7f.1", "127.0.0.1"),
+        ("0X7F.0.0.1", "127.0.0.1"),
+        ("192.168.257", "192.168.1.1"),
+        ("1.0xffffff", "1.255.255.255"),
+        ("0x.0x", "0.0.0.0"),
+        ("1.2.3.4.", "1.2.3.4"),
+    ] {
+        assert_eq!(normalize_host(typed).unwrap(), site, "{typed}");
+    }
+    // Ends in a number and is no address: no browser opens it. It stays
+    // whole, so it is no other host's site.
+    for odd in [
+        "256.1.1.1",
+        "1.2.3.4.5",
+        "1.16777216",
+        "1.2.3.08",
+        "nas.server.01",
+        "a.b.c.0x10",
+        "a.b.0xfffffffff",
+    ] {
+        assert_eq!(normalize_host(odd).unwrap(), odd);
+    }
+    // Not a number after all.
+    assert_eq!(normalize_host("x.foo.0x1g").unwrap(), "foo.0x1g");
+
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let mut store = QuickStore::default();
+    store
+        .put(&device, "10.0.0.01", &[cred("admin", "pw")], &mut OsRng)
+        .unwrap();
+    assert_eq!(store.get(&device, "5.5.0.01").unwrap(), None);
+    assert_eq!(store.get(&device, "5.5.0.1").unwrap(), None);
+    assert_eq!(
+        store.get(&device, "10.0.0.1").unwrap(),
+        Some(vec![cred("admin", "pw")])
+    );
+}
+
+/// A number alone is a name a person types, not an address.
+#[test]
+fn a_site_named_by_a_number_is_found_by_it() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let entries = [entry("mail.163.com"), entry("0x10.net")];
+    let store = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
+    for (name, site) in [("163", "163.com"), ("0x10", "0x10.net")] {
+        for found in [
+            store.find(&device, name).unwrap(),
+            store.find_with_files(&device, name).unwrap(),
+            QuickStore::find_in_entries(&entries, name).unwrap(),
+        ] {
+            assert_eq!(found, vec![noted(site, "alice", "correct horse")]);
+        }
+    }
+}
+
+/// `bank.com.` is `bank.com`'s own full name. `bank.com..` is another host
+/// to a browser, and no name at all.
+#[test]
+fn only_one_trailing_dot_is_dropped() {
+    assert_eq!(normalize_host(" Bank.com. ").unwrap(), "bank.com");
+    for bad in ["bank.com..", "1.2.3.4..", ".", ".."] {
+        assert_eq!(normalize_host(bad), Err(Error::BadHost), "{bad}");
+    }
+    // A label's own full stops are no part of the name it is found by.
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let file = Entry {
+        file: Some(FileRef {
+            label: "Receipts...".into(),
+            name: "r.pdf".into(),
+            ..FileRef::default()
+        }),
+        password: String::new(),
+        ..entry("")
+    };
+    let store = QuickStore::rebuild(&device, &[file], 0, &mut OsRng).unwrap();
+    assert_eq!(store.find_with_files(&device, "receipts").unwrap().len(), 1);
+}
+
+/// The apps ask for decoys by the sites they count, and a site has a name
+/// slot too (docs/SPEC.md issue 17): the number of slots told how many
+/// names there were, exactly.
+#[test]
+fn the_number_of_slots_tells_only_how_many_sixteens() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let slots = |n: usize, decoys: usize| {
+        let entries: Vec<Entry> = (0..n).map(|i| entry(&format!("site{i}.com"))).collect();
+        QuickStore::rebuild(&device, &entries, decoys, &mut OsRng)
+            .unwrap()
+            .len()
+    };
+    for n in 0..36 {
+        let apple = 16 - n % 16;
+        let android = (n + 4_usize).div_ceil(16) * 16 - n;
+        for decoys in [apple, android, 1] {
+            let len = slots(n, decoys);
+            assert_eq!(len % 16, 0, "{n} sites, {decoys} decoys");
+            assert!((2 * n + decoys..2 * n + decoys + 16).contains(&len));
+        }
+    }
+    assert_eq!(slots(5, 0), 10, "none asked for, none added");
+}
+
+/// A note or a card can have the title a login has as its site.
+#[test]
+fn a_locked_save_never_goes_into_an_items_row() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let note = Entry {
+        id: "n1".into(),
+        notes: "by the stairs".into(),
+        item: Some(vulti_core::item::Item {
+            kind: vulti_core::item::NOTE.into(),
+            title: "router".into(),
+            folder: String::new(),
+            fields: Default::default(),
+        }),
+        ..Entry::default()
+    };
+    let mut store = QuickStore::rebuild(&device, &[note], 0, &mut OsRng).unwrap();
+    store
+        .upsert(&device, "router", cred("", "new password"), &mut OsRng)
+        .unwrap();
+    assert_eq!(
+        store.find(&device, "router").unwrap(),
+        vec![found("router", "", "new password")]
+    );
+    let all = store.find_with_files(&device, "router").unwrap();
+    assert_eq!(all.len(), 2);
+    let note = all.iter().find(|f| f.item.is_some()).unwrap();
+    assert!(note.password.is_empty(), "the note is as it was");
+}
+
+/// `Debug` of what a Get found, for a log line or a failed assertion.
+#[test]
+fn what_a_get_finds_is_not_printed() {
+    use vulti_core::quick::{QuickCard, QuickItem};
+    let card = QuickCard {
+        holder: "HOLDER-X".into(),
+        number: "4111111111111111".into(),
+        expiry: "12/31".into(),
+    };
+    let item = QuickItem {
+        kind: "wifi".into(),
+        fields: [("password".to_owned(), "WIFI-X".to_owned())].into(),
+    };
+    let all = Found {
+        notes: "NOTES-X".into(),
+        card: Some(card.clone()),
+        item: Some(item.clone()),
+        file_ref: Some(FileRef {
+            key: "FILEKEY-X".into(),
+            ..FileRef::default()
+        }),
+        ..found("bank.com", "alice", "PASSWORD-X")
+    };
+    let text = format!("{all:?} {card:?} {item:?}");
+    for secret in ["-X", "4111", "12/31"] {
+        assert!(!text.contains(secret), "{secret} is printed");
+    }
+    assert!(text.contains("wifi"));
+}

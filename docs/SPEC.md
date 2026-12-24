@@ -762,11 +762,27 @@ Source: `crates/vulti-core/src/quick.rs`. Tests: `tests/quick.rs`
 `find_matches_a_bare_site_name_across_domains`, `host_normalisation`),
 `tests/sync.rs` `quick_store_is_rebuilt_from_the_unlocked_vault`.
 
-**Host normalisation** (`normalize_host`): trim, drop a trailing dot,
+**Host normalisation** (`normalize_host`): trim, drop one trailing dot,
 lowercase. IP literals (with or without brackets) are kept whole. Otherwise
 every label must be non-empty ASCII letters, digits or hyphens, total length
-≤ 253, and the result is the registrable domain from the Public Suffix List
-(`psl` crate 2.1.265), or the whole host if it has none (`localhost`).
+≤ 253. A name of several labels that ends in a number is an IPv4 address to
+a browser, in octal, hex or short form too: `10.0.0.01` is `10.0.0.1`,
+`127.1` is `127.0.0.1`. One that is no address (`256.1.1.1`), which no
+browser opens, is kept whole, as is a number alone (`163`, a name a person
+types). For every other name the result is the registrable domain from the
+Public Suffix List (`psl` crate 2.1.265), or the whole host if it has none
+(`localhost`).
+
+Some domains give each customer a name of their own (`acme.okta.com`) and are
+not in that list, or only in part: `amazonaws.com`, `atlassian.net`,
+`auth0.com`, `glitch.me`, `okta.com`, `sharepoint.com`, `squarespace.com`,
+`tumblr.com`, `weebly.com`, `windows.net`, `wordpress.com`, `zendesk.com`
+(`SHARED_HOSTING`). Every host under one is a site of its own, whole, unless
+the list has a deeper suffix for it (`s3.amazonaws.com`). The domain itself,
+with or without `www.`, is one site. A company that signs in with one account
+on several of its names links them as alternate sites (6.32). Tests:
+`tests/shared_hosting.rs`.
+
 Internationalised names must already be punycode. Ports are not accepted, so
 callers pass the hostname only. Every platform must use this function, because
 a blind lookup cannot fuzzy-match.
@@ -814,7 +830,8 @@ and zeros to a multiple of 256 bytes.
 - `rebuild(entries, decoys)` builds a fresh store from eligible logins,
   codes, passkeys, file labels and item fields, then adds random slots.
   It needs one operation per distinct name or IP, including names for
-  file and item lookups. Starting empty drops obsolete entries.
+  file and item lookups. Starting empty drops obsolete entries. `decoys` is
+  the least number of random slots; the total is made a multiple of 16.
   The key's answers are memoised: a map from the site's hashed point
   (`HashToCurve(input)`, which reveals nothing without the key) to `z`. A
   rebuild asks the key only for points not in the map and then keeps only
@@ -871,13 +888,16 @@ unlock included, so the limit cannot tell a right vault name from a wrong
 one. This binds the app, its AutoFill extension and the browser path. It
 does not bind code that runs as the app on the device.
 
-**Decoys in the apps.** Apple adds `16 - sites mod 16` decoys; Android pads
-`sites + 4` up to a multiple of 16. Both count registrable domains only, not
-name slots (issue 17).
+**Decoys.** Apple asks for `16 - sites mod 16` decoys; Android pads
+`sites + 4` up to a multiple of 16. Neither counts every slot the store has
+(the name slots of the sites, the words of titles, alternate sites), so a
+rebuild that is asked for decoys adds more, until all its slots are a
+multiple of 16.
 
 The quick store is bound to one device's key and is never synced. Remaining
-leakage per the module comment: the number of slots. See also issues 9 and
-17.
+leakage per the module comment: the number of slots, to that multiple, and
+which slots hold more than 256 bytes, since every decoy is one bucket. See
+also issues 9 and 17.
 
 ### 6.8 Reshare (replacing a lost device)
 
@@ -1818,8 +1838,8 @@ size}]}`: the public vault material, the vault log exactly as stored
 (sealed records and signed retirements), and the id and size of each blob
 that follows. It is sealed like an authenticated record (6.5): the JSON
 `{body, auth}` with the author-key HMAC, sealed to the entry key with the
-hybrid seal (6.1), but under AAD `"vulti/backup/v1" || "VULTIBAK" || version`, so it can
-never be taken for a record. Each blob is already encrypted under a key that
+hybrid seal (6.1), but under AAD `"vulti/backup/v1" || "VULTIBAK" || version ||
+public part`, so it can never be taken for a record. Each blob is already encrypted under a key that
 only its sealed entry holds (6.10).
 
 - *A backup supplies no share.* The public material includes wrapped `m`.
@@ -1832,8 +1852,9 @@ only its sealed entry holds (6.10).
   entry key), or with any changed header byte is refused whole
   (`OtherVault`, "This backup is from another vault, or it was changed").
   Not a backup, or a later version: `NotBackup` / `BackupVersion`.
-- *What the file shows.* That it is a Vulti backup, its version, the header
-  length (about the size of the log) and the total size. Not the number of
+- *What the file shows.* That it is a Vulti backup, its version, the
+  vault's public part (below), the header length (about the size of the log)
+  and the total size. Not the number of
   entries or files. A real vault's and its decoy's backups look alike.
 
 **Files are optional.** "Include files" (on by default, offered when the
@@ -3435,6 +3456,8 @@ A full vault session alone cannot produce both devices' signature shares.
   (RFC 4252, and OpenSSH's `publickey-hostbound-v00@openssh.com`, which
   also carries the server's key), and an `SSHSIG` blob (what `ssh-keygen
   -Y sign` and git make) with a namespace and a SHA-256 or SHA-512 hash.
+  A user name or namespace with a space, a control character or one that is
+  not seen (zero-width, or turning the text around) is refused.
   **Both devices parse the bytes they sign**, and each shows the user
   what they are ("Sign in as git", "Sign a git commit"), so a compromised
   asking device cannot get a signature over anything the other device did
@@ -4670,8 +4693,8 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
 - **15. Fill applies a registrable domain's logins to every subdomain.**
     (`quick.rs` `normalize_host`, `extension/background.js`.) A login for
     `example.com` is offered on any `*.example.com` page, including subdomains
-    that serve other parties' content when the domain is not listed in the
-    Public Suffix List's private section. Ports are dropped, so all
+    that serve other parties' content when the domain is neither in the
+    Public Suffix List's private section nor in `SHARED_HOSTING` (6.7). Ports are dropped, so all
     `localhost` ports share one slot. This is a design property to confirm
     (decision 10) more than a bug.
 - **16. The background worker's in-memory hold of several logins may not
@@ -4680,15 +4703,12 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
     messages, which would lose the held credentials and show "That took too
     long". Minor; untested.
     **[inferred]**
-- **17. Name slots show in the slot count.** (`quick.rs` `rebuild`;
-    `QuickTier.swift`, `Quick.kt`.) The apps choose the number of decoys from
-    the number of registrable domains, so that domains plus decoys is a
-    multiple of 16. The store also holds one name slot per distinct site
-    name, so the total is that multiple plus the number of names. Whoever
-    holds the store file learns the number of distinct site names modulo 16,
-    which is close to the number of quick sites. Counting name slots when
-    choosing decoys would close it. A locked Add also adds up to two slots
-    with no decoy change. **[inferred]**
+- **17. A locked Add shows in the slot count.** (`quick.rs` `rebuild`,
+    `upsert`.) A rebuild makes the number of slots a multiple of 16. A locked
+    Add then adds up to two slots with no decoy change, so until the next
+    rebuild whoever holds the store file sees how many new slots locked saves
+    made. (Fixed: the name slots of sites were not counted, and the total
+    gave the number of distinct site names away.)
 - **18. A name lookup does not say which site a login is for.**
     (`quick.rs` `find`.) The name slot stores the host with each login, but
     `find` returns only username and password. A person with the same

@@ -336,3 +336,21 @@ fn files_can_be_left_out() {
     assert!(opened.blobs.is_empty());
     assert_eq!(backup::read_blobs(&opened, &[]).unwrap().len(), 0);
 }
+
+/// A log beyond what a reader takes: the file it made said "backup saved"
+/// and no version could restore it. (By hand: 2 GB of memory.)
+#[test]
+#[ignore = "takes 2 GB of memory"]
+fn a_backup_too_large_to_restore_is_not_written() {
+    let (s, k) = dkg_k(&MEMBERS);
+    let (vault, u) = create(&s, &k);
+    let mut log = VaultLog::default();
+    log.add(&vec![7u8; 140 << 20]);
+    match u.backup_header(&vault, &ANY_P.with(|p| *p), &log, &[], true, 1, &mut OsRng) {
+        Err(e) => assert_eq!(e, Error::Malformed),
+        Ok(head) => {
+            let read = backup::header_len(&head);
+            panic!("written, {} bytes, and reads as {read:?}", head.len());
+        }
+    }
+}

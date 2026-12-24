@@ -14,8 +14,10 @@
 //!   holding the file can test "is bank.com in here?" offline;
 //! * the store is bound to one device's key and is never synced.
 //!
-//! Remaining leakage: the number of slots (use [`QuickStore::add_decoys`]).
-//! Blob sizes are padded to 256-byte buckets.
+//! Remaining leakage: the number of slots, to the next multiple of 16 when
+//! the app asks for decoys, and one or two more for a login saved since. Blob
+//! sizes are padded to 256-byte buckets; every decoy has one bucket, so a slot
+//! of more is no decoy.
 
 use crate::blob::FileRef;
 use crate::error::{Error, Result};
@@ -34,7 +36,8 @@ use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::collections::BTreeMap;
-use zeroize::Zeroize;
+use std::mem::take;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Login-like entries for quick lookup. The store indexes cards, other
 /// typed items and file labels separately.
@@ -60,6 +63,45 @@ pub(crate) fn quick_code(t: Option<&Totp>) -> Option<Totp> {
     t.filter(|t| t.piece != 0 || t.alone).cloned()
 }
 
+/// Take out a code a quick store may not hold ([`quick_code`]).
+fn keep_quick_code(t: &mut Option<Totp>) {
+    if quick_code(t.as_ref()).is_none() {
+        if let Some(mut whole) = t.take() {
+            whole.secret.zeroize();
+        }
+    }
+}
+
+/// Put `cred`'s password and code in the place of these, which are wiped.
+fn set_secret(password: &mut String, totp: &mut Option<Totp>, cred: &Credential) {
+    password.zeroize();
+    *password = cred.password.clone();
+    if let Some(old) = totp {
+        old.secret.zeroize();
+    }
+    *totp = cred.totp.clone();
+}
+
+/// Logins of a slot, wiped when dropped.
+#[derive(Default)]
+struct Creds(Vec<Credential>);
+
+fn wipe(c: &mut Credential) {
+    c.username.zeroize();
+    c.password.zeroize();
+    c.notes.zeroize();
+    if let Some(t) = &mut c.totp {
+        t.secret.zeroize();
+    }
+    // A passkey wipes its own key.
+}
+
+impl Drop for Creds {
+    fn drop(&mut self) {
+        self.0.iter_mut().for_each(wipe);
+    }
+}
+
 /// What goes into a name slot (read on the home screen) and what `find` and
 /// fill return: something with a password or a code. A passkey alone is
 /// only for sign-in ([`QuickStore::passkeys`]).
@@ -70,6 +112,8 @@ fn in_name_slot(c: &Credential) -> bool {
 const H2C_DST: &[u8] = b"vulti/quick/v1/P256_XMD:SHA-256_SSWU_RO_";
 const BUCKET: usize = 256;
 const NONCE_LEN: usize = 24;
+/// A store built with decoys has a multiple of this many slots.
+const SLOT_STEP: usize = 16;
 
 /// Platform P-256 key for ECDH. Implementations use hardware where
 /// available (see docs/SPEC.md 5.1 for software fallbacks).
@@ -85,6 +129,12 @@ pub trait DeviceKey {
 /// In-memory device key. For tests and development only: it has no user
 /// presence check and no hardware protection.
 pub struct SoftwareDeviceKey(Scalar);
+
+impl Drop for SoftwareDeviceKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
 
 impl SoftwareDeviceKey {
     pub fn generate(rng: &mut impl CryptoRng) -> Self {
@@ -113,13 +163,23 @@ impl DeviceKey for SoftwareDeviceKey {
 }
 
 /// Reduce a host name to the string that is hashed. A blind lookup cannot
-/// fuzzy-match, so every platform must normalise identically: lowercase, no
-/// trailing dot, then the registrable domain per the Public Suffix List
+/// fuzzy-match, so every platform must normalise identically: lowercase,
+/// without the one trailing dot of a full name (`bank.com..` is no host),
+/// then the registrable domain per the Public Suffix List
 /// (`login.bank.co.uk` → `bank.co.uk`). Hosts with no registrable domain
-/// (`localhost`, IP addresses) are kept whole. Internationalised names must
+/// (`localhost`, IP addresses) are kept whole, and so is a customer's name
+/// under a domain of [`SHARED_HOSTING`]. Internationalised names must
 /// already be in punycode, which is what browsers report.
+///
+/// A name of several labels whose last one is a number is an IPv4 address,
+/// read as browsers read it (`10.0.0.01`, `127.1` and `0x7f.0.0.1` are
+/// `10.0.0.1` and `127.0.0.1`). When it is none (`256.1.1.1`, `nas.01`) no
+/// browser opens it: it is kept whole, so it is never another host's site.
+/// A number alone (`163`) stays as it is: it is a name a person types, and
+/// a browser reports such a host as four numbers.
 pub fn normalize_host(host: &str) -> Result<String> {
-    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let h = host.trim();
+    let h = h.strip_suffix('.').unwrap_or(h).to_ascii_lowercase();
     // IP literals have no registrable domain and must never go through the
     // suffix list, or 10.0.1.10 and 192.168.1.10 would share a slot.
     let bare = h
@@ -140,20 +200,101 @@ pub fn normalize_host(host: &str) -> Result<String> {
     if !valid {
         return Err(Error::BadHost);
     }
-    Ok(psl::domain_str(&h).map(str::to_owned).unwrap_or(h))
+    if h.contains('.') && ends_in_number(&h) {
+        return Ok(ipv4(&h).map_or(h, |ip| ip.to_string()));
+    }
+    let Some(site) = psl::domain_str(&h) else {
+        return Ok(h);
+    };
+    // The list knows no deeper suffix here, so a customer's name is whole.
+    let whole = SHARED_HOSTING.contains(&site) && h.strip_suffix(site) != Some("www.");
+    Ok(if whole { h } else { site.to_owned() })
+}
+
+/// Domains that give each customer a name of their own (`acme.okta.com`) and
+/// that the Public Suffix List (`psl` 2.1.265) does not have, or has only
+/// some deeper names of (`amazonaws.com`, `windows.net`). Every host under
+/// one is a site of its own, whole: some have two owners' names more than one
+/// label deep (`acme.eu.auth0.com`). The domain itself, with or without
+/// `www.`, is one site too: people sign in there.
+///
+/// Every device must have the same table, like the list: it decides where a
+/// login is kept. Take a domain out once the list has it (a test says so).
+pub const SHARED_HOSTING: &[&str] = &[
+    "amazonaws.com",
+    "atlassian.net",
+    "auth0.com",
+    "glitch.me",
+    "okta.com",
+    "sharepoint.com",
+    "squarespace.com",
+    "tumblr.com",
+    "weebly.com",
+    "windows.net",
+    "wordpress.com",
+    "zendesk.com",
+];
+
+/// The site of `host` as versions released before [`SHARED_HOSTING`] read it
+/// (`acme.okta.com` was `okta.com`). Never for finding a login: only to know
+/// which login a locked Edit from such a version is for, since it can name
+/// its login's site this way. `None` for what they took for no host.
+pub fn released_site(host: &str) -> Option<String> {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let bare = h.strip_prefix('[').and_then(|s| s.strip_suffix(']'));
+    if let Ok(ip) = bare.unwrap_or(&h).parse::<std::net::IpAddr>() {
+        return Some(ip.to_string());
+    }
+    let label =
+        |l: &str| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    (h.len() <= 253 && h.split('.').all(label))
+        .then(|| psl::domain_str(&h).map_or_else(|| h.clone(), str::to_owned))
+}
+
+/// Whether browsers take `host` (lowercase, no trailing dot) for an IPv4
+/// address or for nothing at all: the WHATWG URL standard's "ends in a
+/// number" check.
+pub(crate) fn ends_in_number(host: &str) -> bool {
+    let last = host.rsplit('.').next().unwrap_or(host);
+    !last.is_empty() && (last.bytes().all(|b| b.is_ascii_digit()) || ipv4_number(last).is_some())
+}
+
+/// The WHATWG IPv4 parser: one to four numbers, the last of them filling
+/// the bytes that are left.
+fn ipv4(host: &str) -> Option<std::net::Ipv4Addr> {
+    let numbers: Vec<u64> = host.split('.').map(ipv4_number).collect::<Option<_>>()?;
+    let (last, front) = numbers.split_last()?;
+    if front.len() > 3 || front.iter().any(|n| *n > 255) || *last >= 1 << (32 - 8 * front.len()) {
+        return None;
+    }
+    let ip = front
+        .iter()
+        .enumerate()
+        .fold(*last, |ip, (i, n)| ip | n << (24 - 8 * i));
+    u32::try_from(ip).ok().map(Into::into)
+}
+
+/// One number of an IPv4 address: hex after `0x` (`0x` alone is 0), octal
+/// after `0`, otherwise decimal. One too large for 64 bits is too large.
+fn ipv4_number(s: &str) -> Option<u64> {
+    let (digits, radix) = match (s.strip_prefix("0x"), s.strip_prefix('0')) {
+        (Some(hex), _) => (hex, 16),
+        (None, Some(octal)) if !octal.is_empty() => (octal, 8),
+        _ if s.is_empty() => return None,
+        _ => (s, 10),
+    };
+    digits.chars().try_fold(0u64, |n, c| {
+        let d = c.to_digit(radix)?;
+        Some(n.saturating_mul(radix.into()).saturating_add(d.into()))
+    })
 }
 
 /// What a rebuild writes, before any key operation: logins by site, and
-/// name slots (logins by site name, files by label).
-#[allow(clippy::type_complexity)]
-fn group(
-    entries: &[Entry],
-    recent: &[String],
-) -> (
-    BTreeMap<String, Vec<Credential>>,
-    BTreeMap<String, Vec<NamedCred>>,
-) {
-    let mut by_host: BTreeMap<String, Vec<Credential>> = BTreeMap::new();
+/// name slots (logins by site name, files by label). Wiped when dropped.
+type Slots = (BTreeMap<String, Creds>, BTreeMap<String, Vec<NamedCred>>);
+
+fn group(entries: &[Entry], recent: &[String]) -> Slots {
+    let mut by_host: BTreeMap<String, Creds> = BTreeMap::new();
     // A standalone code or passkey has an empty password, so keep
     // entries that have either even without one.
     for e in entries
@@ -166,7 +307,7 @@ fn group(
             .as_ref()
             .map_or(e.host.as_str(), |p| p.rp_id.as_str());
         if let Ok(host) = normalize_host(site) {
-            by_host.entry(host).or_default().push(Credential {
+            by_host.entry(host).or_default().0.push(Credential {
                 username: e.username.clone(),
                 password: e.password.clone(),
                 totp: quick_code(e.totp.as_ref()),
@@ -186,7 +327,7 @@ fn group(
         let Ok(home) = normalize_host(&e.host) else {
             continue;
         };
-        let c = Credential {
+        let c = Creds(vec![Credential {
             username: e.username.clone(),
             password: e.password.clone(),
             totp: quick_code(e.totp.as_ref()),
@@ -194,12 +335,12 @@ fn group(
             passkey: None,
             recent: recent.contains(&e.id),
             home: home.clone(),
-        };
-        if !in_name_slot(&c) {
+        }]);
+        if !in_name_slot(&c.0[0]) {
             continue;
         }
         for alt in crate::vault::clean_alt_hosts(&e.host, &e.alt_hosts) {
-            by_host.entry(alt).or_default().push(c.clone());
+            by_host.entry(alt).or_default().0.push(c.0[0].clone());
         }
     }
     let mut by_name: BTreeMap<String, Vec<NamedCred>> = BTreeMap::new();
@@ -210,6 +351,7 @@ fn group(
             // (`google.de` beside `google.com`), which lists it already.
             by_name.entry(name.clone()).or_default().extend(
                 creds
+                    .0
                     .iter()
                     .filter(|c| in_name_slot(c))
                     .filter(|c| c.home.is_empty() || site_name(&c.home).as_ref() != Some(&name))
@@ -311,6 +453,13 @@ fn group(
         let Some(it) = e.item.as_ref() else { continue };
         let Some(q) = quick_item(it) else { continue };
         let title = it.display_title();
+        let mut keys = vec![name_key(&title), item_kind_word(&it.kind).to_owned()];
+        keys.extend(title_words(&title));
+        if let Some(doc) = q.fields.get("document") {
+            keys.push(name_key(doc));
+        }
+        keys.sort();
+        keys.dedup();
         let named = NamedCred {
             host: title.clone(),
             username: String::new(),
@@ -324,7 +473,7 @@ fn group(
             },
             recent: recent.contains(&e.id),
             card: None,
-            item: Some(q.clone()),
+            item: Some(q),
             id: if it.kind == crate::item::NOTE || from_share(e) {
                 e.id.clone()
             } else {
@@ -332,13 +481,6 @@ fn group(
             },
             file_ref: None,
         };
-        let mut keys = vec![name_key(&title), item_kind_word(&it.kind).to_owned()];
-        keys.extend(title_words(&title));
-        if let Some(doc) = q.fields.get("document") {
-            keys.push(name_key(doc));
-        }
-        keys.sort();
-        keys.dedup();
         for key in keys {
             if key.is_empty() || key.contains('.') {
                 continue;
@@ -432,7 +574,8 @@ struct NamedCred {
 /// What a quick store keeps of an item other than a card (SPEC.md 6.25):
 /// an ID's fields, a Wi-Fi network's name, password and security, and an
 /// SSH key's public key. Never an SSH private key or its passphrase.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// `Debug` shows the kind only.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickItem {
     pub kind: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -513,7 +656,8 @@ fn item_kind_word(kind: &str) -> &'static str {
 
 /// What a quick store keeps of a card (SPEC.md 6.24): never its PIN, and
 /// its CVV only as this device's piece (the credential's `totp`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// `Debug` shows nothing of it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickCard {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub holder: String,
@@ -523,7 +667,58 @@ pub struct QuickCard {
     pub expiry: String,
 }
 
+impl core::fmt::Debug for QuickItem {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("QuickItem")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+impl core::fmt::Debug for QuickCard {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("QuickCard").finish_non_exhaustive()
+    }
+}
+
+impl core::fmt::Debug for Found {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Found")
+            .field("file", &self.file.is_some())
+            .field("card", &self.card.is_some())
+            .field("item", &self.item)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for NamedCred {
+    fn drop(&mut self) {
+        self.username.zeroize();
+        self.password.zeroize();
+        self.notes.zeroize();
+        if let Some(t) = &mut self.totp {
+            t.secret.zeroize();
+        }
+        if let Some(c) = &mut self.card {
+            c.holder.zeroize();
+            c.number.zeroize();
+            c.expiry.zeroize();
+        }
+        if let Some(i) = &mut self.item {
+            i.fields.values_mut().for_each(Zeroize::zeroize);
+        }
+        if let Some(f) = &mut self.file_ref {
+            f.key.zeroize();
+        }
+    }
+}
+
 impl NamedCred {
+    /// A login, not a file, card or other item with that title.
+    fn is_login(&self) -> bool {
+        self.file.is_none() && self.card.is_none() && self.item.is_none()
+    }
+
     fn login(host: String, c: &Credential) -> Self {
         Self {
             host,
@@ -573,14 +768,14 @@ fn name_key(input: &str) -> String {
     if collapsed.contains(' ') {
         return collapsed;
     }
-    normalize_host(&collapsed).unwrap_or(collapsed)
+    normalize_host(collapsed.trim_end_matches('.')).unwrap_or(collapsed)
 }
 
 /// One login returned by [`QuickStore::find`], with the site it belongs to.
 /// From [`QuickStore::find_with_files`] it can also be a file: then `site` is
 /// the file's label, `file` its file name, and username and password are
-/// empty.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// empty. `Debug` shows what kind of thing was found, and nothing of it.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Found {
     pub site: String,
     pub username: String,
@@ -605,6 +800,23 @@ pub struct Found {
     /// reference, key included, so the member can open the blob. `None` for
     /// a vault's own file, which needs a full unlock.
     pub file_ref: Option<FileRef>,
+}
+
+/// A row of a name slot, as what is found.
+fn found(mut c: NamedCred) -> Found {
+    Found {
+        site: take(&mut c.host),
+        username: take(&mut c.username),
+        password: take(&mut c.password),
+        totp: c.totp.take(),
+        file: c.file.take(),
+        notes: take(&mut c.notes),
+        recent: c.recent,
+        card: c.card.take(),
+        item: c.item.take(),
+        id: take(&mut c.id),
+        file_ref: c.file_ref.take(),
+    }
 }
 
 /// The slot for a bare site name. ':' cannot appear in a host name, so a name
@@ -700,17 +912,35 @@ fn expand(z: &Secret, tag_info: &[u8], key_info: &[u8]) -> (String, [u8; 32]) {
     (hex::encode(tag), key)
 }
 
-fn pad(mut data: Vec<u8>) -> Vec<u8> {
-    let mut out = (data.len() as u32).to_be_bytes().to_vec();
-    out.append(&mut data);
-    out.resize(out.len().div_ceil(BUCKET) * BUCKET, 0);
-    out
+/// `data` as JSON after its length, with zeros to a multiple of [`BUCKET`].
+/// Counted first and written once: a buffer that grows leaves its old copy
+/// behind.
+fn padded<T: Serialize>(data: &[T]) -> Result<Zeroizing<Vec<u8>>> {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0 += b.len();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    serde_json::to_writer(&mut count, data).map_err(|_| Error::Malformed)?;
+    let len = u32::try_from(count.0).map_err(|_| Error::Malformed)?;
+    let size = (4 + count.0).div_ceil(BUCKET) * BUCKET;
+    let mut out = Zeroizing::new(Vec::with_capacity(size));
+    out.extend_from_slice(&len.to_be_bytes());
+    serde_json::to_writer(&mut *out, data).map_err(|_| Error::Malformed)?;
+    out.resize(size, 0);
+    Ok(out)
 }
 
 fn unpad(data: &[u8]) -> Result<&[u8]> {
-    let len =
-        u32::from_be_bytes(data.get(..4).ok_or(Error::Malformed)?.try_into().unwrap()) as usize;
-    data.get(4..4 + len).ok_or(Error::Malformed)
+    let (len, rest) = data.split_first_chunk::<4>().ok_or(Error::Malformed)?;
+    rest.get(..u32::from_be_bytes(*len) as usize)
+        .ok_or(Error::Malformed)
 }
 
 /// The on-disk quick store for one device. Serialises to JSON of opaque hex.
@@ -759,12 +989,14 @@ impl QuickStore {
             return Err(Error::Malformed);
         }
         let (nonce, ct) = blob.split_at(NONCE_LEN);
-        let mut plain = XChaCha20Poly1305::new((&slot.key).into())
-            .decrypt(XNonce::from_slice(nonce), ct)
-            .map_err(|_| Error::Decrypt)?;
-        let creds = serde_json::from_slice(unpad(&plain)?).map_err(|_| Error::Malformed);
-        plain.zeroize();
-        creds.map(Some)
+        let plain = Zeroizing::new(
+            XChaCha20Poly1305::new((&slot.key).into())
+                .decrypt(XNonce::from_slice(nonce), ct)
+                .map_err(|_| Error::Decrypt)?,
+        );
+        serde_json::from_slice(unpad(&plain)?)
+            .map(Some)
+            .map_err(|_| Error::Malformed)
     }
 
     fn write<T: Serialize>(
@@ -777,13 +1009,12 @@ impl QuickStore {
             self.slots.remove(&slot.tag);
             return Ok(());
         }
-        let mut plain = pad(serde_json::to_vec(creds).map_err(|_| Error::Malformed)?);
+        let plain = padded(creds)?;
         let mut nonce = [0u8; NONCE_LEN];
         rng.fill_bytes(&mut nonce);
         let ct = XChaCha20Poly1305::new((&slot.key).into())
             .encrypt(XNonce::from_slice(&nonce), plain.as_slice())
             .map_err(|_| Error::Malformed)?;
-        plain.zeroize();
         let mut blob = nonce.to_vec();
         blob.extend_from_slice(&ct);
         self.slots.insert(slot.tag.clone(), hex::encode(blob));
@@ -795,15 +1026,11 @@ impl QuickStore {
     /// before codes needed two devices gives none until its next rebuild
     /// (SPEC.md 6.23).
     pub fn get(&self, device: &dyn DeviceKey, host: &str) -> Result<Option<Vec<Credential>>> {
-        let found: Option<Vec<Credential>> = self.read(&self.slot_for(device, host)?)?;
-        Ok(found.map(|v| {
-            v.into_iter()
-                .map(|c| Credential {
-                    totp: quick_code(c.totp.as_ref()),
-                    ..c
-                })
-                .collect()
-        }))
+        let mut found: Option<Vec<Credential>> = self.read(&self.slot_for(device, host)?)?;
+        for c in found.iter_mut().flatten() {
+            keep_quick_code(&mut c.totp);
+        }
+        Ok(found)
     }
 
     /// What a person types on the locked home screen. With a dot (or an IP
@@ -817,21 +1044,22 @@ impl QuickStore {
         let q = query.trim().trim_end_matches('.').to_ascii_lowercase();
         if q.contains('.') || q.contains(':') {
             let site = normalize_host(&q)?;
-            let found = self.get(device, &q)?.unwrap_or_default();
+            let mut found = Creds(self.get(device, &q)?.unwrap_or_default());
             return Ok(found
-                .into_iter()
-                .filter(in_name_slot)
+                .0
+                .iter_mut()
+                .filter(|c| in_name_slot(c))
                 .map(|c| Found {
                     site: if c.home.is_empty() {
                         site.clone()
                     } else {
                         c.home.clone()
                     },
-                    username: c.username,
-                    password: c.password,
-                    totp: c.totp,
+                    username: take(&mut c.username),
+                    password: take(&mut c.password),
+                    totp: c.totp.take(),
                     file: None,
-                    notes: c.notes,
+                    notes: take(&mut c.notes),
                     recent: c.recent,
                     card: None,
                     item: None,
@@ -844,7 +1072,8 @@ impl QuickStore {
         Ok(self
             .read_name(device, &name)?
             .into_iter()
-            .filter(|f| f.file.is_none() && f.card.is_none() && f.item.is_none())
+            .filter(|c| c.is_login())
+            .map(found)
             .collect())
     }
 
@@ -860,7 +1089,11 @@ impl QuickStore {
         if q.contains('.') || q.contains(':') {
             return self.find(device, q);
         }
-        self.read_name(device, &name_key(q))
+        Ok(self
+            .read_name(device, &name_key(q))?
+            .into_iter()
+            .map(found)
+            .collect())
     }
 
     /// [`QuickStore::find_with_files`] on the store `rebuild` would make
@@ -887,7 +1120,7 @@ impl QuickStore {
             return Ok(by_host
                 .get(&site)
                 .into_iter()
-                .flatten()
+                .flat_map(|c| &c.0)
                 .filter(|c| in_name_slot(c))
                 .map(|c| Found {
                     site: if c.home.is_empty() {
@@ -912,40 +1145,17 @@ impl QuickStore {
             .get(&name_key(q))
             .into_iter()
             .flatten()
-            .map(|c| Found {
-                site: c.host.clone(),
-                username: c.username.clone(),
-                password: c.password.clone(),
-                totp: c.totp.clone(),
-                file: c.file.clone(),
-                notes: c.notes.clone(),
-                recent: c.recent,
-                card: c.card.clone(),
-                item: c.item.clone(),
-                id: c.id.clone(),
-                file_ref: c.file_ref.clone(),
-            })
+            .cloned()
+            .map(found)
             .collect())
     }
 
-    fn read_name(&self, device: &dyn DeviceKey, name: &str) -> Result<Vec<Found>> {
-        let found: Vec<NamedCred> = self.read(&derive_name(device, name)?)?.unwrap_or_default();
-        Ok(found
-            .into_iter()
-            .map(|c| Found {
-                site: c.host,
-                username: c.username,
-                password: c.password,
-                totp: quick_code(c.totp.as_ref()),
-                file: c.file,
-                notes: c.notes,
-                recent: c.recent,
-                card: c.card,
-                item: c.item,
-                id: c.id,
-                file_ref: c.file_ref,
-            })
-            .collect())
+    fn read_name(&self, device: &dyn DeviceKey, name: &str) -> Result<Vec<NamedCred>> {
+        let mut named: Vec<NamedCred> = self.read(&derive_name(device, name)?)?.unwrap_or_default();
+        for c in &mut named {
+            keep_quick_code(&mut c.totp);
+        }
+        Ok(named)
     }
 
     /// Replace all logins for this host (empty list removes it). One approval.
@@ -995,50 +1205,57 @@ impl QuickStore {
         device: &dyn DeviceKey,
         host: &str,
         replacing: &str,
-        cred: Credential,
+        mut cred: Credential,
         whole: bool,
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
         // A whole code goes into a quick store only when the user keeps it
         // on one device alone. One saved while locked waits for the next
         // unlock, which puts this device's piece in (SPEC.md 6.23).
-        let cred = Credential {
-            totp: quick_code(cred.totp.as_ref()),
-            ..cred
-        };
+        keep_quick_code(&mut cred.totp);
+        let cred = Creds(vec![cred]);
+        let cred = &cred.0[0];
+        // A passkey's slot is its rpId's site, as in a rebuild (`group`).
+        let rp_id = cred.passkey.as_ref().map(|p| p.rp_id.clone());
+        let host = rp_id.as_deref().unwrap_or(host);
         let slot = self.slot_for(device, host)?;
-        let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
+        let mut creds = Creds(self.read(&slot)?.unwrap_or_default());
         if let Some(pk) = &cred.passkey {
             // A passkey is its own credential: matched by its id, never
             // merged into a login with the same username. Name slots are for
             // what a person reads on the home screen, so a passkey-only
             // credential is not put there.
             match creds
+                .0
                 .iter_mut()
                 .find(|c| c.passkey.as_ref().map(|p| &p.credential_id) == Some(&pk.credential_id))
             {
-                Some(existing) => *existing = cred.clone(),
-                None => creds.push(cred.clone()),
+                Some(existing) => {
+                    wipe(existing);
+                    *existing = cred.clone();
+                }
+                None => creds.0.push(cred.clone()),
             }
-            self.write(&slot, &creds, rng)?;
-            if !in_name_slot(&cred) {
+            self.write(&slot, &creds.0, rng)?;
+            if !in_name_slot(cred) {
                 return Ok(());
             }
-            return self.save_name(device, host, replacing, &cred, whole, rng);
+            return self.save_name(device, host, replacing, cred, whole, rng);
         }
         match creds
+            .0
             .iter_mut()
             .find(|c| c.username == replacing && c.passkey.is_none())
         {
-            Some(existing) if whole => *existing = cred.clone(),
-            Some(existing) => {
-                existing.password = cred.password.clone();
-                existing.totp = cred.totp.clone();
+            Some(existing) if whole => {
+                wipe(existing);
+                *existing = cred.clone();
             }
-            None => creds.push(cred.clone()),
+            Some(existing) => set_secret(&mut existing.password, &mut existing.totp, cred),
+            None => creds.0.push(cred.clone()),
         }
-        self.write(&slot, &creds, rng)?;
-        self.save_name(device, host, replacing, &cred, whole, rng)
+        self.write(&slot, &creds.0, rng)?;
+        self.save_name(device, host, replacing, cred, whole, rng)
     }
 
     fn save_name(
@@ -1058,7 +1275,7 @@ impl QuickStore {
         let mut named: Vec<NamedCred> = self.read(&slot)?.unwrap_or_default();
         match named
             .iter_mut()
-            .find(|c| c.file.is_none() && c.host == host && c.username == replacing)
+            .find(|c| c.is_login() && c.host == host && c.username == replacing)
         {
             Some(existing) => {
                 existing.username = if whole {
@@ -1066,10 +1283,10 @@ impl QuickStore {
                 } else {
                     existing.username.clone()
                 };
-                existing.password = cred.password.clone();
-                existing.totp = cred.totp.clone();
+                set_secret(&mut existing.password, &mut existing.totp, cred);
                 if whole {
-                    existing.notes = cred.notes.clone();
+                    existing.notes.zeroize();
+                    existing.notes.clone_from(&cred.notes);
                 }
             }
             None => named.push(NamedCred::login(host, cred)),
@@ -1086,6 +1303,11 @@ impl QuickStore {
     /// every host slot under it), one per IP address and one per file label
     /// that is no site's name: [`key_operations`]. See the note on
     /// `DeviceKey` about how platforms batch the approval for this.
+    ///
+    /// `decoys` is the least number of random slots to add; more follow, to
+    /// a multiple of 16 slots in all, so their number does not say how many
+    /// names, words of titles and alternate sites the caller did not count.
+    /// 0 adds none.
     pub fn rebuild(
         device: &dyn DeviceKey,
         entries: &[Entry],
@@ -1104,7 +1326,7 @@ impl QuickStore {
         decoys: usize,
         rng: &mut impl CryptoRng,
     ) -> Result<Self> {
-        let (by_host, mut by_name) = group(entries, recent);
+        let (by_host, by_name) = group(entries, recent);
         let mut store = Self::default();
         // Hosts by name: one key answer each, for the name slot and its hosts.
         let mut hosts_of: BTreeMap<String, Vec<&String>> = BTreeMap::new();
@@ -1113,24 +1335,27 @@ impl QuickStore {
                 Some(name) => hosts_of.entry(name).or_default().push(host),
                 None => {
                     let slot = derive_input(device, host.as_bytes())?;
-                    store.write(&slot, &by_host[host], rng)?;
+                    store.write(&slot, &by_host[host].0, rng)?;
                 }
             }
         }
         for (name, hosts) in &hosts_of {
             let z = name_z(device, name)?;
             for host in hosts {
-                store.write(&host_slot(&z, host), &by_host[*host], rng)?;
+                store.write(&host_slot(&z, host), &by_host[*host].0, rng)?;
             }
-            if let Some(creds) = by_name.remove(name) {
-                store.write(&name_slot(&z), &creds, rng)?;
+            if let Some(creds) = by_name.get(name) {
+                store.write(&name_slot(&z), creds, rng)?;
             }
         }
         // Names that are only file labels.
-        for (name, creds) in &by_name {
+        for (name, creds) in by_name.iter().filter(|(n, _)| !hosts_of.contains_key(*n)) {
             store.write(&derive_name(device, name)?, creds, rng)?;
         }
-        store.add_decoys(decoys, rng);
+        if decoys > 0 {
+            let all = (store.len() + decoys).next_multiple_of(SLOT_STEP);
+            store.add_decoys(all - store.len(), rng);
+        }
         Ok(store)
     }
 
@@ -1144,9 +1369,9 @@ impl QuickStore {
         allow: &[Vec<u8>],
     ) -> Result<Vec<Passkey>> {
         let rp_id = crate::passkey::check_rp_id(rp_id)?;
-        let creds = self.get(device, &rp_id)?.unwrap_or_default();
+        let creds = Creds(self.get(device, &rp_id)?.unwrap_or_default());
         Ok(crate::passkey::pick(
-            creds.iter().filter_map(|c| c.passkey.as_ref()),
+            creds.0.iter().filter_map(|c| c.passkey.as_ref()),
             &rp_id,
             allow,
         ))
@@ -1162,5 +1387,87 @@ impl QuickStore {
             rng.fill_bytes(&mut blob);
             self.slots.insert(hex::encode(tag), hex::encode(blob));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rng::OsRng;
+
+    /// A slot whose key is known but whose content is damaged, before it is
+    /// sealed and after: an error, never a panic. `VULTI_FUZZ` sets how many.
+    #[test]
+    fn a_damaged_slot_is_an_error() {
+        let cases: u64 = std::env::var("VULTI_FUZZ")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(20_000);
+        let slot = Slot {
+            tag: "00".repeat(32),
+            key: [7; 32],
+        };
+        let cred = |n: usize| Credential {
+            username: "u".repeat(n),
+            password: "pw".into(),
+            ..Credential::default()
+        };
+        let mut store = QuickStore::default();
+        let mut state = 5u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) as usize
+        };
+        let mut read = 0;
+        for i in 0..cases {
+            let creds = vec![cred(next() % 400), cred(3)];
+            let mut plain = padded(&creds).unwrap().to_vec();
+            assert_eq!(plain.len() % BUCKET, 0);
+            for _ in 0..next() % 3 {
+                match next() % 4 {
+                    0 => plain.truncate(next() % (plain.len() + 1)),
+                    1 if plain.len() >= 4 => {
+                        let n = [0, u32::MAX, u32::MAX - 3, plain.len() as u32 - 3][next() % 4];
+                        plain[..4].copy_from_slice(&n.to_be_bytes());
+                    }
+                    _ if !plain.is_empty() => {
+                        let at = next() % plain.len();
+                        plain[at] ^= 1 << (next() % 8);
+                    }
+                    _ => {}
+                }
+            }
+            let nonce = [i as u8; NONCE_LEN];
+            let ct = XChaCha20Poly1305::new((&slot.key).into())
+                .encrypt(XNonce::from_slice(&nonce), plain.as_slice())
+                .unwrap();
+            let blob = hex::encode([nonce.as_slice(), &ct].concat());
+            store.slots.insert(slot.tag.clone(), blob.clone());
+            read += u64::from(store.read::<Credential>(&slot).is_ok());
+            let _ = store.read::<NamedCred>(&slot);
+
+            // After it is sealed, any change is refused.
+            let mut bad = blob.into_bytes();
+            match next() % 3 {
+                0 => bad.truncate(next() % bad.len()),
+                1 => bad.push(b'0'),
+                _ => {
+                    let at = next() % bad.len();
+                    bad[at] = if bad[at] == b'0' { b'1' } else { b'0' };
+                }
+            }
+            store
+                .slots
+                .insert(slot.tag.clone(), String::from_utf8(bad).unwrap());
+            assert!(store.read::<Credential>(&slot).is_err());
+        }
+        assert!(read > cases / 4);
+        store.write(&slot, &[cred(1)], &mut OsRng).unwrap();
+        assert_eq!(
+            store.read::<Credential>(&slot).unwrap(),
+            Some(vec![cred(1)])
+        );
     }
 }

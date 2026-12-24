@@ -590,8 +590,9 @@ fn quick_store_is_rebuilt_from_the_unlocked_vault() {
         .entries;
     assert_eq!(entries.len(), 4);
     let store = QuickStore::rebuild(&device, &entries, 3, &mut OsRng).unwrap();
-    // One host slot and one name slot for the bank, plus the decoys.
-    assert_eq!(store.len(), 2 + 3);
+    // One host slot and one name slot for the bank, plus the decoys: the 3
+    // asked for, and more to a multiple of 16.
+    assert_eq!(store.len(), 16);
     assert_eq!(store.find(&device, "bank").unwrap().len(), 2);
     assert_eq!(store.find(&device, "tax").unwrap(), vec![]);
     let bank = store.get(&device, "bank.com").unwrap().unwrap();
