@@ -81,6 +81,9 @@ export class FakeApp {
     switch (m.type) {
       case "status":
         return { ok: true, ...(typeof this.locked === "boolean" ? { locked: this.locked } : {}) };
+      // Each host's site. Every host here is under .test, which is one suffix: the last two names.
+      case "agent-sites":
+        return { ok: true, sites: m.hosts.map((h) => (h.endsWith(".test") ? h.split(".").slice(-2).join(".") : null)) };
       case "query": {
         this.queries = (this.queries || 0) + 1;
         if (this.onQuery) await this.onQuery(m);

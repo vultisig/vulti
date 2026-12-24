@@ -1,7 +1,10 @@
 // The toolbar popup: Get (fill this page from Vulti) and Add (save a login
 // for this site), the same words as the apps (APP-UI.md: Get, Add).
 const $ = (id) => document.getElementById(id);
-const send = (msg) => chrome.runtime.sendMessage(msg);
+// Every message names the site this popup shows: a page that moves to another
+// one meanwhile gets nothing meant for it (background.js, "on").
+let shownHost = null;
+const send = (msg) => chrome.runtime.sendMessage({ ...msg, on: shownHost });
 
 // The browser's language (i18n/README.md). The English text is the key: its
 // hash names the message in _locales, and it shows when there is none.
@@ -64,7 +67,7 @@ function savedText(reply) {
 
 // background.js API: a worker started before the files changed answers with
 // another number (or none), so the extension reloads and starts the new one.
-const API = 12;
+const API = 13;
 
 async function init() {
   const state = await send({ type: "state" });
@@ -74,6 +77,7 @@ async function init() {
     chrome.runtime.reload();
     return;
   }
+  shownHost = state.host;
   if (state.host) {
     $("host").textContent = state.host;
     $("host").title = state.host;

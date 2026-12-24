@@ -393,6 +393,21 @@ fn host_normalisation() {
     }
 }
 
+/// The hosts the browser extension's tests decide by (flows/drivers/extension.mjs):
+/// the table there is what this function says, so the two cannot drift apart.
+#[test]
+fn the_extension_tests_sites_are_the_cores() {
+    let table: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../flows/tests/site_hosts.json")).unwrap();
+    assert!(table.len() > 40);
+    for (host, site) in &table {
+        assert_eq!(&normalize_host(host).unwrap(), site, "{host}");
+    }
+    // What a person may type, not what a browser reports: case is folded, Unicode refused.
+    assert_eq!(normalize_host("Evil.GOB.MX.").unwrap(), "evil.gob.mx");
+    assert!(normalize_host("bücher.example").is_err());
+}
+
 #[test]
 fn a_rebuilt_store_and_a_locked_save_key_their_slots_the_same_way() {
     let device = Counting::new();

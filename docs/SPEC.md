@@ -2683,7 +2683,8 @@ kept in a history, 6.15), and a retired login can be restored (6.28).
    of the tab's own site asks and is filled as the page is. A frame on
    another host of that site (a sign-in host shown inside the account
    page) asks with its own host: the app checks that host against the
-   login as it would a page's, and only that frame is filled. A click
+   login as it would a page's, and only that frame is filled. Whether that
+   host is the tab's site is the app's answer too (`agent-sites`, 8.4). A click
    into a sign-in box asks again, for an arm made after the box was drawn. Once a
    username-first step is filled, later fills on that same page leave a
    username box that holds something as it is. The login's alternate sites
@@ -4058,6 +4059,25 @@ Trust rules as coded in `background.js`:
 
 - The host sent to the app always comes from the browser (tab URL or message
   sender URL), never from page content.
+- **Which hosts are one site is the app's answer** (`agent-sites`, 8.4, by
+  `normalize_host`), never worked out in the extension, which has no public
+  suffix list. It decides which frames of a page, on hosts other than the
+  page's own, may get its login, its card or an agent's fill, and whether a
+  login just typed is still offered after the tab moved to another host. The
+  extension answers alone only what is certain: the same host is the same
+  site, and hosts that do not end in the same two names are two sites. When
+  the app does not say (not running, or a version that does not know the
+  request), only the very same host counts. Names under a domain whose names
+  belong to different owners (`SHARED_SITES`: `github.io`, `amazonaws.com`
+  and others) are never one site for a fill, whether or not the list has them.
+- A sandboxed page or frame (`sandbox` without `allow-same-origin`, by the
+  frame or by the response) gets no login, no card and no agent's fill: its
+  address is the site's, and its origin is not. Nor does a frame with no
+  address of its own (`srcdoc`, `about:blank`).
+- What the user presses in the popup is meant for the site it shows. When the
+  tab has moved to another site by itself meanwhile, a card and a login found
+  by the search are refused, Generate fills nothing, and Add and Edit save
+  for the site shown and fill nothing.
 - A regular fill starts with the popup or Cmd/Ctrl+Shift+L shortcut.
   For agent-assisted fills, the extension also checks for an approved
   pending fill when it detects a password field (6.22).
@@ -4103,10 +4123,11 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | `{"type":"add-code","host":H,"username":U,"images":[PNG...],"text":T}` | Save 2FA code (Mac app and desktop app). Saved in the open vault, the answer carries the new code as a Get's `totp` does (`{"code","remaining","next"?,"period"?}`), which the popup shows and the extension puts in the page's code box when its setup asks for one (never sent); a locked save carries none. `text`, when set, is what the user typed: an `otpauth://` link or a setup key (spaces and dashes dropped, base32, named after H's site). Otherwise `images` are base64 PNGs the extension cut from the visible tab, likeliest QR first (at most 8, read in order); the first QR holding an `otpauth://` link is used. The code goes on H's login named U (empty: H's only login) after one user check ("Save H"), like `edit`; the login's "Code on one device" stays as it was. Unlocked: the vault's login changes, the app comes forward on its page, and it sends its piece of the new code as `code_piece` (6.23), so the vault's other devices show "site · username · 2FA". Locked: a locked Edit, and no code here until the next unlock (its pieces need the vault). `{"ok":true,"locked":Bool,"username":U}`; several logins and no U: `{"ok":false,"error":"pick","usernames":[...]}`; no QR or key: `{"ok":false,"error":"no-code"}`. The secret never comes back to the browser. Not on the dev host |
 | `{"type":"generate","style":{"words":N,"digits":B,"special":B,"max":N}}` (`style` and each member optional) | `{"ok":true,"password":P,"style":{"words":N,"digits":B,"special":B}}`: a new password from the forms' Generate, with its kept options. `words`, `digits` and `special`, when given, become the kept options; `max` (8 to 64) is the longest this one password may be: the same style when one fits, else fewer words, else that many random characters. An app from before the options ignores `style` and sends none back, and the popup then shows no options. No user check: nothing of the vault goes out. Not on the dev host |
 | `{"type":"used","host":H,"username":U}` | `{"ok":true}`. A login the extension got and filled, noted for Recent as a Copy from a locked Get is (APP-UI.md "Locked home"). The Mac app also sends that login's held code piece (`query`) to the vault's other devices. Not on the dev host |
-| `{"type":"cards","host":H}` | Fill card (6.24; Mac app and desktop app): unlocked only, after one user check ("Fill a card on H"), `{"ok":true,"cards":[{title,holder,number,expiry,cvv}...]}`, the open vault's live card items with a number (digits only), never the PIN; none: `[]`. Locked: `{"ok":false,"error":"locked"}`: no device holds a whole card then. The extension offers **Fill card** when the page has a card number field (autocomplete `cc-number`, or an unmistakable name), fills number, expiry (whole, or month and year), CVV and cardholder in the frames of the tab's own site (its own host and frames on other hosts of the same site, such as a payments host) and in the card frames of a short list of known payment providers that the site's own pages show (Stripe, Braintree, Adyen, Checkout.com, Square, PayPal: the list is in the extension, by the host each serves its card boxes from; a frame must be on show and large enough to hold a box, and the button reads "Fill card (Stripe)" when the number box is the provider's); never any other frame from another site, and keeps the cards in the open popup only. Not on the dev host |
+| `{"type":"cards","host":H}` | Fill card (6.24; Mac app and desktop app): unlocked only, after one user check ("Fill a card on H"), `{"ok":true,"cards":[{title,holder,number,expiry,cvv}...]}`, the open vault's live card items with a number (digits only), never the PIN; none: `[]`. Locked: `{"ok":false,"error":"locked"}`: no device holds a whole card then. The extension offers **Fill card** when the page has a card number field (autocomplete `cc-number`, or an unmistakable name), fills number, expiry (whole, or month and year), CVV and cardholder, each only in a box on show (not faded out, off the page or a few pixels wide), in the frames of the tab's own site (its own host and frames on other hosts the app says are the same site, such as a payments host) and in the card frames of a short list of known payment providers that the site's own pages show, with nothing but the site and its provider in the frames above (Stripe, Braintree, Adyen, Checkout.com, Square, PayPal: the list is in the extension, by the host each serves its card boxes from; a frame must be on show and large enough to hold a box, and the button reads "Fill card (Stripe)" when the number box is the provider's); never any other frame from another site, and keeps the cards in the open popup only. Not on the dev host |
 | `{"type":"code-ask","host":H,"username":U}` | A member's shared login whose code the owner keeps (`"ownerCode":true` in `query`'s credential, 6.30): the app asks the owner's devices, `{"ok":true,"id":I}`; `{"ok":false,"error"}` when it is not such a login |
 | `{"type":"code-ask-status","id":I}` | `{"ok":true,"state":"asking"\|"given"\|"declined"\|"ended","code"?,"remaining"?}`: `code` and its whole seconds left once given, while it lasts; `ended` when no answer came in 2 minutes or the code ran out. Never starts the app |
 | `{"type":"agent-fill","host":H}` | Mac and desktop apps: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
+| `{"type":"agent-sites","hosts":[H,...]}` | `{"ok":true,"sites":[S or null,...]}`: the site of each host (`normalize_host`, 6.7), in the order asked, `null` for what is no host name; at most 64 (the dev host sets no limit). The extension asks before it treats a frame on another host as the page's own site (8.3). Nothing of the vault goes out, so no user check. The `agent-` name keeps the helpers, released ones too, from starting the app for it. An older app answers `unrecognised request`, and frames on other hosts then get nothing |
 | `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac and desktop apps: `{"ok":true}`; which fields the extension filled, no values (6.22) |
 | any error | `{"ok":false,"error":"..."}` |
 

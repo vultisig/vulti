@@ -184,6 +184,15 @@ class BrowserBridgeTest : LoopbackHarness() {
     }
 
     /** A login the extension filled is noted for Recent; nothing comes back. */
+    /** Which hosts are one site is the core's answer (normalizeHost), never the extension's. */
+    @Test fun sitesRequest() {
+        val r = BrowserRequests.handle(mapOf("type" to "agent-sites",
+            "hosts" to listOf("a.gob.mx", "www.bbc.co.uk", "x.github.io", "a_b.com", 7L)), Fake())
+        assertEquals(mapOf("ok" to true, "sites" to listOf("a.gob.mx", "bbc.co.uk", "x.github.io", null, null)), r)
+        assertEquals(false, BrowserRequests.handle(mapOf("type" to "agent-sites"), Fake())["ok"])
+        assertEquals(false, BrowserRequests.handle(mapOf("type" to "agent-sites", "hosts" to List(65) { "a.com" }), Fake())["ok"])
+    }
+
     @Test fun usedIsNoted() {
         val f = Fake()
         assertEquals(mapOf("ok" to true), BrowserRequests.handle(mapOf("type" to "used", "host" to "bank.com", "username" to "me"), f))
