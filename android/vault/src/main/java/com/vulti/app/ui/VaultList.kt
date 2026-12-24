@@ -645,7 +645,7 @@ private fun PendingBanner(count: Int, a: Actions) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Alert, contentDescription = null, tint = reviewAmber)
+            Icon(Icons.Alert, contentDescription = null, tint = caution)
             Spacer(Modifier.width(16.dp))
             Text(pendingTitle(count), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -668,7 +668,7 @@ internal fun LostDeviceCard(d: LostDevice, a: Actions) {
     ) {
         Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Alert, contentDescription = null, tint = reviewAmber)
+                Icon(Icons.Alert, contentDescription = null, tint = caution)
                 Spacer(Modifier.width(16.dp))
                 Text(tr("{0} hasn't synced in a month. Still have it?", d.name), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             }
@@ -864,9 +864,9 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long, addDevice: (() -> Un
 private fun EmergencyStatus(withKey: Boolean, addDevice: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         // A one-device vault without the key held was opened by its watch.
-        Icon(if (withKey) Icons.Key else Icons.Watch, contentDescription = null, tint = reviewAmber, modifier = Modifier.size(16.dp))
+        Icon(if (withKey) Icons.Key else Icons.Watch, contentDescription = null, tint = caution, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text(if (withKey) tr("Opened with your key") else tr("Opened with your watch"), style = MaterialTheme.typography.labelMedium, color = reviewAmber)
+        Text(if (withKey) tr("Opened with your key") else tr("Opened with your watch"), style = MaterialTheme.typography.labelMedium, color = caution)
         TextButton(onClick = addDevice, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             modifier = Modifier.heightIn(min = 32.dp)) { Text(tr("Add device"), style = MaterialTheme.typography.labelMedium) }
     }
@@ -912,7 +912,7 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
                                 OutlinedButton(onClick = { a.resolve(p, SaveResolution.Update(target)) }) { Text(tr("The site took it")) }
                             }
                             updateTarget(p.matches)?.takeIf { !p.agentChange }?.let { target ->
-                                ReviewFilled(if (p.retire) tr("Retire") else tr("Update"), if (p.retire) reviewAmber else MaterialTheme.colorScheme.primary) {
+                                ReviewFilled(if (p.retire) tr("Retire") else tr("Update"), if (p.retire) caution else MaterialTheme.colorScheme.primary) {
                                     a.resolve(p, SaveResolution.Update(target))
                                 }
                             }

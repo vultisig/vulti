@@ -204,11 +204,24 @@ class SetupHost(
             val done = if (emergency != null) mapOf("t" to "done", "key" to B64.encode(emergency.toBytes()),
                     "picture_key" to B64.encode(picture!!.bytes()))
                 else mapOf("t" to "done", "partial" to B64.encode(share.partialUnlock(vault.unlockChallenge())))
-            phones.forEach { it.send(done) }
-            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1), keyUnchecked = emergency?.let { share.epoch() },
-                tcs = tcs.toMap()))
-            decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
-            vaults.setMain(vaultBytes)
+            // Saved here and read back before the other devices are told `done`: a home that went
+            // meanwhile (its (+) run was ended) kept nothing, and then no device is left with a vault this one lacks.
+            // (Failing before any device was told `done`, what was written here goes again: no other device saved
+            // anything, and a vault only this computer holds opens nothing. Once one was told, it stays.)
+            val noVaultBefore = vaults.noVaultMarked
+            try {
+                slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1), keyUnchecked = emergency?.let { share.epoch() },
+                    tcs = tcs.toMap()))
+                vaults.keepVault(vaultBytes, roster)
+                decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
+                if (!vaults.holds(slot)) throw ProtocolException("not saved")
+                com.vulti.engine.JoinSeam.telling?.invoke()
+                phones[0].send(done)
+            } catch (e: Throwable) {
+                try { vaults.unsave(listOf(slot, decoySlot), vaultBytes, noVaultBefore) } catch (_: Throwable) {}
+                throw e
+            }
+            phones.drop(1).forEach { it.send(done) }
             val session = VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults)
             // With a picture key the connection stays open through the key screens:
             // a picture made, or a check passed, on one device counts on the other.

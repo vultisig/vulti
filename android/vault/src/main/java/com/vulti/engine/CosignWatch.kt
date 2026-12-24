@@ -30,7 +30,9 @@ class CosignWatch(
     private var session: CosignSession? = null
     private var joining = false
     /** The vaults [stop] was called for, in order: a session still opening then is not in [session] yet, and must say so itself. */
-    private val stopped = ArrayList<ByteArray>()
+    private val stopped = ArrayList<Stopped>()
+    /** [mark]: read before its share went, to name the vault to the phone. */
+    private class Stopped(val vaultKey: ByteArray, val mark: String?)
     /**
      * The first session after joining tries the nearby check once, so that
      * both devices ask for the radios' permissions now and not at an unlock.
@@ -73,33 +75,44 @@ class CosignWatch(
 
     private fun serve(qr: String, info: OfferInfo) {
         // Only a phone whose vault it helps, pinned: the code names it.
+        // The phone may be of two vaults this watch helps ("Homes"): the session serves each, every message for its own.
+        fun mine() = store.all().filter { s -> s.owners.values.any { Pins.same(it, info.identity) } }
         val before = synchronized(lock) { stopped.size }
-        val state = store.all().firstOrNull { s -> s.owners.values.any { Pins.same(it, info.identity) } } ?: return
-        val s = CosignSession.answer(link.open(), qr, identity(), state.owners.values.toList())
+        val first = mine()
+        if (first.isEmpty()) return
+        val owners = ArrayList<ByteArray>()
+        for (o in first.flatMap { it.owners.values }) if (owners.none { Pins.same(it, o) }) owners.add(o)
+        val s = CosignSession.answer(link.open(), qr, identity(), owners)
         val (old, left) = synchronized(lock) {
             // Stopped while this session was opening: [stop] had no session to tell the phone on.
-            val left = stopped.drop(before).any { it.contentEquals(state.vaultKey) }
-            (if (left) null else session.also { session = s }) to left
+            val left = stopped.drop(before).filter { x -> first.any { it.vaultKey.contentEquals(x.vaultKey) } }
+            (if (left.isNotEmpty()) null else session.also { session = s }) to left
         }
-        if (left) { sayLeft(s); return }
+        if (left.isNotEmpty()) { sayLeft(s, left.mapNotNull { it.mark }); return }
         old?.ch?.close()
         hooks.changed()
-        val first = synchronized(lock) { tryRadios.also { tryRadios = false } }
-        if (first) conditions.near(s)
-        CosignerServe.run(s, state.vaultKey, store, conditions, hooks::event)
+        val radios = synchronized(lock) { tryRadios.also { tryRadios = false } }
+        if (radios) conditions.near(s)
+        CosignerServe.run(s, store, ::mine, conditions, hooks::event)
         synchronized(lock) { if (session === s) session = null }
         hooks.changed()
     }
 
+    /** For the tests: what `cosign_left` names the vault by, in place of `mark` and `marks`. Null outside tests. */
+    @Volatile internal var leftFields: ((String) -> Map<String, Any?>)? = null
+
     /** Stop being a co-signer: the share goes, then the phone is told, if it is there (or its session is just opening). */
     fun stop(vaultKey: ByteArray) {
+        val mark = try { store.find(vaultKey)?.mark } catch (e: Exception) { null }
         store.remove(vaultKey)
-        synchronized(lock) { stopped.add(vaultKey); session.also { session = null } }?.let(::sayLeft)
+        synchronized(lock) { stopped.add(Stopped(vaultKey, mark)); session.also { session = null } }?.let { sayLeft(it, listOfNotNull(mark)) }
         hooks.changed()
     }
 
-    private fun sayLeft(s: CosignSession) {
-        try { s.ch.send(mapOf("t" to "cosign_left")) } catch (e: Exception) {}
+    /** Which vault it left ([marks], the newest last): the phone may have it for two. */
+    private fun sayLeft(s: CosignSession, marks: List<String>) {
+        val fields = marks.lastOrNull()?.let { m -> leftFields?.invoke(m) ?: mapOf("mark" to m, "marks" to marks) } ?: emptyMap()
+        try { s.ch.send(mapOf("t" to "cosign_left") + fields) } catch (e: Exception) {}
         s.ch.conn.shutdownOutput()
     }
 

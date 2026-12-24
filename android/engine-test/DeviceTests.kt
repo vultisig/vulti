@@ -109,7 +109,7 @@ fun renameTest(net: LocalNet) {
     val oldNow = a.vaults.locate("alpha")
     val newNow = a.vaults.locate("beta")
     check(oldNow.isDecoy && oldNow.slot.state!!.vault.contentEquals(decoyA.vault) && !newNow.isDecoy && newNow.decoy?.state != null &&
-        a.store.main === mainA && a.vaults.isMain(beforeA.vault), "rename: the old name now opens the decoy; the decoy slot and the main vault's files stayed")
+        a.store.main === mainA && a.vaults.isHomeVault(beforeA.vault), "rename: the old name now opens the decoy; the decoy slot and the main vault's files stayed")
     oldNow.close(); newNow.close()
     check(unlockBoth(a, b, "beta") && !a.vault!!.isDecoy && eventually { a.entry(kept.id)?.password == "k3pt" && same(a.entries(), b.entries()) && a.vault!!.decoyIds() == setOf(kept.id) },
         "rename: an unlock under the new name works and has the vault's entries")
@@ -269,7 +269,7 @@ fun addDeviceTest(net: LocalNet) {
     val afterA = a.stored("main")!!
     val decoyAfterA = a.decoyStored()!!
     check(afterA.share.contentEquals(beforeA.share) && decoyAfterA.share.contentEquals(decoyBeforeA.share) &&
-        spare.store.slotCount == spareSlots && spare.decoyStored() == null && spare.stored("main") == null && !spare.vaults.hasMain() &&
+        spare.store.slotCount == spareSlots && spare.decoyStored() == null && spare.stored("main") == null && !spare.vaults.hasVault() &&
         hub.share.epoch() == epoch, "add device from the decoy vault: nothing was saved on any device")
 
     // ---- the real run ----
@@ -291,7 +291,7 @@ fun addDeviceTest(net: LocalNet) {
     val shares = listOf(hub.share, KeyShare.fromBytes(kept2.share), KeyShare.fromBytes(added.share))
     check(shares.all { it.epoch() == epoch + 1u && it.vaultPublicKey().contentEquals(key) },
         "add device: every share moved to the next epoch (${shares.map { it.epoch() }}); the vault key is the same")
-    check(added.vault.contentEquals(hub.vault.toBytes()) && newPhone.vaults.isMain(hub.vault.toBytes()) && VaultLog.fromBytes(added.log).count() == 0uL,
+    check(added.vault.contentEquals(hub.vault.toBytes()) && newPhone.vaults.isHomeVault(hub.vault.toBytes()) && VaultLog.fromBytes(added.log).count() == 0uL,
         "add device: the new phone holds the same vault, as its main vault, with an empty log")
     val keptLog = kept2.log.contentEquals(beforeA.log) && kept2.vault.contentEquals(beforeA.vault) && beforeA.names[3] == "Pixel Lost" && kept2.names[3] == null && kept2.names[1] == beforeA.names[1]
     check(keptLog, "add device: the phone that has the vault keeps its vault and log; the lost phone's name is dropped")
@@ -458,9 +458,9 @@ fun vaultsTest(net: LocalNet, a: Device, b: Device) {
     // ---- Settings: Use for Get and Add ----
     check(unlockBoth(a, b) && eventually { same(a.entries(), b.entries()) && a.vault!!.ready }, "main vault unlocks again")
     check(eventually { !a.quick.isDirty }, "main: its unlock brings the quick store up to date")
-    a.vaults.clearMain(); a.quick.locked()
+    a.vaults.forgetVaultForTest(); a.quick.locked()
     a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
-    check(!a.vaults.hasMain() && a.store.quick == null && !a.quick.isDirty, "Use for Get and Add off: no main vault and no quick store")
+    check(!a.vaults.hasVault() && a.store.quick == null && !a.quick.isDirty, "Use for Get and Add off: no main vault and no quick store")
     val writesA = a.store.quickWrites
     val rebuildsA = a.quick.rebuilds
     a.vault!!.add("notmain.example", "n", "m", "")
@@ -470,12 +470,18 @@ fun vaultsTest(net: LocalNet, a: Device, b: Device) {
     a.biometrics()
     check(a.quick.lookup("bank.com").isEmpty() && throws<ProtocolException> { a.quick.saveLocked("x.example", "u", "p") },
         "without a main vault Get finds nothing and a locked save is refused")
-    a.biometrics()
-    a.vaults.setMain(a.vault!!.vaultBytes); a.quick.locked()
+    // No sync is left to rebuild the store first, or to note the entries for a home that had no vault: the link's last work is done once end() lets go.
+    val linkA = a.link!!
+    linkA.bye()
+    check(eventually { !linkA.linked }, "Use for Get and Add on: the phone's link ends")
+    synchronized(linkA) {}
+    a.vaults.keepVault(a.vault!!.vaultBytes); a.quick.locked()
     a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
+    // Last: its window is 2 s.
+    a.biometrics()
     check(a.quick.rebuildIfApproved(), "Use for Get and Add on: the quick store is rebuilt from this vault")
     a.biometrics()
-    check(a.quick.lookup("notmain.example").map { it.password } == listOf("m") && a.vaults.isMain(mainBytes), "Use for Get and Add on: Get answers from it again")
+    check(a.quick.lookup("notmain.example").map { it.password } == listOf("m") && a.vaults.isHomeVault(mainBytes), "Use for Get and Add on: Get answers from it again")
     val vaultBlobsB = b.vault!!.contents.blobs
     a.lock(); b.lock()
 
@@ -490,12 +496,12 @@ fun vaultsTest(net: LocalNet, a: Device, b: Device) {
     check(b.store.slotCount == slotsB, "delete: a filler takes the place of the vault and of its decoy vault, the slot count stays")
     check(vaultBlobsB.isNotEmpty() && b.store.blobs.keys == setOf(foreign.blobId) && vaultBlobsB.all { a.store.blobs.containsKey(it) },
         "delete: that vault's blobs go; a blob it does not list and the other phone's blobs stay")
-    check(b.stored("main") == null && b.decoyStored() == null && !b.vaults.hasMain() && b.store.quick == null && b.store.inboxCount == 0,
+    check(b.stored("main") == null && b.decoyStored() == null && !b.vaults.hasVault() && b.store.quick == null && b.store.inboxCount == 0,
         "delete the main vault: its marker, quick store and inbox go too")
     check(a.stored("main") != null && a.decoyStored() != null, "delete on one phone leaves the other phone's vault and decoy")
     val hub4 = net.hub("New Mac")
     check(setupVault(hub4, b, Device("Pixel G", net), "fresh") && b.store.slotCount == slotsB + 2 &&
-        b.vaults.isMain(hub4.vault.toBytes()), "delete: afterwards the phone can be set up with a new vault, which becomes its main vault")
+        b.vaults.isHomeVault(hub4.vault.toBytes()), "delete: afterwards the phone can be set up with a new vault, which becomes its main vault")
 }
 
 // ------------------------------------------------------------- emergency key
@@ -683,6 +689,15 @@ fun emergencyTest(net: LocalNet) {
         val r = recoverOn(d, qr1, pass)
         check(r.vault.entry(kept.id)?.password == "s3cret" && !r.vault.isDecoy && r.emergency.deviceId().toInt() == EMERGENCY_ID,
             "recover: the key, its passphrase and ${d.name} open the vault with its entries")
+        // Opened with the key, it is its home's open vault like any other (a fill outside the app, Send code and sync go by that).
+        check(r.vault.homeVaults === d.vaults && r.vault.home == d.vaults.home, "recover: the vault opened with the key is known as its home's")
+        d.auto.setUnlocked(r.vault)
+        check(d.auto.all.single().unlocked === r.vault, "recover: automatic sync takes it as that home's open vault")
+        // Another device's sync is handed it by mistake: a vault that is no home's here is never taken for the one in front.
+        val stranger = if (d === b) c else b
+        stranger.auto.setUnlocked(r.vault)
+        check(stranger.auto.all.none { it.unlocked != null }, "recover: a session that is no home's here is refused, not given to the home in front")
+        d.auto.setUnlocked(null)
         r.vault.lock()
     }
     check(throws<WrongPassphraseException> { Emergency.open(qr1, "wrong passphrase") }, "recover: a wrong passphrase fails before anything else")

@@ -199,9 +199,10 @@ the native host per user, not per profile, so it reaches the real app.
 known gap (and as a failure once it works, so the note is removed). A frame
 from another site (an SSO widget, a payment provider not on the
 extension's list) is never filled with the tab's login or card, by design.
-A sign-in frame the page shows from another host of its own site
-(`id.<site>`) is filled by Get; the test sites' other site is
-`*.vultipay.test`, since every test site shares `vulti.test`.
+The same goes for a frame on another host of the page's own site
+(`id.<site>`, `pay.<site>`), but for hosts known to have one owner
+(`apple.com`: `frames_exact_host` in drivers/extension.mjs). The test
+sites' other site is `*.vultipay.test`.
 A listed provider's card frames are filled with the card (the test sites'
 provider is `provider.vultipay.test`).
 
@@ -317,7 +318,7 @@ python3 flows/vflows.py report                # flows/out/report.html (serve flo
 python3 flows/vflows.py parity DIR [DIR ...]  # canonical screens across platforms
 python3 -m unittest discover -s flows/tests -v
 python3 flows/agent_mcp.py                    # fake stdio; --live talks to vulti-agent
-node flows/drivers/extension.mjs              # the 22 extension cases alone
+node flows/drivers/extension.mjs              # the extension cases alone
 node flows/drivers/sites.mjs --jobs 6         # every fake site, the extension loaded (about 8 minutes)
 node flows/drivers/sites.mjs --kind device    # one kind: login 2fa device signup change reset otp-setup checkout rules
 node flows/drivers/sites.mjs s010 s097 -v     # some sites, with each failure's detail

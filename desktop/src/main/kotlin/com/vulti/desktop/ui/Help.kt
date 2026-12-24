@@ -177,7 +177,7 @@ fun HelpSheet(topic: Help, onDismiss: () -> Unit) = Overlay(onDismiss, width = 4
 @Composable
 private fun HelpPicture(draw: (Sketch) -> Unit) {
     val c = MaterialTheme.colorScheme
-    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber, linkedGreen)
+    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, caution, linkedGreen)
     val measurer = rememberTextMeasurer()
     val icons = SketchIcons(rememberVectorPainter(Icons.Lock), rememberVectorPainter(Icons.Delete),
         rememberVectorPainter(Icons.Search), rememberVectorPainter(Icons.Key))
@@ -193,8 +193,8 @@ private fun HelpPicture(draw: (Sketch) -> Unit) {
 
 /** Vulti's logo: the gold shield with its keyhole (as drawn in the help pictures). [paper]: the keyhole. */
 @Composable
-fun VultiMark(modifier: Modifier = Modifier.size(64.dp), paper: Color = MaterialTheme.colorScheme.surface) {
-    val gold = MaterialTheme.colorScheme.primary
+fun VultiMark(modifier: Modifier = Modifier.size(64.dp), paper: Color = MaterialTheme.colorScheme.surface, fill: Color = MaterialTheme.colorScheme.primary) {
+    val gold = fill
     Canvas(modifier) {
         val k = size.minDimension / 100f
         val ox = (size.width - 100f * k) / 2f

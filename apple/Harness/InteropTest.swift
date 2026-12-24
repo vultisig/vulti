@@ -63,13 +63,13 @@ enum InteropTest {
         let r = try await withTimeout(90) { try await h.value }
         let pr = try await withTimeout(30) { try await ph.value }
         try phone.store.saveSetup(pr.stored, decoy: pr.decoy)
-        for (d, v) in [(mac, r.stored), (phone, pr.stored)] where !d.store.hasMain { try d.store.setMain(v.vault) }
+        for (d, v) in [(mac, r.stored), (phone, pr.stored)] where !d.store.hasVault { try d.store.setVault(v.vault) }
         let kotlinSetup = try await take("setup.done")
         try mac.reload(); try phone.reload()
         check(kotlinSetup == "3" && mac.stored.roster.count == 3,
               "interop: the Kotlin device joined the Swift Mac's setup as device 3 (\(kotlinSetup))")
         // As the apps do: the main vault's roster beside it, for automatic sync.
-        try mac.store.setMain(mac.stored); try phone.store.setMain(phone.stored)
+        try mac.store.setVault(mac.stored); try phone.store.setVault(phone.stored)
 
         print("-- interop: Kotlin locked -> Swift unlocked")
         let a = try await unlock(host: mac, guest: phone)

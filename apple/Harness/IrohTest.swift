@@ -84,8 +84,8 @@ enum IrohTest {
         let gr = try await withTimeout(10) { try await g.value }
         print("     setup took \(String(format: "%.1f", Date().timeIntervalSince(t1))) s")
         try p.store.saveSetup(gr.stored, decoy: gr.decoy)
-        try m.store.setMain(hr.stored)
-        try p.store.setMain(gr.stored)
+        try m.store.setVault(hr.stored)
+        try p.store.setVault(gr.stored)
         serverA.stop()
         let ms = try m.load(vault)!, ps = try p.load(vault)!
         check(ms.tcs.all == [2: addrB], "the host keeps the guest's address from `confirmed`")
@@ -250,8 +250,8 @@ enum IrohTest {
         let gr = try await withTimeout(10) { try await g.value }
         let setup = Date().timeIntervalSince(t)
         try p.store.saveSetup(gr.stored, decoy: gr.decoy)
-        try m.store.setMain(hr.stored)
-        try p.store.setMain(gr.stored)
+        try m.store.setVault(hr.stored)
+        try p.store.setVault(gr.stored)
         server.stop()
 
         t = Date()

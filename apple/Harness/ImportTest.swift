@@ -66,6 +66,22 @@ enum ImportTest {
         check(PasswordImport.keeperShaped(PasswordImport.parseCSV("a,b,c\n1,2,3\n")) == false,
               "a short headerless CSV is not taken for Keeper")
 
+        // Spaces at the ends of a password, a note or a custom field's value are part of it, in every layout.
+        let spaced = try PasswordImport.plan(Data((
+            "Personal,Bank, alice ,  s3 cret\t ,https://bank.example,\"  my note\n\",,Door PIN,  12 34 \r\n"
+            + "Social,Example,bob,\" \",https://example.com,,\r\n").utf8), existing: [])
+        check(spaced.entries.map(\.password) == ["  s3 cret\t ", " "] && spaced.entries[0].username == "alice"
+              && spaced.entries[0].notes == "  my note\n\nDoor PIN:   12 34 ", "Keeper: a password, a note and a custom field keep their spaces")
+        for header in ["Title,URL,Username,Password,Notes,OTPAuth", "name,url,username,password,note,x", "Name,Url,Login,Pwd,Note,Folder",
+                       "name,login_uri,login_username,login_password,notes,x", "title,website,username,password,notes,x"] {
+            let p = try PasswordImport.plan(Data("\(header)\nBank,https://bank.example, me ,  pw ,\"  a note \",\n".utf8), existing: [])
+            check(p.entries.map { [$0.username, $0.password, $0.notes] } == [["me", "  pw ", "  a note "]],
+                  "a password and a note keep their spaces (\(header))")
+        }
+        let trimmedNote = EntryList.new(site: "", username: "", password: "", notes: "keep this", quick: false)
+        let again = try PasswordImport.plan(Data("url,username,password,notes\n,,,\" keep this\n\"\n".utf8), existing: [trimmedNote])
+        check(again.duplicates == 1 && again.entries.isEmpty, "a note imported before without its outer spaces is the same note")
+
         // One-time codes from authenticator apps (decoding is shared Rust core).
         let ga = "otpauth-migration://offline?data=CjUKCkhlbGxvId6tvu8SF0dpdEh1YjpvY3RvQGV4YW1wbGUuY29tGgZHaXRIdWIgASgBMAI4AAopChQxMjM0NTY3ODkwMTIzNDU2Nzg5MBIHQmFuazpqbxoAIAIoAjACOAAKLQoOY291bnRlci1zZWNyZXQSCk9sZCBWUE46bWUaB09sZCBWUE4gASgBMAE4BxABGAIgACiSIQ%3D%3D"
         check(isCodeTransfer(text: ga) && !isCodeTransfer(text: "otpauth://totp/x"), "a Google transfer code is recognised")

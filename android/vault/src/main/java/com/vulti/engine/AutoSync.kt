@@ -60,10 +60,14 @@ interface AutoSyncListener {
      * devices are in no vault yet.
      */
     fun onDeviceSynced(atMs: Long) {}
+    /** [home]: the home whose vault it was (never the one in front, unless it is that one). */
+    fun onDeviceSynced(home: Int, atMs: Long) = onDeviceSynced(atMs)
     /** A member got a share package: "Updated <time>", whether or not anything changed. */
     fun onMemberUpdated(atMs: Long) {}
+    fun onMemberUpdated(home: Int, atMs: Long) = onMemberUpdated(atMs)
     /** A member was told `share_removed` and has left (Vaults.leave). */
     fun onNoLongerShared() {}
+    fun onNoLongerShared(home: Int) = onNoLongerShared()
     /**
      * Another device of the vault did a Get of [host] / [username] and sent
      * its piece of the login's one-time code ("Codes need two devices"):
@@ -74,6 +78,10 @@ interface AutoSyncListener {
      * null: Show code.
      */
     fun onCodePiece(host: String, username: String, piece: Totp, backId: String?) {}
+    /** [onCodePiece], with the [home] whose vault the login is in (APP-PROTOCOL.md "Homes"). */
+    fun onCodePiece(home: Int, host: String, username: String, piece: Totp, backId: String?) = onCodePiece(host, username, piece, backId)
+    /** The piece [id] shown for [host]/[username] in [home] was another vault's (it came first with no `mark`): no longer shown there. */
+    fun onCodePieceGone(home: Int, host: String, username: String, id: String) {}
     /** The code, or Deny, came for a piece this device sent with [AutoSync.askCodeBack] ([AutoSync.codeBack] has it). */
     fun onCodeBack(id: String) {}
     /**
@@ -89,6 +97,8 @@ interface AutoSyncListener {
     fun onCodeAskPiece(ask: MemberAsk, piece: Totp) {}
     /** The ask [id] was answered on another device, by the member, or ran out: its prompt goes. */
     fun onCodeAskDone(id: String) {}
+    /** [onCodeAskDone], with the home that held the ask: an app that keeps asks of two homes keys them by both. */
+    fun onCodeAskDone(home: Int, id: String) = onCodeAskDone(id)
     /** A member: the answer to its ask came ([MyAsk]). */
     fun onCodeAnswer(ask: MyAsk) {}
     /**
@@ -100,6 +110,8 @@ interface AutoSyncListener {
     fun onScanAsk(id: String, purpose: String, by: String) {}
     /** [onScanAsk], with the seconds [left] the code may still be shown (it went up `ASK_MS / 1000 - left` s ago). */
     fun onScanAsk(id: String, purpose: String, by: String, left: Int) = onScanAsk(id, purpose, by)
+    /** [onScanAsk], with the [home] whose vault's device asks: that home comes to the front before the camera opens. */
+    fun onScanAsk(home: Int, id: String, purpose: String, by: String, left: Int) = onScanAsk(id, purpose, by, left)
     /** That device's code is gone: a camera opened for [id], with nothing scanned, closes. */
     fun onScanAskEnd(id: String) {}
     /**
@@ -155,6 +167,10 @@ data class MemberAsk(
     /** The agent's name, for an ask from vulti-agent; "" from a person. */
     val agent: String,
     val atMs: Long,
+    /** The home whose vault the login is in: the sheet wears its colour, and only that home answers ([Homes.askFrom]). */
+    val home: Int = 0,
+    /** That vault's mark: another vault made in that home since is not taken for it. */
+    val mark: String? = null,
 )
 
 /** A member's own ask and its answer (SPEC.md 6.30). */
@@ -213,22 +229,67 @@ internal fun codePieceFrom(v: Any?): Totp? = try {
         .takeIf { it.secret.length in 1..256 }
 } catch (e: Exception) { null }
 
-class AutoSync(
+/**
+ * Automatic sync for one home (APP-PROTOCOL.md "Homes", "Sessions and asks,
+ * by vault"): its sessions, diallers and asks are this home's vault's, so a
+ * device id here is `(home, id)`. The device's one listener, advertisement
+ * and browser are [SyncPort]'s; [AutoSync] holds one of these per home.
+ */
+/** [under], told nothing once [over]. */
+private class WhileNotEnded(private val under: AutoSyncListener, private val over: () -> Boolean) : AutoSyncListener {
+    override fun onLink(link: Link) { if (!over()) under.onLink(link) }
+    override fun onDeviceSynced(atMs: Long) { if (!over()) under.onDeviceSynced(atMs) }
+    override fun onDeviceSynced(home: Int, atMs: Long) { if (!over()) under.onDeviceSynced(home, atMs) }
+    override fun onMemberUpdated(atMs: Long) { if (!over()) under.onMemberUpdated(atMs) }
+    override fun onMemberUpdated(home: Int, atMs: Long) { if (!over()) under.onMemberUpdated(home, atMs) }
+    override fun onNoLongerShared() { if (!over()) under.onNoLongerShared() }
+    override fun onNoLongerShared(home: Int) { if (!over()) under.onNoLongerShared(home) }
+    override fun onCodePiece(host: String, username: String, piece: Totp, backId: String?) { if (!over()) under.onCodePiece(host, username, piece, backId) }
+    override fun onCodePiece(home: Int, host: String, username: String, piece: Totp, backId: String?) { if (!over()) under.onCodePiece(home, host, username, piece, backId) }
+    override fun onCodePieceGone(home: Int, host: String, username: String, id: String) { if (!over()) under.onCodePieceGone(home, host, username, id) }
+    override fun onCodeBack(id: String) { if (!over()) under.onCodeBack(id) }
+    override fun onCodeAsk(ask: MemberAsk) { if (!over()) under.onCodeAsk(ask) }
+    override fun onCodeAskPiece(ask: MemberAsk, piece: Totp) { if (!over()) under.onCodeAskPiece(ask, piece) }
+    override fun onCodeAskDone(id: String) { if (!over()) under.onCodeAskDone(id) }
+    override fun onCodeAskDone(home: Int, id: String) { if (!over()) under.onCodeAskDone(home, id) }
+    override fun onCodeAnswer(ask: MyAsk) { if (!over()) under.onCodeAnswer(ask) }
+    override fun onScanAsk(id: String, purpose: String, by: String) { if (!over()) under.onScanAsk(id, purpose, by) }
+    override fun onScanAsk(id: String, purpose: String, by: String, left: Int) { if (!over()) under.onScanAsk(id, purpose, by, left) }
+    override fun onScanAsk(home: Int, id: String, purpose: String, by: String, left: Int) { if (!over()) under.onScanAsk(home, id, purpose, by, left) }
+    override fun onScanAskEnd(id: String) { if (!over()) under.onScanAskEnd(id) }
+    override fun onLoginAsk(ask: LoginAsk) { if (!over()) under.onLoginAsk(ask) }
+    override fun onLoginAskDone(id: String) { if (!over()) under.onLoginAskDone(id) }
+    override fun onLoginGrants() { if (!over()) under.onLoginGrants() }
+    override fun onLoginAnswer(ask: MyLoginAsk) { if (!over()) under.onLoginAnswer(ask) }
+}
+
+class HomeSync internal constructor(
     private val identity: IdentityKeyProvider,
     private val vaults: Vaults,
-    private val advertiser: SyncAdvertiser,
-    private val browser: SyncBrowser,
+    private val port: SyncPort,
     /** This device's user-visible name: `from` of the share packages it makes, and `name` in `share_hello`. */
     private val myName: String,
-    private val listener: AutoSyncListener,
+    told: AutoSyncListener,
     private val config: EngineConfig = EngineConfig(),
     /** The public half (X9.63) of the quick device key: what a device package for this device is sealed to. */
     private val deviceKey: (() -> ByteArray)? = null,
 ) {
+    /**
+     * The app, told only while this home's sync is not ended: a session of
+     * a home that was removed may still be running a moment
+     * after ([AutoSync.end] waits, but not for ever), and what it would
+     * tell carries a home number that is another vault's by then.
+     */
+    private val listener: AutoSyncListener = WhileNotEnded(told) { ended }
     private val lock = Any()
     @Volatile private var running = false
     @Volatile private var session: VaultSession? = null
-    private var hosting: Hosting? = null
+    /** The vault open in this home now, or null. */
+    internal val unlocked: VaultSession? get() = session
+    @Volatile private var hosting: Hosting? = null
+    /** The home this is of. */
+    val home: Int get() = vaults.home
+    internal val of: Vaults get() = vaults
     private var browsing = false
     /** Instances seen in their current appearance. */
     private val seen = HashSet<String>()
@@ -256,18 +317,17 @@ class AutoSync(
      * new automatic connections are refused (host) or wait (guest). Sessions
      * already open go on.
      */
-    @Volatile var paused = false
+    val paused: Boolean get() = port.paused
 
     /** Where to say what happened (no names, keys or vault data): the app's log, or a test. */
     @Volatile var log: ((String) -> Unit)? = null
     private fun note(what: String) { try { log?.invoke(what) } catch (_: Exception) {} }
 
     /** The instance name advertised now, or null. */
-    @Volatile var instance: String? = null
-        private set
+    val instance: String? get() = port.instance
 
     /** The app came to the foreground. */
-    fun start() { running = true; refresh(restart = false) }
+    fun start() { if (ended) return; running = true; refresh(restart = false) }
 
     /** The app went to the background (or closes): every automatic session ends with `bye`. */
     fun stop() { running = false; refresh(restart = true) }
@@ -290,7 +350,7 @@ class AutoSync(
                 linked[link.peerId] = link
                 link.listeners.add(object : LinkListener {
                     override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
-                        if (!linked) this@AutoSync.linked.remove(link.peerId, link)
+                        if (!linked) this@HomeSync.linked.remove(link.peerId, link)
                     }
                 })
             }
@@ -298,6 +358,9 @@ class AutoSync(
         refresh(restart = true)
         // Already ready (its first contents came before this): its upkeep now, not at its next change.
         if (unlocked?.ready == true) thread(name = "vulti-upkeep", isDaemon = true) { keepUp(); adoptGrants(unlocked) }
+        // An ask taken before a lock and still open: said again, now that its vault can answer it.
+        sweepLogins()
+        loginAsks().forEach { try { listener.onLoginAsk(it) } catch (_: Exception) {} }
     }
 
     /**
@@ -336,7 +399,7 @@ class AutoSync(
     private fun keepLists(c: VaultContents) {
         try {
             val s = session ?: return
-            if (!s.ready || s.isLocked || !vaults.isMain(s.vaultBytes)) return
+            if (!s.ready || s.isLocked || !vaults.isHomeVault(s.vaultBytes)) return
             val own = ownKey() ?: return
             synchronized(listsLock) {
                 val asks = vaults.relayAsks(own)
@@ -359,7 +422,7 @@ class AutoSync(
     private fun keepAsks(s: VaultSession, asks: List<RelayAsk>, direct: Boolean) {
         if (asks.isEmpty()) return
         try {
-            if (!vaults.isMain(s.vaultBytes)) return
+            if (!vaults.isHomeVault(s.vaultBytes)) return
             vaults.rememberAsks(asks, direct, ownKey())
             keepLists(s.contents)
         } catch (_: Exception) {}
@@ -382,7 +445,7 @@ class AutoSync(
         drainInboxLog()
         if (s.isLocked || s.isDecoy || !s.ready || !keepingUp.compareAndSet(false, true)) return
         try {
-            if (!vaults.isMain(s.vaultBytes)) return
+            if (!vaults.isHomeVault(s.vaultBytes)) return
             // With the shared logins that have a code, so a locked device takes a member's ask for one (SPEC.md 6.30).
             vaults.keepMembers(s.vaultBytes, keptMembers(s), codeLoginHashes(s))
             // What this device has now: said when it is locked, so what it lacks is counted for it (SPEC.md 6.26).
@@ -393,7 +456,7 @@ class AutoSync(
             if (carried.isNotEmpty()) {
                 try { s.takeIn(carried.map { it.second }) } catch (_: Exception) { return }
                 vaults.settleInbox(carried.map { it.first })
-                listener.onDeviceSynced(System.currentTimeMillis())
+                listener.onDeviceSynced(vaults.home, System.currentTimeMillis())
             }
         } catch (e: Exception) {
             note("upkeep: ${e::class.java.simpleName}")
@@ -421,7 +484,7 @@ class AutoSync(
                 guestEnds.clear()
             }
             if (browsing && (restart || !wantBrowse)) {
-                try { browser.stop() } catch (_: Exception) {}
+                try { port.unbrowse(this) } catch (_: Exception) {}
                 browsing = false
                 seen.clear(); instances.clear()
             }
@@ -429,7 +492,7 @@ class AutoSync(
                 browsing = true
                 // The local network first: the kept tailcat addresses tailcatHeadStartMs later (foreground, an unlock), then every autoDialMs.
                 startDialing()
-                try { browser.start(::found, ::lost) } catch (_: Exception) { browsing = false }
+                try { port.browse(this, ::found, ::lost) } catch (_: Exception) { browsing = false }
             }
             // Hosting or browsing did not start (the network was not there yet): again shortly, while wanted.
             if ((wantHost && hosting == null) || (wantBrowse && !browsing)) {
@@ -447,11 +510,11 @@ class AutoSync(
     /** A retry of a start that failed is under way. */
     private val startAgain = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    private fun hasOwnOrMembership(): Boolean = try { vaults.hasMain() || vaults.isMember() } catch (_: Exception) { false }
+    private fun hasOwnOrMembership(): Boolean = try { vaults.hasVault() || vaults.isMember() } catch (_: Exception) { false }
 
     /** A locked owner device that can take part: a main vault, no membership, and itself in the roster kept beside it. */
     private fun lockedOwner(): Boolean = try {
-        deviceKey != null && vaults.hasMain() && !vaults.isMember() && vaults.mainRoster()?.idOf(identity.publicKey()) != null
+        deviceKey != null && vaults.hasVault() && !vaults.isMember() && vaults.mainRoster()?.idOf(identity.publicKey()) != null
     } catch (_: Exception) { false }
 
     private fun found(inst: SyncInstance) {
@@ -574,17 +637,17 @@ class AutoSync(
                     for ((id, who) in roster) {
                         if (id == me) continue
                         keys.add(id)
-                        if (linked.containsKey(id) || sessions.containsKey(id)) Connections.settled(id)
-                        else if (id !in addresses) Connections.attempt(id, who, nameOf(id), Connections.Attempt.NO_ADDRESS)
+                        if (linked.containsKey(id) || sessions.containsKey(id)) Connections.settled(vaults.home, id)
+                        else if (id !in addresses) Connections.attempt(vaults.home, id, who, nameOf(id), Connections.Attempt.NO_ADDRESS)
                     }
                 }
-                Connections.keepAttempts(keys)
+                Connections.keepAttempts(vaults.home, keys)
                 for ((id, address) in addresses) {
-                    if (linked.containsKey(id) || sessions.containsKey(id)) { Connections.settled(id); continue }
+                    if (linked.containsKey(id) || sessions.containsKey(id)) { Connections.settled(vaults.home, id); continue }
                     if (!dialingIds.add(id)) continue
                     val who = known?.first?.get(id)
                     val name = nameOf(id)
-                    Connections.attempt(id, who, name, Connections.Attempt.TRYING)
+                    Connections.attempt(vaults.home, id, who, name, Connections.Attempt.TRYING)
                     val run = GuestRun()
                     thread(name = "vulti-auto-tailcat", isDaemon = true) {
                         try {
@@ -595,8 +658,8 @@ class AutoSync(
                         } catch (t: Throwable) { note("tailcat guest: ${t::class.java.simpleName}") }
                         finally {
                             dialingIds.remove(id)
-                            if (linked.containsKey(id) || sessions.containsKey(id) || !run.tried) Connections.settled(id)
-                            else Connections.attempt(id, who, name, when {
+                            if (linked.containsKey(id) || sessions.containsKey(id) || !run.tried) Connections.settled(vaults.home, id)
+                            else Connections.attempt(vaults.home, id, who, name, when {
                                 !run.connected -> Connections.Attempt.NO_ANSWER
                                 run.refused || !run.ours -> Connections.Attempt.REFUSED
                                 run.opened -> Connections.Attempt.ENDED
@@ -609,7 +672,7 @@ class AutoSync(
                 while (System.currentTimeMillis() < until && running && round == dialRound && gen == generation) Thread.sleep(200)
             }
             // Nothing is tried any more: nothing to say of tries.
-            if (!running) Connections.keepAttempts(emptySet())
+            if (!running) Connections.keepAttempts(vaults.home, emptySet())
         }
     }
 
@@ -639,78 +702,44 @@ class AutoSync(
         return state.others() + members.filter { it.kind == "phone" && Pins.valid(it.identity) }.map { it.identity }
     }
 
-    /** [session] null: a locked owner device ("Two locked devices"). */
+    /**
+     * This home's part of the device's hosting ([SyncPort]): the sessions it
+     * serves end when its role changes. [session] null: a locked owner
+     * device ("Two locked devices").
+     */
     private inner class Hosting(val session: VaultSession?) {
-        private val server = ServerSocket(0, 8, config.bindAddress)
-        private val name = hex(ByteArray(8).also { SecureRandom().nextBytes(it) })
-        private val conns = CopyOnWriteArrayList<Conn>()
-        @Volatile private var stopped = false
-        /** Inside the tunnel, on [Tailcat.SYNC_PORT]. */
-        @Volatile private var tunnel: AutoCloseable? = null
+        val conns = CopyOnWriteArrayList<Conn>()
+        @Volatile var stopped = false
+        /** The session hosted for each peer ([key]: a device of the vault by its id, a member by its identity). */
+        private val hostedFor = ConcurrentHashMap<String, Conn>()
 
-        fun start() {
-            instance = name
-            try { advertiser.start(name, server.localPort) } catch (_: Exception) {}
-            thread(name = "vulti-auto-accept", isDaemon = true) {
-                while (!server.isClosed) {
-                    val socket = try { server.accept() } catch (_: Exception) { break }
-                    socket.tcpNoDelay = true
-                    thread(name = "vulti-auto-host", isDaemon = true) { handle(FrameConnection(socket)) }
-                }
-            }
-            // The same handling for a connection that came over tailcat.
-            tunnel = try { tc?.serve(Tailcat.SYNC_PORT, ::handle) } catch (_: Exception) { null }
+        /**
+         * [conn] hosted for the peer [key], until it ends. One session per
+         * peer: a newer one from the same peer ends the older (that peer
+         * began anew, so the older is stale; two would each carry and take
+         * the same things).
+         */
+        private fun serve(key: String, conn: Conn) {
+            hostedFor.put(key, conn)?.let { note("host: an older session of the same peer ended"); it.end() }
+            conns.add(conn)
+            try { if (stopped) conn.end(); conn.run() } finally { conns.remove(conn); hostedFor.remove(key, conn) }
         }
 
-        private fun handle(c: FrameConnection) {
-            try { serve(c) } catch (t: Throwable) { note("host: ${t::class.java.simpleName}"); c.close() }
-        }
-
-        private fun serveLocked(c: FrameConnection) = serveLockedImpl(c, { stopped }, { conns.add(it) }, { conns.remove(it) })
+        fun start() { port.host(this@HomeSync) }
 
         fun stop() {
             stopped = true
-            try { server.close() } catch (_: Exception) {}
-            try { tunnel?.close() } catch (_: Exception) {}
-            try { advertiser.stop() } catch (_: Exception) {}
-            if (instance == name) instance = null
+            port.unhost(this@HomeSync)
             conns.forEach { it.end() }
         }
 
-        private fun serve(c: FrameConnection) {
-            val session = this.session ?: return serveLocked(c)
-            // A QR session comes first.
-            if (paused || stopped || session.isLocked) { c.close(); return }
-            val initiator = SessionInitiator(SessionPurpose.SYNC, identity)
-            val qr = initiator.qr()
-            val sid = hex(readOffer(qr).sessionId)
-            c.send(mapOf("t" to "offer", "qr" to qr) + (if (priorityWaiting()) mapOf(RawFrames.NOW to 1) else emptyMap()))
-            c.setReadTimeout(config.helloTimeoutMs)
-            val hello = c.receive()
-            // A QR guest trying every host it sees: not this session.
-            if (hello.type != "hello" || hello["sid"] != sid) {
-                c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close(); return
-            }
-            // The members are known once the vault has its first contents (right after an unlock, the peer's first delta).
-            val until = System.currentTimeMillis() + config.helloTimeoutMs / 2
-            while (!session.ready && !stopped && !session.isLocked && System.currentTimeMillis() < until) Thread.sleep(50)
-            val result = try {
-                initiator.finish(hello.bytes("response"), hostPinned(session))
-            } catch (e: VultiException) {
-                note("host: refused an unpinned device")
-                c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close(); return
-            }
-            c.sendFinish(hello, result.finishMessage)
-            c.setReadTimeout(0)
-            val q = LinkedBlockingQueue<Any>()
-            val ch = Channel(c, result.session, q)
-            ch.startReader()
-            val sh = firstInner(ch, q)
+        /** After the handshake and the first inner message [sh], from [peer]: the unlocked vault's part. */
+        fun acceptedUnlocked(session: VaultSession, c: FrameConnection, ch: Channel, q: LinkedBlockingQueue<Any>, peer: ByteArray, sh: JsonObject?) {
             val state = session.slot.state
             // A scan ask, or a code piece from an AutoFill sheet, on a connection of its own,
             // from one of the vault's devices: taken, then closed.
             if (sh != null && (isScan(sh) || sh.type == "code_piece") && state != null) {
-                val gid = state.idOf(result.session.peerIdentity())
+                val gid = state.idOf(peer)
                 if (gid != null && gid != state.deviceId) {
                     if (sh.type == "code_piece") {
                         takeCodePiece(sh) {}
@@ -723,7 +752,6 @@ class AutoSync(
             if (sh == null || sh.type != "sync_hello" || stopped || session.isLocked || state == null) { c.close(); return }
             // The decoy vault, or another vault: nothing, exactly as after a sync with nothing new.
             if (sh["mark"] != vaultMark(session.vaultBytes)) { note("host: sync_none"); lastWord(ch, q, mapOf("t" to "sync_none")); return }
-            val peer = result.session.peerIdentity()
             val gid = state.idOf(peer)
             if (gid != null && gid != state.deviceId) {
                 // An owner device: keep its tailcat address, and send ours with the first message after its sync_hello.
@@ -754,7 +782,7 @@ class AutoSync(
                     val token = Any()
                     val mine = sessions.putIfAbsent(gid, token) == null
                     try {
-                        DeviceHost(ch, q, session, gid, state).also { conns.add(it); if (stopped) it.end(); it.run(); conns.remove(it) }
+                        serve("d$gid", DeviceHost(ch, q, session, gid, state))
                     } finally {
                         if (mine) sessions.remove(gid, token)
                     }
@@ -762,80 +790,173 @@ class AutoSync(
             } else {
                 // A member keeps it too, to dial from any network, and the other devices' it does not know yet.
                 ch.addToNext(gossip(state.tcs, state.tcsAt, state.roster.keys, state.deviceId))
-                MemberHost(ch, q, session, peer).also { conns.add(it); if (stopped) it.end(); it.run(); conns.remove(it) }
+                serve("m" + hex(peer), MemberHost(ch, q, session, peer))
+            }
+        }
+
+        /** The same on a locked owner device: another locked owner device of the vault, and a phone member it kept. */
+        fun acceptedLocked(c: FrameConnection, ch: Channel, q: LinkedBlockingQueue<Any>, peer: ByteArray, sh: JsonObject?) {
+            val kept = vaults.mainRoster()
+            val main = vaults.homeVault()
+            val me = identity.publicKey()
+            val myId = kept?.idOf(me)
+            if (stopped || kept == null || main == null || myId == null) { ch.close(); return }
+            // A scan ask on a connection of its own, from one of the vault's devices (not a member): taken, then closed.
+            if (sh != null && (isScan(sh) || sh.type == "code_piece")) {
+                if (kept.idOf(peer) != null) {
+                    if (sh.type == "code_piece") {
+                        takeCodePiece(sh) {}
+                        if (wantsBack(sh)) { keepForBack(ch, q, sh) { stopped }; return }
+                    } else scanMessage(sh)
+                }
+                ch.close(); return
+            }
+            if (sh == null || sh.type != "sync_hello" || stopped) { c.close(); return }
+            val member = kept.memberOf(peer)
+            if (kept.idOf(peer) == null && member != null) {
+                if (sh["mark"] != vaultMark(main) || sh["member"] != member.id) { lastWord(ch, q, mapOf("t" to "sync_none")); return }
+                ch.addToNext(gossip(kept.tcs, kept.tcsAt, kept.roster.keys, myId))
+                serve("m" + hex(peer), LockedMemberHost(ch, q, member))
+                return
+            }
+            val gid = kept.idOf(peer)
+            // Another vault, an unlocked device (it hosts and serves this one) or not an owner device: nothing.
+            if (sh["mark"] != vaultMark(main) || gid == null || gid == myId || sh["unlocked"] != false) {
+                lastWord(ch, q, mapOf("t" to "sync_none")); return
+            }
+            Tailcat.parse(sh["tc"])?.let { try { vaults.rememberMainTc(gid, it, tcAt(sh)) } catch (_: Exception) {} }
+            try { vaults.hearMainTcs(Tailcat.parseAll(sh["tcs"]), Tailcat.parseAt(sh["tcs_at"]), myId) } catch (_: Exception) {}
+            ch.addToNext(gossip(kept.tcs, kept.tcsAt, kept.roster.keys, myId, gid))
+            val token = Any()
+            val mine = sessions.putIfAbsent(gid, token) == null
+            try {
+                serve("d$gid", LockedHost(ch, q))
+            } finally {
+                if (mine) sessions.remove(gid, token)
             }
         }
     }
+
+    // What the device's one listener asks of each home ([SyncPort.serve]).
+
+    /** A piece or an ask of this home waits to go out: the offer says so. */
+    internal fun hostPriority(): Boolean = try { priorityWaiting() } catch (_: Exception) { false }
 
     /**
-     * Host while locked: another locked owner device of the same vault, and a
-     * phone member the unlocked vault listed ([MainRoster.members]), whose
-     * saves it carries ("A member, while locked").
+     * Whom this home lets in now: the vault's other devices and its phone
+     * members (unlocked: once the vault has its first contents; locked: the
+     * roster copy and the kept members). Null: it does not host now.
      */
-    private fun Hosting.serveLockedImpl(c: FrameConnection, isStopped: () -> Boolean, track: (Conn) -> Unit, untrack: (Conn) -> Unit) {
-        if (paused || isStopped()) { c.close(); return }
-        val kept = vaults.mainRoster()
-        val main = vaults.mainVault()
-        val me = identity.publicKey()
-        val myId = kept?.idOf(me)
-        if (kept == null || main == null || myId == null) { c.close(); return }
-        val initiator = SessionInitiator(SessionPurpose.SYNC, identity)
-        val qr = initiator.qr()
-        val sid = hex(readOffer(qr).sessionId)
-        c.send(mapOf("t" to "offer", "qr" to qr) + (if (priorityWaiting()) mapOf(RawFrames.NOW to 1) else emptyMap()))
-        c.setReadTimeout(config.helloTimeoutMs)
-        val hello = c.receive()
-        if (hello.type != "hello" || hello["sid"] != sid) {
-            c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close(); return
+    internal fun hostPins(): List<ByteArray>? {
+        val h = hosting ?: return null
+        if (h.stopped) return null
+        val s = h.session
+        if (s != null) {
+            if (s.isLocked) return null
+            // The members are known once the vault has its first contents (right after an unlock, the peer's first delta).
+            val until = System.currentTimeMillis() + config.helloTimeoutMs / 2
+            while (!s.ready && !h.stopped && !s.isLocked && System.currentTimeMillis() < until) Thread.sleep(50)
+            return hostPinned(s)
         }
-        val result = try {
-            initiator.finish(hello.bytes("response"), kept.roster.filterKeys { it != myId }.toSortedMap().values.toList() + kept.members.map { it.identity })
-        } catch (e: VultiException) {
-            c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close(); return
-        }
-        c.sendFinish(hello, result.finishMessage)
-        c.setReadTimeout(0)
-        val q = LinkedBlockingQueue<Any>()
-        val ch = Channel(c, result.session, q)
-        ch.startReader()
-        val sh = firstInner(ch, q)
-        // A scan ask on a connection of its own, from one of the vault's devices (not a member): taken, then closed.
-        if (sh != null && (isScan(sh) || sh.type == "code_piece")) {
-            if (kept.idOf(result.session.peerIdentity()) != null) {
-                if (sh.type == "code_piece") {
-                    takeCodePiece(sh) {}
-                    if (wantsBack(sh)) { keepForBack(ch, q, sh, isStopped); return }
-                } else scanMessage(sh)
-            }
-            ch.close(); return
-        }
-        if (sh == null || sh.type != "sync_hello" || isStopped()) { c.close(); return }
-        val member = kept.memberOf(result.session.peerIdentity())
-        if (kept.idOf(result.session.peerIdentity()) == null && member != null) {
-            if (sh["mark"] != vaultMark(main) || sh["member"] != member.id) { lastWord(ch, q, mapOf("t" to "sync_none")); return }
-            ch.addToNext(gossip(kept.tcs, kept.tcsAt, kept.roster.keys, myId))
-            LockedMemberHost(ch, q, member).also { track(it); if (isStopped()) it.end(); it.run(); untrack(it) }
-            return
-        }
-        val gid = kept.idOf(result.session.peerIdentity())
-        // Another vault, an unlocked device (it hosts and serves this one) or not an owner device: nothing.
-        if (sh["mark"] != vaultMark(main) || gid == null || gid == myId || sh["unlocked"] != false) {
-            lastWord(ch, q, mapOf("t" to "sync_none")); return
-        }
-        Tailcat.parse(sh["tc"])?.let { try { vaults.rememberMainTc(gid, it, tcAt(sh)) } catch (_: Exception) {} }
-        try { vaults.hearMainTcs(Tailcat.parseAll(sh["tcs"]), Tailcat.parseAt(sh["tcs_at"]), myId) } catch (_: Exception) {}
-        ch.addToNext(gossip(kept.tcs, kept.tcsAt, kept.roster.keys, myId, gid))
-        val token = Any()
-        val mine = sessions.putIfAbsent(gid, token) == null
-        try {
-            LockedHost(ch, q).also { track(it); if (isStopped()) it.end(); it.run(); untrack(it) }
-        } finally {
-            if (mine) sessions.remove(gid, token)
-        }
+        val kept = vaults.mainRoster() ?: return null
+        val myId = kept.idOf(identity.publicKey()) ?: return null
+        if (vaults.homeVault() == null) return null
+        return kept.roster.filterKeys { it != myId }.toSortedMap().values.toList() + kept.members.map { it.identity }
     }
 
+    /** [peer] is a device of this home's vault (in its roster), not only a member it shares with. */
+    internal fun rosterHas(peer: ByteArray): Boolean = vaults.ownIfWith(peer) != null
+
+    /** The marks a first message may name this home by: its vault's, and the open vault's (its decoy answers `sync_none` itself). */
+    internal fun hostMarks(): Set<String> {
+        val out = HashSet<String>()
+        try { vaults.homeVault()?.let { out.add(vaultMark(it)) } } catch (_: Exception) {}
+        try { hosting?.session?.takeIf { !it.isLocked }?.let { out.add(vaultMark(it.vaultBytes)) } } catch (_: Exception) {}
+        return out
+    }
+
+    /** A `sync_hello` for a vault that is no home's here: `sync_none`, as after a sync with nothing new. */
+    internal fun refuse(ch: Channel, q: LinkedBlockingQueue<Any>) = lastWord(ch, q, mapOf("t" to "sync_none"))
+
+    /** The connection is this home's: served on the calling thread until it ends. */
+    internal fun accepted(c: FrameConnection, ch: Channel, q: LinkedBlockingQueue<Any>, peer: ByteArray, sh: JsonObject?) {
+        val h = hosting
+        if (h == null || h.stopped || ended) { ch.close(); return }
+        val s = h.session
+        serving.incrementAndGet()
+        try {
+            if (s != null) h.acceptedUnlocked(s, c, ch, q, peer, sh) else h.acceptedLocked(c, ch, q, peer, sh)
+        } finally { serving.decrementAndGet() }
+    }
+
+    /** Connections this home is serving as the host now. */
+    private val serving = java.util.concurrent.atomic.AtomicInteger(0)
+    /** Its home is going ([AutoSync.end]): nothing starts again. */
+    @Volatile private var ended = false
+
+    /**
+     * This home's vault is being deleted: every
+     * session, link, dialer and hosted connection of it ends, and nothing of
+     * it starts again. Returns at once; [quiet] says when they are gone.
+     */
+    internal fun end() {
+        ended = true
+        try { setUnlocked(null) } catch (_: Exception) {}
+        try { stop() } catch (_: Exception) {}
+        codeSessions.toList().forEach { try { it.end() } catch (_: Exception) {} }
+        Connections.forget(vaults.home)
+    }
+
+    /** Tests: this device's guest also connects to a host it has a session with (as a peer with an orphan session does). */
+    @Volatile internal var twiceForTest = false
+    internal fun dialAgainForTest() {
+        val gen = generation
+        instances.values.filter { it.name != instance }.forEach { inst ->
+            thread(name = "vulti-auto-guest", isDaemon = true) { guest(gen, null) { try { FrameConnection.connect(inst.address) } catch (_: Exception) { null } } }
+        }
+    }
+    /** Tests: the sessions hosted here now. */
+    internal fun hostedNow(): Int = hosting?.conns?.size ?: 0
+
+    /** No session, link, dial or hosted connection of this home is running. */
+    internal fun quiet(): Boolean = serving.get() == 0 && connecting.isEmpty() && sessions.isEmpty() && links.isEmpty() &&
+        dialingIds.isEmpty() && codeSessions.isEmpty() && memberConns.isEmpty()
+
+    /**
+     * `"mark"` of a message that names no vault and can be the first on a
+     * connection (APP-PROTOCOL.md "`mark` on first messages"): this home's
+     * vault's, so a device with two homes takes the right one. Nothing when
+     * the home has no vault of its own (a member's device).
+     */
+    private fun markField(): Map<String, Any?> = if (!marks) emptyMap() else try {
+        (vaults.homeVault() ?: session?.takeIf { !it.isLocked }?.vaultBytes)?.let { mapOf("mark" to vaultMark(it)) } ?: emptyMap()
+    } catch (_: Exception) { emptyMap() }
+
+    /**
+     * `"mark"` of what goes to a member in answer to its ask: the mark of
+     * the member session the ask came on ([on]; a decoy's member knows the
+     * decoy's mark and no other), and none when there is no such session.
+     * Never the home's own.
+     */
+    private fun sessionMarkField(on: Conn?): Map<String, Any?> = if (!marks) emptyMap() else try {
+        (markAs ?: on?.ofMark)?.let { mapOf("mark" to it) } ?: emptyMap()
+    } catch (_: Exception) { emptyMap() }
+    /** Tests: the mark [sessionMarkField] sends in place of the session's. */
+    @Volatile internal var markAs: String? = null
+
+    /** The mark a held ask keeps: this home's vault's. */
+    private fun askMark(): String? = try { vaults.homeVault()?.let { vaultMark(it) } } catch (_: Exception) { null }
+
+    /** Tests: false sends no `mark`, as a device from before homes does. */
+    @Volatile internal var marks = true
+
+    /** The same for what a member sends its owner: the shared vault's mark. */
+    private fun memberMarkField(): Map<String, Any?> = try {
+        vaults.membership()?.mark?.let { mapOf("mark" to it) } ?: emptyMap()
+    } catch (_: Exception) { emptyMap() }
+
     /** The first inner message, or null: closed, an error, or nothing within the hello timeout. */
-    private fun firstInner(ch: Channel, q: LinkedBlockingQueue<Any>): JsonObject? {
+    internal fun firstInner(ch: Channel, q: LinkedBlockingQueue<Any>): JsonObject? {
         val end = System.currentTimeMillis() + config.helloTimeoutMs
         while (true) {
             val left = end - System.currentTimeMillis()
@@ -873,6 +994,19 @@ class AutoSync(
         private var closing: JsonObject? = null
 
         fun end() { q.put(byeEvent) }
+        /**
+         * The mark of the vault this session is of, where it is of one
+         * vault (an open vault's, its decoy's, a membership's): a message
+         * that names another vault is dropped, whatever this home holds.
+         */
+        open val ofMark: String? get() = null
+        private fun ofAnother(m: JsonObject?): Boolean {
+            val named = (m?.get("mark") as? String)?.takeIf { it.isNotEmpty() } ?: return false
+            val mine = try { ofMark } catch (_: Exception) { null } ?: return false
+            if (named == mine) return false
+            note("a message of another vault than the session's: dropped")
+            return true
+        }
         /** The session has sent its first messages: a piece may go from any thread. */
         @Volatile private var begun = false
         /**
@@ -909,8 +1043,8 @@ class AutoSync(
         protected fun shown(name: String) {
             if (!open) return
             shownName = name
-            Connections.learn(ch.session.peerIdentity(), name)
-            Connections.set(this, name, ch.conn.routeName)
+            Connections.learn(ch.session.peerIdentity(), name, vaults.home)
+            Connections.set(this, name, ch.conn.routeName, vaults.home)
             if (!open) Connections.remove(this)
         }
 
@@ -938,6 +1072,7 @@ class AutoSync(
                             lastReceived = System.currentTimeMillis()
                             val m = ch.unwrap(e.frame)
                             if (m?.type == "bye") { open = false; break }
+                            if (ofAnother(m)) continue
                             if (m?.type == "code_piece") { if (ownDevices) takeCodePiece(m, { sendCode(CodePiece(it)) }) { send(it) } }
                             else if (m?.type == "code_piece_ack") { if (ownDevices) codeAcked(m) }
                             else if (m?.type == "code_piece_code") { if (ownDevices) codeCameBack(m) }
@@ -960,7 +1095,7 @@ class AutoSync(
                     val now = System.currentTimeMillis()
                     if (now - maxOf(lastReceived, ch.lastReceived) >= config.deadMs) { lost = true; open = false; break }
                     // How the session goes may have changed: the Inbox's row follows, and the side that knows says so.
-                    shownName?.let { Connections.set(this, it, ch.conn.routeName) }
+                    shownName?.let { Connections.set(this, it, ch.conn.routeName, vaults.home) }
                     val d = if (ch.conn.tellsRoute) ch.conn.direct else null
                     val turned = d != null && d != toldDirect
                     if (turned) toldDirect = d
@@ -1075,7 +1210,7 @@ class AutoSync(
                 vaults.keepCarried(withNotes, own, withMembers, withIds) { carriedNote(from) }
             } catch (_: Exception) { kept = false; emptyList() }
             pipe.want(wanted.filter { !vaults.blobs.has(it) })
-            if (newsCame || try { vaults.unsyncedCount() } catch (_: Exception) { -1 } != before) listener.onDeviceSynced(System.currentTimeMillis())
+            if (newsCame || try { vaults.unsyncedCount() } catch (_: Exception) { -1 } != before) listener.onDeviceSynced(vaults.home, System.currentTimeMillis())
             return kept
         }
 
@@ -1340,7 +1475,7 @@ class AutoSync(
         if (vaults.takeRecords(delta) > 0) {
             // The vault was unlocked here meanwhile (this session began before): it has them now, not at the next unlock.
             drainInboxLog()
-            listener.onDeviceSynced(System.currentTimeMillis())
+            listener.onDeviceSynced(vaults.home, System.currentTimeMillis())
         }
     }
 
@@ -1412,7 +1547,7 @@ class AutoSync(
                               id: String = java.util.UUID.randomUUID().toString(), back: Boolean = false, both: Boolean = false): Boolean {
         if (piece.piece.toInt() == 0) return false
         if (both) synchronized(backLock) { dropOldBack(); bothWanted[id] = BothWanted(piece, System.currentTimeMillis()) }
-        val m = CodePiece(mapOf("t" to "code_piece", "id" to id, "host" to host, "username" to username, "totp" to codePieceJson(piece)) +
+        val m = CodePiece(mapOf("t" to "code_piece", "id" to id, "host" to host, "username" to username, "totp" to codePieceJson(piece)) + markField() +
             (if (ask != null) mapOf("ask" to ask) else emptyMap()) + (if (back && !piece.fixed) mapOf("back" to true) else emptyMap()) +
             (if (both) mapOf("both" to true) else emptyMap()))
         val others = rosterAndMe()?.let { (r, me) -> r.keys - me }.orEmpty()
@@ -1461,9 +1596,47 @@ class AutoSync(
     private val codesSeen = HashMap<String, Pair<Long, Boolean>>()
     /** Ids of the pieces that came here, by site and username, for [codeShown]. */
     private val codesHere = HashMap<Pair<String, String>, MutableSet<String>>()
+    /** Under codesSeen's lock: the pieces taken here with no `mark`, by the fallback. */
+    private val codesGuessed = HashSet<String>()
+    /** Set by [AutoSync]: a piece that named this home's vault came; the other homes give up their guess. */
+    @Volatile internal var marked: ((HomeSync, String) -> Unit)? = null
+
+    /** Piece [id] came here (within [CODE_KEEP_MS]): its code, its Deny and its "shown" are this home's to send. */
+    internal fun tookPiece(id: String): Boolean = synchronized(codesSeen) { codesSeen.containsKey(id) }
+
+    /** Piece [id] was taken here with no mark and is another home's: forgotten here, and the app drops what it showed. */
+    internal fun giveUpPiece(id: String) {
+        val of = synchronized(codesSeen) {
+            if (!codesGuessed.remove(id)) return
+            codesSeen.remove(id)
+            val k = codesHere.entries.firstOrNull { id in it.value }?.key
+            if (k != null) { codesHere[k]?.remove(id); if (codesHere[k]?.isEmpty() == true) codesHere.remove(k) }
+            k
+        }
+        synchronized(backLock) { backKept.remove(id); backOut.remove(id) }
+        if (of != null) try { listener.onCodePieceGone(vaults.home, of.first, of.second, id) } catch (_: Exception) {}
+    }
+
+    /**
+     * A message that names another vault than this home's: not this home's
+     * to take. On a session the session's vault wins (APP-PROTOCOL.md "Homes"),
+     * and a first message is given to the home it names ([SyncPort]).
+     */
+    private fun notOurs(m: JsonObject): Boolean {
+        // (An empty mark is no mark.)
+        val mark = (m["mark"] as? String)?.takeIf { it.isNotEmpty() } ?: return false
+        if (mark in hostMarks()) return false
+        try { session?.takeIf { !it.isLocked }?.let { if (vaultMark(it.vaultBytes) == mark) return false } } catch (_: Exception) {}
+        try { if (vaults.membership()?.mark == mark) return false } catch (_: Exception) {}
+        note("a message of another vault: dropped")
+        return true
+    }
 
     /** How many sent pieces wait for an acknowledgement (tests). */
     internal val codesUnacked: Int get() = codesWaiting().size
+
+    /** Tests: the devices whose acknowledgement a piece sent from here still waits for. */
+    internal fun codesWaitingOn(): Set<Int> = synchronized(codesSent) { dropOldSent(); codesSent.values.flatMap { it.waiting }.toSet() }
 
     /** The pieces still waiting for an acknowledgement, oldest first. */
     private fun codesWaiting(): List<JsonObject> = synchronized(codesSent) { dropOldSent(); codesSent.values.map { it.message } }
@@ -1522,7 +1695,7 @@ class AutoSync(
      */
     fun scanAsk(purpose: String, by: String): String {
         val id = java.util.UUID.randomUUID().toString()
-        val m: JsonObject = mapOf("t" to "scan_ask", "id" to id, "for" to purpose, "by" to by, "left" to ASK_MS / 1000)
+        val m: JsonObject = mapOf("t" to "scan_ask", "id" to id, "for" to purpose, "by" to by, "left" to ASK_MS / 1000) + markField()
         synchronized(scanAsksSent) { scanAsksSent[id] = System.currentTimeMillis() to m }
         toOwnDevices(m)
         // Every device seen gets it now on a connection of its own, whatever sessions are open;
@@ -1535,7 +1708,7 @@ class AutoSync(
     /** The code of [scanAsk] [id] is gone (scanned through, done, cancelled): `scan_ask_end`, and no more sending it. */
     fun scanAskEnd(id: String) {
         val was = synchronized(scanAsksSent) { scanAsksSent.remove(id) } ?: return
-        val end = mapOf("t" to "scan_ask_end", "id" to was.second["id"])
+        val end = mapOf("t" to "scan_ask_end", "id" to was.second["id"]) + markField()
         toOwnDevices(end)
         dialScanAll(end)
         relayScanOnce(end)
@@ -1662,6 +1835,7 @@ class AutoSync(
 
     /** `scan_ask` or `scan_ask_end` from another device of the vault. */
     private fun scanMessage(m: JsonObject) {
+        if (notOurs(m)) return
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
         if (m.type == "scan_ask_end") {
             // Its ask may still be on its way by a slower path: once ended, it is not taken.
@@ -1677,7 +1851,7 @@ class AutoSync(
             scanAsksSeen.values.removeIf { now - it >= ASK_MS }
             scanAsksSeen.put(id, now) == null
         }
-        if (fresh) try { listener.onScanAsk(id, purpose, by, number(m["left"]).toInt().coerceAtMost((ASK_MS / 1000).toInt())) } catch (_: Exception) {}
+        if (fresh) try { listener.onScanAsk(vaults.home, id, purpose, by, number(m["left"]).toInt().coerceAtMost((ASK_MS / 1000).toInt())) } catch (_: Exception) {}
     }
 
     /** `code_ask_done` for ask [id]: to the vault's other devices now, and again on each new session ([askDoneSent]). */
@@ -1689,7 +1863,7 @@ class AutoSync(
 
     /** A member's ask taken here: to the vault's other devices now, and again on each new session ([askFwdSent]). */
     private fun askToOwnDevices(a: MemberAsk) {
-        val m: JsonObject = mapOf("t" to "code_ask_fwd", "id" to a.id, "host" to a.host, "username" to a.username,
+        val m: JsonObject = markField() + mapOf("t" to "code_ask_fwd", "id" to a.id, "host" to a.host, "username" to a.username,
             "member" to a.member, "left" to ASK_MS / 1000) + (if (a.agent.isEmpty()) emptyMap() else mapOf("agent" to a.agent))
         synchronized(askDoneSent) { if (a.id in askDoneSent) return }
         synchronized(askFwdSent) { askFwdSent[a.id] = System.currentTimeMillis() to m }
@@ -1705,6 +1879,7 @@ class AutoSync(
      * (`code_ask_done`, or this device's piece while locked).
      */
     private fun askForwarded(m: JsonObject) {
+        if (notOurs(m)) return
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
         val host = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return
         val username = (m["username"] as? String)?.takeIf { it.length <= 1024 } ?: return
@@ -1724,7 +1899,7 @@ class AutoSync(
         val new = synchronized(asksHeld) {
             asksDone.values.removeIf { now - it >= ASK_MS }
             if (id in asksDone || id in asksHeld) return
-            HeldAsk(MemberAsk(id, host, username, name, agent, now - (ASK_MS - leftMs)), "", null).also { asksHeld[id] = it }
+            HeldAsk(MemberAsk(id, host, username, name, agent, now - (ASK_MS - leftMs), vaults.home, askMark()), "", null).also { asksHeld[id] = it }
         }
         note("code ask passed on")
         try { listener.onCodeAsk(new.ask) } catch (_: Exception) {}
@@ -1739,6 +1914,7 @@ class AutoSync(
      * Without `device` (an older app): it is not sent again at all.
      */
     private fun codeAcked(m: JsonObject) {
+        if (notOurs(m)) return
         val id = m["id"] as? String ?: return
         val device = (m["device"] as? Number)?.toInt()
         synchronized(codesSent) {
@@ -1750,8 +1926,8 @@ class AutoSync(
     }
 
     private fun ackFor(id: String): JsonObject? {
-        val me = rosterAndMe()?.second ?: return mapOf("t" to "code_piece_ack", "id" to id)
-        return mapOf("t" to "code_piece_ack", "id" to id, "device" to me)
+        val me = rosterAndMe()?.second ?: return mapOf("t" to "code_piece_ack", "id" to id) + markField()
+        return mapOf("t" to "code_piece_ack", "id" to id, "device" to me) + markField()
     }
 
     /**
@@ -1762,18 +1938,26 @@ class AutoSync(
      * [later]: the same from any thread, while that session is open.
      */
     private fun takeCodePiece(m: JsonObject, later: (JsonObject) -> Unit = {}, reply: (JsonObject) -> Unit) {
+        if (notOurs(m)) return
         val host = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return
         val username = (m["username"] as? String)?.takeIf { it.length <= 1024 } ?: return
         val piece = codePieceFrom(m["totp"]) ?: return
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 }
+        // A piece that names its vault: a home that took the same piece with no mark (the
+        // fallback's guess) gives it up, so it is this home's only.
+        if (id != null && (m["mark"] as? String)?.isNotEmpty() == true) try { marked?.invoke(this, id) } catch (_: Exception) {}
         if (id != null) {
             val before = synchronized(codesSeen) {
                 val now = System.currentTimeMillis()
                 codesSeen.values.removeIf { now - it.first >= CODE_KEEP_MS }
                 codesHere.values.forEach { ids -> ids.retainAll(codesSeen.keys) }
                 codesHere.values.removeIf { it.isEmpty() }
+                codesGuessed.retainAll(codesSeen.keys)
                 val b = codesSeen[id]
-                if (b == null) { codesSeen[id] = now to false; codesHere.getOrPut(host to username) { mutableSetOf() }.add(id) }
+                if (b == null) {
+                    codesSeen[id] = now to false; codesHere.getOrPut(host to username) { mutableSetOf() }.add(id)
+                    if ((m["mark"] as? String).isNullOrEmpty()) codesGuessed.add(id)
+                }
                 b
             }
             if (m["ask"] == null && m["both"] == true) {
@@ -1791,7 +1975,7 @@ class AutoSync(
         val ask = m["ask"] as? Map<*, *>
         if (ask != null) { takeAskPiece(ask, host, username, piece); return }
         val backId = id?.takeIf { !piece.fixed && m["back"] == true }
-        try { listener.onCodePiece(host, username, piece, backId) } catch (_: Exception) {}
+        try { listener.onCodePiece(vaults.home, host, username, piece, backId) } catch (_: Exception) {}
     }
 
     // ------------------------------------------- the code sent back (SPEC.md 6.23, "Send code")
@@ -1856,7 +2040,8 @@ class AutoSync(
         val to = synchronized(backLock) {
             dropOldBack()
             bothHere.filterValues { it.piece == theirs }.map { (id, h) ->
-                val m: JsonObject = mapOf("t" to "code_piece_code", "id" to id) + body
+                // (It says which vault it is of, as every code that goes back does.)
+                val m: JsonObject = mapOf("t" to "code_piece_code", "id" to id) + body + markField()
                 h.answer = m
                 m to h.reply
             }
@@ -1899,6 +2084,7 @@ class AutoSync(
 
     /** An incoming `code_piece_code`: only for a piece this device sent with `back`; anything malformed is dropped. */
     private fun codeCameBack(m: JsonObject) {
+        if (notOurs(m)) return
         if (shownBack(m)) return
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
         val took = synchronized(backLock) {
@@ -1926,14 +2112,18 @@ class AutoSync(
      * the secret. False: no code.
      */
     fun giveCodeBack(id: String, t: Totp, nowSec: Long = System.currentTimeMillis() / 1000): Boolean {
+        if (!tookPiece(id)) return false
         if (t.fixed || t.piece.toInt() != 0) return false
         val c = codeToSend(t, nowSec) ?: return false
-        answerBack(id, mapOf("t" to "code_piece_code", "id" to id, "code" to c.code, "until" to c.untilSec, "period" to c.period, "next" to c.next))
+        answerBack(id, mapOf("t" to "code_piece_code", "id" to id, "code" to c.code, "until" to c.untilSec, "period" to c.period, "next" to c.next) + markField())
         return true
     }
 
     /** Deny: the device waiting for the code of piece [id] hears there is none. */
-    fun denyCodeBack(id: String) = answerBack(id, mapOf("t" to "code_piece_code", "id" to id, "declined" to true))
+    fun denyCodeBack(id: String) {
+        if (!tookPiece(id)) return
+        answerBack(id, mapOf("t" to "code_piece_code", "id" to id, "declined" to true) + markField())
+    }
 
     private fun answerBack(id: String, m: JsonObject) {
         val kept = synchronized(backLock) {
@@ -2010,7 +2200,7 @@ class AutoSync(
         val ask = synchronized(asksHeld) {
             if (id in asksDone) null
             else {
-                val h = asksHeld.getOrPut(id) { HeldAsk(MemberAsk(id, host, username, member, agent, System.currentTimeMillis()), "", null) }
+                val h = asksHeld.getOrPut(id) { HeldAsk(MemberAsk(id, host, username, member, agent, System.currentTimeMillis(), vaults.home, askMark()), "", null) }
                 h.piece = piece
                 h.ask
             }
@@ -2128,7 +2318,7 @@ class AutoSync(
             while (times.isNotEmpty() && now - times.first() >= 3_600_000L) times.removeFirst()
             if (times.size >= ASKS_PER_HOUR) return null
             times.addLast(now)
-            HeldAsk(MemberAsk(id, host, username, name, agent, now), memberId, conn).also { asksHeld[id] = it }
+            HeldAsk(MemberAsk(id, host, username, name, agent, now, vaults.home, askMark()), memberId, conn).also { asksHeld[id] = it }
         }
         note("code ask taken")
         // A change grant running for this member and login (SPEC.md 6.33): Send code at once, no prompt.
@@ -2157,8 +2347,8 @@ class AutoSync(
             asksHeld.remove(id); asksDone[id] = System.currentTimeMillis(); h
         }
         // Answered on another device, or given up: it leaves the vault's other devices too.
-        askDoneToOwnDevices(id, mapOf("t" to "code_ask_done", "id" to id))
-        try { listener.onCodeAskDone(gone.ask.id) } catch (_: Exception) {}
+        askDoneToOwnDevices(id, mapOf("t" to "code_ask_done", "id" to id) + markField())
+        try { listener.onCodeAskDone(vaults.home, gone.ask.id) } catch (_: Exception) {}
     }
 
     /** About once a second: asks older than [ASK_MS] end. */
@@ -2170,7 +2360,7 @@ class AutoSync(
             old.forEach { asksHeld.remove(it.ask.id); asksDone[it.ask.id] = now }
             old
         }
-        gone.forEach { try { listener.onCodeAskDone(it.ask.id) } catch (_: Exception) {} }
+        gone.forEach { try { listener.onCodeAskDone(vaults.home, it.ask.id) } catch (_: Exception) {} }
     }
 
     /** To the vault's other devices, on every session and link open now. */
@@ -2213,7 +2403,7 @@ class AutoSync(
         } ?: return false
         held.conn?.sendCode(CodePiece(msg))
         dropAskPieces(id)
-        askDoneToOwnDevices(id, mapOf("t" to "code_ask_done", "id" to id, "code" to code, "until" to untilSec, "period" to period) +
+        askDoneToOwnDevices(id, markField() + mapOf("t" to "code_ask_done", "id" to id, "code" to code, "until" to untilSec, "period" to period) +
             (if (next.isNullOrEmpty()) emptyMap() else mapOf("next" to next)))
         recordGiven(held.ask)
         return true
@@ -2237,7 +2427,7 @@ class AutoSync(
         } ?: return false
         held.conn?.sendCode(CodePiece(msg))
         dropAskPieces(id)
-        askDoneToOwnDevices(id, mapOf("t" to "code_ask_done", "id" to id, "declined" to true))
+        askDoneToOwnDevices(id, mapOf("t" to "code_ask_done", "id" to id, "declined" to true) + markField())
         return true
     }
 
@@ -2248,6 +2438,7 @@ class AutoSync(
 
     /** `code_ask_done` from another device of the vault: pass the answer on to the member if its session is here, and drop the ask. */
     private fun askDone(m: JsonObject) {
+        if (notOurs(m)) return
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
         dropAskPieces(id)
         val code = askCode(m["code"])
@@ -2261,7 +2452,7 @@ class AutoSync(
             asksHeld.remove(id).also { if (msg != null) keepAnswer(id, it, msg) }
         } ?: return
         if (msg != null) held.conn?.sendCode(CodePiece(msg))
-        try { listener.onCodeAskDone(id) } catch (_: Exception) {}
+        try { listener.onCodeAskDone(vaults.home, id) } catch (_: Exception) {}
     }
 
     /** "2FA code for <site> sent to <member>" in the activity log: the unlocked vault's, or the locked box. */
@@ -2361,8 +2552,11 @@ class AutoSync(
     // (adoptGrants), and a bot keeps its grants sealed to its own key
     // (GrantStore), so both outlast a restart.
 
-    /** An ask for logins taken here; [conn]: the member's session that brought it (null once it ended). */
-    private class HeldLoginAsk(val ask: LoginAsk, @Volatile var conn: Conn?)
+    /**
+     * An ask for logins taken here; [conn]: the member's session that brought it (null once it ended).
+     * [decoy]: taken by the home's decoy (in memory only, as [VaultSession.isDecoy]): it and the real vault never list the other's.
+     */
+    private class HeldLoginAsk(val ask: LoginAsk, val decoy: Boolean, @Volatile var conn: Conn?)
 
     private val loginLock = Any()
     /** Owner: open asks for logins, by id (at most one per member). */
@@ -2391,8 +2585,14 @@ class AutoSync(
     /** How long an ask for logins stays open ([LOGIN_ASK_MS]; shorter in tests). */
     @Volatile internal var loginAskMs = LOGIN_ASK_MS
 
-    /** Owner: the asks for logins open here now, oldest first. */
-    fun loginAsks(): List<LoginAsk> = synchronized(loginLock) { loginAsks.values.map { it.ask } }
+    /**
+     * Owner: the asks for logins open here now, oldest first: those the open vault took itself.
+     * None while it is locked (another home's may be open), and none of the real vault's in its decoy.
+     */
+    fun loginAsks(): List<LoginAsk> {
+        val s = session?.takeIf { !it.isLocked } ?: return emptyList()
+        return synchronized(loginLock) { loginAsks.values.filter { it.decoy == s.isDecoy }.map { it.ask } }
+    }
 
     /** Owner: the Allows running now (member, logins, until), from this device or another of the vault. No passwords. */
     fun loginGrants(): List<RunningGrant> {
@@ -2467,7 +2667,9 @@ class AutoSync(
     }
 
     /** [m] to the vault's own devices now, and again on each new session until [untilMs] ([loginOwnWaiting]). */
-    private fun loginToOwnDevices(key: String, m: JsonObject, untilMs: Long) {
+    private fun loginToOwnDevices(key: String, plain: JsonObject, untilMs: Long) {
+        // `login_ask_done` and `login_end` say which vault they are of, as the other first messages do.
+        val m: JsonObject = plain + markField()
         synchronized(loginOwnSent) { loginOwnSent[key] = untilMs to m }
         toOwnDevices(m)
     }
@@ -2508,7 +2710,7 @@ class AutoSync(
         val reason = ((m["reason"] as? String) ?: "").replace(Regex("\\s+"), " ").trim().take(LOGIN_ASK_REASON_MAX)
         val agent = (m["agent"] as? String)?.trim()?.take(64) ?: ""
         val now = System.currentTimeMillis()
-        val ask = LoginAsk(id, mem.id, current.name, agent, purpose, reason, logins, now)
+        val ask = LoginAsk(id, mem.id, current.name, agent, purpose, reason, logins, now, vaults.home)
         val replaced = synchronized(loginLock) {
             if (id in loginAsksDone || id in loginAsks) return
             val times = loginAskRate.getOrPut(mem.id) { ArrayDeque() }
@@ -2517,7 +2719,7 @@ class AutoSync(
             times.addLast(now)
             val old = loginAsks.values.filter { it.ask.memberId == mem.id }.map { it.ask.id }
             old.forEach { loginAsks.remove(it); loginAsksDone[it] = now }
-            loginAsks[id] = HeldLoginAsk(ask, conn)
+            loginAsks[id] = HeldLoginAsk(ask, s.isDecoy, conn)
             old
         }
         note("login ask taken")
@@ -2566,7 +2768,7 @@ class AutoSync(
         if (logins.isEmpty()) return null
         val sealed = try { B64.encode(sealLoginGrant(member.key, LoginGrant(askId, member.id, untilSec.toULong(), ask.purpose, logins))) }
             catch (_: Exception) { return null }
-        val msg: JsonObject = mapOf("t" to "login_grant", "id" to askId, "grant" to sealed)
+        val msg: JsonObject = mapOf("t" to "login_grant", "id" to askId, "grant" to sealed) + sessionMarkField(held.conn)
         val now = System.currentTimeMillis()
         val grant = RunningGrant(askId, member.id, member.name, logins.map { it.id }, untilSec, ask.purpose, logins.count { it.kind == SECRET_KIND }, now / 1000)
         synchronized(loginLock) {
@@ -2592,14 +2794,14 @@ class AutoSync(
 
     /** Decline: the member hears so, and the vault's other devices drop the ask. False if it is no longer open. */
     fun declineLoginAsk(askId: String): Boolean {
-        val msg: JsonObject = mapOf("t" to "login_declined", "id" to askId)
         val held = synchronized(loginLock) {
             loginAsks.remove(askId)?.also {
+                val msg: JsonObject = mapOf("t" to "login_declined", "id" to askId) + sessionMarkField(it.conn)
                 loginAsksDone[askId] = System.currentTimeMillis()
                 loginAnswers[askId] = Triple(it.ask.memberId, msg, it.ask.atMs + loginAskMs)
             }
         } ?: return false
-        held.conn?.sendCode(CodePiece(msg))
+        synchronized(loginLock) { loginAnswers[askId]?.second }?.let { held.conn?.sendCode(CodePiece(it)) }
         loginToOwnDevices("done:$askId", mapOf("t" to "login_ask_done", "id" to askId, "member" to held.ask.memberId, "declined" to true),
             held.ask.atMs + loginAskMs)
         try { session?.takeIf { !it.isLocked }?.noteNow("login_declined", held.ask.member) } catch (_: Exception) {}
@@ -2631,6 +2833,7 @@ class AutoSync(
 
     /** `login_ask_done` or `login_end` from another device of the vault. */
     private fun loginOwnMessage(m: JsonObject) {
+        if (notOurs(m)) return
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
         val memberId = (m["member"] as? String)?.takeIf { it.length in 1..64 }
         val now = System.currentTimeMillis()
@@ -2712,7 +2915,8 @@ class AutoSync(
             }?.totp
         } catch (_: Exception) { null } ?: return false
         note("code ask answered by a change grant")
-        return giveCodeOf(ask.id, t) != null
+        // Not held any more: the vault's other device, which the grant lets answer too, was first. Nothing is left to ask here.
+        return giveCodeOf(ask.id, t) != null || synchronized(asksHeld) { ask.id !in asksHeld }
     }
 
     // member side (vulti-agent)
@@ -2831,7 +3035,7 @@ class AutoSync(
             }
         }
         if (reused != null) {
-            val m = mapOf("t" to "login_ask") + loginAskJson(reused)
+            val m = mapOf("t" to "login_ask") + memberMarkField() + loginAskJson(reused)
             memberConns.toList().forEach { it.post(m) }
             if (running) { seeAgain(); startDialing() }
             return reused.id
@@ -2849,7 +3053,7 @@ class AutoSync(
         }
         val conns = memberConns.toList()
         old.forEach { id -> conns.forEach { it.post(mapOf("t" to "login_ask_end", "id" to id)) } }
-        val m = mapOf("t" to "login_ask") + loginAskJson(a)
+        val m = mapOf("t" to "login_ask") + memberMarkField() + loginAskJson(a)
         conns.forEach { it.post(m) }
         if (running) { seeAgain(); startDialing() }
         return a.id
@@ -3031,7 +3235,7 @@ class AutoSync(
                     if (!kept) { finish(); return }
                     records.announce()
                     boxes.announce()
-                    listener.onDeviceSynced(System.currentTimeMillis()) // the unsynced label is read again
+                    listener.onDeviceSynced(vaults.home, System.currentTimeMillis()) // the unsynced label is read again
                 }
                 "inbox" -> if (greeted && !carrier.take(m)) finish()
                 else -> {}
@@ -3078,7 +3282,7 @@ class AutoSync(
                 // `notes` beside `saves`: the member's notes for the owner's devices; the one for this device lists the save here.
                 vaults.keepMemberSaves(Vaults.memberSavesWithNotes(m["saves"], m["notes"]), member.id, ownKey()) { carriedNote(name) }
             } catch (_: Exception) { 0 }
-            if (kept > 0) listener.onDeviceSynced(System.currentTimeMillis())
+            if (kept > 0) listener.onDeviceSynced(vaults.home, System.currentTimeMillis())
             holding = (m["asks"] as? List<*>).orEmpty().take(8).mapNotNull { takeAsk(it, member.id, name, this, null) }
             if (holding.isEmpty()) finish(mapOf("t" to "share_held"))
             // Open until this device's user answers (or they run out).
@@ -3141,7 +3345,7 @@ class AutoSync(
                     val k = m.bytes("key")
                     if (!validKey(k)) { finish(); return }
                     // Its quick key joins the main vault's peers: the share packages this device seals name it ([VaultSession.sealShare]).
-                    try { if (vaults.isMain(session.vaultBytes)) vaults.rememberPeerKeys(listOf(k), ownKey()) } catch (_: Exception) {}
+                    try { if (vaults.isHomeVault(session.vaultBytes)) vaults.rememberPeerKeys(listOf(k), ownKey()) } catch (_: Exception) {}
                     hello = m
                     shown(peerName(state, gid))
                     serveHello()
@@ -3248,6 +3452,8 @@ class AutoSync(
             // so the device's locked Get lists them as this one's does.
             val used = session.recent
             val entries = byRecent(session.contents.entries, used)
+            // Locking empties the contents: a package made from them then would empty the other device's quick store.
+            if (session.isLocked) return
             val recent = used.keys.sorted()
             val now = entries to recent
             val id = hex(k)
@@ -3300,6 +3506,8 @@ class AutoSync(
 
     /** Host: "A member", automatically: no question; a new package whenever what is shared changes. */
     private inner class MemberHost(ch: Channel, q: LinkedBlockingQueue<Any>, val session: VaultSession, val peer: ByteArray) : Conn(ch, q) {
+        // (So a `login_ask` or `code_ask` that names another vault than this session's is dropped.)
+        override val ofMark: String? get() = vaultMark(session.vaultBytes)
         private var hello: JsonObject? = null
         /** The member, once its hello is served. */
         @Volatile var member: SharedMember? = null
@@ -3373,7 +3581,7 @@ class AutoSync(
             val mem = member?.takeIf { it.agent } ?: return
             val now = try { session.runningGrants(mem.id) } catch (_: Exception) { return }
             now.filter { lastGrants[it.id] != it }.forEach { g ->
-                try { send(mapOf("t" to "login_grant", "id" to g.id, "grant" to B64.encode(sealLoginGrant(mem.key, g)))) } catch (_: Exception) { note("grant: not sent") }
+                try { send(mapOf("t" to "login_grant", "id" to g.id, "grant" to B64.encode(sealLoginGrant(mem.key, g))) + sessionMarkField(this)) } catch (_: Exception) { note("grant: not sent") }
             }
             lastGrants = now.associateBy { it.id }
         }
@@ -3422,7 +3630,7 @@ class AutoSync(
             ownVault = unlocked.vaultBytes
         } else {
             ownRoster = vaults.mainRoster()?.roster
-            ownVault = vaults.mainVault()
+            ownVault = vaults.homeVault()
         }
         val me = identity.publicKey()
         val myId = ownRoster?.entries?.firstOrNull { Pins.same(it.value, me) }?.key
@@ -3478,7 +3686,7 @@ class AutoSync(
                 token = t
             } else if (asOwner && deviceKey != null) {
                 // Locked: one session per pair of devices, whichever side hosts; the lower id connects first.
-                if (sessions.containsKey(hostId)) return
+                if (sessions.containsKey(hostId) && !twiceForTest) return
                 if (myId!! > hostId && !urgent) {
                     Thread.sleep(config.autoYieldMs)
                     if (sessions.containsKey(hostId) || gen != generation) return
@@ -3539,8 +3747,7 @@ class AutoSync(
             // One locked-device session per host, whichever way it came.
             if (asOwner && deviceKey != null) {
                 val t = Any()
-                if (sessions.putIfAbsent(hostId, t) != null) return
-                sessionClaim = t
+                if (sessions.putIfAbsent(hostId, t) == null) sessionClaim = t else if (!twiceForTest) return
             }
             // A member: one session per owner device too, whichever way it came (the local network, tailcat).
             val ownerId = if (!asOwner && m != null) m.idOf(info.identity) else null
@@ -3704,7 +3911,7 @@ class AutoSync(
             if (records.handle(m) || boxes.handle(m)) return
             when (m.type) {
                 "inbox" -> {
-                    if (!peerLocked) { peerLocked = true; listener.onDeviceSynced(System.currentTimeMillis()) }
+                    if (!peerLocked) { peerLocked = true; listener.onDeviceSynced(vaults.home, System.currentTimeMillis()) }
                     if (!carrier.take(m)) finish()
                 }
                 "sync_none" -> finish()
@@ -3713,15 +3920,15 @@ class AutoSync(
                     takeNews(m)
                     took(m)
                     send(mapOf("t" to "device_done"))
-                    listener.onDeviceSynced(System.currentTimeMillis())
+                    listener.onDeviceSynced(vaults.home, System.currentTimeMillis())
                 }
                 "device_same" -> {
                     takeNews(m)
                     val first = took(m)
                     // A new count alone (a pending save came) is not answered again.
-                    if (!first && m["news"] != null) { listener.onDeviceSynced(System.currentTimeMillis()); return }
+                    if (!first && m["news"] != null) { listener.onDeviceSynced(vaults.home, System.currentTimeMillis()); return }
                     send(mapOf("t" to "device_done"))
-                    listener.onDeviceSynced(System.currentTimeMillis())
+                    listener.onDeviceSynced(vaults.home, System.currentTimeMillis())
                 }
                 else -> {}
             }
@@ -3736,12 +3943,13 @@ class AutoSync(
      * locked").
      */
     private inner class MemberGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val m: Membership, val unlocked: Boolean, val host: ByteArray) : Conn(ch, q) {
+        override val ofMark: String? get() = m.mark.takeIf { it.isNotEmpty() }
         private var sentIds: List<String>? = null
         /** `share_done`s owed: each goes once the blobs asked for are settled. */
         private var owed = 0
         /** The shared files' blobs, into `member/blobs/`; this side never gives one. */
         override val pipe = BlobPipe(::send, { null }, { id, b ->
-            if (vaults.isMember() && vaults.memberBlobs.write(id, b)) listener.onMemberUpdated(System.currentTimeMillis())
+            if (vaults.isMember() && vaults.memberBlobs.write(id, b)) listener.onMemberUpdated(vaults.home, System.currentTimeMillis())
         }, ::settle)
 
         private fun settle() {
@@ -3824,7 +4032,7 @@ class AutoSync(
                     dropMyLogins()
                     vaults.leave()
                     finish()
-                    listener.onNoLongerShared()
+                    listener.onNoLongerShared(vaults.home)
                 }
                 "share_package" -> {
                     shown(m.from)
@@ -3838,10 +4046,367 @@ class AutoSync(
                     owed++
                     pipe.want(strings(msg["blobs"]).take(4096).distinct().filter { !vaults.memberBlobs.has(it) })
                     if (!pipe.waiting) settle()
-                    listener.onMemberUpdated(System.currentTimeMillis())
+                    listener.onMemberUpdated(vaults.home, System.currentTimeMillis())
                 }
                 else -> {}
             }
         }
     }
+}
+
+/**
+ * What the device has once for automatic sync, whatever homes it has
+ * (APP-PROTOCOL.md "Sessions and asks, by vault"): one listener (the local
+ * network and the tunnel), one advertisement, one browser. A host pins the
+ * union of every hosting home's devices and members, then takes the home
+ * from the `mark` of the guest's first message.
+ */
+internal class SyncPort(
+    private val identity: IdentityKeyProvider,
+    private val advertiser: SyncAdvertiser,
+    private val browser: SyncBrowser,
+    private val config: EngineConfig,
+    private val tc: () -> TailcatNode?,
+    private val note: (String) -> Unit,
+) {
+    private val lock = Any()
+    /** A QR session is on screen or running: new automatic connections are refused (host) or wait (guest). */
+    @Volatile var paused = false
+    /** The instance name advertised now, or null. */
+    @Volatile var instance: String? = null
+        private set
+
+    private val hosts = ArrayList<HomeSync>()
+    private var server: ServerSocket? = null
+    private var tunnel: AutoCloseable? = null
+    private var advertising = false
+
+    private class Browsing(val found: (SyncInstance) -> Unit, val lost: (String) -> Unit)
+    private val browsers = LinkedHashMap<HomeSync, Browsing>()
+    private val known = LinkedHashMap<String, SyncInstance>()
+
+    /** [core] hosts from now (again: its role changed). The advertisement gets a new name, so every device sees it again. */
+    fun host(core: HomeSync) {
+        synchronized(lock) {
+            hosts.remove(core)
+            hosts.add(core)
+            val srv = server ?: ServerSocket(0, 8, config.bindAddress).also { s ->
+                server = s
+                thread(name = "vulti-auto-accept", isDaemon = true) {
+                    while (!s.isClosed) {
+                        val socket = try { s.accept() } catch (_: Exception) { break }
+                        socket.tcpNoDelay = true
+                        thread(name = "vulti-auto-host", isDaemon = true) { handle(FrameConnection(socket)) }
+                    }
+                }
+                // The same handling for a connection that came over tailcat.
+                tunnel = try { tc()?.serve(Tailcat.SYNC_PORT, ::handle) } catch (_: Exception) { null }
+            }
+            if (advertising) try { advertiser.stop() } catch (_: Exception) {}
+            val name = hex(ByteArray(8).also { SecureRandom().nextBytes(it) })
+            instance = name
+            advertising = true
+            try { advertiser.start(name, srv.localPort) } catch (_: Exception) {}
+        }
+    }
+
+    /** [core] no longer hosts; with no home hosting, the listener and the advertisement go. */
+    fun unhost(core: HomeSync) {
+        synchronized(lock) {
+            if (!hosts.remove(core) || hosts.isNotEmpty()) return
+            try { server?.close() } catch (_: Exception) {}
+            server = null
+            try { tunnel?.close() } catch (_: Exception) {}
+            tunnel = null
+            if (advertising) try { advertiser.stop() } catch (_: Exception) {}
+            advertising = false
+            instance = null
+        }
+    }
+
+    private fun handle(c: FrameConnection) {
+        try { serve(c) } catch (t: Throwable) { note("host: ${t::class.java.simpleName}"); c.close() }
+    }
+
+    private fun serve(c: FrameConnection) {
+        val cores = synchronized(lock) { hosts.sortedBy { it.home } }
+        // A QR session comes first.
+        if (paused || cores.isEmpty()) { c.close(); return }
+        val initiator = SessionInitiator(SessionPurpose.SYNC, identity)
+        val qr = initiator.qr()
+        val sid = hex(readOffer(qr).sessionId)
+        c.send(mapOf("t" to "offer", "qr" to qr) + (if (cores.any { it.hostPriority() }) mapOf(RawFrames.NOW to 1) else emptyMap()))
+        c.setReadTimeout(config.helloTimeoutMs)
+        val hello = c.receive()
+        // A QR guest trying every host it sees: not this session.
+        if (hello.type != "hello" || hello["sid"] != sid) {
+            c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close(); return
+        }
+        // The union of every home's devices and members: the home is taken from the first message.
+        val pins = LinkedHashMap<HomeSync, List<ByteArray>>()
+        for (core in cores) try { core.hostPins()?.let { pins[core] = it } } catch (_: Exception) {}
+        if (pins.isEmpty()) { c.close(); return }
+        val union = ArrayList<ByteArray>()
+        for (p in pins.values.flatten()) if (union.none { Pins.same(it, p) }) union.add(p)
+        val result = try {
+            initiator.finish(hello.bytes("response"), union)
+        } catch (e: VultiException) {
+            note("host: refused an unpinned device")
+            c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close(); return
+        }
+        c.sendFinish(hello, result.finishMessage)
+        c.setReadTimeout(0)
+        val q = LinkedBlockingQueue<Any>()
+        val ch = Channel(c, result.session, q)
+        ch.startReader()
+        val sh = cores[0].firstInner(ch, q)
+        val peer = result.session.peerIdentity()
+        // The home with that mark whose roster or members has the sender; with no mark (an
+        // older build), or none of that mark, the home that has the sender: home 0 if both do.
+        val knowing = pins.filter { (_, p) -> p.any { Pins.same(it, peer) } }.keys.toList()
+        val mark = (sh?.get("mark") as? String)?.takeIf { it.isNotEmpty() }
+        // No mark (a build from before marks): the home whose roster has the sender (one of its vault's
+        // devices) before a home that knows it only as a member; home 0 first within each.
+        // A mark that is no home's here is refused: never given to another home.
+        val core = if (mark != null) knowing.firstOrNull { mark in it.hostMarks() }
+            else knowing.firstOrNull { it.rosterHas(peer) } ?: knowing.firstOrNull()
+        if (core == null) {
+            if (mark != null) note("host: a mark that is no vault's here")
+            if (sh?.type == "sync_hello" && knowing.isNotEmpty()) knowing[0].refuse(ch, q) else ch.close()
+            return
+        }
+        core.accepted(c, ch, q, peer, sh)
+    }
+
+    /** [core] browses: every instance seen now is reported to it at once, and each one that comes. */
+    fun browse(core: HomeSync, found: (SyncInstance) -> Unit, lost: (String) -> Unit) {
+        val seen = synchronized(lock) {
+            val first = browsers.isEmpty()
+            browsers[core] = Browsing(found, lost)
+            if (first) {
+                known.clear()
+                try { browser.start(::onFound, ::onLost) } catch (e: Exception) { browsers.remove(core); throw e }
+                emptyList()
+            } else known.values.toList()
+        }
+        seen.forEach { try { found(it) } catch (_: Exception) {} }
+    }
+
+    fun unbrowse(core: HomeSync) {
+        synchronized(lock) {
+            if (browsers.remove(core) == null || browsers.isNotEmpty()) return
+            try { browser.stop() } catch (_: Exception) {}
+            known.clear()
+        }
+    }
+
+    private fun onFound(inst: SyncInstance) {
+        val to = synchronized(lock) { known[inst.name] = inst; browsers.values.toList() }
+        to.forEach { try { it.found(inst) } catch (_: Exception) {} }
+    }
+
+    private fun onLost(name: String) {
+        val to = synchronized(lock) { known.remove(name); browsers.values.toList() }
+        to.forEach { try { it.lost(name) } catch (_: Exception) {} }
+    }
+}
+
+/**
+ * Automatic sync for the device (APP-PROTOCOL.md "Automatic sync", "Homes"):
+ * one of these, with a list of homes. Each home has its own sessions and
+ * asks ([HomeSync]); they share the device's listener, advertisement and
+ * browser, and a guest dials a peer once for each home whose roster has it.
+ * What is asked without naming a home is asked of the home in front; an
+ * answer by id goes to the home that holds the ask.
+ */
+class AutoSync(
+    private val identity: IdentityKeyProvider,
+    /** Every home's files now, home 0 first: read again at [refresh]. */
+    private val homes: () -> List<Vaults>,
+    advertiser: SyncAdvertiser,
+    browser: SyncBrowser,
+    /** This device's user-visible name: `from` of the share packages it makes, and `name` in `share_hello`. */
+    private val myName: String,
+    private val listener: AutoSyncListener,
+    private val config: EngineConfig = EngineConfig(),
+    /** The public half (X9.63) of the quick device key: what a device package for this device is sealed to. */
+    private val deviceKey: (() -> ByteArray)? = null,
+    /** The home in front; null: the first. */
+    private val front: () -> Vaults? = { null },
+) {
+    /** A device with one home. */
+    constructor(identity: IdentityKeyProvider, vaults: Vaults, advertiser: SyncAdvertiser, browser: SyncBrowser, myName: String,
+                listener: AutoSyncListener, config: EngineConfig = EngineConfig(), deviceKey: (() -> ByteArray)? = null) :
+        this(identity, { listOf(vaults) }, advertiser, browser, myName, listener, config, deviceKey)
+
+    private val lock = Any()
+    @Volatile private var running = false
+    @Volatile private var cores: List<HomeSync> = emptyList()
+
+    /** Where to say what happened (no names, keys or vault data): the app's log, or a test. */
+    @Volatile var log: ((String) -> Unit)? = null
+        set(value) { field = value; cores.forEach { it.log = value } }
+
+    /** A member (vulti-agent): how a grant that came is opened. */
+    @Volatile var openGrant: ((ByteArray) -> LoginGrant)? = null
+        set(value) { field = value; cores.forEach { it.openGrant = value } }
+
+    /**
+     * A member (vulti-agent): where its grants outlast a restart. One store
+     * holds one membership's grants, so it is the first home's and no
+     * other's: a second vault here keeps its grants in memory, never in
+     * the first one's file.
+     */
+    @Volatile var grantStore: GrantStore? = null
+        set(value) { field = value; cores.firstOrNull()?.grantStore = value }
+
+    /** A member: the grants [grantStore] kept come back. Once, after [openGrant] and [grantStore] are set. */
+    fun restoreGrants() { sync().firstOrNull()?.restoreGrants() }
+
+    private val port = SyncPort(identity, advertiser, browser, config,
+        { if (config.tailcat) try { homes().firstOrNull()?.tailcat() } catch (_: Exception) { null } else null },
+        { what -> try { log?.invoke(what) } catch (_: Exception) {} })
+
+    /** A QR session (pair, unlock, reshare, share) is on screen or running: see [SyncPort.paused]. Sessions already open go on. */
+    var paused: Boolean
+        get() = port.paused
+        set(value) { port.paused = value }
+
+    /** The instance name advertised now, or null. */
+    val instance: String? get() = port.instance
+
+    /** The homes as they are now: a new one gets its sync, a removed one's ends. */
+    private fun sync(): List<HomeSync> = synchronized(lock) {
+        val now = (try { homes() } catch (_: Exception) { cores.map { it.of } }).filter { v -> gone.none { it === v } }
+        val old = cores
+        if (now.size == old.size && now.indices.all { now[it] === old[it].of }) return old
+        val next = now.map { v ->
+            old.firstOrNull { it.of === v } ?: HomeSync(identity, v, port, myName, listener, config, deviceKey).also {
+                it.marked = { by, id -> cores.filter { o -> o !== by }.forEach { o -> o.giveUpPiece(id) } }
+                it.log = log
+                it.openGrant = openGrant
+                if (v === now.first()) it.grantStore = grantStore
+                if (running) it.start()
+            }
+        }
+        old.filter { o -> next.none { it === o } }.forEach { try { it.setUnlocked(null); it.stop() } catch (_: Exception) {} }
+        cores = next
+        next
+    }
+
+    /** Homes ended here ([end]): never synced again, even while the app still lists them. */
+    private val gone = java.util.concurrent.CopyOnWriteArrayList<Vaults>()
+
+    /**
+     * The homes of [going] are about to be removed ([Homes.leaving]):
+     * their sync ends, and this waits, at most [waitMs], until no session,
+     * dialer or hosted connection of theirs is left. What an ask or a piece
+     * was kept under by their number is gone with them.
+     */
+    fun end(going: List<Vaults>, waitMs: Long = 3_000) {
+        val ending = synchronized(lock) {
+            gone.addAll(going)
+            val e = cores.filter { c -> going.any { it === c.of } }
+            cores = cores.filter { c -> e.none { it === c } }
+            e
+        }
+        ending.forEach { it.end() }
+        val until = System.currentTimeMillis() + waitMs
+        while (ending.any { !it.quiet() } && System.currentTimeMillis() < until) Thread.sleep(20)
+    }
+
+    /** Each home's sync, home 0 first. */
+    val all: List<HomeSync> get() = sync()
+
+    /** The sync of home [number], or null. */
+    fun home(number: Int): HomeSync? = sync().firstOrNull { it.home == number }
+
+    /** The sync of the home in front. */
+    val inFront: HomeSync? get() {
+        val all = sync()
+        val f = try { front() } catch (_: Exception) { null }
+        // (None at all only for a moment, while the device's one vault is being deleted.)
+        return all.firstOrNull { it.of === f } ?: all.firstOrNull()
+    }
+
+    /** The app came to the foreground. */
+    fun start() { running = true; sync().forEach { it.start() } }
+
+    /** The app went to the background (or closes): every automatic session ends with `bye`. */
+    fun stop() { running = false; sync().forEach { it.stop() } }
+
+    /** Re-read what the device has (a home, a membership or a vault appeared or went) and browse or not accordingly. */
+    fun refresh() { sync().forEach { it.refresh() } }
+
+    /**
+     * The unlocked vault changed: [unlocked] is it (null: locked), [link] the
+     * link the QR unlock made, if any. One vault is open at a time: the
+     * session is its home's, and every other home is locked.
+     */
+    fun setUnlocked(unlocked: VaultSession?, link: Link? = null) {
+        val all = sync()
+        // The open vault's own home, and no other: a session that is no home's here is not taken for the one in front.
+        val its = unlocked?.let { u -> all.firstOrNull { it.of === u.homeVaults } ?: return }
+        if (its != null) {
+            all.forEach { if (it !== its && it.unlocked != null) it.setUnlocked(null) }
+            its.setUnlocked(unlocked, link)
+        } else {
+            val had = all.filter { it.unlocked != null }
+            (if (had.isEmpty()) all else had).forEach { it.setUnlocked(null) }
+        }
+    }
+
+    // Asked of the home in front.
+    fun sendCodePiece(host: String, username: String, piece: Totp, both: Boolean = false): Boolean = inFront?.sendCodePiece(host, username, piece, both) ?: false
+    /** The code of [piece], shown on another device for the last Get of it in the vault in front. */
+    fun shownThere(piece: Totp): ShownThere? = inFront?.shownThere(piece)
+    /** Show code here: it goes back through the vault the piece came to ([home]), and no other. */
+    fun showThere(t: Totp, theirs: Totp, nowSec: Long = System.currentTimeMillis() / 1000, home: Int? = null): Boolean =
+        of(home).map { it.showThere(t, theirs, nowSec) }.any { it }
+    fun askCodeBack(host: String, username: String, piece: Totp): String? = inFront?.askCodeBack(host, username, piece)
+    fun scanAsk(purpose: String, by: String): String = inFront?.scanAsk(purpose, by) ?: ""
+    /** The piece for [host]/[username] was shown or set aside: in [home] (the one [AutoSyncListener.onCodePiece] named), or the home in front. */
+    fun codeShown(host: String, username: String, home: Int? = null) =
+        (if (home == null) inFront else sync().firstOrNull { it.home == home })?.codeShown(host, username) ?: Unit
+    fun askCode(host: String, username: String, agent: String = ""): String? = inFront?.askCode(host, username, agent)
+    internal fun askCode(host: String, username: String, agent: String, id: String): String? = inFront?.askCode(host, username, agent, id)
+    fun askLogins(ids: List<String>, purpose: String, reason: String, agent: String = ""): String? = inFront?.askLogins(ids, purpose, reason, agent)
+    fun notePendingChange(loginId: String, cred: Credential): Boolean = inFront?.notePendingChange(loginId, cred) ?: false
+    fun pendingChange(loginId: String): Credential? = inFront?.pendingChange(loginId)
+    fun pendingLoginAsk(): MyLoginAsk? = inFront?.pendingLoginAsk()
+    fun pendingCodeAsk(): MyAsk? = inFront?.pendingCodeAsk()
+    fun myGrants(): List<LoginGrant> = inFront?.myGrants() ?: emptyList()
+    fun grantedLogin(loginId: String): GrantLogin? = inFront?.grantedLogin(loginId)
+    fun grantedUntil(loginId: String): Long? = inFront?.grantedUntil(loginId)
+    fun keepGrantsFor(askFirst: Set<String>) { inFront?.keepGrantsFor(askFirst) }
+    fun noteLoginUsed(loginId: String) { inFront?.noteLoginUsed(loginId) }
+    internal fun askOnScanOnly(m: JsonObject, waitMs: Long): JsonObject? = inFront?.askOnScanOnly(m, waitMs)
+    internal fun forgetBack() = sync().forEach { it.forgetBack() }
+
+    // Answered by the home that holds the ask. An id alone does not say whose it is (two homes may
+    // each hold an ask with the same id): with [home], only that home is asked, and no other answers.
+    private fun of(home: Int?): List<HomeSync> = if (home == null) sync() else sync().filter { it.home == home }
+    fun scanAskEnd(id: String) = sync().forEach { it.scanAskEnd(id) }
+    fun codeBack(id: String, home: Int? = null): MyAsk? = of(home).firstNotNullOfOrNull { it.codeBack(id) }
+    fun giveCodeBack(id: String, t: Totp, nowSec: Long = System.currentTimeMillis() / 1000, home: Int? = null): Boolean =
+        of(home).firstOrNull { it.tookPiece(id) }?.giveCodeBack(id, t, nowSec) ?: false
+    fun denyCodeBack(id: String, home: Int? = null) { of(home).firstOrNull { it.tookPiece(id) }?.denyCodeBack(id) }
+    fun askPiece(id: String, home: Int? = null): Totp? = of(home).firstNotNullOfOrNull { it.askPiece(id) }
+    fun sendAskPiece(id: String, piece: Totp, home: Int? = null): Boolean = of(home).any { it.sendAskPiece(id, piece) }
+    fun giveCode(id: String, code: String, untilSec: Long, period: Long, next: String? = null, home: Int? = null): Boolean = of(home).any { it.giveCode(id, code, untilSec, period, next) }
+    fun giveCodeOf(id: String, t: Totp, nowSec: Long = System.currentTimeMillis() / 1000, home: Int? = null): GivenCode? = of(home).firstNotNullOfOrNull { it.giveCodeOf(id, t, nowSec) }
+    fun declineAsk(id: String, home: Int? = null): Boolean = of(home).any { it.declineAsk(id) }
+    fun myAsk(id: String, home: Int? = null): MyAsk? = of(home).firstNotNullOfOrNull { it.myAsk(id) }
+    fun allowLogins(askId: String, ids: List<String>, minutes: Int, home: Int? = null): RunningGrant? = of(home).firstNotNullOfOrNull { it.allowLogins(askId, ids, minutes) }
+    internal fun allowLoginsUntil(askId: String, ids: List<String>, untilSec: Long, minutes: Int): RunningGrant? =
+        sync().firstNotNullOfOrNull { it.allowLoginsUntil(askId, ids, untilSec, minutes) }
+    fun declineLoginAsk(askId: String, home: Int? = null): Boolean = of(home).any { it.declineLoginAsk(askId) }
+    fun endLoginAccess(askId: String, home: Int? = null): Boolean = of(home).any { it.endLoginAccess(askId) }
+    fun myLoginAsk(id: String, home: Int? = null): MyLoginAsk? = of(home).firstNotNullOfOrNull { it.myLoginAsk(id) }
+
+    // Every home's.
+    internal val codesUnacked: Int get() = sync().sumOf { it.codesUnacked }
+    fun memberAsks(): List<MemberAsk> = sync().flatMap { it.memberAsks() }
+    fun loginAsks(): List<LoginAsk> = sync().flatMap { it.loginAsks() }
+    fun loginGrants(): List<RunningGrant> = sync().flatMap { it.loginGrants() }
 }

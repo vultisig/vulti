@@ -56,7 +56,7 @@ enum DecoyOps {
             decoyChanged = activity.decoyChanged
             // The box learns the decoy's key and logins, so the decoy sees the
             // locked Gets it may see (main vault only; written only on change).
-            if store.isMain(stored.vault) {
+            if store.isVault(stored.vault) {
                 let box = store.main.activityBox() ?? ActivityBox()
                 if try unlocked.setActivityDecoy(activityBox: box, decoy: vault, wanted: shown) { try store.main.saveActivity(box) }
             }

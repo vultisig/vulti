@@ -62,10 +62,10 @@ const SUBMITS = {
   link: "an <a> styled as a button",
 };
 
-// Known shortfalls by layout: none left (frames of the site's own, shadow
+// Known shortfalls by layout: none left (frames of the page's own host, shadow
 // roots, link submits and identifier-first saves are handled). A frame from
-// another site is never filled with the tab's login, by design: see xframe's
-// expect below.
+// another host is not filled with the tab's login, by design: see the expect
+// of xframe and subframe below.
 const layoutGap = {};
 
 const users = Object.keys(USER_STYLES);
@@ -177,7 +177,7 @@ for (const [layout, extra, more, user, submit] of [
   ["classic"], ["idfirst"], ["reveal"], ["modal"], ["spa"], ["iframe"], ["shadow"],
   ["reveal", "slide-in", "; the password box is shown only when its transition ends"],
   ["idfirst", "social-images", "; no form, an email box named only by its id, beside sign-in-with pictures", "id-only", "fetch"],
-  ["subframe", null, ": filled, on the frame's own host"],
+  ["subframe", null, ": left alone"],
   ["xframe", null, ": left alone"],
   ["classic", "armed-late", "; armed once the page is already open, then a click into the password box"],
   ["classic", "wrong-password", "; the password Vulti holds is refused, and the page marks the error"],
@@ -278,19 +278,20 @@ const CHECKOUT = [
 ];
 for (const [style, title] of CHECKOUT) {
   add({ kind: "checkout", style, title: `Checkout: ${title}`,
-    expect: { paid: style !== "frame-psp" && style !== "frame-provider" } });
+    expect: { paid: !["frame-psp", "frame-provider", "frame-host"].includes(style) } });
 }
 
-// A frame on another host of the site (idmsa.apple.com in appstoreconnect.apple.com): Get fills it, as that host.
+// A frame on another host of the site: left alone, and the popup says nothing was filled. (Hosts known to
+// have one owner, idmsa.apple.com in account.apple.com, are filled: drivers/extension.mjs, frames_exact_host.)
 add({ kind: "login", layout: "subframe", user: users[0], submit: "form", twofa: "none",
-  title: `Sign in: ${LAYOUTS.subframe}; Get fills the frame`, expect: { signedIn: true, fill: true } });
+  title: `Sign in: ${LAYOUTS.subframe}; left alone`, expect: { fill: false, crossSite: true } });
 
 // A refusal that takes the form away and says so elsewhere on the page.
 for (const [layout, extra, more] of [
-  ["subframe", "refused-away", "the password is refused: the frame is removed and the page around it shows the error"],
+  ["iframe", "refused-away", "the password is refused: the frame is removed and the page around it shows the error"],
   ["modal", "refused-away", "the password is refused: the dialog closes and the page shows the error"],
-  ["subframe", "refused-unmarked", "the frame is removed and the page announces something not marked as an error"],
-  ["subframe", "accepted-away", "accepted: the frame is removed and nothing is said"],
+  ["iframe", "refused-unmarked", "the frame is removed and the page announces something not marked as an error"],
+  ["iframe", "accepted-away", "accepted: the frame is removed and nothing is said"],
 ]) {
   add({ kind: "agent", layout, user: "ac-username", submit: "form", twofa: "none", extras: [extra], title: `Agent fill: ${more}`, expect: {} });
 }

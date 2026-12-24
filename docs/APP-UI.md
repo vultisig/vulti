@@ -105,7 +105,8 @@ screen says which of the two is open.
   the same switch, on its own state.
 - Inside the decoy vault all of this is present and works on what the decoy
   holds (the pill shows the name as typed). Settings are the same too;
-  Delete vault there removes every vault from the device.
+  Delete vault there removes that vault and its decoy from the device (with
+  two vaults, the other one stays).
 
 ## Sharing
 
@@ -698,9 +699,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
   it; hidden while Get is in use) and of the unlocked list, before
   Settings. On the locked home it carries a number while something waits:
   the unsynced changes plus the changes from the other devices. A tap on
-  it opens the Inbox: one user check ("Open
+  it opens the Inbox: while locked, one user check ("Open
   your Inbox", the same check as Get) when there is a list to open, none
-  when there is nothing to list. Three parts, each under its heading:
+  when there is nothing to list. In an unlocked vault it never asks: a
+  save still waiting is listed under the unlock's own check (Mac and
+  iPhone, whose tray also shows the number), or counted ("1 pending").
+  The decoy vault never lists or counts what waits for the real one.
+  Three parts, each under its heading:
   - **Recent Activity**: the logins used on the vault's other devices and
     not changed, newest first: the site, the username, "Used on <device's
     name>" ("Used" when the device is not known: a list from an earlier
@@ -788,6 +793,86 @@ Unlock: Add vault takes its place (Apple devices and Android).
   help.
   Unlock always asks for the vault name first; Scan never does, because
   the QR carries it.
+
+## Homes
+
+SPEC.md 6.37. A device has one or two vaults, each in its home, each with
+its colour. Every screen above and below is drawn for one home; this
+section says what two homes add.
+
+- **The logo is the vault's card.** The locked home's logo (`Brand`) is
+  the home in front, in its colour. Home 0 starts gold. It is large (128
+  points) and is the page's title: there is no "VULTI" name under it (the
+  logo is read out as "Vulti").
+- **One home:** a small (+) in a circle to the right of the logo, quiet
+  grey, the logo's centre line. It opens **Add another vault**: "Keep a
+  second vault on this device, apart from this one. Each has its own
+  code, decoy and inbox." with **Add vault**, **Scan** and **Cancel**
+  (the same two a device with no vault has). There is no (+) on a device
+  with no vault yet, and none while a vault is open.
+- **Two homes:** the other home's logo, half the size, in its own
+  colour, all of it showing, its centre 75% across the window, on the logo's
+  centre line (further right only where the two shields would touch). It carries that home's Inbox number as a small badge at its top
+  left when something waits there. A tap on it, or a swipe from the right
+  across the logos, brings it to the front: the two slide past each
+  other (0.3 s; no motion with Reduce Motion), the other goes to the
+  right at half size, and everything on the home becomes the new home's. There is
+  no (+).
+- **Everything follows the home in front:** the Get field and its
+  results, Add, the Inbox tray and its number, "Synced <time>", Unlock,
+  the daily reminder's list when opened from the Inbox. Scan is the one
+  button that is not of a home: the code says which vault it opens, and
+  that home comes to the front.
+- **The colour is the app's colour.** Every place the app is gold is the
+  colour of the home in front while locked, and of the open vault's home
+  while unlocked: buttons, links, switches, the tint of fields and
+  sheets, the lattice behind the home, the shield in a QR code, the note
+  editor's marks, the unlock tick. Each of the eight colours has a light
+  and a dark value for the accent, for text on it, and for the tinted
+  surfaces and outlines, chosen so text on the accent passes 4.5:1. The
+  decoy looks as its home does. The app icon and the watch app stay gold.
+- **A sheet that comes from a vault wears that vault's colour,** whatever
+  is in front: the 2FA ask, a member's ask, a bot's login ask, "Open the
+  camera?" from another device. With two homes its first line also has
+  that home's logo, small, before the site.
+- **Choosing the colour.** The first thing after **Add vault** or **Scan**
+  in Add another vault, before the setup or the camera: "Pick a colour
+  for this vault", the eight as round swatches with the logo drawn in the
+  chosen one above them, the other home's colour greyed with "In use",
+  and **Done**. The setup that follows is already in the colour picked;
+  closing the picker any other way goes on with the colour shown. Later: Settings, under the vault's name row, **Colour**,
+  the same swatches. A colour change shows at once and on this device
+  only.
+- **Unlocking the other vault** while one is open: the open one locks
+  first, with no question, as Lock does (its unsaved form asks as Lock
+  asks).
+- **Outside the app, only the vault in front.** AutoFill, the browser
+  extension, the share sheet and passkeys show, fill and save the vault in
+  front and nothing of the other, so rows carry no vault label and there
+  is no "Save to" choice between vaults. Their sheets wear the front
+  vault's colour.
+  - The browser extension's popup, with two vaults: the two logos at its
+    top as on the locked home (the front one large, the other small beside
+    it). A click on the other brings it to the front and the popup shows
+    that vault's results. While a vault is open: "Lock Vulti to switch
+    vaults".
+  With one vault nothing is added.
+- **Never opened here.** A vault that a join saved on this device and that
+  was never unlocked on it has **Remove this vault** under the logo:
+  "Remove this vault from this device? It was never opened here.",
+  **Remove** and **Cancel**. The first unlock takes it away.
+- **Set aside.** When the storage of an earlier version could not be read
+  in, the whole page says "Vulti could not read its storage. Unlock this
+  device and open Vulti again." with **Try again**. Only when the move has
+  run to its end and left files, below it: "Some files from an earlier
+  version are still beside the vault and could not be read in. You can set
+  them aside: they stay on this device and nothing is deleted." and **Set
+  aside and continue**.
+- **Deleting a vault** on a device with two: Delete vault's last line
+  adds "Your other vault on this device stays." Afterwards the other
+  home is in front, in its own colour, with the (+) back.
+- **Wording.** "Home" is never said to the user: the screens say "vault",
+  "your other vault", "this vault".
 
 ## Unlocked: the vault list (the same on every device)
 
@@ -1613,8 +1698,9 @@ title is its first line with words, without the marks. A note from before
   skipped**, then lists the new ones. A row without a password is the same
   only if its notes and code match too, so different notes are all kept. Nothing is saved before **Import**.
 - Each row becomes a login: Site from the URL (or the title if it is a
-  bare host), the password unchanged (spaces kept), Notes from Notes plus
-  the OTPAuth URI, and the title when there is no site. A row without a site
+  bare host), the password unchanged and Notes from Notes plus the OTPAuth
+  URI, spaces at their ends kept in every layout (Keeper's other fields
+  too), and the title when there is no site. A row without a site
   gets `quick = false`. All are saved in one batch (one reconcile, one
   quick-store rebuild) and sync like any other edit.
 - After Import, the sheet offers **Move CSV to Trash** (iPhone, Android:
@@ -1661,6 +1747,8 @@ title is its first line with words, without the marks. A note from before
   Only time-based codes import.
 
 ## Settings (from the list; a gear)
+
+Mac and iPhone: a sheet with **Done** at the top right.
 
 - **AutoFill**: **Safari and apps** (turn on Vulti in AutoFill & Passwords;
   its title in gold; a click or tap opens those system settings,
@@ -1911,7 +1999,9 @@ title is its first line with words, without the marks. A note from before
   them. Line under it and in the confirmation: "Your other two devices keep
   the vault." (two-device vault: "Your other device keeps the vault.";
   one-device vault: "This is the vault's only device. Only a backup and
-  the code and the key bring it back.").
+  the code and the key bring it back."). When logins others shared with
+  this device are kept beside the vault, they are removed with it and a
+  second line says so: "Logins shared with this device are removed too."
 - **About** (the last section, every device): rows **Docs**, **Privacy**
   and **Terms**, each with a chevron, and **Version** with the app's version
   and build ("1.0 (1)"), not tappable. The three pages are the site's own
@@ -2437,10 +2527,11 @@ answers "No vault".
   from this device instead (the app's user check, as for a Get), shows
   it and fills the page's code box.
   Where the form is: the page itself; else a frame of the same host;
-  else a frame the page shows from another host of its own site
-  (Apple's sign-in, `idmsa.apple.com` inside `appstoreconnect.apple.com`),
-  never a frame from another site, and never across names on a shared
-  host (two `github.io` names are two owners). Several logins: first a page listing them ("2 logins",
+  else, on `apple.com` only, a frame the page shows from another of its
+  hosts (Apple's sign-in, `idmsa.apple.com` inside
+  `appstoreconnect.apple.com`). Never any other host's frame, one of the
+  same site included: the login's page then says "Nothing to fill on this
+  page", and the shortcut opens the popup to say it. Several logins: first a page listing them ("2 logins",
   back arrow); picking one fills it and opens its page. Back returns to the
   list to pick another, for a minute with no new approval.
 - **Save** = the Add flow prefilled with site, username and password. If

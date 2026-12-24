@@ -48,8 +48,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "eeb97972d1e06141",
-        "files": "b0d452bef7dd2174"
+        "code": "1e75058944b7dbc8",
+        "files": "834dc2dd4174aaa2"
       }
     },
     "site-iphone-locked": {
@@ -70,8 +70,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "c14e9659e27be1a4",
-        "files": "0ca595082699a624"
+        "code": "33e12a936421d65f",
+        "files": "1be6b88c974c269d"
       }
     },
     "site-iphone-login": {
@@ -99,8 +99,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "d103da23284d11d5",
-        "files": "69f88e6e3d1af816"
+        "code": "585a87bcedb86032",
+        "files": "6ec51c32c88086cd"
       }
     },
     "site-iphone-files": {
@@ -121,9 +121,10 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "60722ab449ed2d5e",
+        "code": "4f1512aa0fb4f38e",
         "files": "fa692997cfdb8865"
-      }
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
     },
     "site-iphone-health": {
       "shows": "Password health, on the site",
@@ -145,8 +146,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "e8fbf0121a04a5f5",
-        "files": "230378a549859f07"
+        "code": "dc5cb93636d06e82",
+        "files": "6a566e5add3a52c9"
       }
     },
     "site-iphone-card": {
@@ -165,8 +166,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "b61c9fe088433aca",
-        "files": "17a041b5643bad13"
+        "code": "3c34117b121bb03d",
+        "files": "a29400d272d9ece2"
       }
     },
     "site-iphone-code": {
@@ -186,8 +187,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "0d221f5aa5938b95",
-        "files": "9d02e61155dad5ff"
+        "code": "b4f3ebe9d1c91c3b",
+        "files": "8463b3faf3bc8fce"
       }
     },
     "site-iphone-settings": {
@@ -206,12 +207,12 @@
         "Safari and apps",
         "Check for breached passwords",
         "Use retired logins as decoy",
-        "Auto-lock"
+        "Colour"
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "e731c714dc60906e",
-        "files": "cf0cdfdcb4936b14"
+        "code": "444181b98935cda9",
+        "files": "e13ed37b722bad84"
       }
     },
     "site-iphone-unlock": {
@@ -230,8 +231,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "a716bf5d6b6a9ad8",
-        "files": "cd21559c5660f466"
+        "code": "c03e1783c631364f",
+        "files": "0bf3424761132960"
       }
     },
     "site-iphone-keypick": {
@@ -251,12 +252,11 @@
         "Upload a picture",
         "Or pick one"
       ],
-      "retake": "by hand on a Mac, in the iPhone simulator: no script takes it yet",
+      "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "46ca5d473e13c875",
-        "files": "8a818b69d21cfd5f"
-      },
-      "stale": "it shows the gallery's old pictures"
+        "code": "b886910e40a70d57",
+        "files": "de9fd984cc3cb4f3"
+      }
     },
     "site-iphone-key": {
       "shows": "The picture with the emergency key in it, on the site",
@@ -274,12 +274,11 @@
         "Save image",
         "Save to Files"
       ],
-      "retake": "by hand on a Mac, in the iPhone simulator: no script takes it yet",
+      "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "af93312047f9c687",
-        "files": "42c8f8f5b4fc335a"
-      },
-      "stale": "it shows one of the gallery's old pictures"
+        "code": "f774ac7cbd0a8087",
+        "files": "836284c8213d3a99"
+      }
     },
     "site-mac-vault": {
       "shows": "The unlocked list on a Mac, on the site",
@@ -302,8 +301,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "eeb97972d1e06141",
-        "files": "7ae3fecde8e28b18"
+        "code": "1e75058944b7dbc8",
+        "files": "70cbbf7eceb866c1"
       }
     },
     "site-mac-setup": {
@@ -323,8 +322,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "bcbfc7ec725090b4",
-        "files": "4e07a11c51596aa8"
+        "code": "e0c03887208ecf2c",
+        "files": "25c0e17efae7f18c"
       }
     },
     "site-share-image": {
@@ -340,12 +339,11 @@
         "site/logo.png"
       ],
       "words": [],
-      "retake": "render scripts/og-image.html (Mac)",
+      "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "407dc957dcf5fa49",
-        "files": "81494297c368817f"
-      },
-      "stale": "it shows the locked home with its old line of text, and a list without Recent and Inbox"
+        "code": "4392f1a26a0f6c10",
+        "files": "7a9dcf98b3fbb6f4"
+      }
     },
     "app-store-locked": {
       "shows": "The locked home, App Store",
@@ -365,8 +363,8 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "c14e9659e27be1a4",
-        "files": "13e208b489252852"
+        "code": "33e12a936421d65f",
+        "files": "75d924479d680d43"
       }
     },
     "app-store-list": {
@@ -390,8 +388,8 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "eeb97972d1e06141",
-        "files": "4d88c80b9ded7f7d"
+        "code": "1e75058944b7dbc8",
+        "files": "ff0023ac1c977001"
       }
     },
     "app-store-detail": {
@@ -419,8 +417,8 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "d103da23284d11d5",
-        "files": "7efecb9c8f7dc0f7"
+        "code": "585a87bcedb86032",
+        "files": "18ea344904528a91"
       }
     },
     "app-store-code": {
@@ -440,8 +438,8 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "0d221f5aa5938b95",
-        "files": "a2bf02a058757b3b"
+        "code": "b4f3ebe9d1c91c3b",
+        "files": "35740dc035b03e5c"
       }
     },
     "app-store-setup-qr": {
@@ -461,8 +459,8 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "bcbfc7ec725090b4",
-        "files": "ac46c076a1bc88dd"
+        "code": "e0c03887208ecf2c",
+        "files": "8b6006bd5ccea9f5"
       }
     },
     "app-store-health": {
@@ -485,9 +483,10 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "e8fbf0121a04a5f5",
+        "code": "dc5cb93636d06e82",
         "files": "1a38aa5cde11d4b4"
-      }
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
     },
     "app-store-files": {
       "shows": "Files and folders, App Store",
@@ -507,9 +506,10 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "60722ab449ed2d5e",
+        "code": "4f1512aa0fb4f38e",
         "files": "404f00d1505dc13b"
-      }
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
     },
     "app-store-card": {
       "shows": "A payment card, App Store",
@@ -527,8 +527,8 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "b61c9fe088433aca",
-        "files": "b2c5d8ff5c07fe87"
+        "code": "3c34117b121bb03d",
+        "files": "69b7c583a91619cc"
       }
     },
     "app-store-watch": {
@@ -548,8 +548,8 @@
       ],
       "retake": "zsh scripts/shots/watch.sh (Mac)",
       "taken": {
-        "code": "449e639a9885fa57",
-        "files": "001d85fd0fe4ce09"
+        "code": "50fded95cdf86a9b",
+        "files": "f83b8de119616d3b"
       }
     },
     "app-review-video": {
@@ -568,9 +568,10 @@
       "words": [],
       "retake": "by hand in the iPhone simulator (Mac)",
       "taken": {
-        "code": "b78917e9afc73a91",
+        "code": "e5cfd18336aa5c54",
         "files": "6e409d94b0adc4d5"
-      }
+      },
+      "same": "Every step is as in 26.7. The locked home is 26.6's, with a smaller logo and no +; only Apple's reviewers see it"
     },
     "play-get": {
       "shows": "Two logins found while locked, Google Play",
@@ -588,10 +589,10 @@
         "2FA code on your other device",
         "Get"
       ],
-      "retake": "scripts/shots/README.md, Android, then scripts/shots/play-shots.sh (emulator, then Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
-        "code": "7bc17b9753f46386",
-        "files": "8d399ddbe83b023c"
+        "code": "1fbabc6b938f7807",
+        "files": "9baf894e71b1d0da"
       }
     },
     "play-list": {
@@ -615,10 +616,10 @@
         "Password health",
         "Opened with your key"
       ],
-      "retake": "scripts/shots/README.md, Android, then scripts/shots/play-shots.sh (emulator, then Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
-        "code": "3a6beffc0611de1e",
-        "files": "36b8ae034c63f792"
+        "code": "1a33e88a70666335",
+        "files": "36063df4129a6250"
       }
     },
     "play-detail": {
@@ -641,12 +642,11 @@
         "Change password on site",
         "Show in decoy"
       ],
-      "retake": "scripts/shots/README.md, Android, then scripts/shots/play-shots.sh (emulator, then Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
-        "code": "46eb8785b368a9a3",
-        "files": "dcc81f1830c83faa"
-      },
-      "stale": "Open site is now an icon at the top, and the login's use is shown"
+        "code": "c626caedb6688da7",
+        "files": "1ad0fd8c1967b93f"
+      }
     },
     "play-keypick": {
       "shows": "Choosing the picture for the picture key, Google Play",
@@ -665,11 +665,12 @@
         "Choose a picture to hide it in",
         "Upload a picture"
       ],
-      "retake": "scripts/shots/README.md, Android, then scripts/shots/play-shots.sh (emulator, then Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
-        "code": "4eda875bdbef9546",
+        "code": "e84508c8f94cbdcc",
         "files": "9647397dc296b9ad"
-      }
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
     },
     "play-health": {
       "shows": "Password health, Google Play",
@@ -688,11 +689,12 @@
         "Reused",
         "Weak"
       ],
-      "retake": "scripts/shots/README.md, Android, then scripts/shots/play-shots.sh (emulator, then Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
-        "code": "17cde529caf54091",
+        "code": "7ee130dbed25bc7a",
         "files": "75cee03b6cea2642"
-      }
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
     },
     "play-files": {
       "shows": "Files, Google Play",
@@ -712,10 +714,10 @@
         "Files",
         "Search"
       ],
-      "retake": "scripts/shots/README.md, Android, then scripts/shots/play-shots.sh (emulator, then Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
-        "code": "1019ccf11757703f",
-        "files": "4814e1b838583b8b"
+        "code": "4c7cef53f810e2c5",
+        "files": "1b7bc5dca8fc014d"
       }
     },
     "play-feature": {
@@ -730,10 +732,10 @@
         "docs/store/assets/play/raw/list-light.png"
       ],
       "words": [],
-      "retake": "swift scripts/shots/render-html.swift, as scripts/shots/feature-graphic.html says (Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
-        "code": "bf6d3a5b8247dd04",
-        "files": "0e58d89639214059"
+        "code": "16f6ae654da2fc54",
+        "files": "c14454672d33cfc1"
       }
     },
     "chrome-home": {
@@ -750,9 +752,10 @@
       "words": [],
       "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
       "taken": {
-        "code": "7bf438145fc83546",
+        "code": "bf3069193389c382",
         "files": "c76883934829746a"
-      }
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
     },
     "chrome-account": {
       "shows": "The extension's popup, account, Chrome Web Store",
@@ -768,8 +771,8 @@
       "words": [],
       "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
       "taken": {
-        "code": "7bf438145fc83546",
-        "files": "f03d4aacd1d61b9e"
+        "code": "bf3069193389c382",
+        "files": "094a3422299c19f7"
       }
     },
     "chrome-list": {
@@ -786,9 +789,10 @@
       "words": [],
       "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
       "taken": {
-        "code": "7bf438145fc83546",
+        "code": "bf3069193389c382",
         "files": "e8bcfab8cc10a45a"
-      }
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
     },
     "chrome-search": {
       "shows": "The extension's popup, search, Chrome Web Store",
@@ -804,9 +808,10 @@
       "words": [],
       "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
       "taken": {
-        "code": "7bf438145fc83546",
+        "code": "bf3069193389c382",
         "files": "8bf4b123eb0cdeb9"
-      }
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
     },
     "chrome-promo": {
       "shows": "The promo tiles, Chrome Web Store",
@@ -823,8 +828,8 @@
       "words": [],
       "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
       "taken": {
-        "code": "00445beb47c077d4",
-        "files": "f3def295c5ca841b"
+        "code": "5b35089bb3af0c20",
+        "files": "3af45f8b522e5976"
       }
     }
   }

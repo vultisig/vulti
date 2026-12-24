@@ -433,7 +433,7 @@ private fun PendingBanner(count: Int, a: DesktopActions) {
     Surface(onClick = { a.openPending() }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Alert, contentDescription = null, tint = reviewAmber)
+            Icon(Icons.Alert, contentDescription = null, tint = caution)
             Spacer(Modifier.width(16.dp))
             Text(pendingTitle(count), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -683,7 +683,7 @@ internal fun WithRecent(recent: Boolean, text: @Composable () -> Unit) {
 
 /** The small "shared" / "decoy" / "retired …" pill on a row. */
 @Composable
-fun RowLabel(text: String, color: Color = reviewAmber) {
+fun RowLabel(text: String, color: Color = caution) {
     Surface(shape = CircleShape, color = color.copy(alpha = 0.15f), contentColor = color) {
         Text(text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
     }
@@ -803,7 +803,7 @@ private fun LinkStatus(linkedTo: String?, linkedBy: String?, syncedAtMs: Long, w
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = !withKey) {}, horizontalAlignment = Alignment.CenterHorizontally) {
             if (withKey) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("openedWithKey")) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(reviewAmber))
+                Box(Modifier.size(8.dp).clip(CircleShape).background(caution))
                 Spacer(Modifier.width(6.dp))
                 Text(OPENED_WITH_KEY, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.width(8.dp))
@@ -1295,7 +1295,7 @@ fun PendingList(state: UiState, a: DesktopActions) {
                             updateTarget(p.matches)?.takeIf { !p.agentChange }?.let { target ->
                                 androidx.compose.material3.Button(onClick = { a.resolve(p, SaveResolution.Update(target)) },
                                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                        containerColor = if (p.retire) reviewAmber else MaterialTheme.colorScheme.primary,
+                                        containerColor = if (p.retire) caution else MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.surface)) { Text(if (p.retire) tr("Retire") else tr("Update")) }
                             }
                             if (p.retire) {
@@ -1368,7 +1368,7 @@ private fun CodeTargetRow(e: Entry, recent: Boolean, onClick: () -> Unit) {
             WithRecent(recent) { Text(shownSite(e.host).ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge) }
             if (e.username.isNotEmpty()) Text(e.username, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (e.totp != null) Text(tr("Replaces its code"), style = MaterialTheme.typography.labelMedium, color = reviewAmber)
+        if (e.totp != null) Text(tr("Replaces its code"), style = MaterialTheme.typography.labelMedium, color = caution)
     }
 }
 

@@ -50,8 +50,13 @@ enum ShareHost {
             // One of this vault's own devices that still holds it (`holds`,
             // its main vault's mark; missing from a version before this). One
             // that deleted the vault is asked about like a new phone.
+            // `holds_also`: the vaults in the scanning device's other homes
+            // that this host is a device of; this vault among them is the
+            // same answer.
+            let mine = ShareOps.mark((try? device.session.stored.vault.toBytes()) ?? Data())
             if device.session.stored.roster.holds(peer),
-               (hello["holds"] as? String).map({ $0 == ShareOps.mark((try? device.session.stored.vault.toBytes()) ?? Data()) }) ?? true {
+               (hello["holds"] as? String).map({ $0 == mine }) ?? true
+                || ((hello["holds_also"] as? [Any]) ?? []).prefix(4).contains(where: { $0 as? String == mine }) {
                 try? ch.send(["t": "share_denied"])
                 ch.closeSoon()
                 throw ShareError.ownVault
@@ -196,11 +201,17 @@ enum ShareGuest {
             guard Pin.same(ch.session.peerIdentity(), info.identity) else { throw ProtocolError.mismatch("host identity") }
             let known = membership.map { m in m.roster.values.contains(ch.session.peerIdentity()) } ?? false
             let queued = known ? member.queuedSaves() : []
-            try ch.send(["t": "share_hello", "name": name, "key": Wire.b64(ownKey),
-                         "member": membership?.member ?? "", "mark": membership?.mark ?? "",
-                         "holds": main.mainMark ?? "", "seq": membership?.seq ?? 0,
-                         "saves": queued.map { Wire.b64($0.save) },
-                         "notes": queued.map { member.peerNotes(of: $0.url) }])
+            var hello: JSON = ["t": "share_hello", "name": name, "key": Wire.b64(ownKey),
+                               "member": membership?.member ?? "", "mark": membership?.mark ?? "",
+                               "holds": main.mainMark ?? "", "seq": membership?.seq ?? 0,
+                               "saves": queued.map { Wire.b64($0.save) },
+                               "notes": queued.map { member.peerNotes(of: $0.url) }]
+            // The vaults in this device's other home that the host is a
+            // device of ("Homes"): the owner never makes one of its vault's
+            // own devices a member of it, whichever home holds it.
+            let also = main.heldAlso(ch.session.peerIdentity())
+            if !also.isEmpty { hello["holds_also"] = also }
+            try ch.send(hello)
             let reply = try await ch.next { ["share_package", "share_denied", "share_removed"].contains($0.t) }
             switch reply.t {
             case "share_denied":
@@ -233,7 +244,9 @@ enum ShareGuest {
             guard package.roster.values.contains(where: { Pin.same($0, ch.session.peerIdentity()) }) else {
                 throw ProtocolError.mismatch("roster")
             }
-            if package.vault == main.vaultBytes() {
+            // This device's own vault, in this home or in its other one: a
+            // device never becomes a member of a vault it holds.
+            if main.heldHere(package.vault) {
                 try? ch.send(["t": "share_done"])
                 ch.closeSoon()
                 throw ShareError.ownVault

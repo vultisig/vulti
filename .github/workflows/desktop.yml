@@ -156,11 +156,27 @@ jobs:
             android/vault/src/main/java/com/vulti/engine/*.kt android/engine-test/*.kt \
             -cp bindings/kotlin-smoke/lib/jna-5.17.0.jar -include-runtime -d "$out/test.jar" 2>&1 | grep -v '^warning:' || true
           # "" is the whole run, which leaves these others out. netlab times what the apps do, so it gets the release core.
-          for part in "" fetch rename recent netlab; do
+          for part in "" fetch rename recent homes couple netlab; do
             core=debug; if [ "$part" = netlab ]; then core=release; fi
             java -Djna.library.path=target/$core -cp "$out/test.jar:bindings/kotlin-smoke/lib/jna-5.17.0.jar:i18n" LoopbackTestKt $part 2>&1 | tee "$out/$part.log"
           done
           python3 scripts/check-suites.py ran android "$out"/*.log "$out/.log"
+
+      - name: Android app unit tests
+        # The app's own classes on the JVM: its files, its scans, its colours. No device, and no native build for one:
+        # checkNativeLibs is left out, and Maven's whole ONNX Runtime stands in for scripts/build-onnxruntime.sh's small
+        # one (the same classes; nothing here is packed). The core is target/debug, and JNA the jar the step above fetched.
+        if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'
+        run: |
+          mkdir -p bindings/android
+          aar=bindings/android/onnxruntime-android-1.32.0-ocr.aar
+          onnx=com/microsoft/onnxruntime/onnxruntime-android/1.32.0/onnxruntime-android-1.32.0.aar
+          for repo in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if curl -fsSL --retry 3 --retry-all-errors --retry-max-time 60 --max-time 120 -o "$aar" "$repo/$onnx"; then break; fi
+          done
+          echo "8e8dbb412ed4939675a157702f0c1e3621b436a645af7f7244536ac20bfad628  $aar" | sha256sum -c -
+          (cd android && ./gradlew :vault:testDebugUnitTest -x :vault:checkNativeLibs --no-daemon)
+          python3 scripts/check-suites.py ran android-app android/vault/build/test-results/testDebugUnitTest
 
       - name: Installers
         working-directory: desktop
@@ -192,7 +208,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-reports-${{ matrix.res }}
-          path: desktop/build/reports/tests/
+          path: |
+            desktop/build/reports/tests/
+            android/vault/build/reports/tests/
 
   # vulti-agent (docs/REMOTE-AGENT.md) for AI agents on their own machine,
   # apart from the desktop job so a release does not wait on the app's tests:

@@ -15,6 +15,9 @@
 //   VultiHarness --fetch        setup, then a device far behind shows its records coming in
 //   VultiHarness --wifi-scan    the Wi-Fi form's Scan only
 //   VultiHarness --id-scan      Scan ID and the photos kept with a card or an ID only
+//   VultiHarness --homes        a device in two vaults: the move into homes/0, also cut short and killed, two homes with their own decoys, sync and asks by vault, delete
+//   VultiHarness --couple       two devices each in both vaults, the same login in both: nothing of one vault reaches the other; outside the app, the active vault only
+//   VultiHarness --vaults       setup, a second vault found by its name, and Delete vault only
 //   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --one-device   the one-device tests only
 //   VultiHarness --emergency    the emergency-key tests only (three devices; QR and picture)
@@ -57,6 +60,12 @@ if !CommandLine.arguments.contains("-v") { Log.enabled = false }
 // The checks compare English text; `VULTI_LANG=de` shows what another language gives.
 Words.use(ProcessInfo.processInfo.environment["VULTI_LANG"] ?? "en",
           from: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../i18n"))
+
+// `--move-in <app> <group>`: one start's move into homes/0, which `--homes` kills while it runs (HomesTest.moveKilled).
+if let i = CommandLine.arguments.firstIndex(of: "--move-in"), i + 2 < CommandLine.arguments.count {
+    HomesTest.moveChild(CommandLine.arguments[i + 1], CommandLine.arguments[i + 2])
+    exit(0)
+}
 
 // `--identity`: the identity loader and the launch check alone (no devices, no network).
 if CommandLine.arguments.contains("--identity") {
@@ -124,6 +133,16 @@ let decoy = try HostServer(bonjourName: nil, loopbackOnly: true)
 let decoyPort = try await decoy.start()
 let locator = FixedHosts(hosts: [("decoy", ep(decoyPort)), ("loop", ep(port))])
 print("host listening on 127.0.0.1:\(port), decoy on \(decoyPort)")
+
+// `--interop-couple <dir>`: two devices, each in both of two vaults, across the Swift and
+// Kotlin implementations (InteropCoupleTest.swift; the Kotlin side is `interop-couple <dir>`).
+if let i = CommandLine.arguments.firstIndex(of: "--interop-couple"), i + 1 < CommandLine.arguments.count {
+    try await InteropCoupleTest.run(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+    loop.stop(); decoy.stop()
+    try? FileManager.default.removeItem(at: tmp)
+    print("all checks passed")
+    exit(0)
+}
 
 // `--interop <dir>`: the inbox across the Swift and Kotlin implementations,
 // with the Kotlin engine in another process (scripts/interop-inbox.sh).
@@ -204,7 +223,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
     || CommandLine.arguments.contains("--iroh") || CommandLine.arguments.contains("--net-bench")
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
-    || CommandLine.arguments.contains("--items")
+    || CommandLine.arguments.contains("--items") || CommandLine.arguments.contains("--unsynced")
     || CommandLine.arguments.contains("--backup")
     || CommandLine.arguments.contains("--records") || CommandLine.arguments.contains("--codes")
     || CommandLine.arguments.contains("--login-asks")
@@ -213,9 +232,18 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--relay") || CommandLine.arguments.contains("--id-scan")
     || CommandLine.arguments.contains("--decoy-retired") || CommandLine.arguments.contains("--fetch")
     || CommandLine.arguments.contains("--rename") || CommandLine.arguments.contains("--add-device")
-    || CommandLine.arguments.contains("--health") || CommandLine.arguments.contains("--fill") {
+    || CommandLine.arguments.contains("--health") || CommandLine.arguments.contains("--fill")
+    || CommandLine.arguments.contains("--homes") || CommandLine.arguments.contains("--vaults")
+    || CommandLine.arguments.contains("--couple") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
+    }
+    if CommandLine.arguments.contains("--homes") { try await HomesTest.run() }
+    if CommandLine.arguments.contains("--couple") { try await CoupleTest.run() }
+    if CommandLine.arguments.contains("--vaults") {
+        try await SetupTest.run()
+        _ = try await VaultsTest.second()
+        try await VaultsTest.switchMain()
     }
     if CommandLine.arguments.contains("--list") { try await ListTest.run() }
     if CommandLine.arguments.contains("--health") { try await HealthTest.run() }
@@ -243,6 +271,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--share") { try await SetupTest.run(); try await ShareTest.run() }
     if CommandLine.arguments.contains("--auto") { try await SetupTest.run(); try await ShareTest.run(); try await AutoSyncTest.run() }
     if CommandLine.arguments.contains("--locked-drop") { try await SetupTest.run(); try await LockedDropTest.run() }
+    if CommandLine.arguments.contains("--unsynced") { try await SetupTest.run(); try await UnlockTest.run(); try await UnsyncedTest.run() }
     if CommandLine.arguments.contains("--locked-inbox") { try await SetupTest.run(); try await LockedInboxTest.run() }
     // A vault on the three devices (setup alone, without SetupTest's checks), then the records tests.
     if CommandLine.arguments.contains("--records") { try await setUp(" Main "); try await RecordsTest.run() }

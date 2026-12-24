@@ -29,6 +29,8 @@ jobs:
         run: python3 flows/vflows.py status
       - name: Every language has every text
         run: python3 scripts/i18n.py check
+      - name: Every vault colour is the theme's
+        run: python3 scripts/colours.py
       - name: Every test is run by something
         run: python3 scripts/check-suites.py
       - name: The claims match the code, and every picture says what it shows

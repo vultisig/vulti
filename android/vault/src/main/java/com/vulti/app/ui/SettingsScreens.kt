@@ -194,6 +194,12 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
                 trailingContent = { TextButton(onClick = { a.openRenameVault() }) { Text(tr("Edit")) } },
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
+            // This vault's colour on this phone: shows at once, here only.
+            ListItem(
+                headlineContent = { Text(tr("Colour")) },
+                supportingContent = { ColourSwatches(state.homes.colour, state.homes.other, Modifier.padding(top = 8.dp)) { a.setColour(it) } },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
             // Each device, and when it last synced (recorded in the vault).
             state.devices.forEach { d ->
                 ListItem(
@@ -254,7 +260,7 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                     modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 200.dp),
                 ) { Text(tr("Delete vault")) }
-                Hint(deleteLine(state.twoDevices, state.oneDevice), Modifier.padding(top = 12.dp))
+                Hint(deleteLine(state.twoDevices, state.oneDevice, state.homes.two, state.sharedHere), Modifier.padding(top = 12.dp))
             }
             AboutSection(a)
         }
@@ -273,7 +279,7 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
             dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
         )
     }
-    if (deleting) DeleteVaultDialog(deleteLine(state.twoDevices, state.oneDevice), onDismiss = { deleting = false }, onDelete = { deleting = false; a.deleteVault() })
+    if (deleting) DeleteVaultDialog(deleteLine(state.twoDevices, state.oneDevice, state.homes.two, state.sharedHere), onDismiss = { deleting = false }, onDelete = { deleting = false; a.deleteVault() })
 }
 
 /** Settings, Backup and export (APP-UI.md "Settings"): the encrypted backup, restore, the CSV, and the emergency key. */
@@ -571,11 +577,13 @@ internal fun SectionHeader(text: String) {
 }
 
 /** Under Delete vault, and in its dialog: what is left once it is gone from here. */
-internal fun deleteLine(twoDevices: Boolean, oneDevice: Boolean): String = when {
+internal fun deleteLine(twoDevices: Boolean, oneDevice: Boolean, otherVault: Boolean = false, sharedHere: Boolean = false): String = when {
     oneDevice -> tr("This is the vault's only device. Only a backup and the code and the key bring it back.")
     twoDevices -> tr("Your other device keeps the vault.")
     else -> tr("Your other two devices keep the vault.")
-}
+    // Two vaults on this phone: the other one is not touched.
+    // Logins shared with this phone are kept beside the vault, and go with it.
+} + (if (sharedHere) " ${com.vulti.engine.SHARED_GO_TOO}" else "") + if (otherVault) " $OTHER_VAULT_STAYS" else ""
 
 /** Confirm by typing DELETE. */
 @Composable

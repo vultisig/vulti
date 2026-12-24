@@ -61,13 +61,21 @@ final class WatchLink: @unchecked Sendable {
         return s
     }
 
-    /// The other device went away: every stream ends.
+    /// The other device went away, or this app left the screen: every
+    /// stream ends. The other device is told of each, if the link still
+    /// carries it: a stream it believes open while this side has none (one
+    /// that was still opening here) would stay its session, never offered
+    /// again. With the link down the message is lost, and the other side
+    /// ends its streams the same way.
     func closeAll() {
         let all = lock.withLock { () -> [LinkStream] in
             defer { streams = [:] }
             return Array(streams.values)
         }
-        all.forEach { $0.fail(ProtocolError.closed) }
+        for s in all {
+            s.fail(ProtocolError.closed)
+            post(.close, s.id, Data()) { _ in }
+        }
     }
 
     /// A message from the other device, in the order they were sent.

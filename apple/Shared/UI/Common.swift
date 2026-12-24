@@ -282,20 +282,73 @@ extension View {
 
 /// Vulti's colours, the same roles and values as the Android app
 /// (android/.../ui/Theme.kt): Material 3 in warm amber, light and dark.
+///
+/// The accent and the surfaces tinted with it are the colour of the home in
+/// front (docs/APP-UI.md "Homes": "The colour is the app's colour"): gold
+/// is the values the app always had, and each of the other seven is the
+/// same set turned to its hue at the same luminance, so every pair keeps
+/// gold's contrast (text on the accent 6:1, the accent on the surface 6:1
+/// in light and 11:1 in dark; 4.5:1 is the floor).
 enum Palette {
-    static let primary = Color(light: 0x7D581D, dark: 0xE9C088)
-    static let onPrimary = Color(light: 0xFFF8F2, dark: 0x563B0F)
-    static let primaryContainer = Color(light: 0xFFCC85, dark: 0x6A4D20)
-    static let onPrimaryContainer = Color(light: 0x644206, dark: 0xFFDEB4)
-    static let surface = Color(light: 0xFFF8F4, dark: 0x120D08)
-    static let onSurface = Color(light: 0x3A3125, dark: 0xF3E3D1)
-    static let onSurfaceVariant = Color(light: 0x695D4F, dark: 0xB7A998)
-    static let outlineVariant = Color(light: 0xBEB09F, dark: 0x514639)
-    static let surfaceContainer = Color(light: 0xFAECDD, dark: 0x1F1810)
-    static let surfaceContainerHigh = Color(light: 0xF5E6D6, dark: 0x261E15)
+    /// One home colour's values, each for light and dark.
+    struct Tones {
+        let primary, onPrimary, primaryContainer, onPrimaryContainer: Color
+        let surface, onSurface, onSurfaceVariant, outlineVariant, surfaceContainer, surfaceContainerHigh: Color
+
+        init(primary: (UInt32, UInt32), onPrimary: (UInt32, UInt32), primaryContainer: (UInt32, UInt32),
+             onPrimaryContainer: (UInt32, UInt32), surface: (UInt32, UInt32), onSurface: (UInt32, UInt32),
+             onSurfaceVariant: (UInt32, UInt32), outlineVariant: (UInt32, UInt32), surfaceContainer: (UInt32, UInt32),
+             surfaceContainerHigh: (UInt32, UInt32)) {
+            func c(_ v: (UInt32, UInt32)) -> Color { Color(light: v.0, dark: v.1) }
+            self.primary = c(primary); self.onPrimary = c(onPrimary)
+            self.primaryContainer = c(primaryContainer); self.onPrimaryContainer = c(onPrimaryContainer)
+            self.surface = c(surface); self.onSurface = c(onSurface); self.onSurfaceVariant = c(onSurfaceVariant)
+            self.outlineVariant = c(outlineVariant); self.surfaceContainer = c(surfaceContainer)
+            self.surfaceContainerHigh = c(surfaceContainerHigh)
+        }
+    }
+
+    private static let all: [HomeColour: Tones] = [
+        .gold: Tones(primary: (0x7D581D, 0xE9C088), onPrimary: (0xFFF8F2, 0x563B0F), primaryContainer: (0xFFCC85, 0x6A4D20), onPrimaryContainer: (0x644206, 0xFFDEB4), surface: (0xFFF8F4, 0x120D08), onSurface: (0x3A3125, 0xF3E3D1), onSurfaceVariant: (0x695D4F, 0xB7A998), outlineVariant: (0xBEB09F, 0x514639), surfaceContainer: (0xFAECDD, 0x1F1810), surfaceContainerHigh: (0xF5E6D6, 0x261E15)),
+        .teal: Tones(primary: (0x206967, 0x69D8D4), onPrimary: (0xE9FDFD, 0x124846), primaryContainer: (0x1AECE5, 0x225B59), onPrimaryContainer: (0x0B524F, 0x85F5F1), surface: (0xEAFDFD, 0x080F0F), onSurface: (0x253535, 0xC8EDEB), onSurfaceVariant: (0x4E6362, 0x95B0B0), outlineVariant: (0x9CB8B7, 0x384B4B), surfaceContainer: (0xD2F5F4, 0x101B1B), surfaceContainerHigh: (0xCDEFEE, 0x142221)),
+        .blue: Tones(primary: (0x2A5FA5, 0xADC9EE), onPrimary: (0xF6FAFF, 0x174075), primaryContainer: (0xBAD7FD, 0x2C5387), onPrimaryContainer: (0x0D4792, 0xD2E5FE), surface: (0xF6FAFF, 0x0A0E14), onSurface: (0x2A3340, 0xDBE7F5), onSurfaceVariant: (0x55606F, 0xA0ACBC), outlineVariant: (0xA7B3C3, 0x3E4957), surfaceContainer: (0xE6EFFB, 0x131A23), surfaceContainerHigh: (0xDFE9F6, 0x18202A)),
+        .violet: Tones(primary: (0x753EC9, 0xD2BEF0), onPrimary: (0xFBF8FF, 0x512297), primaryContainer: (0xE0CCFC, 0x653AA5), onPrimaryContainer: (0x5A16C1, 0xEADEFD), surface: (0xFBF8FF, 0x110C18), onSurface: (0x372E45, 0xEAE2F6), onSurfaceVariant: (0x655A75, 0xB1A7BF), outlineVariant: (0xB8AEC6, 0x4D435C), surfaceContainer: (0xF2ECFB, 0x1D1628), surfaceContainerHigh: (0xEDE5F7, 0x241C2F)),
+        .magenta: Tones(primary: (0xA13183, 0xECB7DE), onPrimary: (0xFEF7FC, 0x711D5B), primaryContainer: (0xFAC5EC, 0x86326F), onPrimaryContainer: (0x871368, 0xFCD9F3), surface: (0xFEF7FC, 0x150B12), onSurface: (0x402C3B, 0xF4E0EF), onSurfaceVariant: (0x705869, 0xBCA4B6), outlineVariant: (0xC3ABBD, 0x574151), surfaceContainer: (0xFAE9F6, 0x24141F), surfaceContainerHigh: (0xF6E3F1, 0x2B1A26)),
+        .red: Tones(primary: (0xA93830, 0xEEBAB7), onPrimary: (0xFFF8F7, 0x78211B), primaryContainer: (0xFCC8C5, 0x8C3731), onPrimaryContainer: (0x901910, 0xFDDBD9), surface: (0xFFF8F7, 0x160B0A), onSurface: (0x422D2C, 0xF5E1DF), onSurfaceVariant: (0x715958, 0xBDA6A4), outlineVariant: (0xC4ADAB, 0x594241), surfaceContainer: (0xFBEBE9, 0x241514), surfaceContainerHigh: (0xF7E4E3, 0x2C1B1A)),
+        .green: Tones(primary: (0x246C33, 0x80DA92), onPrimary: (0xEEFDF1, 0x154A1F), primaryContainer: (0x6AEE84, 0x255D30), onPrimaryContainer: (0x0E551C, 0xA6F5B6), surface: (0xEEFDF1, 0x08100A), onSurface: (0x263629, 0xCEEDD4), onSurfaceVariant: (0x506454, 0x98B19D), outlineVariant: (0x9FB8A4, 0x3A4C3D), surfaceContainer: (0xD9F5DF, 0x101C13), surfaceContainerHigh: (0xD3F0D8, 0x152218)),
+        .grey: Tones(primary: (0x5C5F66, 0xC5C7CB), onPrimary: (0xF9F9FA, 0x3E4045), primaryContainer: (0xD2D5D9, 0x505257), onPrimaryContainer: (0x454950, 0xE2E3E6), surface: (0xF9F9FA, 0x0E0E0E), onSurface: (0x323234, 0xE5E5E7), onSurfaceVariant: (0x5E5F60, 0xAAABAD), outlineVariant: (0xB1B2B4, 0x474849), surfaceContainer: (0xEDEEEF, 0x19191A), surfaceContainerHigh: (0xE8E8EA, 0x1F1F20)),
+    ]
+
+    static func tones(_ c: HomeColour) -> Tones { all[c] ?? all[.gold]! }
+
+    /// The colour of the home in front (the open vault's home while
+    /// unlocked): set by the model, on the main thread, before the views
+    /// are drawn again (`RootView` is rebuilt when it changes).
+    nonisolated(unsafe) private(set) static var colour: HomeColour = .gold
+    nonisolated(unsafe) private static var now: Tones = tones(.gold)
+
+    static func use(_ c: HomeColour) {
+        guard c != colour else { return }
+        colour = c
+        now = tones(c)
+    }
+
+    static var primary: Color { now.primary }
+    static var onPrimary: Color { now.onPrimary }
+    static var primaryContainer: Color { now.primaryContainer }
+    static var onPrimaryContainer: Color { now.onPrimaryContainer }
+    static var surface: Color { now.surface }
+    static var onSurface: Color { now.onSurface }
+    static var onSurfaceVariant: Color { now.onSurfaceVariant }
+    static var outlineVariant: Color { now.outlineVariant }
+    static var surfaceContainer: Color { now.surfaceContainer }
+    static var surfaceContainerHigh: Color { now.surfaceContainerHigh }
     static let error = Color(light: 0xA73B21, dark: 0xF97758)
-    /// Pending saves: the amber "needs a look" colour, as on Android.
-    static let review = Color(light: 0x9A5B00, dark: 0xFFB951)
+    /// "Needs a look" (pending saves, warnings), as on Android: amber in the
+    /// gold vault, the vault's own accent in any other, where amber would
+    /// read as the gold vault's. The icon beside it says that it is a warning.
+    static var review: Color { colour == .gold ? amber : primary }
+    private static let amber = Color(light: 0x9A5B00, dark: 0xFFB951)
     /// The "shared" row label: green, others get it (as on Android).
     static let shared = Color(light: 0x1E8E3E, dark: 0x6DD58C)
     /// The "decoy" row label: a muted red (as on Android).
@@ -334,6 +387,14 @@ extension View {
         self.tint(Palette.primary)
             .menuOrder(.fixed)
             .background(Palette.surface.ignoresSafeArea())
+    }
+
+    /// A sheet that comes from a vault wears that vault's colour, whatever
+    /// is in front (docs/APP-UI.md "Homes"): its tint and its background.
+    func vultiTheme(_ c: HomeColour) -> some View {
+        let t = Palette.tones(c)
+        // The whole sheet too: its content can be shorter than the sheet.
+        return self.tint(t.primary).background(t.surface.ignoresSafeArea()).presentationBackground(t.surface)
     }
 
     /// A toolbar button in gold. It keeps the system toolbar style, so the

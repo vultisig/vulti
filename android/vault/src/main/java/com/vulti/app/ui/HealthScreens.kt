@@ -127,7 +127,7 @@ fun HealthBanner(h: PasswordHealth, a: Actions) {
     ) {
         Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (h.atRisk > 0u) Icons.Alert else Icons.CheckCircle, contentDescription = null,
-                tint = if (h.atRisk > 0u) reviewAmber else MaterialTheme.colorScheme.primary)
+                tint = if (h.atRisk > 0u) caution else MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(16.dp))
             Text(HealthWords.TITLE, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             if (h.atRisk > 0u) Text("${h.atRisk}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

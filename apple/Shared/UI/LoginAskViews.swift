@@ -21,17 +21,19 @@ struct LoginAskSheet: View {
         let a = cur.ask
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(LoginAsks.title(a)).font(.title3.weight(.semibold)).foregroundStyle(Palette.onSurface)
+                AskFirstLine(model: model, colour: colour) {
+                    Text(LoginAsks.title(a)).font(.title3.weight(.semibold)).foregroundStyle(tones.onSurface)
+                }
                 if !a.reason.isEmpty {
                     // The bot's own words, never Vulti's.
                     Text("\u{201C}\(a.reason)\u{201D}")
-                        .font(.callout).italic().foregroundStyle(Palette.onSurfaceVariant)
+                        .font(.callout).italic().foregroundStyle(tones.onSurfaceVariant)
                 }
             }
             Group {
                 list(a)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(tr("For")).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                    Text(tr("For")).font(.caption).foregroundStyle(tones.onSurfaceVariant)
                     Picker(tr("For"), selection: $minutes) {
                         ForEach(LoginAsks.choices, id: \.self) { Text(LoginAsks.duration($0)).tag($0) }
                     }
@@ -57,6 +59,10 @@ struct LoginAskSheet: View {
         .presentationDetents([height > 0 ? .height(height) : .medium])
         #endif
     }
+
+    /// The sheet wears its vault's colour, whatever is in front.
+    private var colour: HomeColour { model.colour(ofAsk: ask.ask.mark) }
+    private var tones: Palette.Tones { Palette.tones(colour) }
 
     /// The login list's most height; more scrolls.
     static let listMax: CGFloat = 300
@@ -85,10 +91,10 @@ struct LoginAskSheet: View {
         } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: on ? "checkmark.square.fill" : "square")
-                    .font(.title3).foregroundStyle(on ? Palette.primary : Palette.onSurfaceVariant)
+                    .font(.title3).foregroundStyle(on ? tones.primary : tones.onSurfaceVariant)
                 VStack(alignment: .leading, spacing: 2) {
-                    (Text(l.rowTitle).foregroundStyle(Palette.onSurface)
-                     + Text(l.rowDetail.isEmpty ? "" : " · \(l.rowDetail)").foregroundStyle(Palette.onSurfaceVariant))
+                    (Text(l.rowTitle).foregroundStyle(tones.onSurface)
+                     + Text(l.rowDetail.isEmpty ? "" : " · \(l.rowDetail)").foregroundStyle(tones.onSurfaceVariant))
                         .font(.callout)
                 }
                 Spacer(minLength: 0)
@@ -109,7 +115,7 @@ struct BotLoginsSection: View {
 
     var body: some View {
         let _ = model.loginGrants
-        let grants = LoginAsks.shared.grants(member: member.id)
+        let grants = LoginAsks.shared.grants(member: member.id, mark: model.home.mark)
         let gets = Set(model.botLogins(member).map(\.id))
         let open = Set(member.openIds).intersection(gets).count
         Section {

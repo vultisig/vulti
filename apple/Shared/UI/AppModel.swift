@@ -14,7 +14,8 @@ struct PlatformInfo {
     let isMac: Bool
     /// Sent to the other device as `name`.
     let deviceName: String
-    let store: VaultStore
+    /// The device's homes (docs/SPEC.md 6.37): one or two, each with its store.
+    let homes: Homes
     /// iPhone: its paired watch.
     var watch: WatchPort? = nil
 }
@@ -152,6 +153,8 @@ final class AppModel: ObservableObject {
         didSet {
             if screen == .locked || screen == .unlocked { join = nil; shareSend = nil }
             screenFelt(from: oldValue)
+            // (+): the new home is kept with its vault, or goes when the run ends without one.
+            if screen == .locked || screen == .unlocked, oldValue != screen { settleNewHome() }
         }
     }
     /// Setup and Add device: who has joined, for the three-dot picture.
@@ -247,8 +250,8 @@ final class AppModel: ObservableObject {
     /// The unlocked vault's name.
     @Published private(set) var vaultName = ""
     /// This device has a main vault, so Get and Add work while locked.
-    @Published var hasMain = false {
-        didSet { mainOneDevice = hasMain && store.mainIsOneDevice }
+    @Published var hasVault = false {
+        didSet { mainOneDevice = hasVault && store.vaultIsOneDevice }
     }
     /// The main vault is on this device alone (docs/SPEC.md 6.27): Unlock
     /// reads its code or its key.
@@ -256,6 +259,9 @@ final class AppModel: ObservableObject {
     /// Known to hold no vault (`VaultStore.hasNoVault`): the locked home
     /// shows only Scan and Add vault.
     @Published var noVault = false
+    /// Slots from before homes could not be moved in (`Homes.storageUnread`):
+    /// the locked home says so and offers nothing else.
+    @Published var storageUnread = false
     @Published private(set) var onWifi = true
     /// One line under the locked home after a locked Add.
     @Published var notice: String?
@@ -436,10 +442,41 @@ final class AppModel: ObservableObject {
 
     let platform: PlatformInfo
     var isMac: Bool { platform.isMac }
-    var store: VaultStore { platform.store }
-    let auth = DeviceOwnerAuthenticator()
+    var homes: Homes { platform.homes }
+    /// The home in front (docs/APP-PROTOCOL.md "The home in front, and one
+    /// open vault"): everything the model does is in it. During (+) it is
+    /// the new home, before that one is kept.
+    @Published private(set) var home: Home
+    /// The colour of the home in front: the app's colour.
+    @Published private(set) var homeColour: HomeColour = .gold
+    /// The other home, as the locked home shows it: half hidden, in its
+    /// colour, with its Inbox number. Nil with one home.
+    struct OtherHome: Equatable {
+        let number: Int
+        let colour: HomeColour
+        var inbox = 0
+    }
+    @Published private(set) var otherHome: OtherHome?
+    /// "Pick a colour for this vault": the home just added.
+    @Published var pickingColour = false
+    var store: VaultStore { home.store }
+    let auth = CountingAuthenticator(DeviceOwnerAuthenticator())
+    /// Requests from outside the screen that wait on a user check now (the
+    /// browser's, `BrowserModel`): each holds the home in front.
+    var frontHolds = 0
+    /// Something belongs to the home in front and is not over: a flow or a
+    /// setup on screen, a user check, the colour picker, a new home not yet
+    /// settled, a request from outside waiting on its check. The front does
+    /// not change meanwhile: not by a tap on the other logo, not by a scan
+    /// that names the other vault, not by the browser's `front` ("busy").
+    var frontBusy: Bool {
+        frontHolds > 0 || auth.inProgress || homes.heldOutside || pickingColour || afterColour != nil || addingHome
+            || !(screen == .locked || screen == .unlocked) || checkingKey || hostingShare || fetching != nil
+    }
     var identity: IdentityKeyProvider?
+    /// The quick tier of the home in front; `quicks` has every home's.
     var quick: QuickTier?
+    private(set) var quicks: [Int: QuickTier] = [:]
     var quickKey: QuickKey?
     /// The unlocked vault. Nothing about any vault is held while locked.
     var stored: StoredVault?
@@ -507,6 +544,9 @@ final class AppModel: ObservableObject {
         /// back to it (`code_piece_code`).
         var wireId: String? = nil
         var back = false
+        /// The mark of the vault it is of: its home's colour is the
+        /// sheet's, and its home's piece makes the code. nil: not said.
+        var mark: String? = nil
     }
     /// Shown, or set aside (Done, swiped away, replaced by another
     /// login's ask): the devices that sent it stop sending it.
@@ -519,7 +559,7 @@ final class AppModel: ObservableObject {
             }
             let sameLogin = codeAsk.map { $0.host == old.host && $0.username == old.username } ?? false
             if !sameLogin || (codeAsk?.code != nil && old.code == nil) {
-                CodePieces.shared.shown(host: old.host, username: old.username)
+                CodePieces.shared.shown(host: old.host, username: old.username, mark: old.mark)
             }
         }
     }
@@ -578,8 +618,31 @@ final class AppModel: ObservableObject {
     private func codeArrived(_ p: CodePieces.Piece) {
         if codeAsk.map({ $0.host != p.host || $0.username != p.username }) ?? true { Haptics.warning() }
         codeAsk = CodeAsk(id: p.id, host: p.host, username: p.username, theirs: p.totp, at: p.at,
-                          wireId: p.wireId, back: p.back)
+                          wireId: p.wireId, back: p.back, mark: p.mark)
     }
+
+    // MARK: asks, by vault (docs/APP-PROTOCOL.md "Sessions and asks, by vault")
+
+    /// The home an ask of the vault with `mark` is shown for and answered
+    /// from; an ask that names no vault is the home in front's.
+    /// nil: the ask names a vault no home here holds. It is answered from
+    /// none: never from the home in front in its place.
+    func home(ofAsk mark: String?) -> Home? { (mark ?? "").isEmpty ? home : homes.home(mark: mark) }
+
+    /// The colour an ask's sheet wears: its vault's.
+    func colour(ofAsk mark: String?) -> HomeColour { homes.colour(of: home(ofAsk: mark) ?? home) }
+
+    /// What is open here, when the ask is of the home in front (the open
+    /// vault is always that home's; its decoy answers as it did with one
+    /// vault: it has no code for the ask). nil: locked, or the ask is of
+    /// the other home, which answers as a locked device does.
+    private func openDevice(forAsk mark: String?) -> UnlockedDevice? {
+        guard let device, let of = home(ofAsk: mark), of === home else { return nil }
+        return device
+    }
+
+    /// Two vaults on this device: what a vault sends says which (its logo).
+    var twoHomes: Bool { otherHome != nil }
 
     // MARK: asks to scan (`scan_ask`)
 
@@ -600,7 +663,8 @@ final class AppModel: ObservableObject {
     /// their scanners. Once per run.
     func askScan(_ what: String) {
         guard scanAskOut == nil else { return }
-        scanAskOut = CodePieces.shared.askScan(for: what, by: platform.deviceName)
+        // Of the vault whose code it is: the open one's, else the home in front's.
+        scanAskOut = CodePieces.shared.askScan(for: what, by: platform.deviceName, mark: home.mark)
     }
 
     /// The code is no longer shown: the devices that opened their scanners
@@ -620,6 +684,8 @@ final class AppModel: ObservableObject {
         #endif
         // A sync going on is no reason to wait (locking ends it); a flow of the user's is.
         guard !checkingKey, !hostingShare, fetching == nil else { return false }
+        // Nor while anything holds the home in front: a request from outside on its user check, a check, the colour picker.
+        guard frontHolds == 0, !auth.inProgress, !homes.heldOutside, !pickingColour, afterColour == nil, !addingHome else { return false }
         if draft != nil || fileDraft != nil || importDraft != nil || codeDraft != nil || codeAsk != nil
             || memberAsk != nil || sshAsk != nil || inboxList != nil || error != nil || openEntry != nil { return false }
         #if os(macOS)
@@ -635,7 +701,11 @@ final class AppModel: ObservableObject {
     /// Another device of the owner's shows a code to scan: at rest, the
     /// scanner opens as the locked home's Scan opens it; on the vault list,
     /// the vault locks first, as Lock does. Otherwise nothing.
-    private func scanAsked(_ ask: CodePieces.ScanAsk) {
+    /// `home`: the vault the code is of (its mark, or the home that knows
+    /// the sender); that home comes to the front for the scan.
+    private func scanAsked(_ ask: CodePieces.ScanAsk, home asked: Home? = nil) {
+        // The home was removed meanwhile: a later (+) may have made its number again.
+        let target = asked.flatMap { a in homes.all.first { $0 === a } }
         // This device read a code since that one went up: the ask is over,
         // whether or not its end came (a vault just unlocked by that scan
         // is not locked again for it).
@@ -648,7 +718,7 @@ final class AppModel: ObservableObject {
         guard atRestForScan else {
             // Busy now (just unlocked, a sheet up): it opens once this device is at rest, while the code is shown.
             Log.net("scan ask: not at rest (screen \(screen), unlocked \(device != nil)); waiting up to \(ask.left) s")
-            scanWaiting = (ask, Date().addingTimeInterval(TimeInterval(ask.left)))
+            scanWaiting = (ask, Date().addingTimeInterval(TimeInterval(ask.left)), target)
             watchScanWaiting()
             return
         }
@@ -661,13 +731,20 @@ final class AppModel: ObservableObject {
         }
         if device != nil { lock() }
         guard screen == .locked else { Log.net("scan ask: still not on the locked home after Lock (\(screen))"); return }
+        // A camera ask for the home that is not in front brings it there.
+        // (Refused while something holds the front: the ask waits, as when busy.)
+        if let target, target !== home, !bringToFront(target) {
+            scanWaiting = (ask, Date().addingTimeInterval(TimeInterval(ask.left)), target)
+            watchScanWaiting()
+            return
+        }
         Log.net("scan ask: camera opened for \(ask.what)")
         scan()
         scanOpenedFor = (ask.id, flow)
     }
 
     /// An ask that came while this device was busy, and until when its code is shown.
-    private var scanWaiting: (ask: CodePieces.ScanAsk, until: Date)?
+    private var scanWaiting: (ask: CodePieces.ScanAsk, until: Date, home: Home?)?
     /// When this device's camera last read a code (`scanned`).
     private var scannedAt: Date?
     /// When the vault here was last opened.
@@ -685,7 +762,7 @@ final class AppModel: ObservableObject {
                 if self.atRestForScan {
                     self.scanWaiting = nil
                     self.scanAsked(CodePieces.ScanAsk(id: w.ask.id, what: w.ask.what, by: w.ask.by,
-                                                      left: max(1, Int(w.until.timeIntervalSinceNow))))
+                                                      left: max(1, Int(w.until.timeIntervalSinceNow))), home: w.home)
                     break
                 }
             }
@@ -705,12 +782,19 @@ final class AppModel: ObservableObject {
     /// The pieces a fill in the AutoFill extension left (SPEC.md 6.23): to
     /// the vault's other devices, as after a Get here.
     func sendCodesOut() {
-        let main = store.main
+        // One notification for the device: every home is read when it fires.
+        let all = homes.all, from = codesFrom
         Task.detached {
-            let out = main.takeCodesOut()
-            if !out.isEmpty { CodePieces.shared.send(out) }
+            for h in all {
+                let out = h.main.takeCodesOut()
+                guard !out.isEmpty else { continue }
+                from.note(out.map(\.id), home: h)
+                CodePieces.shared.send(out, mark: h.mark)
+            }
         }
     }
+    /// The home each piece the extension left came from: its code goes back there.
+    private let codesFrom = CodesFrom()
     private var codesOutWatch: AnyObject?
 
     /// Show code: unlocked, the vault's own code; locked, one user check
@@ -721,7 +805,8 @@ final class AppModel: ObservableObject {
     func showCode(share: Bool = false) async {
         guard let ask = codeAsk else { return }
         guard Date().timeIntervalSince(ask.at) < CodePieces.keepFor else { codeAsk?.failed = true; return }
-        if let device {
+        // From the ask's own vault: the open one if it is that, else that home's kept piece.
+        if let device = openDevice(forAsk: ask.mark) {
             if ask.theirs.fixed {
                 // A card's CVV: the card titled `host` with that holder.
                 let item = device.state.contents.entries.first {
@@ -739,10 +824,13 @@ final class AppModel: ObservableObject {
             if let t = e?.totp, !t.isPiece { if share { sendCodeBack(ask, t) } else { showHere(ask, t) } } else { codeAsk?.failed = true }
             return
         }
-        guard let quick else { return }
+        guard let quick = home(ofAsk: ask.mark).flatMap({ quick(of: $0) }) else { return }
         do {
             let t = try await quick.codeWith(site: ask.host, username: ask.username, theirs: ask.theirs)
-            guard codeAsk?.id == ask.id else { return }
+            // The same piece may have come again during the check (a second Get there): the approval
+            // still counts. Another login's, another vault's or a changed code's piece is not it.
+            guard let now = codeAsk, now.host == ask.host, now.username == ask.username,
+                  now.mark == ask.mark, now.theirs == ask.theirs else { return }
             if let t { if share { sendCodeBack(ask, t) } else { showHere(ask, t) } } else { codeAsk?.failed = true }
         } catch is AuthCancelled {
         } catch {
@@ -757,7 +845,8 @@ final class AppModel: ObservableObject {
         CodePieces.shared.showThere(t, theirs: ask.theirs)
         if ask.back, let id = ask.wireId, CodePieces.shared.giveBack(id: id, totp: t) {
             // It has the code: only Done is left, and closing declines nothing.
-            codeAsk?.back = false
+            // (Not for another field that waits there by now: nothing was sent to that one.)
+            if codeAsk?.wireId == id { codeAsk?.back = false }
         }
         codeAsk?.code = t
     }
@@ -770,10 +859,11 @@ final class AppModel: ObservableObject {
     }
 
     private func sendCodeBack(_ ask: CodeAsk, _ t: Totp) {
-        guard ask.back, let id = ask.wireId, codeAsk?.id == ask.id else { return }
+        guard ask.back, let id = ask.wireId else { return }
         if CodePieces.shared.giveBack(id: id, totp: t) {
             Haptics.success()
-            codeAsk = nil
+            // (Another field waits there by now: nothing was sent to that one, so its ask stays.)
+            if codeAsk?.wireId == id { codeAsk = nil }
         } else {
             codeAsk?.code = t
         }
@@ -819,7 +909,8 @@ final class AppModel: ObservableObject {
         let ask = cur.ask
         memberAsk?.phase = .sending
         do {
-            if let device, !device.isLocked {
+            // From the ask's own vault: the open one if it is that, else that home's kept piece.
+            if let device = openDevice(forAsk: ask.mark), !device.isLocked {
                 let grant = try await auth.authenticate(reason: tr("Send {0} the code for {1}", ask.member, ask.host))
                 grant.invalidate()
                 let e = device.state.contents.entries.first {
@@ -830,7 +921,7 @@ final class AppModel: ObservableObject {
                 } else if memberAsk?.id == ask.id { memberAsk?.phase = .noCode }
                 return
             }
-            guard let quick else { memberAsk?.phase = .waiting; return }
+            guard let quick = home(ofAsk: ask.mark).flatMap({ quick(of: $0) }) else { memberAsk?.phase = .waiting; return }
             let t = try await quick.codeForAsk(site: ask.host, username: ask.username, member: ask.member, theirs: ask.theirs)
             guard memberAsk?.id == ask.id else { return }
             guard let t else { memberAsk?.phase = .noCode; return }
@@ -883,7 +974,10 @@ final class AppModel: ObservableObject {
     /// device shows an ask in this version.
     private func loginAsksChanged() {
         loginGrants += 1
-        let asks = device.map { $0.isLocked ? [] : LoginAsks.shared.asks() } ?? []
+        // Of the open vault only: an ask is taken on a session of the unlocked vault.
+        let own = home.mark
+        let asks = (device.map { $0.isLocked ? [] : LoginAsks.shared.asks() } ?? [])
+            .filter { $0.mark == nil || own == nil || $0.mark == own }
         setAsideLoginAsks.formIntersection(asks.map(\.id))
         let all = asks.filter { !setAsideLoginAsks.contains($0.id) }
         if var cur = loginAsk {
@@ -899,7 +993,7 @@ final class AppModel: ObservableObject {
     /// Allow: one user check, then the ticked logins go to the bot, sealed
     /// to its device key, for `minutes`. Nothing ticked is Decline.
     func allowLoginAsk(_ ids: Set<String>, minutes: Int) async {
-        guard let cur = loginAsk, cur.phase == .waiting, let device, !device.isLocked else { return }
+        guard let cur = loginAsk, cur.phase == .waiting, let device = openDevice(forAsk: cur.ask.mark), !device.isLocked else { return }
         let ask = cur.ask
         let chosen = ids.intersection(ask.logins.map(\.id))
         guard !chosen.isEmpty else { declineLoginAsk(); return }
@@ -959,37 +1053,40 @@ final class AppModel: ObservableObject {
     /// The vault's grants run here too; one ended here while it was locked is ended there.
     private func adoptGrants() {
         guard let device, !device.isLocked else { return }
-        let late = LoginAsks.shared.adopt(contents)
+        // Of the vault that is open: they do not show, or count, for the device's other vault.
+        let late = LoginAsks.shared.adopt(contents, mark: home.mark)
         if !late.isEmpty { Task { for id in late { try? await device.endGrant(id) } } }
     }
 
     /// The bot's asks, answers, ends and uses go in the activity log.
     private func noteLoginActivity(_ a: LoginAsks.Activity) {
-        guard let device, !device.isLocked else { return }
+        // In the log of the vault it happened in: the open one.
+        guard let device = openDevice(forAsk: a.mark), !device.isLocked else { return }
         let session = device.session
         Task { await session.note(activityEvent(kind: a.kind, site: a.site, name: a.name, count: UInt32(max(0, a.count)), at: VaultOps.now())) }
     }
 
     /// The code went from this device: `code_given` in the activity log.
-    private func noteCodeGiven(site: String, member: String) {
-        if let device, !device.isLocked {
+    /// In the log of the vault the ask was of (`mark`).
+    private func noteCodeGiven(site: String, member: String, mark: String?) {
+        if let device = openDevice(forAsk: mark), !device.isLocked {
             let session = device.session
             Task { await session.note(activityEvent(kind: "code_given", site: site, name: member, count: 0, at: VaultOps.now())) }
         } else {
-            store.main.recordActivity("code_given", site: site, name: member)
+            home(ofAsk: mark)?.main.recordActivity("code_given", site: site, name: member)
         }
     }
 
     /// Member: Ask for code on a shared login whose code the owner keeps.
     @discardableResult func askForCode(_ login: FoundLogin) -> String {
-        CodeAsks.shared.ask(host: login.site, username: login.username)
+        CodeAsks.shared.ask(host: login.site, username: login.username, mark: membership?.mark)
     }
 
     /// An ask was made: every owner device this member knows, at once.
     private func dialOwners() {
         if autoSync.browser == nil { startAutoSync(); return }
         autoSync.browser?.again()
-        autoSync.dialer?.round()
+        for d in autoSync.dialers.values { d.round() }
     }
 
     var task: Task<Void, Never>?
@@ -1028,26 +1125,46 @@ final class AppModel: ObservableObject {
 
     init(platform: PlatformInfo) {
         self.platform = platform
+        home = platform.homes.front
+        // Where the list of the vault that is not the active one waits (`PasskeyList`).
+        PasskeyList.parking = platform.homes.secrets
         // Another device's piece of a code, after its Get (SPEC.md 6.23).
         CodePieces.shared.onArrived { [weak self] p in Task { @MainActor in self?.codeArrived(p) } }
         // A piece or an ask to scan to send: the other devices are dialed at once.
         CodePieces.shared.onPosted { [weak self] in Task { @MainActor in self?.dialOwners() } }
-        let main = platform.store.main
-        // A code made on another device for this one's AutoFill code field: left for the extension.
+        let homes = platform.homes, from = codesFrom
+        // A code made on another device for this one's AutoFill code field: left for the extension, in the home its piece came from.
         CodePieces.shared.onCodeBack { c in
-            main.addCodeIn(CodeIn(id: c.id, code: c.code, next: c.next, until: c.until, declined: c.declined))
+            // Of a piece not left here, or of a vault deleted since: no home's, and never the other vault's.
+            guard let h = from.home(of: c.id, in: homes) else { return }
+            h.main.addCodeIn(CodeIn(id: c.id, code: c.code, next: c.next, until: c.until, declined: c.declined))
         }
-        CodePieces.shared.useRoster { main.mainRoster().map { ($0.device, Set($0.roster.keys)) } }
+        // Each vault's own roster, by its mark; with none named, the home in front's.
+        CodePieces.shared.useRosters { mark in
+            // A mark no home here has is no vault's: never the front one's in its place.
+            let h = (mark ?? "").isEmpty ? homes.front : homes.home(mark: mark)
+            return h?.main.mainRoster().map { ($0.device, Set($0.roster.keys)) }
+        }
         // Another device of the owner's shows a code to scan: the scanner opens here when at rest.
-        CodePieces.shared.onScanAsk({ [weak self] a in Task { @MainActor in self?.scanAsked(a) } },
+        CodePieces.shared.onScanAskOf({ [weak self] a, mark, peer in
+            // An ask that names a vault no home here holds is not this device's: never the front home's.
+            if let mark, !mark.isEmpty, homes.home(mark: mark) == nil { return }
+            Task { @MainActor in self?.scanAsked(a, home: homes.home(mark: mark, peer: peer)) } },
                                     end: { [weak self] id in Task { @MainActor in self?.scanAskEnded(id) } })
         // A member asking for a code (SPEC.md 6.30): owner and member side.
         CodeAsks.shared.watch { [weak self] in Task { @MainActor in self?.codeAsksChanged() } }
         CodeAsks.shared.onAsk { [weak self] in Task { @MainActor in self?.dialOwners() } }
-        CodeAsks.shared.onGiven { [weak self] site, member in Task { @MainActor in self?.noteCodeGiven(site: site, member: member) } }
+        CodeAsks.shared.onGiven { [weak self] site, member, mark in
+            Task { @MainActor in self?.noteCodeGiven(site: site, member: member, mark: mark) }
+        }
         // An ask another device of ours passed on: only for a login shared with a code, as the
         // unlocked vault last listed them beside the roster (kept current while unlocked too).
-        CodeAsks.shared.allowForwarded { h, u in main.codeLogins().contains(CodeAsks.loginHash(host: h, username: u)) }
+        // In the vault the ask names; with none named, in any home's.
+        CodeAsks.shared.allowForwarded { h, u, mark in
+            let hash = CodeAsks.loginHash(host: h, username: u)
+            if let own = homes.home(mark: mark) { return own.main.codeLogins().contains(hash) }
+            return mark == nil && homes.all.contains { $0.main.codeLogins().contains(hash) }
+        }
         // A bot asking for logins (SPEC.md 6.33): the owner side; a change grant answers its code asks.
         LoginAsks.shared.watch { [weak self] in Task { @MainActor in self?.loginAsksChanged() } }
         LoginAsks.shared.onActivity { [weak self] a in Task { @MainActor in self?.noteLoginActivity(a) } }
@@ -1104,56 +1221,240 @@ final class AppModel: ObservableObject {
 
     private func load() async {
         let store = self.store
+        let homes = self.homes
         if Tailcat.isLinked || Iroh.isLinked, TailcatNode.shared == nil { TailcatNode.shared = TailcatNode(secrets: store.secrets) }
         startTailcat()
-        let (loaded, quickKey, hasMain) = await Task.detached {
-            let loaded = await Self.loadIdentity(store)
+        let (loaded, quickKey) = await Task.detached {
+            let loaded = await Self.loadIdentity(homes)
             #if os(iOS)
             IdentityLoader.share(store.secrets, to: store.quickSecrets)
             #endif
             let qk = QuickKeyLoader.load(store.quickSecrets, create: true)
-            store.main.moveMembershipAside()
-            return (loaded, qk, store.hasMain)
+            for h in homes.all { h.main.moveMembershipAside() }
+            return (loaded, qk)
         }.value
         var idKind = KeyStorage.secureEnclave
         if case .ready(let id, let kind) = loaded { self.identity = id; idKind = kind } else { self.identity = nil }
         applyIdentityCheck(loaded)
         self.quickKey = quickKey
-        // Asks to scan go over tailcat too, to the own devices' kept addresses (`ScanRelay`).
+        // Asks to scan go over tailcat too, to the own devices' kept addresses (`ScanRelay`),
+        // of the vault each ask is of.
         if let identity = self.identity {
-            let main = store.main, state = autoSync
-            CodePieces.shared.useScanRelay(ScanRelay(targets: { ScanRelay.targets(main: main, unlocked: state.unlocked) },
-                                                     dial: { m, address in
-                guard let node = TailcatNode.shared,
-                      let conn = try? await node.dial(address, port: Tailcat.syncPort) else { return false }
-                return await ScanDial.send(m, over: conn, identity: identity, pinned: ScanDial.peers(main, identity: identity))
-            }))
-        }
-        ShareOps.ownNoteKey = try? quickKey?.publicKey()
-        if let quickKey {
-            quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
-                              throttle: GetThrottle(secrets: store.quickSecrets), activity: store.main,
-                              memberBlobs: store.memberBlobs)
-            // So a login used while locked, here or in AutoFill, says which device used it.
-            store.main.noteOwnName(platform.deviceName)
-            // Signing with another device needs no unlock: the kept share, one user check.
-            let tier = quick
-            SshAsks.shared.useShare { reason in
-                guard let tier else { throw AuthCancelled() }
-                return try await tier.sshShare(reason: reason)
+            let state = autoSync
+            CodePieces.shared.useScanRelay { mark in
+                // A mark no home here has: no relay, never the front vault's devices.
+                guard let h = (mark ?? "").isEmpty ? homes.front : homes.home(mark: mark) else { return nil }
+                let main = h.main
+                return ScanRelay(targets: { ScanRelay.targets(main: main, unlocked: state.unlocked(in: h.number)) },
+                                 dial: { m, address in
+                    guard let node = TailcatNode.shared,
+                          let conn = try? await node.dial(address, port: Tailcat.syncPort) else { return false }
+                    return await ScanDial.send(m, over: conn, identity: identity, pinned: ScanDial.peers(main, identity: identity))
+                })
             }
         }
+        ShareOps.ownNoteKey = try? quickKey?.publicKey()
+        // So a login used while locked, here or in AutoFill, says which device used it.
+        if quickKey != nil { store.main.noteOwnName(platform.deviceName) }
         setUpSshAsks()
-        setUpCosigner()
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
-        self.hasMain = hasMain
-        noVault = store.hasNoVault
-        setUpSharing()
-        refreshUnsynced()
+        adopt(home)
         screen = resting
-        memberUpdated = store.member.lastUpdated()
         startAutoSync()
         remindAboutInbox()
+    }
+
+    // MARK: homes (docs/SPEC.md 6.37)
+
+    /// The quick tier of `h`: one per home, made when first needed.
+    func quick(of h: Home) -> QuickTier? {
+        if let q = quicks[h.number] { return q }
+        guard let quickKey else { return nil }
+        let store = h.store
+        let q = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
+                          throttle: GetThrottle(secrets: store.quickSecrets), activity: store.main,
+                          memberBlobs: store.memberBlobs)
+        quicks[h.number] = q
+        return q
+    }
+
+    /// The model works on `h` from now on: its quick tier, its locked
+    /// home (Get, the unsynced count, the Inbox, "Synced <time>"), its
+    /// colour. Nothing is written: `bringToFront` does that.
+    private func adopt(_ h: Home) {
+        home = h
+        quick = quick(of: h)
+        setUpCosigner()
+        // The watch co-signs for the vault in front: that home's kept co-signers.
+        cosign?.use(h.main)
+        hasVault = h.store.hasVault
+        noVault = h.store.hasNoVault
+        storageUnread = homes.storageUnread
+        setUpSharing()
+        inboxList = nil
+        lockedSync = nil
+        lockedSyncRoute = nil
+        lockedHomeInUse = false
+        notice = nil
+        memberUpdated = h.store.member.lastUpdated()
+        refreshColours()
+        refreshUnsynced()
+    }
+
+    /// The colours of the home in front and of the other one, as stored.
+    func refreshColours() {
+        let c = homes.colour(of: home)
+        if c != homeColour { homeColour = c }
+        Palette.use(c)
+        let other = homes.other(than: home).flatMap { o in homes.isNew(o) ? nil : o }
+        let shown = other.map { OtherHome(number: $0.number, colour: homes.colour(of: $0), inbox: otherHome?.inbox ?? 0) }
+        if shown != otherHome { otherHome = shown }
+    }
+
+    /// Bringing the other home to the front (a tap on its logo, a swipe, a
+    /// scan that chose it): an open vault locks first, as Lock does.
+    /// Refused (false) while anything holds the home in front (`frontBusy`).
+    @discardableResult func bringToFront(_ h: Home) -> Bool {
+        guard h !== home, homes.all.contains(where: { $0 === h }), !frontBusy else { return false }
+        // As Lock: no question, and a form still open goes with the vault it was for.
+        if device != nil { lock() } else { cancelDraft(); fileDraft = nil; importDraft = nil; codeDraft = nil }
+        stopFlow()
+        setFront(h)
+        screen = resting
+        return true
+    }
+
+    /// The one place the front changes: the file, the system's passkey
+    /// list, the model's home, the sync sessions. The callers decide
+    /// whether it may (`bringToFront`; a scanned code's own flow).
+    private func setFront(_ h: Home) {
+        let old = home
+        homes.bringToFront(h)
+        // Outside the app only the active vault is listed: the system's list becomes this one's.
+        PasskeyList.activate(h.main, leaving: old.main)
+        adopt(h)
+        // Its sessions are of the locked home in front now ("Synced <time>").
+        if autoSync.browser != nil { startAutoSync() }
+    }
+
+    /// The tap or swipe on the other home's logo.
+    func showOtherHome() {
+        guard let o = homes.other(than: home), !homes.isNew(o) else { return }
+        bringToFront(o)
+    }
+
+    /// The device was unlocked since, or Try again: the move into the
+    /// home is tried again, and the home is read again if it went.
+    func retryStorage() {
+        guard storageUnread else { return }
+        homes.moveInAgain()
+        adopt(home)
+    }
+
+    /// The way out once the move has run and still left slots at the root
+    /// (`Homes.setAside`): they are set aside, kept and never read, and the
+    /// app goes on with what is in its homes.
+    var canSetStorageAside: Bool { storageUnread && homes.canSetAside }
+    func setStorageAside() {
+        guard canSetStorageAside else { return }
+        if !homes.setAside() { error = tr("Vulti could not set those files aside.") }
+        adopt(home)
+    }
+
+    /// (+) on the locked home: there is room for a second vault here.
+    var canAddHome: Bool { device == nil && hasVault && homes.count == 1 }
+
+    /// Add another vault: makes home 1, empty, and runs in it what a device
+    /// with no vault runs (`scan`: Scan; otherwise Add vault). It is kept
+    /// only when a vault is saved in it (`settleNewHome`).
+    func addAnotherVault(scan scanning: Bool) {
+        // (It brings the new home to the front: not while anything holds the one that is there.)
+        guard canAddHome else { return }
+        guard !frontBusy else { error = tr("Finish what is open in Vulti first"); return }
+        do {
+            let new = try homes.addNew()
+            adopt(new)
+            // The colour is asked first; what was chosen runs when the picker closes.
+            afterColour = { [weak self] in
+                guard let self else { return }
+                if scanning { self.scan() } else { self.askCreate() }
+            }
+            pickingColour = true
+        } catch {
+            self.error = FailureText.describe(error)
+        }
+    }
+
+    /// What Add another vault goes on to once its colour is picked.
+    private var afterColour: (() -> Void)?
+
+    /// The colour picker closed: a vault being added goes on to its setup.
+    func colourPicked() {
+        guard let next = afterColour else { return }
+        afterColour = nil
+        next()
+    }
+
+    /// The model is in the home (+) made, and no vault is saved in it yet.
+    var addingHome: Bool { homes.isNew(home) }
+
+    /// After anything that may have saved a vault in the new home, and
+    /// whenever the app is back at rest: a vault saved there keeps it (it
+    /// comes to the front; its colour was asked first); back on the locked
+    /// home without one, its folder goes and the first home is in front again.
+    private func settleNewHome() {
+        guard homes.isNew(home) else { return }
+        // The rule a start uses (`Homes.newHoldsVault`): the vault's public
+        // bytes are there, or its slot is. A slot written whose public bytes
+        // were not (the write failed) is a vault: the home is never thrown
+        // away. It is kept as a home now (no longer "being added", so the
+        // first vault's logo answers again), and its next unlock writes the
+        // bytes (`enterUnlocked`, `VaultStore.publishIfMissing`).
+        if !home.store.hasVault, homes.newHoldsVault(home) {
+            if error == nil { error = Homes.saveUnfinished }
+            homes.keep(home)
+            // It is the active vault now: the first vault's passkeys wait, as below.
+            PasskeyList.activate(home.main, leaving: homes.other(than: home)?.main)
+            refreshColours()
+            return
+        }
+        if home.store.hasVault {
+            homes.keep(home)
+            // It is the active vault now: the system lists its passkeys, and the first vault's wait.
+            PasskeyList.activate(home.main, leaving: homes.other(than: home)?.main)
+            refreshColours()
+            if autoSync.browser != nil || isMac { startAutoSync() }
+        } else if screen == .locked, device == nil, afterColour == nil, !pickingColour {
+            quicks[home.number] = nil
+            homes.discardNew()
+            adopt(homes.front)
+        }
+    }
+
+    /// The colours to choose from for the home in front, and the one the
+    /// other home has ("In use").
+    var colourInUse: HomeColour? { homes.other(than: home).map { homes.colour(of: $0) } }
+
+    /// The swatches' tap: shows at once, on this device only.
+    func setColour(_ c: HomeColour) {
+        guard homes.setColour(c, of: home) else { return }
+        refreshColours()
+    }
+
+    /// The colour of home `n` (a sheet from that vault wears it).
+    func colour(ofHome n: Int?) -> HomeColour {
+        guard let n, let h = homes.home(n) else { return homeColour }
+        return homes.colour(of: h)
+    }
+
+    /// The other home's Inbox number, for its badge.
+    func refreshOtherInbox() {
+        guard let o = homes.other(than: home), !homes.isNew(o) else { return }
+        let store = o.store, n = o.number
+        Task {
+            let count = await Task.detached { store.unsyncedCount() + store.main.news }.value
+            if otherHome?.number == n, otherHome?.inbox != count { otherHome?.inbox = count }
+        }
     }
 
     /// This device's identity at launch (`IdentityLoader.loadOrCreate`),
@@ -1161,11 +1462,15 @@ final class AppModel: ObservableObject {
     /// line with its fingerprints and its roster's. A launch on a locked
     /// device (the keychain cannot be read) waits for the unlock, and loads
     /// nothing, the quick key included, until then.
-    nonisolated static func loadIdentity(_ store: VaultStore) async -> IdentityLoad {
+    nonisolated static func loadIdentity(_ homes: Homes) async -> IdentityLoad {
         var said = false
+        let store = homes.front.store
         while true {
             let roster = store.main.mainRoster()
-            let vaultHere = !store.hasNoVault || roster != nil || store.main.member.membership() != nil
+            // A vault in any home: the identity is never made or replaced.
+            let vaultHere = homes.all.contains { h in
+                !h.store.hasNoVault || h.main.mainRoster() != nil || h.main.member.membership() != nil
+            }
             let loaded = IdentityLoader.loadOrCreate(store.secrets, vaultHere: vaultHere)
             if case .unavailable(let status) = loaded {
                 if !said { Log.net("identity: keychain unavailable (\(status)); waiting for the unlock, nothing made"); said = true }
@@ -1234,15 +1539,42 @@ final class AppModel: ObservableObject {
     /// One user check, then what `name` opens here: the vault with that
     /// name, or the decoy vault for any other name, or nothing on a device
     /// with no vault.
+    /// In the home in front (a typed name; from (+), the new home).
     func open(_ name: String, reason: String) async throws -> (AuthGrant, VaultStore.Found) {
         guard let key = quickKey else { throw StorageError(message: "No device key") }
-        let grant = try await auth.authenticate(reason: reason)
+        // The home in front when it was asked, not whatever is there after the check.
         let store = self.store
+        let grant = try await auth.authenticate(reason: reason)
         do {
             let found = try await Task.detached {
                 (grant, try store.find(name: name, key: key.provider(grant)))
             }.value
             return found
+        } catch {
+            grant.invalidate()
+            throw error
+        }
+    }
+
+    /// A scanned code (docs/APP-PROTOCOL.md "Finding the vault"): one user
+    /// check, then the name is looked up in the home in front and in the
+    /// other. A home whose real slot holds a vault is the one. Otherwise
+    /// the decoy that opens is that of a home whose roster has the showing
+    /// device (`identity`): the one in front if it has it, else the other;
+    /// and with none, what the home in front gives. From (+) only the new
+    /// home is looked at. Choosing the home is only a lookup: the session
+    /// checks the pin and the vault as always.
+    func openScanned(_ name: String, identity shown: Data, reason: String) async throws -> (AuthGrant, VaultStore.Found, Home) {
+        guard let key = quickKey else { throw StorageError(message: "No device key") }
+        // The homes as they are when it was asked, not after the check.
+        let front = home
+        let all = addingHome ? [front] : [front] + homes.all.filter { $0 !== front && !homes.isNew($0) }
+        let grant = try await auth.authenticate(reason: reason)
+        do {
+            return try await Task.detached {
+                let (f, h) = try Homes.findScanned(name: name, key: key.provider(grant), among: all, shown: shown)
+                return (grant, f, h)
+            }.value
         } catch {
             grant.invalidate()
             throw error
@@ -1323,7 +1655,7 @@ final class AppModel: ObservableObject {
     /// Locked home of a device with no vault: Add vault (this device hosts
     /// the setup, docs/APP-UI.md "Adding a vault").
     func askCreate() {
-        guard device == nil, !hasMain else { return }
+        guard device == nil, !hasVault else { return }
         _ = begin()
         notice = nil
         screen = .vaultName(create: true)
@@ -1378,7 +1710,7 @@ final class AppModel: ObservableObject {
                                                 deviceName: self.platform.deviceName, devices: devices, hooks: hooks)
                 link = r.link
                 // Saved: the vault exists now, whatever the UI does next.
-                self.adoptFirstVault(r.stored)
+                self.adoptFirstVault(r.stored, in: store)
                 self.server?.stop()
                 self.server = nil
                 // Straight into the vault: this device just created it.
@@ -1448,7 +1780,7 @@ final class AppModel: ObservableObject {
         task = Task {
             do {
                 try SetupHost.commit(alone, store: store)
-                self.adoptFirstVault(alone.result.stored)
+                self.adoptFirstVault(alone.result.stored, in: store)
                 try await self.enterUnlocked(alone.result.stored, alone.result.unlocked, outcome: nil, grant: grant, id)
                 guard id == self.flow, self.device != nil else { return }
                 self.emergencyShare = alone.result.emergency
@@ -1461,15 +1793,22 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The first vault set up on a device becomes its main vault.
-    func adoptFirstVault(_ v: StoredVault) {
-        if !store.hasMain { try? store.setMain(v) }
-        hasMain = store.hasMain; noVault = store.hasNoVault
+    /// A vault was saved in the home in front (setup, Add device, restore):
+    /// it is the home's vault, and a home (+) made is kept.
+    /// `saved`: the store the flow saved it in, taken when the flow began.
+    func adoptFirstVault(_ v: StoredVault, in saved: VaultStore) {
+        // (Its public bytes, should their write have failed at the save: tried again before anything is decided.)
+        saved.publishIfMissing(v)
+        // (A flow that was cancelled, with another home in front since: what follows is of the home in front.)
+        guard saved === store else { return }
+        hasVault = store.hasVault; noVault = store.hasNoVault
+        settleNewHome()
         startAutoSync()
     }
 
     /// Scan (the Mac with its camera).
     func scan() {
+        guard !storageUnread else { return }
         _ = begin()
         notice = nil
         screen = .scanning
@@ -1517,9 +1856,26 @@ final class AppModel: ObservableObject {
         task = Task {
             var grant: AuthGrant?
             do {
-                let (g, found) = try await self.open(name, reason: question)
+                let (g, found, at) = try await self.openScanned(name, identity: info.identity, reason: question)
                 grant = g
                 try Task.checkCancellation()
+                // The code says which vault it opens: that home comes to the front.
+                // (Never under a request from outside that waits on its check for the home in front.)
+                if at !== self.home {
+                    // (This flow is the only one on screen; what else could hold the front is a
+                    // request from the browser or a check outside the app's screens.)
+                    guard self.frontHolds == 0, !self.homes.heldOutside else { throw StorageError(message: shown("Vulti is busy. Try again in a moment.")) }
+                    self.setFront(at)
+                }
+                // From (+) nothing is said of the name, even one that opens the other home's vault: a refusal
+                // would tell whoever holds this device that the name is a real vault's and not the decoy's.
+                // That very vault is refused later, by its key (`heldElsewhere`).
+                // Otherwise a home holds one vault: a code of another vault is for (+).
+                if joining || adding, !self.addingHome, Homes.refusesAdd(in: at, found: found) {
+                    throw VaultNameError.alreadySetUp
+                }
+                // (Cancelled during the waits above: what follows reads the home in front, which may be another by now.)
+                guard id == self.flow else { throw CancellationError() }
                 if joining {
                     // A device that holds this vault may rejoin it (a key
                     // change left it behind): `joinAsNewPhone`.
@@ -1571,7 +1927,7 @@ final class AppModel: ObservableObject {
         defer { if !linkKept { r.link?.end() } }
         try await Task.detached { try store.saveSetup(r.stored, decoy: r.decoy) }.value
         r.link?.clearFlag = PictureKeyLink.flagClearer(store: store, vault: r.stored)
-        adoptFirstVault(r.stored)
+        adoptFirstVault(r.stored, in: store)
         // Two devices: this device's share and the key's (in memory) open the
         // vault here, as the host's does, then Save your emergency key here too.
         if let key = r.emergency, id == flow {
@@ -1637,7 +1993,7 @@ final class AppModel: ObservableObject {
                                                    existing: found.vault, hooks: hooks)
         } catch { grant.invalidate(); throw error }
         // A device that rejoined has its main vault already: nothing to adopt.
-        adoptFirstVault(stored)
+        adoptFirstVault(stored, in: store)
         // Opened: straight to the list, with its passwords; a one-device vault's new key first.
         if let o = opened.value, id == flow {
             try await enterUnlocked(o.stored, o.unlocked, outcome: nil, grant: grant, id)
@@ -1842,25 +2198,38 @@ final class AppModel: ObservableObject {
 
     func enterUnlocked(_ opened: StoredVault, _ unlocked: UnlockedVault, outcome: UnlockOutcome?,
                                grant: AuthGrant?, _ id: Int) async throws {
-        let store = self.store
+        // A flow that was cancelled opens nothing: the home in front may be another by now,
+        // and everything below is read from the home in front.
+        guard id == flow else {
+            outcome?.channel.close()
+            grant?.invalidate()
+            return
+        }
+        // The home in front as this begins, its store and its quick tier together:
+        // neither is read again after the waits below.
+        let store = self.store, frontQuick = self.quick
         let stored = opened
-        // Only the main vault feeds the quick store, and takes the saves
-        // made while locked.
-        // A device has one real vault, and it is the one Get and Add use.
-        if !stored.isDecoy, !store.isMain(stored.vault) { try? store.setMain(stored) }
-        let isMain = store.isMain(stored.vault)
+        // The real vault opened from this home's own slot is the home's vault. Public bytes that
+        // could not be written when it was saved here ("could not finish saving"), or that are not
+        // its own (stale, damaged), are written by this unlock, as every real unlock did before homes.
+        if !stored.isDecoy, store.holds(stored.slot) { store.takeOpened(stored) }
+        // Only the home's vault feeds the quick store, and takes the saves
+        // made while locked: always for the real vault, never for the decoy
+        // (docs/APP-PROTOCOL.md "No main vault"). Nothing is marked here.
+        let isMain = !stored.isDecoy && store.isVault(stored.vault)
         if isMain {
             // Its roster beside it for automatic sync; a device package
             // waiting is older than what this unlock gives.
-            store.noteMain(stored)
+            store.noteVault(stored)
             store.main.dropDevicePackage()
         }
-        hasMain = store.hasMain; noVault = store.hasNoVault
+        hasVault = store.hasVault; noVault = store.hasNoVault
+        settleNewHome()
         // Every unlock, real or decoy, leaves the same trace in the files.
         let clock = Log.Clock("unlock")
         await Task.detached { store.level() }.value
         clock.lap("files levelled")
-        let quick = isMain ? self.quick : nil
+        let quick = isMain ? frontQuick : nil
         if isMain {
             await Task.detached {
                 do { try store.main.importProposals(into: stored, store: store) } catch { Log.net("inbox: \(error)") }
@@ -2041,7 +2410,7 @@ final class AppModel: ObservableObject {
     /// noted for Recent at the next unlock (docs/APP-UI.md "Locked home").
     /// Shared logins are not this device's to order.
     func copiedLocked(_ c: FoundLogin) {
-        guard !c.shared, hasMain, let quick else { return }
+        guard !c.shared, hasVault, let quick else { return }
         Task { await quick.used(site: c.site, username: c.username) }
     }
 
@@ -2114,9 +2483,9 @@ final class AppModel: ObservableObject {
 
     var isUnlocked: Bool { device != nil }
     /// Something Get, Add, Fill or Save can use.
-    var hasVault: Bool { canGet || device != nil }
+    var hasAnyVault: Bool { canGet || device != nil }
     /// Get and Add work while locked: a main vault, or shared logins.
-    var canGet: Bool { hasMain || membership != nil }
+    var canGet: Bool { hasVault || membership != nil }
 
     // MARK: activity
 
@@ -2180,12 +2549,16 @@ final class AppModel: ObservableObject {
     /// Get: biometrics, then one quick-store lookup. `decoy`: Get held,
     /// which searches what the decoy vault shows (`QuickTier.findDecoy`).
     func get(_ site: String, decoy: Bool = false) async -> GetOutcome? {
+        // The home in front now, taken once: the check below takes a while.
+        let target = home
         guard let quick else { return GetOutcome.none }
         // Mac member account: removed, or a changed package to open first.
         if leftIfRemoved() { return nil }
         let refresh = memberRefresh
         do {
             let got = decoy ? try await quick.findDecoy(site: site) : try await quick.findWithFiles(site: site, refresh: refresh)
+            // Another home came to the front meanwhile: nothing of this one is shown in it.
+            guard home === target else { return nil }
             guard let found = got, !found.isEmpty else {
                 Haptics.warning()
                 return GetOutcome.none
@@ -2194,7 +2567,7 @@ final class AppModel: ObservableObject {
             // Its piece of the code to the vault's devices that are here,
             // which show "site · username · 2FA" (SPEC.md 6.23): one login's
             // now; with several, the one opened from the list (FoundLogins).
-            if found.count == 1 { CodePieces.shared.send(found) } else { CodePieces.shared.hold(found) }
+            if found.count == 1 { CodePieces.shared.send(found, mark: target.mark) } else { CodePieces.shared.hold(found, mark: target.mark) }
             return .found(found)
         } catch is AuthCancelled {
             return nil
@@ -2210,16 +2583,24 @@ final class AppModel: ObservableObject {
     func refreshUnsynced() {
         let store = self.store
         Task {
-            let n = await Task.detached { store.unsyncedCount() }.value
+            // An open decoy vault says nothing of what waits for the real one.
+            let decoy = device?.session.stored.isDecoy ?? false
+            let n = await Task.detached { store.unsyncedCount(decoy: decoy) }.value
+            // (Another home came to the front meanwhile: its own count is asked for; this one is not shown in it.)
+            guard store === self.store else { return }
             if n != unsyncedCount { unsyncedCount = n }
+            refreshOtherInbox()
             let news = device == nil ? await Task.detached { store.main.news }.value : 0
+            // (Asked again after each wait: never one home's counts shown in the other.)
+            guard store === self.store else { return }
             if news != newsCount { newsCount = news }
             let notes = device == nil ? await Task.detached { store.main.newsNotes().count + store.main.newsUses().count }.value : 0
+            guard store === self.store else { return }
             if notes != newsNotes { newsNotes = notes }
             // An open Inbox follows: a save that reached the vault leaves its list, with no check asked again.
             if inboxList != nil {
-                let refs = await Task.detached { store.unsyncedRefs() }.value
-                if inboxList != nil, refs != inboxRefs { inboxRefs = refs }
+                let refs = await Task.detached { store.unsyncedRefs(decoy: decoy) }.value
+                if store === self.store, inboxList != nil, refs != inboxRefs { inboxRefs = refs }
             }
         }
     }
@@ -2227,12 +2608,15 @@ final class AppModel: ObservableObject {
     /// A device the Inbox has no name for from a session: the vault's own name for it while unlocked.
     func deviceName(_ w: Connections.Waiting) -> String {
         if let name = w.name { return name }
-        if w.key >= 1000 { return tr("Owner's device") }
-        if let device, let id = UInt8(exactly: w.key) {
+        // Keys are (home, id): `AutoSyncDialer.homeKeys`.
+        let key = w.key % AutoSyncDialer.homeKeys
+        if key >= 1000 { return tr("Owner's device") }
+        guard w.key / AutoSyncDialer.homeKeys == home.number else { return tr("Your other vault's device") }
+        if let device, let id = UInt8(exactly: key) {
             let name = device.name(of: id)
             if name != DeviceNames.fallback { return name }
         }
-        return tr("Device {0}", w.key)
+        return tr("Device {0}", key)
     }
 
     /// What the tray counts: saves waiting for the vault, and changes that arrived from the other devices.
@@ -2256,7 +2640,8 @@ final class AppModel: ObservableObject {
     }
 
     /// A tap on the tray or on either line of the locked home: the Inbox.
-    /// One user check when there is a list to open; none to see only the connections.
+    /// Locked, one user check when there is a list to open; none to see
+    /// only the connections, and none while a vault is open.
     func showInbox() {
         guard inboxList == nil else { return }
         watchConnections()
@@ -2264,21 +2649,37 @@ final class AppModel: ObservableObject {
         inboxNewsAtOpen = newsNotes
         // Unlocked: what the other devices used is read from the open vault.
         let usedThere = device?.usedElsewhere()
+        if let device {
+            guard let quick, unsyncedCount > 0 else {
+                inboxList = InboxList(arrived: NewsList(changes: [], used: usedThere ?? [], more: 0), waiting: InboxList.empty.waiting)
+                return
+            }
+            let main = store.main, decoy = device.session.stored.isDecoy
+            Task {
+                do {
+                    let waiting = try await quick.waiting(main: main, session: device.grant, decoy: decoy)
+                    // Not after a lock, or another unlock.
+                    if self.device === device, screen == .unlocked {
+                        inboxList = InboxList(arrived: NewsList(changes: [], used: usedThere ?? [], more: 0), waiting: waiting)
+                    }
+                } catch {
+                    self.error = FailureText.describe(error)
+                }
+                refreshUnsynced()
+            }
+            return
+        }
         guard let quick, unsyncedCount > 0 || newsNotes > 0 else {
             // A count with no list to open (records came before their list): said as a count.
-            inboxList = InboxList(arrived: NewsList(changes: [], used: usedThere ?? [], more: newsCount), waiting: InboxList.empty.waiting)
+            inboxList = InboxList(arrived: NewsList(changes: [], used: [], more: newsCount), waiting: InboxList.empty.waiting)
             return
         }
         let main = store.main, from = screen
         Task {
             do {
-                var list = try await quick.inbox(main: main)
-                if let usedThere {
-                    list = InboxList(arrived: NewsList(changes: list.arrived.changes, used: usedThere, more: list.arrived.more),
-                                     waiting: list.waiting)
-                }
-                // Only on the screen it was asked from.
-                if screen == from { inboxList = list }
+                let list = try await quick.inbox(main: main)
+                // Only on the screen it was asked from, of the home it was asked in.
+                if screen == from, store.main.dir == main.dir { inboxList = list }
             } catch is AuthCancelled {
             } catch {
                 self.error = FailureText.describe(error)
@@ -2301,7 +2702,7 @@ final class AppModel: ObservableObject {
                 return false
             }
         }
-        guard let quick, hasMain || membership != nil else { return false }
+        guard let quick, hasVault || membership != nil else { return false }
         // A locked Edit names the login it changes (its username before).
         entry.editOf = editOf
         // An Edit that left the password alone: approving it keeps the login's own (this copy may be older).
@@ -2309,9 +2710,12 @@ final class AppModel: ObservableObject {
         // What it changes: approving it sets only those (SPEC.md 6.20). Never none, which reads as an edit from before.
         if editOf != nil { entry.changes = changes.isEmpty ? ["password"] : changes }
         // Into the shared logins (Add's "Save to", an Edit of a shared login, or no vault of its own): their owner gets it.
-        let shared = membership != nil && (toShared ?? !hasMain)
+        let shared = membership != nil && (toShared ?? !hasVault)
+        // The home in front now, taken once: the save goes where it was asked, and is said only there.
+        let at = home
         do {
-            try await quick.lockedAdd(entry, main: store.main, toShared: shared)
+            try await quick.lockedAdd(entry, main: at.store.main, toShared: shared)
+            guard home === at else { return true }
             notice = editOf != nil ? tr("Saved. Approve it at next unlock.") : tr("Saved. Joins the vault at next unlock.")
             if shared { memberSaved() }
             refreshUnsynced()
@@ -2437,7 +2841,9 @@ final class AppModel: ObservableObject {
     /// say that it is too large. Locked (the locked home's + File, with a
     /// vault of its own): the locked file form, saved into the inbox.
     func pickedFile(_ result: Result<URL, Error>) {
-        guard device != nil || hasMain, case .success(let url) = result else { return }
+        guard device != nil || hasVault, case .success(let url) = result else { return }
+        // The home in front and what is open in it, as they are when the file was picked.
+        let at = home, open = device
         Task {
             do {
                 let draft = try await Task.detached { () -> FileDraft in
@@ -2452,7 +2858,9 @@ final class AppModel: ObservableObject {
                     let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
                     return FileDraft(name: url.lastPathComponent, mime: mime, data: data)
                 }.value
-                if self.device != nil || self.hasMain { self.fileDraft = draft }
+                // (Another home in front, or another vault open, since: the form is not shown in it.)
+                guard self.home === at, self.device === open else { return }
+                if self.device != nil || self.hasVault { self.fileDraft = draft }
             } catch {
                 self.error = FailureText.describe(error)
             }
@@ -2472,21 +2880,26 @@ final class AppModel: ObservableObject {
     func receiveFiles(_ urls: [URL]) {
         let urls = urls.filter(\.isFileURL)
         guard !urls.isEmpty else { return }
+        // The home in front and what is open in it, as they are when the files were dropped:
+        // after each wait below, the drop goes on only while they are still that.
+        let at = home, open = device
         Task {
             let (items, skipped) = await Task.detached { DroppedFiles.expand(urls) }.value
+            guard self.home === at, self.device === open else { return }
             guard let first = items.first else { self.notice = tr("Nothing to add: the folder is empty."); return }
             let fromFolder = items.contains { !$0.folder.isEmpty }
             // One file on its own: the file form, locked (into the inbox) or not.
-            if self.device != nil || self.hasMain, items.count == 1, !fromFolder {
+            if self.device != nil || self.hasVault, items.count == 1, !fromFolder {
                 switch await Task.detached(operation: { Result { try AppModel.readDropped(first) } }).value {
-                case .success(let d): self.fileDraft = d
+                case .success(let d): if self.home === at, self.device === open { self.fileDraft = d }
                 case .failure(let e): self.error = FailureText.describe(e)
                 }
-            } else if self.device != nil || (self.hasMain && self.quick != nil) {
+            } else if self.device != nil || (self.hasVault && self.quick != nil) {
                 await self.saveDropped(items, skipped: skipped)
             } else {
                 // No vault of its own to queue into: held until the next unlock.
                 let read = await Task.detached { items.prefix(20).map { i in Result { try AppModel.readDropped(i) } } }.value
+                guard self.home === at, self.device === open else { return }
                 let drafts = read.compactMap { try? $0.get() }
                 if drafts.isEmpty {
                     if case .failure(let e)? = read.first { self.error = FailureText.describe(e) }
@@ -2543,6 +2956,8 @@ final class AppModel: ObservableObject {
                 lastError = error
             }
         }
+        // (Another home in front, or the vault locked, since: said only where it was saved.)
+        guard store.main.dir == main.dir, self.device === device else { return }
         if device == nil { refreshUnsynced() }
         var line = device != nil
             ? Words.sentence(trn(saved, "{0} files added"))
@@ -2584,7 +2999,7 @@ final class AppModel: ObservableObject {
 
     /// The CSV picker's answer: read and plan the import, then show it.
     func pickedImport(_ result: Result<URL, Error>) {
-        guard device != nil, case .success(let url) = result else { return }
+        guard let open = device, case .success(let url) = result else { return }
         let existing = contents.entries
         Task {
             do {
@@ -2596,7 +3011,8 @@ final class AppModel: ObservableObject {
                     }
                     return try PasswordImport.plan(try Data(contentsOf: url), existing: existing)
                 }.value
-                if self.device != nil { self.importDraft = ImportDraft(file: url, source: url.lastPathComponent, plan: plan) }
+                // (The plan was made against that vault's logins: shown only while it is still the one open.)
+                if self.device === open { self.importDraft = ImportDraft(file: url, source: url.lastPathComponent, plan: plan) }
             } catch {
                 self.error = FailureText.describe(error)
             }
@@ -2619,10 +3035,12 @@ final class AppModel: ObservableObject {
     private func fetchExchange(_ token: UUID) {
         pendingExchange = nil
         guard #available(iOS 26.0, macOS 26.0, *) else { return }
+        // The vault open when the import was asked for: it goes to that one, or nowhere.
+        let open = device
         Task {
             do {
                 let data = try await CredentialExchange.fetch(token)
-                guard self.device != nil else { return }
+                guard let now = self.device, now === open else { return }
                 let plan = CredentialExchange.plan(data, existing: self.contents.entries)
                 let name = data.exporterDisplayName.isEmpty ? tr("Another app") : data.exporterDisplayName
                 self.importDraft = ImportDraft(file: nil, source: name, plan: plan)
@@ -2827,11 +3245,15 @@ final class AppModel: ObservableObject {
     /// the user check, then a locked save in the inbox. Returns the new
     /// entry's id, or nil when it was not saved.
     private func addFileLocked(_ d: FileDraft, label: String, notes: String) async -> String? {
-        guard hasMain, let quick else { return nil }
+        guard hasVault, let quick else { return nil }
+        // The home in front now, taken once: the save goes where it was asked.
+        let main = store.main, blobs = store.blobs
         do {
             try await quick.fileDropCheck(count: 1, first: d.name)
             try await quick.lockedAddFile(d.data, name: d.name, mime: d.mime, label: label, notes: notes,
-                                          main: store.main, blobs: store.blobs)
+                                          main: main, blobs: blobs)
+            // (Said only in the home it was saved in.)
+            guard store.main.dir == main.dir else { return d.id.uuidString }
             notice = tr("Saved. Joins the vault at next unlock.")
             refreshUnsynced()
             return d.id.uuidString
@@ -2853,6 +3275,8 @@ final class AppModel: ObservableObject {
         let cleaned: [(Int, Result<Data, Error>)] = await Task.detached {
             photos.enumerated().map { i, d in (i, Result { try Photos.clean(d) }) }
         }.value
+        // (Locked, or another vault open, since: the photos are not put before another vault.)
+        guard self.device === device else { return }
         let good = cleaned.compactMap { i, r in (try? r.get()).map { (i, $0) } }
         let failed = cleaned.count - good.count
         if photos.count == 1, let (_, data) = good.first {
@@ -2887,8 +3311,15 @@ final class AppModel: ObservableObject {
 
     /// At launch: asks arrive over the sessions between this vault's devices.
     func setUpSshAsks() {
-        let dir = store.dir
+        let dir = store.deviceDir, homes = homes
         SshAsks.shared.useKeys { SshKeyList.load(dir) }
+        // An ask is of the vault its key is in: that vault's mark on it, and the
+        // share kept in that home answers. No unlock: the kept share, one user check.
+        SshAsks.shared.useMarks { n in homes.home(n)?.mark }
+        SshAsks.shared.useShares { [weak self] reason, n in
+            guard let tier = await self?.sshTier(n) else { throw AuthCancelled() }
+            return try await tier.sshShare(reason: reason)
+        }
         SshAsks.shared.onAsk({ [weak self] ask in
             Task { @MainActor in
                 guard let self, self.sshAsk == nil else { return }
@@ -2901,11 +3332,19 @@ final class AppModel: ObservableObject {
         SshAsks.shared.onAllowances { [weak self] all in Task { @MainActor in self?.sshAllowances = all } }
     }
 
+    /// The quick tier of home `n`, which keeps that vault's signing share.
+    private func sshTier(_ n: Int) -> QuickTier? { homes.home(n).flatMap { quick(of: $0) } }
+
     /// The sheet's Sign once, Allow for 15 minutes or Decline (also its dismissal).
     func answerSsh(_ choice: SshAsks.Answer) {
         guard let ask = sshAsk else { return }
         sshAsk = nil
-        let me = store.main.mainRoster()?.device ?? deviceId
+        // This device's id in the vault the key is in.
+        // (The key's home went since: answered as declined, never from the home in front.)
+        guard let of = homes.home(ask.home), let me = of.main.mainRoster()?.device else {
+            Task { await SshAsks.shared.answer(ask.id, .decline, me: deviceId) }
+            return
+        }
         Task { await SshAsks.shared.answer(ask.id, choice, me: me) }
     }
 
@@ -3013,13 +3452,17 @@ final class AppModel: ObservableObject {
             return photos.isEmpty ? await addItem(kind: kind, title: title, fields: fields, notes: notes) != nil
                 : await saveItem(entry, photos: photos, removing: [])
         }
-        guard let quick, hasMain else { return false }
+        guard let quick, hasVault else { return false }
+        // The home in front now, taken once: the save goes where it was asked.
+        let main = store.main, blobs = store.blobs
         let entry = Items.new(kind: kind, title: title, fields: fields, notes: notes)
         // Cleaned as an unlocked save's are; one that does not read is left out, and said so.
         let cleaned: [Data?] = await Task.detached { photos.map { try? Photos.clean($0) } }.value
         let failed = cleaned.filter { $0 == nil }.count
         do {
-            try await quick.lockedAddItem(entry, photos: cleaned.compactMap { $0 }, main: store.main, blobs: store.blobs)
+            try await quick.lockedAddItem(entry, photos: cleaned.compactMap { $0 }, main: main, blobs: blobs)
+            // (Said only in the home it was saved in.)
+            guard store.main.dir == main.dir else { return true }
             if failed > 0 { error = trn(failed, "{0} photos could not be read") }
             notice = tr("Saved. Joins the vault at next unlock.")
             refreshUnsynced()
@@ -3086,9 +3529,11 @@ final class AppModel: ObservableObject {
 
     /// Open: a decrypted copy in the app's temporary directory, for Quick Look.
     func preview(_ e: Entry) async -> URL? {
+        let open = device
         guard let file = e.file, let data = await fileData(e), let url = await previewCopy(data, name: file.name) else { return nil }
         // Locked meanwhile: nothing decrypted stays behind.
-        guard device != nil else { Self.clearPreviews(); return nil }
+        // (Or another vault opened since: never this one's file shown in it.)
+        guard let now = device, now === open else { Self.clearPreviews(); return nil }
         return url
     }
 
@@ -3288,7 +3733,7 @@ final class AppModel: ObservableObject {
         let two = stored.isTwoDevice
         // The other device that still has the vault opens its scanner (`scan_ask`): sent
         // before the lock, which closes this device's links.
-        let ask = CodePieces.shared.askScan(for: "add", by: deviceName)
+        let ask = CodePieces.shared.askScan(for: "add", by: deviceName, mark: home.mark)
         lock()
         let id = begin()
         scanAskOut = ask
@@ -3338,25 +3783,63 @@ final class AppModel: ObservableObject {
 
     // MARK: settings
 
-    /// Delete vault: removes the unlocked vault from this device only.
+    /// Delete vault, from the vault or its decoy: removes its home from
+    /// this device (both slots, every file, its blobs). The other home, if
+    /// any, stays where it is, under its number, and comes to the front.
     func deleteVault() {
-        guard let stored else { return }
-        let blobs = contents.blobs // its files go with it
+        guard stored != nil else { return }
+        let open = device
         lock()
-        let store = self.store
+        removeHome(open)
+    }
+
+    /// The locked home of a vault that a (+) join saved here and that was
+    /// never opened here (`homes/<n>/unopened`) offers "Remove this vault":
+    /// that home only, through the same removal as Delete vault.
+    var canRemoveUnopened: Bool { device == nil && screen == .locked && home.store.isUnopened }
+    func removeUnopened() {
+        guard canRemoveUnopened, frontHolds == 0, !auth.inProgress else { return }
+        stopFlow()
+        removeHome(nil)
+    }
+
+    private func removeHome(_ open: UnlockedDevice?) {
+        let homes = self.homes, gone = home
         screen = .loading
+        stopAutoSync()
+        // Nothing kept for the deleted home outlives it: its quick tier
+        // names a folder that is going (no folder is renamed, and a later
+        // (+) may make that number again), and a code that comes back is
+        // for a home that is gone.
+        let tiers = Array(quicks.values)
+        quicks = [:]
+        quick = nil
+        codesFrom.clear()
+        let goneMark = gone.mark
         Task {
-            if stored.isDecoy {
-                await Task.detached { store.deleteEverything() }.value
-                self.cosign?.vaultDeleted()
-                self.hasMain = store.hasMain; self.noVault = store.hasNoVault
-                self.screen = self.resting
-                return
-            }
-            await Task.detached { store.delete(stored, blobs: blobs) }.value
+            let two = homes.count > 1, number = gone.number
+            // Nothing still writes for that home when its folder goes: a
+            // store being rebuilt after a Get, the unlocked device's own
+            // rebuild. (What is not waited for is stopped by the home's
+            // gate, which every writer asks: `HomeGate`.)
+            for t in tiers { await t.settled() }
+            await open?.rebuildSettled()
+            let whole = await Task.detached { homes.remove(gone) }.value
+            // Its passkeys leave the system's list; the other vault's, now the active one, are listed.
+            PasskeyList.clear(mark: goneMark, active: true)
+            if two { PasskeyList.activate(homes.front.main, leaving: nil) }
+            // And its SSH keys the agent's list. (The other home keeps its number.)
+            SshKeyList.clear(home: number, dir: homes.dir)
+            HeldLog.forget(mark: goneMark)
+            FoldedLabels.clear(mark: goneMark)
             self.cosign?.vaultDeleted()
-            self.hasMain = store.hasMain; self.noVault = store.hasNoVault
+            // The homes were built again: nothing of the old ones is kept.
+            self.quicks = [:]
+            self.adopt(homes.front)
             self.screen = self.resting
+            // A deleted vault that may be back is never passed over in silence.
+            if !whole { self.notice = tr("Vulti could not clear the old vault. Restart Vulti and try again.") }
+            self.startAutoSync()
         }
     }
 }

@@ -12,6 +12,17 @@ enum ExtensionPiece {
     /// The sheet's network identity, in the shared keychain.
     static let netAccount = "autofill.net.identity"
 
+    /// The `code_piece` the sheet sends for `out`, a piece of a login of
+    /// the home whose files are `main`: it carries that vault's mark, as
+    /// every first message does (docs/APP-PROTOCOL.md "Sessions and asks, by
+    /// vault"). Without it a device in both vaults gives the piece to the
+    /// first home that knows this one.
+    static func message(_ out: CodeOut, main: SharedContainer, back: Bool = false) -> JSON {
+        var m = CodePieces.pieceMessage(id: out.id, host: out.host, username: out.username, totp: out.totp, back: back)
+        if let mark = main.mainMark { m["mark"] = mark }
+        return m
+    }
+
     /// Each piece to each of the vault's other devices with a kept address,
     /// all at once. Returns how many devices took one.
     static func send(_ outs: [CodeOut], main: SharedContainer, secrets: SecretStore,
@@ -23,7 +34,7 @@ enum ExtensionPiece {
         guard !targets.isEmpty, !pinned.isEmpty else { return 0 }
         let node = TailcatNode(secrets: secrets, account: netAccount)
         defer { node.stop() }
-        let messages = outs.map { CodePieces.pieceMessage(id: $0.id, host: $0.host, username: $0.username, totp: $0.totp) }
+        let messages = outs.map { message($0, main: main) }
         return await withTaskGroup(of: Bool.self) { group in
             for t in targets {
                 group.addTask {
@@ -53,7 +64,7 @@ enum ExtensionPiece {
         guard !targets.isEmpty, !pinned.isEmpty else { return nil }
         let node = TailcatNode(secrets: secrets, account: netAccount)
         defer { node.stop() }
-        let m = CodePieces.pieceMessage(id: out.id, host: out.host, username: out.username, totp: out.totp, back: true)
+        let m = message(out, main: main, back: true)
         // Not a task group: it would wait for every dial to end, and a device
         // that is away holds its dial for `timeout` while the code runs out.
         var made: AsyncStream<CodePieces.CodeBack?>.Continuation!

@@ -15,7 +15,7 @@ s=s[:a]+'        activityMonitor = 1\n'+s[b:]
 a=s.index('    static var info: PlatformInfo {')
 s=s[:a]+'''    static var info: PlatformInfo {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vulti-shot-\\(UUID().uuidString)/mac")
-        return PlatformInfo(isMac: true, deviceName: "MacBook Pro", store: VaultStore(dir: dir, secrets: MemorySecrets()))
+        return PlatformInfo(isMac: true, deviceName: "MacBook Pro", homes: Homes(dir: dir, secrets: MemorySecrets()))
     }
 }
 '''
@@ -33,7 +33,7 @@ s=s.replace("            if p == .active { model.cameToForeground() }","",1)
 a=s.index('    static var info: PlatformInfo {'); b=s.index('    /// Lock (sending `bye`)')
 s=s[:a]+'''    static var info: PlatformInfo {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vulti-shot-\\(UUID().uuidString)/phone")
-        return PlatformInfo(isMac: false, deviceName: "iPhone", store: VaultStore(dir: dir, secrets: MemorySecrets()))
+        return PlatformInfo(isMac: false, deviceName: "iPhone", homes: Homes(dir: dir, secrets: MemorySecrets()))
     }
 
 '''+s[b:]
@@ -43,14 +43,14 @@ open(p,'w').write(s)
 patch('Shared/UI/AppModel.swift', [
  ('''        if Tailcat.isLinked || Iroh.isLinked, TailcatNode.shared == nil { TailcatNode.shared = TailcatNode(secrets: store.secrets) }
         startTailcat()
-        let (loaded, quickKey, hasMain) = await Task.detached {
-            let loaded = await Self.loadIdentity(store)
+        let (loaded, quickKey) = await Task.detached {
+            let loaded = await Self.loadIdentity(homes)
             #if os(iOS)
             IdentityLoader.share(store.secrets, to: store.quickSecrets)
             #endif
             let qk = QuickKeyLoader.load(store.quickSecrets, create: true)
-            store.main.moveMembershipAside()
-            return (loaded, qk, store.hasMain)
+            for h in homes.all { h.main.moveMembershipAside() }
+            return (loaded, qk)
         }.value
         var idKind = KeyStorage.secureEnclave
         if case .ready(let id, let kind) = loaded { self.identity = id; idKind = kind } else { self.identity = nil }
@@ -58,14 +58,12 @@ patch('Shared/UI/AppModel.swift', [
         self.quickKey = quickKey''',
   '''        let identity: IdentityKeyProvider = SoftwareIdentity()
         let quickKey: QuickKey? = SoftwareQuickKey()
-        let hasMain = store.hasMain
         self.identity = identity
         self.quickKey = quickKey'''),
  ("        keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave\n", "        keyStorage = .secureEnclave\n"),
- ("        setUpSharing()\n        refreshUnsynced()\n", "        refreshUnsynced()\n"),
- ("        memberUpdated = store.member.lastUpdated()\n        startAutoSync()\n        remindAboutInbox()\n", "        memberUpdated = store.member.lastUpdated()\n"),
+ ("        screen = resting\n        startAutoSync()\n        remindAboutInbox()\n", "        screen = resting\n"),
  ("    func remindAboutInbox() {\n", "    func remindAboutInbox() {\n        if true { return }\n"),
- ("    @Published var hasMain = false {\n", "    @Published var demoNav = \"\"\n    @Published var hasMain = false {\n"),
+ ("    @Published private(set) var homeColour: HomeColour = .gold\n", "    @Published var demoNav = \"\"\n    @Published private(set) var homeColour: HomeColour = .gold\n"),
  ("            let ok = path.status == .satisfied || !Tailnet.addresses().isEmpty\n", "            let ok = true\n"),
  ("            let ok = path.status == .satisfied\n", "            let ok = true\n"),
 ])
@@ -95,7 +93,21 @@ enum DemoShot {
     static let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["VULTI_SHOTS"] ?? "/tmp/vulti-shots")
     static func log(_ s: String) { FileHandle.standardError.write((s + "\\n").data(using: .utf8)!) }
     #if os(macOS)
-    @MainActor static func capture(_ name: String) {
+    /// A window grabbed before it has drawn is one flat colour.
+    static func blank(_ img: CGImage) -> Bool {
+        let r = NSBitmapImageRep(cgImage: img)
+        let w = r.pixelsWide, h = r.pixelsHigh
+        var first: NSColor?
+        for y in stride(from: h / 8, to: h * 7 / 8, by: 6) {
+            for x in stride(from: w / 8, to: w * 7 / 8, by: 6) {
+                let c = r.colorAt(x: x, y: y)
+                if first == nil { first = c } else if c != first { return false }
+            }
+        }
+        return true
+    }
+    /// False when the main window came out blank: the caller waits and asks again.
+    @MainActor static func capture(_ name: String) -> Bool {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let wins = NSApp.windows.filter { $0.isVisible && $0.frame.width > 200 }
         for (i, w) in wins.enumerated() {
@@ -104,9 +116,11 @@ enum DemoShot {
             typealias Fn = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
             if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
                let img = unsafeBitCast(sym, to: Fn.self)(.null, 1 << 3, UInt32(w.windowNumber), 1 | (1 << 3))?.takeRetainedValue() {
+                if kind == "win", blank(img) { w.contentView?.needsDisplay = true; return false }
                 try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: url)
             }
         }
+        return true
     }
     #endif
 }
@@ -125,7 +139,12 @@ extension AppModel {
         for (mode, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             NSApp.appearance = NSAppearance(named: look)
             await pause(1.2)
-            DemoShot.capture("\\(name)-\\(mode)")
+            var tries = 0
+            while !DemoShot.capture("\\(name)-\\(mode)") {
+                tries += 1
+                if tries == 20 { DemoShot.log("the window stayed blank at \\(name)-\\(mode)"); exit(1) }
+                await pause(0.5)
+            }
         }
         #else
         let fm = FileManager.default
@@ -145,10 +164,14 @@ extension AppModel {
             w.setFrame(NSRect(x: 80, y: 80, width: 520, height: 720), display: true)
         }
         #endif
+        // VULTI_SHOT_COLOUR=violet: the vault's colour, to look over a second vault's screens.
+        if let c = ProcessInfo.processInfo.environment["VULTI_SHOT_COLOUR"].flatMap(HomeColour.init(rawValue:)) { setColour(c) }
         await snap("home-novault")
         do {
             let name = "atlas"
             guard let identity, let key = quickKey else { return }
+            askCreate()
+            await snap("add-setup")
             let id = begin()
             let store = self.store
             let grant = AuthGrant(context: nil)
@@ -184,19 +207,24 @@ extension AppModel {
             let r = try await SetupHost.run(server: server, identity: identity, store: store, name: name, slot: found.slot,
                                             decoySlot: found.decoySlot, deviceName: platform.deviceName, devices: 2, hooks: hooks)
             try await guest.value
-            if !store.hasMain { try? store.setMain(r.stored) }
-            hasMain = store.hasMain; noVault = store.hasNoVault
+            adoptFirstVault(r.stored, in: store)
             server.stop()
             try await enterUnlocked(r.stored, r.unlocked, outcome: nil, grant: grant, id)
             DemoShot.log("unlocked")
             if let k = r.emergency {
                 setupKey = k
+                setupPicture = r.picture
                 checkStored = r.stored
                 screen = .emergencyForm(setup: true)
                 await snap("key-form")
                 makeSetupKey(.picture)
                 for _ in 0..<50 where screen != .emergencyPicture { await pause(0.2) }
+                guard screen == .emergencyPicture else { DemoShot.log("demo failed: no picture key screen"); exit(1) }
                 await snap("key-picture")
+                hideInGallery(0)
+                for _ in 0..<150 where keyPicture == nil { await pause(0.2) }
+                guard keyPicture != nil else { DemoShot.log("demo failed: no picture made"); exit(1) }
+                await snap("key-made")
                 keySavedElsewhere()
             }
             guard let device else { return }

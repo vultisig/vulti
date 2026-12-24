@@ -719,12 +719,42 @@ internal object HeldLog {
 /** The vault mark: the first 8 bytes of SHA-256(`Vault.toBytes()`) as 16 lowercase hex characters. */
 fun vaultMark(vault: ByteArray): String = hex(Vaults.inboxMark(vault))
 
-/** The files. Implementations only move bytes: what they mean is decided in [Vaults]. */
-interface DeviceStore {
+/**
+ * What a device keeps once, whatever homes it has (APP-PROTOCOL.md "Homes"):
+ * its tailcat and iroh identity and last address. Secret, the app's own
+ * files only, never in a vault, never synced. A store that keeps none gets a
+ * new identity each run.
+ */
+interface TailcatStore {
+    fun loadTailcat(): ByteArray? = null
+    fun saveTailcat(bytes: ByteArray?) {}
+}
+
+/**
+ * The files of one home (APP-PROTOCOL.md "Homes": `homes/<n>`).
+ * Implementations only move bytes: what they mean is decided in [Vaults].
+ */
+interface DeviceStore : TailcatStore {
+    /**
+     * Where the device keeps what it keeps once: the same object for every
+     * home's store, so the device has one network identity ([TailcatNode.of]).
+     */
+    val device: TailcatStore get() = this
     fun hasSlots(): Boolean
+    /** The names of the files in the slots directory (fillers and vaults alike). */
+    fun slotNames(): List<String> = emptyList()
     /** Its main vault was deleted here, so it holds none ([Vaults.hasNoVault]). Not a secret. */
     fun noVaultMark(): Boolean = false
     fun setNoVaultMark(on: Boolean) {}
+    /**
+     * `unopened` (plain, empty) in the home's folder: a (+) join saved its
+     * share here and the vault was never unlocked on this device since.
+     * Only such a home offers "Remove this vault" on its locked home.
+     */
+    fun unopened(): Boolean = false
+    fun setUnopened(on: Boolean) {}
+    /** The home's `member/` holds anything: logins shared with this device are kept here (Delete vault says they go too). */
+    fun hasShared(): Boolean = false
     /** Create the slots directory holding exactly these files; all or nothing. */
     fun createSlots(files: Map<String, ByteArray>)
     fun readSlot(tag: String): ByteArray?
@@ -890,16 +920,8 @@ interface DeviceStore {
     fun loadWaitingShare(): ByteArray? = null
     fun saveWaitingShare(bytes: ByteArray?) {}
 
-    /**
-     * This device's tailcat identity and last address (APP-PROTOCOL.md "Over
-     * tailcat"): secret, the app's own files only, never in a vault, never
-     * synced. A store that keeps none gets a new identity each run.
-     */
-    fun loadTailcat(): ByteArray? = null
-    fun saveTailcat(bytes: ByteArray?) {}
-
-    // Blobs (APP-PROTOCOL.md "Files"): one directory per device, outside the
-    // slots, shared by every vault; a blob is named by its blob id. Callers go
+    // Blobs (APP-PROTOCOL.md "Files"): one directory per home, outside the
+    // slots; a blob is named by its blob id. Callers go
     // through [BlobStore], which checks the id before it is used as a file name.
     fun hasBlob(id: String): Boolean
     fun readBlob(id: String): ByteArray?
@@ -1246,9 +1268,11 @@ class MemberBlobs(private val files: DeviceStore) {
     fun clear() = keepOnly(emptyList())
 }
 
-class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider) {
-    /** Every unlock, real or decoy, leaves the same trace in the files. */
-    fun level() = files.level()
+class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
+             /** The home these files are (APP-PROTOCOL.md "Homes"): 0 or 1. What automatic sync and the app's sheets name. */
+             val home: Int = 0) {
+    /** Every unlock, real or decoy, leaves the same trace in the files: the never-opened mark goes with either ([opened]). */
+    fun level() { opened(); files.level() }
 
     /** The blobs of every vault on this device. */
     val blobs = BlobStore(files)
@@ -1262,7 +1286,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      */
     fun ensureSlots() {
         synchronized(files) {
-            if (files.hasSlots()) return
+            if (blocked || files.hasSlots()) return
             val n = 5 + SecureRandom().nextInt(7)
             files.createSlots((1..n).associate { decoyVaultSlot().let { d -> d.tag to d.blob } })
         }
@@ -1285,6 +1309,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * for a name that cannot be used or a key outside its window.
      */
     fun locate(name: String): Located {
+        if (blocked) throw ProtocolException(STORAGE_PROBLEM)
         val named = slot(name)
         val decoy = try {
             Slot(named.name, VaultSlot.decoy(key), files)
@@ -1318,8 +1343,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
                 files.deleteSlot(decoy.tag)
                 decoyVaultSlot().let { files.writeSlot(it.tag, it.blob) }
             }
-            // The main vault gone: the device's one vault, so none is left.
-            if (isMain(vault)) { clearMain(); files.setNoVaultMark(true) }
+            // The home's vault gone: none is left in it.
+            if (isHomeVault(vault)) { clearVaultFiles(); files.setNoVaultMark(true) }
             // Its locked saves can never join it now.
             val mark = inboxMark(vault)
             files.inbox().forEach { (id, item) -> if (item.startsWith(mark)) files.removeInbox(id) }
@@ -1386,7 +1411,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         val log = VaultLog.fromBytes(state.log)
         if (!at.isDecoy) {
             importInbox(at.slot, log)
-            if (isMain(vault.toBytes())) dropDevicePackage()
+            if (isHomeVault(vault.toBytes())) dropDevicePackage()
         }
         VaultSession(vault, log, unlocked, at.slot, blobs, at.decoy, activity = this).also { it.ensureReady() }
     } catch (e: Exception) { null }
@@ -1434,7 +1459,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         // The "key not checked" flag is the real vault's only; the decoy slot's copy never has it.
         at.slot.save(real.reshared(share, roster, keyUnchecked, pending))
         at.decoy?.let { d -> d.state?.let { d.save(it.reshared(share, roster, pending = pending)) } }
-        if (isMain(real.vault)) recordActivity("device_added")
+        if (isHomeVault(real.vault)) recordActivity("device_added")
     }
 
     /**
@@ -1448,7 +1473,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         val real = at.slot.state ?: throw ProtocolException("no vault")
         at.slot.save(real.withRoster(roster))
         at.decoy?.let { d -> d.state?.let { d.save(it.withRoster(roster)) } }
-        if (name != null && isMain(real.vault)) recordActivity("device_refreshed", name = name)
+        if (name != null && isHomeVault(real.vault)) recordActivity("device_refreshed", name = name)
     }
 
     /**
@@ -1467,30 +1492,92 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         at.decoy?.dropPrev()
     }
 
-    // ------------------------------------------------------------ main vault
+    // ------------------------------------------------------------ the home's vault
 
     /**
-     * `Vault.toBytes()` of the vault that Get, Add, Fill and Save use while
-     * locked, or null.
+     * `Vault.toBytes()` of this home's vault (APP-PROTOCOL.md "Homes", "No
+     * main vault"): the vault in its real slot, which Get, Add, Fill and Save
+     * use while locked. Written when the vault is saved here (setup, Add
+     * device, restore: [keepVault]) and gone with the home. Null: none.
      */
-    fun mainVault(): ByteArray? = files.loadMain()
+    fun homeVault(): ByteArray? = files.loadMain()
 
-    fun hasMain(): Boolean = mainVault() != null
+    fun hasVault(): Boolean = homeVault() != null
+
+    /** Read back from the files: this home's public bytes and [slot]'s file are both there. A run says "saved" only then. */
+    fun holds(slot: Slot): Boolean = synchronized(files) { hasVault() && files.readSlot(slot.tag) != null }
+
+    /** The home (+) made in this process: called when its slots were filled again, to note the fillers' names ([Homes]). Null for any other home. */
+    @Volatile internal var refilled: (() -> Unit)? = null
+
+    /** A (+) join saved its share here: never opened yet ([DeviceStore.unopened]). */
+    internal fun joined() { if (refilled != null) files.setUnopened(true) }
+    val unopened: Boolean get() = try { files.unopened() } catch (_: Exception) { false }
+    /** The vault was unlocked here. */
+    fun opened() { try { if (files.unopened()) files.setUnopened(false) } catch (_: Exception) {} }
+    val hasShared: Boolean get() = try { files.hasShared() } catch (_: Exception) { false }
+
+    /**
+     * A new device's join failed before the other devices were told
+     * `saved`: what it wrote here goes ([slots]: the ones it wrote; a
+     * filler in the place of each), so the home holds no vault again, as
+     * before the run ([noVault]: its "no vault" mark then).
+     */
+    internal fun unsave(slots: List<Slot>, vault: ByteArray, noVault: Boolean) {
+        synchronized(files) {
+            for (s in slots) if (files.readSlot(s.tag) != null) {
+                Recents.drop(files, s.tag)
+                files.deleteSlot(s.tag)
+                decoyVaultSlot().let { files.writeSlot(it.tag, it.blob) }
+            }
+            if (isHomeVault(vault)) clearVaultFiles()
+            files.setNoVaultMark(noVault)
+            files.setUnopened(false)
+            // Under the same lock as the files ([Homes] reads both under it): never a filler that its list does not name.
+            refilled?.invoke()
+        }
+    }
+    internal val noVaultMarked: Boolean get() = files.noVaultMark()
 
     /**
      * Known to hold no vault: it never had one (no slots yet),
-     * or its main vault was deleted here. The locked home then shows only Scan
+     * or its vault was deleted here. The locked home then shows only Scan
      * and Add vault: there is nothing to unlock. Not a secret: a device with a
      * vault shows Get, and one with none says "No vault on this device" anyway.
      */
-    fun hasNoVault(): Boolean = files.noVaultMark() || !files.hasSlots()
+    fun hasNoVault(): Boolean = !blocked && (files.noVaultMark() || !files.hasSlots())
 
-    fun isMain(vault: ByteArray): Boolean = mainVault()?.contentEquals(vault) == true
+    /** Set by [Homes] when the move into homes was left unfinished ([HomeFiles.stuck]): no fillers are written and no slot is opened. */
+    @Volatile internal var blocked = false
 
-    /** Make [vault] the main vault. Its quick store starts empty and is rebuilt by the caller. */
-    fun setMain(vault: ByteArray) {
+    /** The vaults of the device's other homes (their public bytes), set by [Homes]: none with one home. */
+    @Volatile internal var others: () -> List<ByteArray> = { emptyList() }
+
+    /**
+     * [vault] is the vault of another home of this device: a second home
+     * never takes it ("Already set up", APP-PROTOCOL.md "Adding the second home").
+     */
+    fun inAnotherHome(vault: ByteArray): Boolean = try { others().any { it.contentEquals(vault) } } catch (_: Exception) { false }
+
+    /** Set by [Homes]: the marks of the vaults in the device's OTHER homes whose roster copy has the device [peer]. */
+    @Volatile var holder: (ByteArray) -> List<String> = { emptyList() }
+
+    /** This home's vault's mark, if [peer] is one of its devices. */
+    internal fun ownIfWith(peer: ByteArray): String? = try {
+        val v = homeVault()
+        if (v != null && mainRoster()?.idOf(peer) != null) vaultMark(v) else null
+    } catch (_: Exception) { null }
+
+    /** The vaults this device holds in its other homes that [peer] is a device of, by mark (`holds_also`). */
+    fun heldAlso(peer: ByteArray): List<String> = try { holder(peer) } catch (_: Exception) { emptyList() }
+
+    /** [vault] is this home's vault: never true of its decoy. */
+    fun isHomeVault(vault: ByteArray): Boolean = homeVault()?.contentEquals(vault) == true
+
+    /** [vault] becomes this home's vault: what was kept for another goes, and its quick store starts empty. */
+    private fun takeVault(vault: ByteArray) {
         synchronized(files) {
-            if (isMain(vault)) return
+            if (isHomeVault(vault)) return
             files.saveQuick(null)
             files.saveDecoyQuick(null)
             files.savePasskeys(null)
@@ -1507,8 +1594,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         }
     }
 
-    /** No main vault: the locked home shows only Unlock. */
-    fun clearMain() = synchronized(files) {
+    /** The home's vault is gone: everything kept beside it for the locked device goes. */
+    private fun clearVaultFiles() = synchronized(files) {
         files.saveMain(null)
         files.saveQuick(null)
         files.saveDecoyQuick(null)
@@ -1526,13 +1613,32 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.savePeers(null)
     }
 
-    /** The first vault set up on a device becomes its main vault; [roster] is kept beside it for automatic sync. */
-    internal fun setMainIfNone(vault: ByteArray, roster: Map<Int, ByteArray>? = null) = synchronized(files) {
-        if (!hasMain()) setMain(vault)
+    /**
+     * A vault was saved in this home's real slot (setup, Add device, restore):
+     * its public bytes are kept beside the slots, with [roster] for automatic
+     * sync. An unlock never calls this for another vault.
+     */
+    fun keepVault(vault: ByteArray, roster: Map<Int, ByteArray>? = null) = synchronized(files) {
+        takeVault(vault)
         if (roster != null) MainRoster.keep(files, vault, roster)
         // A vault just set up holds nothing yet: its copy says so, and the other devices send it what it lacks.
-        if (isMain(vault) && files.loadMainLog() == null) { files.saveMainLog(VaultLog().toBytes()); HeldLog.forget(files) }
+        if (files.loadMainLog() == null) { files.saveMainLog(VaultLog().toBytes()); HeldLog.forget(files) }
     }
+
+    /**
+     * A real unlock in this home: the vault opened from its slot is the
+     * home's vault. Public bytes that were never written (a device from
+     * before homes that was never marked), or that are not that vault's
+     * (stale), are written now. Never with a vault the device's other
+     * home has: one device is in a vault once.
+     */
+    fun keepVaultIfNone(vault: ByteArray, roster: Map<Int, ByteArray>? = null) = synchronized(files) {
+        if (!hasVault() || (!isHomeVault(vault) && !inAnotherHome(vault))) keepVault(vault, roster)
+        else if (roster != null && isHomeVault(vault)) MainRoster.keep(files, vault, roster)
+    }
+
+    /** Tests only: the home has no vault's public bytes (as after its vault was deleted). */
+    internal fun forgetVaultForTest() = clearVaultFiles()
 
     fun loadQuick(): ByteArray? = files.loadQuick()
     fun saveQuick(bytes: ByteArray) = files.saveQuick(bytes)
@@ -1582,7 +1688,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     /** The main vault's passkeys for the system's sign-in list; empty without a main vault. */
     fun passkeys(): List<PasskeyIdentity> {
-        if (!hasMain()) return emptyList()
+        if (!hasVault()) return emptyList()
         val text = files.loadPasskeys()?.toString(Charsets.UTF_8) ?: return emptyList()
         return try {
             (Json.parse(text) as? List<*>).orEmpty().mapNotNull { o ->
@@ -1703,7 +1809,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         try {
             synchronized(files) {
                 if (!files.keepsActivity) return
-                val main = mainVault() ?: return
+                val main = homeVault() ?: return
                 if (isMember()) return // a published vault: its owner never reads this device's box
                 val box = activityBox() ?: ActivityBox()
                 box.record(Vault.fromBytes(main), kind, site, name, found, maxOf(0L, now).toULong())
@@ -1889,7 +1995,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     internal fun importInboxLog(slot: Slot, log: VaultLog) {
         val state = slot.state ?: return
         val merged = synchronized(files) {
-            if (!isMain(state.vault)) return
+            if (!isHomeVault(state.vault)) return
             val bytes = files.loadInboxLog() ?: return
             val inbox = try { VaultLog.fromBytes(bytes) } catch (_: Exception) {
                 files.saveInboxLog(null); HeldLog.forget(files)
@@ -1916,7 +2022,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * no inbox log, or [vaultBytes] is not the main vault.
      */
     fun inboxLogFor(vaultBytes: ByteArray, summary: ByteArray): Pair<ByteArray, ByteArray>? = synchronized(files) {
-        if (!isMain(vaultBytes)) return@synchronized null
+        if (!isHomeVault(vaultBytes)) return@synchronized null
         val bytes = files.loadInboxLog() ?: return@synchronized null
         val inbox = try { VaultLog.fromBytes(bytes) } catch (_: Exception) {
             files.saveInboxLog(null); HeldLog.forget(files)
@@ -1948,7 +2054,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * only when they changed.
      */
     fun keepMembers(vault: ByteArray, members: List<KeptMember>, codeLogins: List<String>? = null) = synchronized(files) {
-        if (!isMain(vault)) return@synchronized
+        if (!isHomeVault(vault)) return@synchronized
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
         val next = r.copy(members = members.take(MAX_KEPT_MEMBERS),
             codeLogins = codeLogins?.take(MAX_CODE_LOGINS) ?: r.codeLogins)
@@ -2352,8 +2458,13 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     /** How many saves made while locked have not joined their vault yet: the one count of "unsynced" on this device. */
     fun unsyncedCount(): Int = unsyncedItems().size
 
-    /** The waiting saves by id, with no key: what an open Inbox checks its rows against. */
-    fun unsyncedRefs(): Set<String> = unsyncedItems().map { it.first }.toSet()
+    /**
+     * The waiting saves by id, with no key: what an open Inbox checks its rows
+     * against. [decoy]: the decoy vault is open, which says nothing of what
+     * waits for the real one; the saves for shared logins count in either.
+     */
+    fun unsyncedRefs(decoy: Boolean = false): Set<String> =
+        unsyncedItems().filter { (_, shared) -> shared || !decoy }.map { it.first }.toSet()
 
     /**
      * The unsynced changes, newest first: each item's note through [open]
@@ -2392,7 +2503,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         }
         slot.saveLog(log.toBytes()) // in the blob before it leaves the inbox
         // On the done list too, so a copy another locked device carries is not taken back.
-        if (isMain(slot.state!!.vault)) settleInbox(mine.keys) else mine.keys.forEach { files.removeInbox(it) }
+        if (isHomeVault(slot.state!!.vault)) settleInbox(mine.keys) else mine.keys.forEach { files.removeInbox(it) }
         return added
     }
 
@@ -2444,7 +2555,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * first ([leave]).
      */
     fun acceptShare(pkg: SharePackage, sealed: ByteArray, quick: ByteArray, ownKey: ByteArray, owner: Long? = null) = synchronized(files) {
-        if (mainVault()?.contentEquals(pkg.vault) == true) throw ProtocolException("own vault")
+        if (homeVault()?.contentEquals(pkg.vault) == true || inAnotherHome(pkg.vault)) throw ProtocolException("own vault")
         files.saveShared(pkg.vault)
         files.saveSharedQuick(quick)
         files.savePackage(sealed)
@@ -2604,7 +2715,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     }
 
     /** This device on tailcat, or null when the library is not there (APP-PROTOCOL.md "Over tailcat"). */
-    fun tailcat(): TailcatNode? = TailcatNode.of(files)
+    fun tailcat(): TailcatNode? = TailcatNode.of(files.device)
 
     /** The `seq` of the last device package a Get used (0: none). */
     fun deviceSeq(): Long = mainRoster()?.seq ?: 0L
@@ -2864,6 +2975,9 @@ private val OUT_OF_STEP = shown("{0} and this device are out of step: one missed
  * of the code (another vault, or the decoy vault): the reason, the same on every platform.
  */
 val ALREADY_SET_UP = shown("Already set up")
+
+/** Storage from before homes could not be moved in whole ([HomeFiles.stuck]): shown plainly, nothing is written. */
+val STORAGE_PROBLEM = shown("Vulti could not read its storage. Unlock this device and open Vulti again.")
 
 /** The reason a host fails an out-of-step unlock with, so the guest says the same with the host's name. */
 const val OUT_OF_STEP_WIRE = "keys out of step"

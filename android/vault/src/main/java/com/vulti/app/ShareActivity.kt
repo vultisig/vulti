@@ -46,6 +46,8 @@ import com.vulti.engine.tr
 
 class ShareActivity : FragmentActivity() {
     private val io = Executors.newSingleThreadExecutor()
+    /** This run: it belongs to the vault in front when it began (as FillActivity's). */
+    private var flow: com.vulti.engine.OutsideFlow? = null
 
     private sealed class Step {
         object Choose : Step()
@@ -66,6 +68,7 @@ class ShareActivity : FragmentActivity() {
         val site = address?.let { siteToHost(it) }
         if (savedInstanceState != null) { finish(); return }
         val controller = Controller.get(this)
+        flow = controller.beginOutside()
         // Files (share sheet, or Open with): into the app, which adds them once unlocked.
         val files = sharedFiles(intent)
         if (files.isNotEmpty()) {
@@ -79,7 +82,7 @@ class ShareActivity : FragmentActivity() {
             return
         }
         if (address == null || site == null) step = Step.Message(tr("Vulti works with a web page's address."))
-        else if (!(controller.isUnlocked || controller.hasMain())) step = Step.Message(tr("No vault on this device"))
+        else if (!(controller.isUnlocked || controller.hasVault())) step = Step.Message(tr("No vault on this device"))
         setContent {
             VultiTheme {
                 when (val s = step) {
@@ -160,17 +163,19 @@ class ShareActivity : FragmentActivity() {
 
     /** As FillActivity: refused before the user check when there were too many lookups; then biometrics and one lookup. */
     private fun get(controller: Controller, site: String) {
-        val wait = controller.quick.waitSeconds()
+        val flow = flow ?: return finish()
+        val wait = flow.quick.waitSeconds()
         if (wait > 0) { step = Step.Message(tooManyTries(wait)); return }
         Biometrics.prompt(this, tr("Get {0}", site)) { ok ->
             if (!ok) return@prompt
-            controller.quick.approved()
+            if (flow.gone) { step = Step.Message(tr("None found")); return@prompt }
+            flow.quick.approved()
             io.execute {
                 // While unlocked with a stale quick store, this approval also brings it up to date.
-                try { if (controller.quick.isDirty) controller.quick.rebuildIfApproved() } catch (_: Exception) {}
-                val found = try { controller.quick.lookup(site) } catch (e: Exception) { emptyList() }
+                try { if (flow.quick.isDirty) flow.quick.rebuildIfApproved() } catch (_: Exception) {}
+                val found = try { flow.quick.lookup(site) } catch (e: Exception) { emptyList() }
                     .filter { it.password.isNotEmpty() || it.totp != null }
-                runOnUiThread { step = if (found.isEmpty()) Step.Message(tr("None found")) else Step.Found(found) }
+                runOnUiThread { step = if (found.isEmpty() || flow.gone) Step.Message(tr("None found")) else Step.Found(found) }
             }
         }
     }
@@ -192,7 +197,12 @@ class ShareActivity : FragmentActivity() {
         else -> emptyList()
     }.filter { it.scheme == "content" }
 
+
+    override fun onStart() { super.onStart(); flow?.shown() }
+    override fun onStop() { flow?.hidden(); super.onStop() }
+
     override fun onDestroy() {
+        flow?.end()
         io.shutdown()
         super.onDestroy()
     }

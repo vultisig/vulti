@@ -4,6 +4,15 @@
 // order, then UTF-8 JSON, at most 1 MiB. Requests and replies are those
 // of crates/vulti-host (docs/SPEC.md 8.4):
 //   {"type":"status"}                                  -> {"ok":true}
+//     two vaults on the device (docs/APP-PROTOCOL.md "Homes"): "homes":[{"home":N,"colour":C,"mark":M,"active":Bool}],
+//     the active one first. Everything here is the ACTIVE vault's only (the one in front in the app):
+//     every row of "credentials", "logins" and "cards" carries "mark":M, the mark of the vault that
+//     served it, and nothing else about vaults; `used`, `code-ask`, `edit` and `add-code` echo it as
+//     "mark":M, and when it is not the active vault's the answer is {"ok":false,"error":"gone"} and
+//     nothing is done. `save` names no vault: it goes to the active one, settled when the request arrives
+//   {"type":"front","mark":M}                          -> a fresh `status`
+//     makes that vault the active one. Only while no vault is open: {"ok":false,"error":"open"} then.
+//     No vault with that mark here: {"ok":false,"error":"gone"}
 //   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?,recent?,codeElsewhere?,ownerCode?}]}
 //     totp: {"code","remaining","next"?,"period"?}, the current one-time code and its seconds,
 //     and the code after it with how long each lasts
@@ -67,6 +76,8 @@ import Security
 struct UsedReply: Sendable {
     /// The id of the code's piece sent with the ask to send the code back.
     var codeId: String?
+    /// The row was of a vault that is not the active one: nothing was done.
+    var gone = false
     /// The page's site joined the login's alternate sites.
     var addedSite = false
 }
@@ -90,8 +101,70 @@ struct BrowserGenerated: Sendable, Equatable {
     let special: Bool
 }
 
+/// The rows of an answer with the mark of the vault that served them: the
+/// active one (docs/APP-PROTOCOL.md "Homes", "Outside the app"). nil: not said.
+struct Served<T: Sendable>: Sendable {
+    let rows: [T]
+    var mark: String?
+
+    init(_ rows: [T], mark: String? = nil) {
+        self.rows = rows
+        self.mark = mark
+    }
+
+    /// Each row's JSON with `"mark"`, when there is one.
+    func json(_ make: (T) -> JSON) -> [JSON] {
+        rows.map { var out = make($0); if let mark { out["mark"] = mark }; return out }
+    }
+}
+
+/// One of the device's vaults, for `status`.
+struct BrowserVault: Sendable, Equatable {
+    let home: Int
+    let colour: String
+    let mark: String
+    let active: Bool
+
+    var json: JSON { ["home": home, "colour": colour, "mark": mark, "active": active] }
+}
+
+/// What a request does about the vault a row is of: the mark the row
+/// carried, echoed. The active vault when it names none or names that one;
+/// nil (the answer is "gone") when it names any other.
+enum ActiveVault {
+    static let gone = BrowserFailure("gone")
+    /// `front` while something holds the home in front.
+    static let busy = BrowserFailure("busy")
+
+    static func resolve(_ homes: Homes, echo mark: String?) -> Home? {
+        let h = homes.front
+        return serves(h.mark, echo: mark) ? h : nil
+    }
+
+    /// The vault with mark `active` serves a request that echoes `mark`.
+    static func serves(_ active: String?, echo mark: String?) -> Bool {
+        guard let mark, !mark.isEmpty else { return true }
+        return mark == active
+    }
+}
+
 /// What the app does for each request.
 protocol BrowserActions: Sendable {
+    /// The device's vaults, the active one first: for `status`. Empty with one.
+    func homes() async -> [BrowserVault]
+    /// `front`: the vault with `mark` becomes the active one. nil: done.
+    /// "open" while a vault is open; "gone" when no vault here has that mark.
+    func front(mark: String) async -> BrowserFailure?
+    /// `query`, `find` and `cards` in the active vault, with its mark.
+    func queryActive(host: String) async -> Result<Served<Credential>, BrowserFailure>
+    func findActive(query: String) async -> Result<Served<FoundLogin>, BrowserFailure>
+    func cardsActive(host: String) async -> Result<Served<BrowserCard>, BrowserFailure>
+    /// The requests about a row: `mark` is the one the row carried (nil:
+    /// none). Not the active vault's: "gone", and nothing is done.
+    func used(host: String, username: String, on: String?, mark: String?) async -> UsedReply
+    func edit(host: String, before: String, username: String, password: String, site: String?, mark: String?) async -> Result<Bool, BrowserFailure>
+    func addCode(_ code: Totp, host: String, username: String, mark: String?) async -> Result<AddedCode, BrowserFailure>
+    func codeAsk(host: String, username: String, mark: String?) async -> Result<String, BrowserFailure>
     /// The Get flow for `host`. Empty when there is no login.
     func query(host: String) async -> Result<[Credential], BrowserFailure>
     /// The popup's search: the locked home's Get for `query`, logins only,
@@ -128,10 +201,35 @@ protocol BrowserActions: Sendable {
     func codeAsk(host: String, username: String) async -> Result<String, BrowserFailure>
     /// What became of that ask. Nil: no such ask.
     func codeAskStatus(id: String) async -> CodeAsks.Status?
+    /// The same, for the active vault only: an ask of the other vault's is "gone".
+    func codeAskStatusActive(id: String) async -> Result<CodeAsks.Status?, BrowserFailure>
     func locked() async -> Bool?
 }
 
 extension BrowserActions {
+    func homes() async -> [BrowserVault] { [] }
+    func front(mark: String) async -> BrowserFailure? { BrowserFailure("unrecognised request") }
+    func queryActive(host: String) async -> Result<Served<Credential>, BrowserFailure> {
+        await query(host: host).map { Served($0) }
+    }
+    func findActive(query: String) async -> Result<Served<FoundLogin>, BrowserFailure> {
+        await find(query: query).map { Served($0) }
+    }
+    func cardsActive(host: String) async -> Result<Served<BrowserCard>, BrowserFailure> {
+        await cards(host: host).map { Served($0) }
+    }
+    func used(host: String, username: String, on: String?, mark: String?) async -> UsedReply {
+        await used(host: host, username: username, on: on)
+    }
+    func edit(host: String, before: String, username: String, password: String, site: String?, mark: String?) async -> Result<Bool, BrowserFailure> {
+        await edit(host: host, before: before, username: username, password: password, site: site)
+    }
+    func addCode(_ code: Totp, host: String, username: String, mark: String?) async -> Result<AddedCode, BrowserFailure> {
+        await addCode(code, host: host, username: username)
+    }
+    func codeAsk(host: String, username: String, mark: String?) async -> Result<String, BrowserFailure> {
+        await codeAsk(host: host, username: username)
+    }
     func find(query: String) async -> Result<[FoundLogin], BrowserFailure> { .failure(BrowserFailure("unrecognised request")) }
     func addCode(_ code: Totp, host: String, username: String) async -> Result<AddedCode, BrowserFailure> {
         .failure(BrowserFailure("unrecognised request"))
@@ -152,6 +250,7 @@ extension BrowserActions {
         return .success(CodeAsks.shared.ask(host: host, username: username))
     }
     func codeAskStatus(id: String) async -> CodeAsks.Status? { CodeAsks.shared.status(id) }
+    func codeAskStatusActive(id: String) async -> Result<CodeAsks.Status?, BrowserFailure> { .success(await codeAskStatus(id: id)) }
     /// Whether the vault is locked on this device, for `status`; nil: not told.
     func locked() async -> Bool? { nil }
 }
@@ -184,6 +283,23 @@ struct BrowserFailure: Error, Equatable {
 }
 
 enum BrowserRequests {
+    /// Each piece of a code swapped for the vault's whole code of the same
+    /// login (its site and username), when this device has the vault open.
+    static func wholeCodes(_ found: [Credential], host: String, entries: [Entry]) -> [Credential] {
+        let site = Sites.lookupHost(host) ?? host
+        return found.map { c in
+            guard let t = c.totp, t.isPiece, !t.fixed else { return c }
+            let own = c.home.isEmpty ? site : c.home
+            let whole = entries.first {
+                $0.isLive && $0.username == c.username && Sites.lookupHost($0.host) == own
+            }?.totp
+            guard let whole, !whole.isPiece, !whole.secret.isEmpty else { return c }
+            var out = c
+            out.totp = whole
+            return out
+        }
+    }
+
     /// One login for the extension: with its current one-time code, if it has one.
     /// A login the popup's search found: its site, username and password; never a code.
     static func found(_ f: FoundLogin) -> JSON {
@@ -239,23 +355,44 @@ enum BrowserRequests {
         return out
     }
 
+    /// `status`'s answer; `front`'s too, once done.
+    static func status(_ actions: BrowserActions) async -> JSON {
+        // "locked": the popup, open while the vault unlocks, sees it and carries on.
+        var out: JSON = ["ok": true]
+        if let locked = await actions.locked() { out["locked"] = locked }
+        // Two vaults on this device: each with its colour and mark, the active one first.
+        let homes = await actions.homes()
+        if homes.count > 1 { out["homes"] = homes.map(\.json) }
+        return out
+    }
+
     /// `fromBrowser`: the helper that carries this request was started by a
     /// browser (`PeerCheck.startedByBrowser`). An agent's fill is answered
     /// only then: it is the one request that returns passwords with no user
     /// check, and any program can start the helper and speak through it.
     static func handle(_ req: JSON, _ actions: BrowserActions, fromBrowser: Bool = false) async -> JSON {
         func fail(_ s: String) -> JSON { ["ok": false, "error": s] }
-        switch req["type"] as? String {
+        // The mark the row carried (`used`, `code-ask`, `edit`, `add-code`): the vault that served it.
+        let mark = (req["mark"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        // (`front` was first written with "t"; the extension sends both.)
+        let type = (req["type"] as? String) ?? (req["t"] as? String)
+        // With two vaults a request about a row that names no vault is no vault's:
+        // a row always carried its mark. With one, an older extension's has none.
+        if let type, ["used", "code-ask", "edit", "add-code"].contains(type), mark == nil, await actions.homes().count > 1 {
+            return fail(ActiveVault.gone.message)
+        }
+        switch type {
         case "status":
-            // "locked": the popup, open while the vault unlocks, sees it and carries on.
-            var out: JSON = ["ok": true]
-            if let locked = await actions.locked() { out["locked"] = locked }
-            return out
+            return await status(actions)
+        case "front":
+            guard let mark else { return fail(ActiveVault.gone.message) }
+            if let e = await actions.front(mark: mark) { return fail(e.message) }
+            return await status(actions)
         case "query":
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
-            switch await actions.query(host: host) {
+            switch await actions.queryActive(host: host) {
             case .success(let creds):
-                return ["ok": true, "credentials": creds.map { Self.credential($0) }]
+                return ["ok": true, "credentials": creds.json { Self.credential($0) }]
             case .failure(let e):
                 return fail(e.message)
             }
@@ -263,8 +400,8 @@ enum BrowserRequests {
             guard let query = (req["query"] as? String)?.trimmingCharacters(in: .whitespaces), !query.isEmpty else {
                 return fail("missing query")
             }
-            switch await actions.find(query: query) {
-            case .success(let found): return ["ok": true, "logins": found.map { Self.found($0) }]
+            switch await actions.findActive(query: query) {
+            case .success(let found): return ["ok": true, "logins": found.json { Self.found($0) }]
             case .failure(let e): return fail(e.message)
             }
         case "save":
@@ -281,7 +418,7 @@ enum BrowserRequests {
             let before = req["username"] as? String ?? ""
             let username = req["new_username"] as? String ?? before
             let site = (req["new_host"] as? String).map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
-            switch await actions.edit(host: host, before: before, username: username, password: password, site: site) {
+            switch await actions.edit(host: host, before: before, username: username, password: password, site: site, mark: mark) {
             case .success(let locked):
                 var out: JSON = ["ok": true, "locked": locked]
                 if let site { out["site"] = Sites.clean(site) }
@@ -294,7 +431,7 @@ enum BrowserRequests {
             guard let code = SetupCode.find(images: images, text: req["text"] as? String ?? "", host: host) else {
                 return fail("no-code")
             }
-            switch await actions.addCode(code, host: host, username: req["username"] as? String ?? "") {
+            switch await actions.addCode(code, host: host, username: req["username"] as? String ?? "", mark: mark) {
             case .success(.saved(let username, let locked)):
                 var out: JSON = ["ok": true, "locked": locked, "username": username]
                 // Saved in the open vault: its code now, for the popup to show (the
@@ -309,8 +446,8 @@ enum BrowserRequests {
             }
         case "cards":
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
-            switch await actions.cards(host: host) {
-            case .success(let cards): return ["ok": true, "cards": cards.map(\.json)]
+            switch await actions.cardsActive(host: host) {
+            case .success(let cards): return ["ok": true, "cards": cards.json { $0.json }]
             case .failure(let e): return fail(e.message)
             }
         case "generate":
@@ -322,7 +459,8 @@ enum BrowserRequests {
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
             // "codeId": the code was asked of the vault's other devices; code-ask-status tells when it comes.
             let on = (req["on"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            let r = await actions.used(host: host, username: req["username"] as? String ?? "", on: on)
+            let r = await actions.used(host: host, username: req["username"] as? String ?? "", on: on, mark: mark)
+            if r.gone { return fail(ActiveVault.gone.message) }
             var out: JSON = ["ok": true]
             if let id = r.codeId { out["codeId"] = id }
             // "added": the page's site is now one of the login's alternate sites (at the next unlock, when locked).
@@ -331,13 +469,17 @@ enum BrowserRequests {
         case "code-ask":
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
             guard let username = req["username"] as? String else { return fail("missing username") }
-            switch await actions.codeAsk(host: host, username: username) {
+            switch await actions.codeAsk(host: host, username: username, mark: mark) {
             case .success(let id): return ["ok": true, "id": id]
             case .failure(let e): return fail(e.message)
             }
         case "code-ask-status":
             guard let id = req["id"] as? String, !id.isEmpty else { return fail("missing id") }
-            if let st = await actions.codeAskStatus(id: id) { return Self.status(st) }
+            switch await actions.codeAskStatusActive(id: id) {
+            case .failure(let e): return fail(e.message)
+            case .success(let st?): return Self.status(st)
+            case .success(nil): break
+            }
             // This device's own ask: the code of a login whose code needs two devices (SPEC.md 6.23).
             guard let own = await actions.pieceCodeStatus(id: id) else { return fail("unknown ask") }
             var out: JSON = ["ok": true]

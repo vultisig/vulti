@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let a = AgentService(model: model)
         a.start()
         agent = a
-        ssh = SshAgentService(store: model.store)
+        ssh = SshAgentService(homes: model.homes)
         applySshAgent()
         sshSetting = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil,
                                                             queue: .main) { [weak self] _ in
@@ -217,6 +217,6 @@ enum MacPlatform {
         }
         return PlatformInfo(isMac: true,
                             deviceName: macName,
-                            store: VaultStore(dir: dir, secrets: secrets, shared: shared, quickSecrets: quickSecrets))
+                            homes: Homes(dir: dir, secrets: secrets, shared: shared?.dir, quickSecrets: quickSecrets))
     }
 }

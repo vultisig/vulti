@@ -464,7 +464,9 @@ class FolderMember(val folder: SharedFolder, private val vaults: Vaults, private
         val sealed = folder.packageFrom(offer.mark, offer.owner) ?: throw ProtocolException("removed")
         val pkg = quick.openShare(ownKey, sealed)
         if (vaultMark(pkg.vault) != offer.mark) throw ProtocolException("bad package")
-        if (vaults.mainVault()?.contentEquals(pkg.vault) == true) throw ProtocolException("own vault")
+        if (vaults.homeVault()?.contentEquals(pkg.vault) == true) throw ProtocolException("own vault")
+        // The vault of this computer's other home: it is here already, and is never also shared into this one.
+        if (vaults.inAnotherHome(pkg.vault)) throw ProtocolException("own vault")
         vaults.acceptShare(pkg, sealed, quick.buildShared(pkg.logins), ownKey, offer.owner)
         opened = sha(sealed)
         seen(offer.mark, pkg.seq.toLong())

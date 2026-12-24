@@ -83,7 +83,7 @@ class ReminderTest {
     /** A store with a main vault and [items] in its inbox, each at its time. */
     private fun store(items: List<Pair<ByteArray, Long>>): Path {
         val dir = Files.createTempDirectory("vr")
-        val s = DesktopStore(dir.resolve("store"))
+        val s = DesktopStore.flat(dir.resolve("store"))
         val main = byteArrayOf(1, 2, 3)
         s.saveMain(main)
         items.forEach { (body, _) -> s.addInbox(body) }
@@ -100,7 +100,7 @@ class ReminderTest {
         val mark = Vaults.inboxMark(byteArrayOf(1, 2, 3))
         val dir = store(listOf((mark + byteArrayOf(7)) to 1_000L, (mark + byteArrayOf(8)) to 2_000L, (ByteArray(8) + byteArrayOf(9)) to 3_000L))
         assertEquals(listOf(1_000L, 2_000L), DesktopStore.unsyncedSaves(dir.resolve("store")).sorted())
-        assertEquals(listOf(1_000L, 2_000L), DesktopStore(dir.resolve("store")).unsyncedSaves().sorted())
+        assertEquals(listOf(1_000L, 2_000L), DesktopStore.flat(dir.resolve("store")).unsyncedSaves().sorted())
         // A member's inbox does not remind.
         Files.write(dir.resolve("store/member.json"), byteArrayOf(1))
         assertTrue(DesktopStore.unsyncedSaves(dir.resolve("store")).isEmpty())

@@ -263,7 +263,7 @@ class VaultFeaturesTest : LoopbackHarness() {
         // seconds: a second after the adds, so the copy is later than both, not a tie.
         Thread.sleep(1_100)
         d.model.usedLogin("bank.example", last)
-        val uses = d.dir.resolve("store").resolve("uses.bin")
+        val uses = d.dir.resolve("store/homes/0").resolve("uses.bin")
         assertTrue(eventually { Files.isRegularFile(uses) }, "the use is kept")
         assertEquals(before, get(), "a locked Get keeps its order until the next unlock")
         // The unlock reads it into Recent and empties it; the quick store is rebuilt in that order.

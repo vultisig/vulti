@@ -28,7 +28,7 @@ fun setupFailTest(net: LocalNet) {
         leaveAfterFinish(net, "Pixel F1", qr)
         val rG = outG.next(); val rH = outH.next()
         check(rG.failed() && rH.failed(), "setup cut: a device that leaves mid-setup fails it on the host and the other guest ($rG / $rH)")
-        check(listOf(g, h).all { !it.vaults.hasMain() && it.stored("cut") == null } && listOf(g, h).map { it.store.slotCount } == slots,
+        check(listOf(g, h).all { !it.vaults.hasVault() && it.stored("cut") == null } && listOf(g, h).map { it.store.slotCount } == slots,
             "setup cut: neither keeps a share, a main vault or a new slot")
         check(eventually { net.advertised.isEmpty() }, "setup cut: the host stops advertising")
 
@@ -44,7 +44,7 @@ fun setupFailTest(net: LocalNet) {
         val out = g.async { g.biometrics(); it.hostSetup(g.vaults.locate("pair"), 2) }
         leaveAfterFinish(net, "Pixel F4", g.setupQrs.next().second)
         val r = out.next()
-        check(r.failed() && !g.vaults.hasMain() && g.stored("pair") == null && g.store.slotCount == slots,
+        check(r.failed() && !g.vaults.hasVault() && g.stored("pair") == null && g.store.slotCount == slots,
             "setup cut, two devices: the host fails and keeps nothing ($r)")
     }
 
@@ -57,7 +57,7 @@ fun setupFailTest(net: LocalNet) {
         val qr = g.setupQrs.next().second
         val r = h.scan(qr).next()
         check(r == Outcome.Failed("no hub found"), "join unreachable: the guest says the other device was not found ($r)")
-        check(!h.vaults.hasMain() && h.stored("far") == null && h.store.slotCount == slots, "join unreachable: the guest keeps nothing")
+        check(!h.vaults.hasVault() && h.stored("far") == null && h.store.slotCount == slots, "join unreachable: the guest keeps nothing")
 
         // Try again on the host's network, with the code still on its screen.
         val near = Device("Pixel F7", away)

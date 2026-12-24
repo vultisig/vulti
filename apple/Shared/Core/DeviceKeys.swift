@@ -45,6 +45,27 @@ struct DeviceOwnerAuthenticator: Authenticator {
     }
 }
 
+/// An authenticator that says whether a user check is up now. The app
+/// uses one for everything it asks: while a check is on screen the home in
+/// front does not change (docs/APP-PROTOCOL.md "Homes": a flow belongs to
+/// the home that was in front when it started).
+final class CountingAuthenticator: Authenticator, @unchecked Sendable {
+    private let inner: any Authenticator
+    private let lock = NSLock()
+    private var count = 0
+
+    init(_ inner: any Authenticator) { self.inner = inner }
+
+    /// A check is on screen.
+    var inProgress: Bool { lock.withLock { count > 0 } }
+
+    func authenticate(reason: String) async throws -> AuthGrant {
+        lock.withLock { count += 1 }
+        defer { lock.withLock { count -= 1 } }
+        return try await inner.authenticate(reason: reason)
+    }
+}
+
 protocol QuickKey: Sendable {
     var storage: KeyStorage { get }
     /// The public half (X9.63). Reading it is not a key operation and

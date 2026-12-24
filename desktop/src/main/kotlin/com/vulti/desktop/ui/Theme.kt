@@ -13,6 +13,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ColorScheme
+import com.vulti.engine.HomeColour
+import com.vulti.engine.HomeTones
 
 private val Light = lightColorScheme(
     primary = Color(0xFF7D581D),
@@ -112,17 +115,79 @@ private val DesktopType: Typography = Typography().let { t ->
     )
 }
 
+/** [colour]: the colour of the home in front (the open vault's home while unlocked); a sheet from a vault passes that vault's. */
 @Composable
-fun VultiTheme(dark: Boolean, content: @Composable () -> Unit) {
+fun VultiTheme(dark: Boolean, colour: String = HomeColour.GOLD, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDark provides dark) {
-        MaterialTheme(colorScheme = if (dark) Dark else Light, typography = DesktopType, content = content)
+        MaterialTheme(colorScheme = androidx.compose.runtime.remember(colour, dark) { homeScheme(colour, dark) }, typography = DesktopType, content = content)
     }
 }
+
+/** Inside the app's theme: [content] in another vault's colour (a sheet that comes from that vault). */
+@Composable
+fun HomeTheme(colour: String, content: @Composable () -> Unit) {
+    val dark = LocalDark.current
+    MaterialTheme(colorScheme = androidx.compose.runtime.remember(colour, dark) { homeScheme(colour, dark) },
+        typography = MaterialTheme.typography, content = content)
+}
+
+/** The window's dark setting, for [homeAccent]. */
+val isDark: Boolean
+    @Composable @ReadOnlyComposable get() = LocalDark.current
+
+/**
+ * The scheme of a home colour (docs/APP-UI.md "Homes": "The colour is the
+ * app's colour"). Gold is the scheme the app always had; another colour
+ * takes its accent, text on it and its tinted surfaces and outlines from
+ * the engine's [HomeTones] (the same numbers on Apple), and the roles
+ * Material adds are made from those.
+ */
+fun homeScheme(colour: String, dark: Boolean): ColorScheme {
+    val base = if (dark) Dark else Light
+    if (colour == HomeColour.GOLD || colour !in HomeColour.ALL) return base
+    val t = HomeTones.of(colour)
+    fun c(v: Int) = Color(0xFF000000 or v.toLong())
+    fun mix(a: Int, b: Int, by: Double) = c(HomeTones.mix(a, b, by))
+    val primary = t.primary.of(dark); val surface = t.surface.of(dark); val high = t.surfaceContainerHigh.of(dark)
+    val variant = t.onSurfaceVariant.of(dark); val line = t.outlineVariant.of(dark); val container = t.surfaceContainer.of(dark)
+    val highest = HomeTones.mix(high, line, 0.12)
+    return base.copy(
+        primary = c(primary), onPrimary = c(t.onPrimary.of(dark)),
+        primaryContainer = c(t.primaryContainer.of(dark)), onPrimaryContainer = c(t.onPrimaryContainer.of(dark)),
+        inversePrimary = c(t.primary.of(!dark)),
+        secondary = c(variant), onSecondary = c(surface),
+        secondaryContainer = mix(high, t.primaryContainer.of(dark), 0.35), onSecondaryContainer = c(t.onSurface.of(dark)),
+        tertiary = c(primary), onTertiary = c(t.onPrimary.of(dark)),
+        tertiaryContainer = c(t.primaryContainer.of(dark)), onTertiaryContainer = c(t.onPrimaryContainer.of(dark)),
+        background = c(surface), onBackground = c(t.onSurface.of(dark)),
+        surface = c(surface), onSurface = c(t.onSurface.of(dark)),
+        surfaceVariant = c(highest), onSurfaceVariant = c(variant),
+        surfaceTint = c(primary),
+        inverseSurface = c(t.surface.of(!dark)), inverseOnSurface = c(t.onSurfaceVariant.of(!dark)),
+        outline = mix(variant, line, 0.35), outlineVariant = c(line),
+        surfaceBright = if (dark) mix(high, t.onSurface.of(true), 0.07) else c(surface),
+        surfaceContainer = c(container), surfaceContainerHigh = c(high), surfaceContainerHighest = c(highest),
+        surfaceContainerLow = mix(surface, container, 0.5),
+        surfaceContainerLowest = if (dark) Color(0xFF000000) else Color(0xFFFFFFFF),
+        surfaceDim = if (dark) c(surface) else mix(high, line, 0.25),
+    )
+}
+
+/** A home colour's accent alone: a logo or a swatch drawn in a colour that is not the theme's. */
+fun homeAccent(colour: String, dark: Boolean): Color = Color(0xFF000000 or HomeTones.of(colour).primary.of(dark).toLong())
 
 /** The link dot: green when linked (the same meaning on every platform). */
 val linkedGreen: Color
     @Composable @ReadOnlyComposable get() = if (LocalDark.current) Color(0xFF6DD58C) else Color(0xFF1E8E3E)
 
-/** Pending saves, warnings, the "decoy" pill: the amber "needs a look" colour (orange on Apple). */
-val reviewAmber: Color
-    @Composable @ReadOnlyComposable get() = if (LocalDark.current) Color(0xFFFFB951) else Color(0xFF9A5B00)
+/**
+ * "Needs a look" (pending saves, warnings), as on Apple: amber in the gold vault, the vault's
+ * own accent in any other, where amber would read as the gold vault's. The icon beside it says
+ * that it is a warning.
+ */
+val caution: Color
+    @Composable @ReadOnlyComposable get() {
+        val dark = LocalDark.current
+        val accent = MaterialTheme.colorScheme.primary
+        return if (accent != (if (dark) Dark else Light).primary) accent else if (dark) Color(0xFFFFB951) else Color(0xFF9A5B00)
+    }

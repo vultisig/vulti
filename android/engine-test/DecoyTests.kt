@@ -47,7 +47,7 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     a.biometrics(); a.quick.rebuildIfApproved()
     check(!a.quick.isDirty && a.quick.rebuilds == rebuildsA && a.store.quickWrites == writesA && a.store.quick === quickA && b.store.quickWrites == writesB,
         "decoy: it never touches the quick store")
-    check(b.store.inboxCount == 1 && b.entries().none { it.host == "held.example" } && !a.vaults.isMain(decoyBytes),
+    check(b.store.inboxCount == 1 && b.entries().none { it.host == "held.example" } && !a.vaults.isHomeVault(decoyBytes),
         "decoy: it is never the main vault; the locked save stays in the inbox")
     a.biometrics()
     check(a.quick.lookup("scratch.example").isEmpty(), "decoy: Get does not see it")
@@ -200,11 +200,11 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     e.biometrics()
     val at = e.vaults.locate("old")
     check(!at.isDecoy && at.hasVault && at.decoy?.state != null, "delete: the name finds the vault, and its decoy slot with it")
-    val eHadMain = e.vaults.hasMain()
+    val eHadMain = e.vaults.hasVault()
     check(!e.vaults.hasNoVault(), "no vault: a phone with a vault is not marked empty")
     e.vaults.delete(at.slot, emptyList(), at.decoy)
     check(e.vaults.hasNoVault() == eHadMain, "no vault: deleting the main vault marks the phone empty (home: Scan and Add vault only)")
-    check(e.store.slotCount == slotsE && e.stored("old") == null && e.decoyStored() == null && !e.vaults.hasMain(),
+    check(e.store.slotCount == slotsE && e.stored("old") == null && e.decoyStored() == null && !e.vaults.hasVault(),
         "delete: the vault's slot and the decoy slot are gone, a filler in place of each: the slot count stays")
     check(e.host("old").next() == Outcome.Failed("no vault") && e.host("older").next() == Outcome.Failed("no vault"),
         "delete: no name opens anything on that phone now")
@@ -217,12 +217,12 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     f.store.blobs[strayBlob.blobId] = strayBlob.blob
     f.biometrics()
     val inDecoy = f.vaults.locate("some other name")
-    check(inDecoy.isDecoy && inDecoy.hasVault && f.vaults.hasMain() && f.store.quick != null && f.store.inboxCount == 1,
+    check(inDecoy.isDecoy && inDecoy.hasVault && f.vaults.hasVault() && f.store.quick != null && f.store.inboxCount == 1,
         "wipe: the phone has a vault, a main vault with quick store and inbox, and the decoy is what the name opened")
     check(!f.vaults.hasNoVault(), "no vault: not before the wipe")
     f.vaults.wipe(inDecoy.slot)
     check(f.vaults.hasNoVault(), "no vault: after Delete vault in the decoy, the phone is marked empty")
-    check(f.store.slotCount in 5..11 && f.stored("old") == null && f.decoyStored() == null && !f.vaults.hasMain() && f.store.main == null &&
+    check(f.store.slotCount in 5..11 && f.stored("old") == null && f.decoyStored() == null && !f.vaults.hasVault() && f.store.main == null &&
         f.store.quick == null && f.store.inboxCount == 0 && f.store.blobs.isEmpty(),
         "wipe: Delete vault in the decoy leaves fresh fillers only: no vault, no decoy, no main vault, quick store, inbox or blobs")
     check(f.host("old").next() == Outcome.Failed("no vault") && f.host("some other name").next() == Outcome.Failed("no vault") &&
@@ -404,12 +404,12 @@ fun quickRaceTest(net: LocalNet) {
     val a = Device("Pixel Q1", net); val b = Device("Pixel Q2", net)
     check(setupVault(hub, a, b, "main") && unlockBoth(a, b), "quick race: two phones unlocked and linked")
     a.vault!!.add("race.example", "r", "r4ce", "")
-    check(eventually { a.vaults.hasMain() && !a.quick.isDirty }, "quick race: the main vault's store is up to date")
+    check(eventually { a.vaults.hasVault() && !a.quick.isDirty }, "quick race: the main vault's store is up to date")
     // A second tier on the same store, whose first key operation (mid-rebuild: a new memo
     // knows no site) is when the user turns "Use for Get and Add" off.
     var tier: QuickTier? = null
     var writes = -1 // after clearMain, which itself removes the store (one write)
-    var hook: (() -> Unit)? = { a.vaults.clearMain(); writes = a.store.quickWrites; tier!!.locked() }
+    var hook: (() -> Unit)? = { a.vaults.forgetVaultForTest(); writes = a.store.quickWrites; tier!!.locked() }
     val key = object : uniffi.vulti_ffi.DeviceKeyProvider {
         override fun ecdh(peerPublicKey: ByteArray): ByteArray { hook?.also { hook = null }?.invoke(); return a.key.ecdh(peerPublicKey) }
     }
@@ -418,7 +418,7 @@ fun quickRaceTest(net: LocalNet) {
     a.key.authenticate(); q.approved()
     q.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
     q.rebuildIfApproved()
-    check(hook == null && !a.vaults.hasMain(), "quick race: the vault stopped being main during the rebuild")
+    check(hook == null && !a.vaults.hasVault(), "quick race: the vault stopped being main during the rebuild")
     check(q.rebuilds == 0 && a.store.quickWrites == writes && a.store.quick == null,
         "quick race: the rebuild that was running writes no quick store (${a.store.quickWrites - writes} writes)")
     a.lock(); b.lock()

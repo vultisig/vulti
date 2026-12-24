@@ -26,6 +26,18 @@ struct SshListedKey: Codable, Sendable, Equatable {
     var signer: String
     /// A co-signed key's id.
     var keyId: Data?
+    /// The home whose vault it is in (docs/APP-PROTOCOL.md "Homes": the
+    /// list is kept once, for every home). nil: a list from before homes,
+    /// read as home 0.
+    var home: Int?
+    var homeNumber: Int { home ?? 0 }
+    /// The mark of the vault it is in. A home's number can come to hold
+    /// another vault (Delete vault, then (+)): a key is that vault's only
+    /// while the home under its number holds the vault with this mark.
+    /// nil: a list from before marks, read as its home's vault.
+    var mark: String?
+    /// The key is of the vault with `mark` (the vault its home holds now).
+    func isOf(_ vault: String?) -> Bool { vault != nil && (mark == nil || mark == vault) }
 
     var isCoSigned: Bool { signer == sshSignerTwo() }
 
@@ -41,6 +53,47 @@ enum SshKeyList {
     static func load(_ dir: URL) -> [SshListedKey] {
         guard let data = try? Data(contentsOf: url(dir)) else { return [] }
         return (try? JSONDecoder().decode([SshListedKey].self, from: data)) ?? []
+    }
+
+    /// What the agent on this device offers and signs with: the active
+    /// vault's keys only (docs/APP-PROTOCOL.md "Homes", "Outside the app"),
+    /// `home` being the home in front. The other vault's stay in the list
+    /// for the asks its own devices send, and are never offered here.
+    /// `mark`: the mark of the vault that home holds now. A key listed
+    /// for another vault that had that number is not offered.
+    static func load(_ dir: URL, active home: Int, mark: String?) -> [SshListedKey] {
+        load(dir).filter { $0.homeNumber == home && $0.isOf(mark) }
+    }
+
+    /// The keys of home `home`, whose vault has `mark`, are now `keys`; the other home's stay.
+    static func save(_ keys: [SshListedKey], home: Int, mark: String?, dir: URL) {
+        let mine = keys.map { k -> SshListedKey in var k = k; k.home = home; k.mark = mark; return k }
+        save(load(dir).filter { $0.homeNumber != home } + mine, dir: dir)
+    }
+
+    /// At a start: the keys of a vault that is no longer here leave the
+    /// list (a Delete vault cut short before `clear`). `marks`: each
+    /// home's vault's mark, by number; a home with no vault has none.
+    /// `none`: the homes known to hold no vault. Only a key that says its
+    /// vault goes, and only when its home holds none or holds a vault whose
+    /// mark was read and is another: a key from before marks, and a home
+    /// whose mark could not be read, lose nothing.
+    static func prune(_ dir: URL, marks: [Int: String], none: Set<Int>) {
+        let all = load(dir)
+        let left = all.filter { k in
+            guard let own = k.mark else { return true }
+            if none.contains(k.homeNumber) { return false }
+            return marks[k.homeNumber].map { $0 == own } ?? true
+        }
+        guard left.count != all.count else { return }
+        if left.isEmpty { clear(dir) } else { save(left, dir: dir) }
+    }
+
+    /// Home `home` has no main vault any more: its keys leave the list.
+    /// (The other home keeps its number: a home's folder is never renamed.)
+    static func clear(home: Int, dir: URL) {
+        let left = load(dir).filter { $0.homeNumber != home }
+        if left.isEmpty { clear(dir) } else { save(left, dir: dir) }
     }
 
     static func save(_ keys: [SshListedKey], dir: URL) {

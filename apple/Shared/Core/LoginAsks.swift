@@ -18,6 +18,10 @@
 //   login_ask       {"t":"login_ask","id","logins":[id],"purpose":"use"|"change","reason","agent"}
 //   login_grant     {"t":"login_grant","id","grant":"<b64 sealed LoginGrant>"}
 //   login_declined  {"t":"login_declined","id"}
+//
+// Each of the three may carry "mark", the mark of the vault it is about
+// (docs/APP-PROTOCOL.md "Sessions and asks, by vault"): an ask naming
+// another vault than its session's is dropped, the answers name the ask's.
 //   login_ask_end   {"t":"login_ask_end","id"}
 //   login_end       {"t":"login_end","id"}                  (to the member)
 //                   {"t":"login_end","id","member","until"} (to own devices)
@@ -103,6 +107,8 @@ final class LoginAsks: @unchecked Sendable {
         let reason: String
         let logins: [Login]
         let at: Date
+        /// The mark of the vault it is of (its session's); nil: not said.
+        var mark: String? = nil
         var change: Bool { purpose == "change" }
     }
 
@@ -115,6 +121,8 @@ final class LoginAsks: @unchecked Sendable {
         let until: Date
         /// How many of `ids` are secret keys.
         var keys = 0
+        /// The mark of the vault it is of; nil: not said.
+        var mark: String? = nil
         /// When it was allowed.
         var at = Date.distantPast
         var change: Bool { purpose == "change" }
@@ -127,6 +135,8 @@ final class LoginAsks: @unchecked Sendable {
         var site = ""
         let name: String
         var count = 0
+        /// The mark of the vault it happened in; nil: not said.
+        var mark: String? = nil
     }
 
     private struct Peer {
@@ -194,11 +204,13 @@ final class LoginAsks: @unchecked Sendable {
         }
     }
 
-    /// The grants running for `member`, the latest end first.
-    func grants(member: String, now: Date = Date()) -> [Grant] {
+    /// The grants running for `member`, the latest end first. `mark`: of
+    /// that vault only (a grant that names none counts for any).
+    func grants(member: String, mark: String? = nil, now: Date = Date()) -> [Grant] {
         lock.withLock {
             prune(now)
-            return grants.values.filter { $0.memberId == member }.sorted { $0.until > $1.until }
+            return grants.values.filter { $0.memberId == member && (mark == nil || $0.mark == nil || $0.mark == mark) }
+                .sorted { $0.until > $1.until }
         }
     }
 
@@ -207,7 +219,8 @@ final class LoginAsks: @unchecked Sendable {
     /// device runs here, one ended there ends here (and the member hears
     /// it). Returns those ended here while the vault was locked, for the
     /// caller to end there (`VaultSession.endGrant`).
-    func adopt(_ c: VaultContents, now: Date = Date()) -> [String] {
+    /// `mark`: the vault `c` is of; its grants are that vault's.
+    func adopt(_ c: VaultContents, mark: String? = nil, now: Date = Date()) -> [String] {
         let all = ShareOps.state(c).members.filter(\.agent).flatMap { m in m.grants.map { (m.id, $0) } }
         guard !all.isEmpty else { return [] }
         var late: [String] = [], ends: [(id: String, member: String, until: Date)] = []
@@ -225,12 +238,12 @@ final class LoginAsks: @unchecked Sendable {
                     late.append(g.id)
                 } else if grants[g.id] == nil {
                     grants[g.id] = Grant(id: g.id, memberId: member, purpose: g.purpose, ids: g.ids, until: until,
-                                         keys: Int(g.keys), at: Date(timeIntervalSince1970: TimeInterval(g.at)))
+                                         keys: Int(g.keys), mark: mark, at: Date(timeIntervalSince1970: TimeInterval(g.at)))
                     new.append(until)
                 }
             }
         }
-        for e in ends { endHere(e.id, member: e.member, until: e.until, now: now) }
+        for e in ends { endHere(e.id, member: e.member, until: e.until, mark: mark, now: now) }
         for u in new { later(u.timeIntervalSince(now) + 0.5) }
         if gone || !new.isEmpty { changed() }
         return late
@@ -274,19 +287,31 @@ final class LoginAsks: @unchecked Sendable {
 
     /// A session with member `member` on this device. The ends of its grants
     /// that still run go over it at once. Returns its token.
-    func registerOwner(member: String, send: @escaping @Sendable (JSON) -> Void,
+    /// `mark`: the vault the session is of (its home's); the answer to an
+    /// ask taken on it goes to that vault's own devices with that mark.
+    /// `answers`: a mark the session's room answers besides (the open
+    /// decoy's, while the home's decoy is open: a bot that is a member of
+    /// the decoy names that one, as its sync does).
+    func registerOwner(member: String, mark: String? = nil, answers: (@Sendable (String) -> Bool)? = nil,
+                       send: @escaping @Sendable (JSON) -> Void,
                        isOpen: @escaping @Sendable () -> Bool, now: Date = Date()) -> UUID {
         let id = UUID()
         let ends: [String] = lock.withLock {
             prune(now)
             sessions[id] = (Peer(send: send, isOpen: isOpen), member)
+            sessionMarks[id] = mark
+            sessionAnswers[id] = answers
             return ended.filter { $0.value.member == member }.map(\.key).sorted()
         }
         for e in ends { send(["t": "login_end", "id": e]) }
         return id
     }
 
+    private var sessionMarks: [UUID: String] = [:]
+    private var sessionAnswers: [UUID: @Sendable (String) -> Bool] = [:]
+
     func unregisterOwner(_ id: UUID) {
+        lock.withLock { sessionMarks[id] = nil; sessionAnswers[id] = nil }
         lock.withLock {
             sessions[id] = nil
             for k in holders.keys { holders[k]?.remove(id) }
@@ -330,7 +355,12 @@ final class LoginAsks: @unchecked Sendable {
         let askable = Dictionary(member.askFirst.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out: [String] = []
         var new = false
+        // The vault the asks are of: the session's.
+        let (mark, roomAnswers) = lock.withLock { (session.flatMap { sessionMarks[$0] }, session.flatMap { sessionAnswers[$0] }) }
         for v in list.prefix(4) {
+            // An ask that names another vault than its session's is not this one's.
+            // (The session's room also answers its open decoy's mark: a bot that is a member of the decoy says that one.)
+            if let said = (v as? JSON)?["mark"] as? String, !said.isEmpty, let mark, said != mark, roomAnswers?(said) != true { continue }
             guard let o = v as? JSON, let id = o["id"] as? String, (1...64).contains(id.count),
                   let raw = o["logins"] as? [Any], !raw.isEmpty, raw.count <= Self.maxLogins,
                   let purpose = o["purpose"] as? String, purpose == "use" || purpose == "change" else { continue }
@@ -363,7 +393,7 @@ final class LoginAsks: @unchecked Sendable {
                 }
                 taken[member.id, default: []].append(now)
                 pending[id] = Pending(id: id, memberId: member.id, member: member.name, purpose: purpose, reason: reason,
-                                      logins: logins, at: now)
+                                      logins: logins, at: now, mark: mark)
                 if let session { holders[id, default: []].insert(session) }
                 return .taken
             }
@@ -374,7 +404,8 @@ final class LoginAsks: @unchecked Sendable {
             case .taken:
                 out.append(id)
                 new = true
-                record(Activity(kind: "login_ask", name: member.name, count: logins.count))
+                pieces.noteMark(id: id, mark: mark)
+                record(Activity(kind: "login_ask", name: member.name, count: logins.count, mark: mark))
             }
         }
         if new {
@@ -403,7 +434,7 @@ final class LoginAsks: @unchecked Sendable {
             }
             if gone { changed() }
         case "login_used":
-            used(m["used"], member: member(), now: now)
+            used(m["used"], member: member(), mark: lock.withLock { sessionMarks[session] }, now: now)
         default:
             return false
         }
@@ -413,7 +444,7 @@ final class LoginAsks: @unchecked Sendable {
     /// A bot's uses of granted logins (`login_used`): `login_used` in the
     /// activity log (site, the member's name), once per login an hour, for
     /// logins it has ask first only.
-    func used(_ list: Any?, member: Member?, now: Date = Date()) {
+    func used(_ list: Any?, member: Member?, mark: String? = nil, now: Date = Date()) {
         guard let member, let list = list as? [Any] else { return }
         // A login by its site; a secret key by its title.
         let hosts = Dictionary(member.askFirst.map { ($0.id, $0.kind == Login.secretKind ? Self.keyName($0.title) : $0.host) },
@@ -429,7 +460,7 @@ final class LoginAsks: @unchecked Sendable {
                 sites.append(host)
             }
         }
-        for s in sites { record(Activity(kind: "login_used", site: s, name: member.name)) }
+        for s in sites { record(Activity(kind: "login_used", site: s, name: member.name, mark: mark)) }
     }
 
     // MARK: answers
@@ -458,12 +489,14 @@ final class LoginAsks: @unchecked Sendable {
         let grant = LoginGrant(id: id, member: p.memberId, until: untilSecs, purpose: p.purpose,
                                logins: chosen)
         let sealed = try sealLoginGrant(memberKey: memberKey, grant: grant)
-        let msg: JSON = ["t": "login_grant", "id": id, "grant": Wire.b64(sealed)]
+        var msg: JSON = ["t": "login_grant", "id": id, "grant": Wire.b64(sealed)]
+        if let mark = p.mark { msg["mark"] = mark }
         for s in peers(holding: id) { s.send(msg) }
         let g = Grant(id: id, memberId: p.memberId, purpose: p.purpose, ids: chosen.map(\.id), until: until,
-                      keys: chosen.filter { $0.kind == Login.secretKind }.count, at: now)
-        let done: JSON = ["t": "login_ask_done", "id": id, "member": p.memberId, "at": Int(now.timeIntervalSince1970), "until": Int(untilSecs),
+                      keys: chosen.filter { $0.kind == Login.secretKind }.count, mark: p.mark, at: now)
+        var done: JSON = ["t": "login_ask_done", "id": id, "member": p.memberId, "at": Int(now.timeIntervalSince1970), "until": Int(untilSecs),
                           "logins": g.ids, "keys": g.keys, "purpose": p.purpose]
+        if let mark = p.mark { done["mark"] = mark }
         lock.withLock {
             _ = drop(id, now: now)
             answers[id] = (p.memberId, msg, p.at.addingTimeInterval(Self.lifetime))
@@ -471,7 +504,7 @@ final class LoginAsks: @unchecked Sendable {
             own[id] = (done, now, max(until, now.addingTimeInterval(Self.lifetime)))
         }
         pieces.broadcast(done)
-        record(Activity(kind: "login_allowed", site: String(mins), name: p.member, count: g.ids.count))
+        record(Activity(kind: "login_allowed", site: String(mins), name: p.member, count: g.ids.count, mark: p.mark))
         later(until.timeIntervalSince(now) + 0.5)
         changed()
         return g
@@ -481,16 +514,18 @@ final class LoginAsks: @unchecked Sendable {
     /// the vault's own devices.
     func decline(_ id: String, now: Date = Date()) {
         guard let p = lock.withLock({ pending[id] }) else { return }
-        let msg: JSON = ["t": "login_declined", "id": id]
+        var msg: JSON = ["t": "login_declined", "id": id]
+        if let mark = p.mark { msg["mark"] = mark }
         for s in peers(holding: id) { s.send(msg) }
-        let done: JSON = ["t": "login_ask_done", "id": id, "member": p.memberId, "declined": true]
+        var done: JSON = ["t": "login_ask_done", "id": id, "member": p.memberId, "declined": true]
+        if let mark = p.mark { done["mark"] = mark }
         lock.withLock {
             _ = drop(id, now: now)
             answers[id] = (p.memberId, msg, p.at.addingTimeInterval(Self.lifetime))
             own[id] = (done, now, p.at.addingTimeInterval(Self.lifetime))
         }
         pieces.broadcast(done)
-        record(Activity(kind: "login_declined", name: p.member))
+        record(Activity(kind: "login_declined", name: p.member, mark: p.mark))
         changed()
     }
 
@@ -499,14 +534,15 @@ final class LoginAsks: @unchecked Sendable {
     /// `name`: the member's name, for the activity log.
     func end(_ id: String, name: String, now: Date = Date()) {
         guard let g = lock.withLock({ grants[id] }) else { return }
-        endHere(id, member: g.memberId, until: g.until, now: now)
-        record(Activity(kind: "login_ended", name: name))
+        endHere(id, member: g.memberId, until: g.until, mark: g.mark, now: now)
+        record(Activity(kind: "login_ended", name: name, mark: g.mark))
         changed()
     }
 
     /// Ends grant `id` here and tells the member and the vault's own devices.
-    private func endHere(_ id: String, member: String, until: Date, now: Date) {
-        let toOwn: JSON = ["t": "login_end", "id": id, "member": member, "until": Int(until.timeIntervalSince1970)]
+    private func endHere(_ id: String, member: String, until: Date, mark: String?, now: Date) {
+        var toOwn: JSON = ["t": "login_end", "id": id, "member": member, "until": Int(until.timeIntervalSince1970)]
+        if let mark { toOwn["mark"] = mark }
         lock.withLock {
             grants[id] = nil
             ended[id] = (member, until)
@@ -540,13 +576,14 @@ final class LoginAsks: @unchecked Sendable {
             let until = Date(timeIntervalSince1970: (m["until"] as? NSNumber)?.doubleValue ?? 0)
             let ids = ((m["logins"] as? [Any]) ?? []).prefix(Self.maxLogins).compactMap { $0 as? String }
             let purpose = m["purpose"] as? String == "change" ? "change" : "use"
+            let mark = Self.mark(m)
             lock.withLock {
                 let p = drop(id, now: now)
                 guard m["declined"] as? Bool != true, !member.isEmpty, p.map({ $0.memberId == member }) ?? true,
                       until > now, until < now.addingTimeInterval(Self.longest + 60), !ids.isEmpty,
                       ended[id] == nil else { return }
                 let keys = min(max((m["keys"] as? NSNumber)?.intValue ?? 0, 0), ids.count)
-                grants[id] = Grant(id: id, memberId: member, purpose: purpose, ids: ids, until: until, keys: keys,
+                grants[id] = Grant(id: id, memberId: member, purpose: purpose, ids: ids, until: until, keys: keys, mark: mark,
                                    at: (m["at"] as? NSNumber).map { min(Date(timeIntervalSince1970: $0.doubleValue), now) } ?? now)
             }
             changed()
@@ -562,7 +599,7 @@ final class LoginAsks: @unchecked Sendable {
                 changed()
                 return true
             }
-            endHere(id, member: member, until: until, now: now)
+            endHere(id, member: member, until: until, mark: g?.mark ?? Self.mark(m), now: now)
             changed()
         default:
             return false
@@ -570,8 +607,15 @@ final class LoginAsks: @unchecked Sendable {
         return true
     }
 
+    /// The vault a message of the owner's own devices names (`CodePieces.handle`
+    /// puts its session's there when it names none).
+    private static func mark(_ m: JSON) -> String? {
+        (m["mark"] as? String).flatMap { $0.isEmpty || $0.count > 64 ? nil : $0 }
+    }
+
     /// What a session with another of the owner's devices gets when it
-    /// opens: the answers and ends still within their time.
+    /// opens: the answers and ends still within their time. Each names its
+    /// vault when that is known; the session of another vault leaves it out.
     func ownMessages(now: Date = Date()) -> [JSON] {
         lock.withLock {
             prune(now)

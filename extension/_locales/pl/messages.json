@@ -119,6 +119,9 @@
  "m3f4d1f45": {
   "message": "Wypełniono."
  },
+ "m0ec14d5d": {
+  "message": "Najpierw dokończ to, co jest otwarte w Vulti"
+ },
  "m867a6ea6": {
   "message": "Wygeneruj hasło"
  },
@@ -139,6 +142,9 @@
  },
  "mcd577cde": {
   "message": "Ukryj hasło"
+ },
+ "m7cd5c40e": {
+  "message": "Zablokuj Vulti, aby zmienić sejf"
  },
  "me689ee73": {
   "message": "Konta"
@@ -251,6 +257,9 @@
  "mf15d4eaf": {
   "message": "Znak specjalny"
  },
+ "m1280d3b3": {
+  "message": "Przełącz na drugi sejf"
+ },
  "m2fb418c2": {
   "message": "To nie jest klucz konfiguracji."
  },
@@ -295,6 +304,9 @@
  },
  "mc55afb5b": {
   "message": "Dla którego konta jest ten kod 2FA?"
+ },
+ "m5e63a4b7": {
+  "message": "Zmieniono sejf. Pobierz ponownie."
  },
  "m2c29f04d": {
   "message": "dowolna"

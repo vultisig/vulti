@@ -119,6 +119,9 @@
  "m3f4d1f45": {
   "message": "Ausgefüllt."
  },
+ "m0ec14d5d": {
+  "message": "Schließe zuerst ab, was in Vulti geöffnet ist"
+ },
  "m867a6ea6": {
   "message": "Passwort erzeugen"
  },
@@ -139,6 +142,9 @@
  },
  "mcd577cde": {
   "message": "Passwort ausblenden"
+ },
+ "m7cd5c40e": {
+  "message": "Sperre Vulti, um den Tresor zu wechseln"
  },
  "me689ee73": {
   "message": "Logins"
@@ -251,6 +257,9 @@
  "mf15d4eaf": {
   "message": "Sonderzeichen"
  },
+ "m1280d3b3": {
+  "message": "Zu deinem anderen Tresor wechseln"
+ },
  "m2fb418c2": {
   "message": "Das ist kein Einrichtungsschlüssel."
  },
@@ -295,6 +304,9 @@
  },
  "mc55afb5b": {
   "message": "Für welches Login ist dieser 2FA-Code?"
+ },
+ "m5e63a4b7": {
+  "message": "Du hast den Tresor gewechselt. Rufe es erneut ab."
  },
  "m2c29f04d": {
   "message": "beliebig"

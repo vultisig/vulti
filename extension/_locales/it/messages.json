@@ -119,6 +119,9 @@
  "m3f4d1f45": {
   "message": "Compilato."
  },
+ "m0ec14d5d": {
+  "message": "Completa prima ciò che è aperto in Vulti"
+ },
  "m867a6ea6": {
   "message": "Genera una password"
  },
@@ -139,6 +142,9 @@
  },
  "mcd577cde": {
   "message": "Nascondi password"
+ },
+ "m7cd5c40e": {
+  "message": "Blocca Vulti per cambiare cassaforte"
  },
  "me689ee73": {
   "message": "Accessi"
@@ -251,6 +257,9 @@
  "mf15d4eaf": {
   "message": "Carattere speciale"
  },
+ "m1280d3b3": {
+  "message": "Passa all’altra cassaforte"
+ },
  "m2fb418c2": {
   "message": "Non è una chiave di configurazione."
  },
@@ -295,6 +304,9 @@
  },
  "mc55afb5b": {
   "message": "Per quale accesso è questo codice 2FA?"
+ },
+ "m5e63a4b7": {
+  "message": "Hai cambiato cassaforte. Premi di nuovo Ottieni."
  },
  "m2c29f04d": {
   "message": "qualsiasi"

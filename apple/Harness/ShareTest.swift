@@ -310,7 +310,7 @@ enum ShareTest {
         let no = try await scan(owner, identity: mac.identity, m1, answer: false)
         check(no.asked == "Member One", "a new phone: the owner is asked \"Share with \(no.asked ?? "-")?\"")
         check(shareError(no.guest) == .denied && shareError(no.host) == .denied
-              && m1.store.member.membership() == nil && !m1.store.hasMain,
+              && m1.store.member.membership() == nil && !m1.store.hasVault,
               "Don't: share_denied, \"\(ShareError.denied.errorDescription!)\", nothing stored")
         check(ShareOps.state(await owner.session.contents).members.isEmpty, "Don't adds no member")
 
@@ -424,7 +424,7 @@ enum ShareTest {
         let m1List = try await m1.quick.unsynced(main: m1.store.main)
         check(m1.store.unsyncedCount() == 3 && m1List.changes.count == 3 && m1List.changes.allSatisfy(\.shared)
               && m1List.changes.last?.site == "member-new.example" && m1List.changes.last?.what == "Added",
-              "they are its unsynced changes, listed as saved for the owner")
+              "they are its unsynced changes, listed as saved for the owner (\(m1.store.unsyncedCount()) unsynced, \(m1List.changes.map { "\($0.what) \($0.shared)" }))")
         check(try await found(m1, "member-new.example").count == 1, "and Get finds them on the member at once")
         check(!(await owner.session.contents.entries.contains { $0.host == "member-new.example" }),
               "the owner has nothing before the member scans")
@@ -518,7 +518,7 @@ enum ShareTest {
         let gone = try await scan(owner, identity: mac.identity, m1)
         check(shareError(gone.guest) == .removed && shareError(gone.host) == .removed,
               "a removed phone gets share_removed: \"\(ShareError.removed.errorDescription!)\"")
-        check(m1.store.member.membership() == nil && !m1.store.hasMain
+        check(m1.store.member.membership() == nil && !m1.store.hasVault
               && !FileManager.default.fileExists(atPath: m1.store.member.quickURL.path)
               && !FileManager.default.fileExists(atPath: m1.store.member.inboxURL.path),
               "it leaves: membership, published vault, quick store and inbox are gone")
@@ -528,7 +528,7 @@ enum ShareTest {
         check(back.asked == "Member One", "a phone that left is asked about again, as a new phone")
         check(!m1.store.memberBlobs.all.isEmpty, "joining again brings the shared file's blob again")
         m1.store.member.leave(blobs: m1.store.memberBlobs)
-        check(m1.store.member.membership() == nil && !m1.store.hasMain, "Leave removes the shared logins")
+        check(m1.store.member.membership() == nil && !m1.store.hasVault, "Leave removes the shared logins")
         check(m1.store.memberBlobs.all.isEmpty && !FileManager.default.fileExists(atPath: m1.store.member.keepBlobsURL.path),
               "and every shared file")
 
@@ -774,7 +774,7 @@ enum ShareTest {
         owners.set(removedURL, strangerUid)
         check(!mm.leaveIfRemoved() && acct.store.member.membership() != nil, "a .removed not owned by the owner is ignored")
         owners.set(removedURL, ownerUid)
-        check(mm.leaveIfRemoved() && acct.store.member.membership() == nil && !acct.store.hasMain,
+        check(mm.leaveIfRemoved() && acct.store.member.membership() == nil && !acct.store.hasVault,
               "the account leaves (\"No longer shared\")")
         check(try await found(acct, "share-a.example").isEmpty, "and Gets nothing")
         // Shared again: the `.removed` goes.
@@ -886,7 +886,7 @@ enum ShareTest {
         both.store.member.leave(blobs: both.store.memberBlobs)
         await both.quick.eraseShared()
         let afterLeave = try await found(both, "decoy-share.example"), keptMine = try await found(both, "mine.example")
-        check(afterLeave.isEmpty && keptMine.count == 1 && both.store.hasMain,
+        check(afterLeave.isEmpty && keptMine.count == 1 && both.store.hasVault,
               "Leave removes the shared logins and keeps its own vault")
 
         // A member with no vault of its own: Add goes to the owner.
@@ -894,7 +894,7 @@ enum ShareTest {
         _ = try await scan(host, identity: mac.identity, solo)
         try await solo.quick.lockedAdd(EntryList.new(site: "solo-add.example", username: "s", password: "s"),
                                        main: solo.store.main)
-        check(!solo.store.hasMain && solo.store.member.queuedSaves().count == 1,
+        check(!solo.store.hasVault && solo.store.member.queuedSaves().count == 1,
               "a member with no vault of its own adds for the owner")
         // A member of an earlier version kept its files in the main folder.
         let earlier = Device("Earlier Member")
@@ -905,7 +905,7 @@ enum ShareTest {
         }
         earlier.store.main.moveMembershipAside()
         let fm = FileManager.default
-        check(!earlier.store.hasMain && earlier.store.member.membership() == solo.store.member.membership()
+        check(!earlier.store.hasVault && earlier.store.member.membership() == solo.store.member.membership()
               && earlier.store.member.vault() != nil && fm.fileExists(atPath: earlier.store.member.quickURL.path)
               && !fm.fileExists(atPath: earlier.store.main.quickURL.path),
               "an earlier member's files move to the member folder")

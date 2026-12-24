@@ -242,6 +242,45 @@ enum SshAgentTest {
         _ = asks.take()
         _ = wire.take()
 
+        // Two vaults on a device: an ask is of the vault its key is in.
+        let vaultA = "aaaaaaaaaaaaaaaa", vaultB = "bbbbbbbbbbbbbbbb"
+        SshAsks.shared.useMarks { $0 == 0 ? vaultA : vaultB }
+        var elsewhere = sent[0]
+        elsewhere["id"] = "other-vault"
+        elsewhere["mark"] = vaultB
+        SshAsks.shared.handle(elsewhere)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        check(phoneAsks.take().isEmpty, "an ask that names another vault than its key's shows nothing")
+        _ = wire.take()
+        let marked = try signCo()
+        let markedWire = wire.take()
+        check(marked && markedWire.map(\.t) == ["ssh_ask", "ssh_signed", "ssh_done"]
+              && markedWire.allSatisfy { $0["mark"] as? String == vaultA },
+              "an ask and its answers carry the mark of the key's vault (\(markedWire.map { $0["mark"] as? String ?? "none" }))")
+        SshAsks.shared.useMarks(nil)
+        // The list is the device's: each home's keys are replaced alone.
+        let listDir = dir.appendingPathComponent("two-homes")
+        try FileManager.default.createDirectory(at: listDir, withIntermediateDirectories: true)
+        SshKeyList.save([own], home: 0, mark: "aa", dir: listDir)
+        SshKeyList.save([coSigned], home: 1, mark: "bb", dir: listDir)
+        check(SshKeyList.load(listDir).map(\.homeNumber) == [0, 1] && SshKeyList.load(listDir).map(\.name) == ["this-mac", "work"],
+              "the key list holds both homes' keys, each with its home")
+        SshKeyList.save([], home: 0, mark: "aa", dir: listDir)
+        check(SshKeyList.load(listDir).map(\.name) == ["work"], "an unlock replaces its own home's keys only")
+        SshKeyList.save([own], home: 0, mark: "aa", dir: listDir)
+        // P-G: a key is its vault's, not its home number's: another vault under that number is never offered it.
+        check(SshKeyList.load(listDir, active: 0, mark: "aa").map(\.name) == ["this-mac"]
+              && SshKeyList.load(listDir, active: 0, mark: "cc").isEmpty && SshKeyList.load(listDir, active: 0, mark: nil).isEmpty,
+              "a key listed for the vault that had a home's number is not offered for another vault made under it")
+        SshKeyList.clear(home: 0, dir: listDir)
+        check(SshKeyList.load(listDir).map(\.name) == ["work"] && SshKeyList.load(listDir).map(\.homeNumber) == [1],
+              "Delete vault takes its keys from the list; the other home's stay with its number")
+        SshKeyList.clear(home: 1, dir: listDir)
+        check(!FileManager.default.fileExists(atPath: SshKeyList.url(listDir).path), "with no key left the list is gone")
+        _ = asks.take()
+        _ = wire.take()
+        _ = phoneAsks.take()
+
         // Declined: the tool fails, nothing is signed.
         declining.on = true
         try? FileManager.default.removeItem(at: dir.appendingPathComponent("msg.sig"))

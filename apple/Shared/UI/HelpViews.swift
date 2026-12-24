@@ -238,8 +238,10 @@ struct Sketch {
     static let width: CGFloat = 320
     static let height: CGFloat = 150
     let ctx: GraphicsContext
+    /// A vault's own colour (its logo, wherever it is drawn); nil: the app's now.
+    var tones: Palette.Tones? = nil
 
-    var gold: Color { Palette.primary }
+    var gold: Color { tones?.primary ?? Palette.primary }
     var soft: Color { Palette.primaryContainer }
     var dim: Color { Palette.outlineVariant }
     var ink: Color { Palette.onSurface }
@@ -764,10 +766,13 @@ enum Draw {
 
 /// Vulti's logo, the gold shield with its keyhole, filling its frame.
 struct VultiMark: View {
+    /// A vault's logo in its home's colour; nil: the colour of the home in front.
+    var colour: HomeColour? = nil
+
     var body: some View {
         Canvas { ctx, size in
             let side = min(size.width, size.height)
-            Sketch(ctx: ctx).shield(CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side))
+            Sketch(ctx: ctx, tones: colour.map(Palette.tones)).shield(CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side))
         }
         .accessibilityHidden(true)
     }
@@ -776,13 +781,19 @@ struct VultiMark: View {
 /// The top of the home screen: the logo, the name and what Vulti is for,
 /// with How Vulti works beside it. Got it on that help: its (?) is gone,
 /// and so is the line beside it.
+/// The logo is the vault's card (docs/APP-UI.md "Homes"): it is drawn in
+/// the colour of the home in front.
 struct Brand: View {
     @AppStorage(HelpDone.key(.howItWorks)) private var helpDone = false
+    /// While the two homes' logos slide past each other, `HomeLogos` draws both.
+    var logoHidden = false
+    /// The logo's size: it is the page's title (no name under it).
+    static let logo: CGFloat = 128
 
     var body: some View {
-        VStack(spacing: 10) {
-            VultiMark().frame(width: 64, height: 64).accessibilityHidden(true)
-            Text("VULTI").font(.largeTitle.weight(.bold)).tracking(4).foregroundStyle(Palette.onSurface)
+        VStack(spacing: 14) {
+            VultiMark().frame(width: Brand.logo, height: Brand.logo).opacity(logoHidden ? 0 : 1)
+                .accessibilityLabel("Vulti").accessibilityAddTraits(.isHeader)
             if !helpDone {
             HStack(spacing: 2) {
                 Text(tr("A private vault for passwords, files and 2FA codes"))

@@ -20,6 +20,48 @@
           --error: #f97758;
         }
       }
+      /* The vault colours (docs/SPEC.md 6.37): a device with two vaults gives
+         each one of these eight, with the apps' own numbers (HomeTones in
+         Homes.kt; scripts/colours.py checks they match). Each has an accent and the
+         text on it, and on the body the paper, text, cards and lines tinted with it.
+         Any other name is gold. */
+      /* vault colours: scripts/colours.py write */
+      [data-vault] { --vault: #7d581d; --on-vault: #fff8f2; }
+      [data-vault="teal"] { --vault: #206967; --on-vault: #e9fdfd; }
+      body[data-vault="teal"] { --bg: #eafdfd; --fg: #253535; --muted: #4e6362; --card: #d2f5f4; --line: #c0e1e0; --field: #ffffff; }
+      [data-vault="blue"] { --vault: #2a5fa5; --on-vault: #f6faff; }
+      body[data-vault="blue"] { --bg: #f6faff; --fg: #2a3340; --muted: #55606f; --card: #e6effb; --line: #d1dbe9; --field: #ffffff; }
+      [data-vault="violet"] { --vault: #753ec9; --on-vault: #fbf8ff; }
+      body[data-vault="violet"] { --bg: #fbf8ff; --fg: #372e45; --muted: #655a75; --card: #f2ecfb; --line: #dfd7ea; --field: #ffffff; }
+      [data-vault="magenta"] { --vault: #a13183; --on-vault: #fef7fc; }
+      body[data-vault="magenta"] { --bg: #fef7fc; --fg: #402c3b; --muted: #705869; --card: #fae9f6; --line: #e9d5e4; --field: #ffffff; }
+      [data-vault="red"] { --vault: #a93830; --on-vault: #fff8f7; }
+      body[data-vault="red"] { --bg: #fff8f7; --fg: #422d2c; --muted: #715958; --card: #fbebe9; --line: #ead6d5; --field: #ffffff; }
+      [data-vault="green"] { --vault: #246c33; --on-vault: #eefdf1; }
+      body[data-vault="green"] { --bg: #eefdf1; --fg: #263629; --muted: #506454; --card: #d9f5df; --line: #c6e2cb; --field: #ffffff; }
+      [data-vault="grey"] { --vault: #5c5f66; --on-vault: #f9f9fa; }
+      body[data-vault="grey"] { --bg: #f9f9fa; --fg: #323234; --muted: #5e5f60; --card: #edeeef; --line: #dadadc; --field: #ffffff; }
+      @media (prefers-color-scheme: dark) {
+        [data-vault] { --vault: #e9c088; --on-vault: #563b0f; }
+        [data-vault="teal"] { --vault: #69d8d4; --on-vault: #124846; }
+        body[data-vault="teal"] { --bg: #080f0f; --fg: #c8edeb; --muted: #95b0b0; --card: #101b1b; --line: #182626; --field: #0c1515; }
+        [data-vault="blue"] { --vault: #adc9ee; --on-vault: #174075; }
+        body[data-vault="blue"] { --bg: #0a0e14; --fg: #dbe7f5; --muted: #a0acbc; --card: #131a23; --line: #1c242f; --field: #0e141b; }
+        [data-vault="violet"] { --vault: #d2bef0; --on-vault: #512297; }
+        body[data-vault="violet"] { --bg: #110c18; --fg: #eae2f6; --muted: #b1a7bf; --card: #1d1628; --line: #282034; --field: #171120; }
+        [data-vault="magenta"] { --vault: #ecb7de; --on-vault: #711d5b; }
+        body[data-vault="magenta"] { --bg: #150b12; --fg: #f4e0ef; --muted: #bca4b6; --card: #24141f; --line: #301e2b; --field: #1c0f18; }
+        [data-vault="red"] { --vault: #eebab7; --on-vault: #78211b; }
+        body[data-vault="red"] { --bg: #160b0a; --fg: #f5e1df; --muted: #bda6a4; --card: #241514; --line: #311f1e; --field: #1d100f; }
+        [data-vault="green"] { --vault: #80da92; --on-vault: #154a1f; }
+        body[data-vault="green"] { --bg: #08100a; --fg: #ceedd4; --muted: #98b19d; --card: #101c13; --line: #19271c; --field: #0c160e; }
+        [data-vault="grey"] { --vault: #c5c7cb; --on-vault: #3e4045; }
+        body[data-vault="grey"] { --bg: #0e0e0e; --fg: #e5e5e7; --muted: #aaabad; --card: #19191a; --line: #232324; --field: #131314; }
+      }
+      /* end of vault colours */
+      /* Two vaults: the whole popup wears the colour of the one in front where it was gold. */
+      body[data-vault] { --gold: var(--vault); --on-gold: var(--on-vault);
+        --tonal: color-mix(in srgb, var(--vault) 20%, var(--bg)); --on-tonal: var(--fg); }
       * { box-sizing: border-box; }
       body { margin: 0; width: 320px; background: var(--bg); color: var(--fg);
              font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
@@ -29,6 +71,15 @@
       header { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
       header img { width: 22px; height: 22px; }
       header b { font-size: 15px; font-weight: 600; }
+      /* Two vaults: their logos in place of the icon, as on the apps' locked home. The one in front
+         large, in its colour; the other small beside it, a button that brings it to the front. */
+      #vaults { display: flex; align-items: flex-end; gap: 2px; }
+      #vaults svg { fill: var(--vault); stroke: none; }
+      #vaults > svg { width: 24px; height: 24px; }
+      #vaults button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; background: none; }
+      #vaults button svg { width: 15px; height: 15px; }
+      #vaults button:not(:disabled):hover { background: var(--card); }
+      #vaults button:focus-visible { outline: 2px solid var(--vault); outline-offset: 1px; }
       #host { margin-left: auto; max-width: 190px; padding: 3px 10px; border-radius: 999px;
               background: var(--card); color: var(--muted); font-size: 12px;
               overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -161,7 +212,7 @@
     </style>
   </head>
   <body>
-    <header><img src="icons/icon-32.png" alt="" /><b>Vulti</b><span id="host" hidden></span></header>
+    <header><img id="mark" src="icons/icon-32.png" alt="" /><span id="vaults" hidden></span><b>Vulti</b><span id="host" hidden></span></header>
 
     <main id="home">
       <p class="status error" id="notice" hidden></p>

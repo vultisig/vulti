@@ -290,8 +290,11 @@ final class SecureChannel: @unchecked Sendable {
 
     /// Seals `out` and hands it to the network, raw or in the JSON form. Under `sendLock`, with nothing being written.
     private func write(_ out: Out) throws {
-        let then: @Sendable (Error?) -> Void = { [weak self] error in
-            guard let self else { return }
+        // The channel is kept while a frame is going out: `wrote` writes the
+        // frames queued behind it, and a caller may let go of the channel
+        // right after its last `send` (a `share_done` queued behind a
+        // `share_progress`, then `closeSoon`, was otherwise never written).
+        let then: @Sendable (Error?) -> Void = { error in
             // Never on the thread that is still inside `write`.
             self.pump.async { self.wrote(out, error) }
         }

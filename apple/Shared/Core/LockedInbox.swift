@@ -240,6 +240,28 @@ extension SharedContainer {
     static let peerNotesLimit = 16
     static let peerNoteMax = 4096
     private static let peersLock = NSLock()
+    /// One lock for each home's inbox, by its folder: "is this copy here
+    /// already" and the write that follows are one step, whichever session
+    /// brings the copy (`keepingCopies`). In this process only: the app
+    /// alone keeps copies (the extensions add this device's own saves,
+    /// each a new item, and never a copy of another device's).
+    private static let copyLocksLock = NSLock()
+    nonisolated(unsafe) private static var copyLocks: [String: NSRecursiveLock] = [:]
+
+    /// Runs `body` with this home's inbox held against every other keeper
+    /// of copies: read what is held and keep what is not inside one call.
+    func keepingCopies<T>(_ body: () throws -> T) rethrows -> T {
+        let key = inboxURL.standardizedFileURL.path
+        let l: NSRecursiveLock = Self.copyLocksLock.withLock {
+            if let l = Self.copyLocks[key] { return l }
+            let l = NSRecursiveLock()
+            Self.copyLocks[key] = l
+            return l
+        }
+        l.lock()
+        defer { l.unlock() }
+        return try body()
+    }
     /// The done list keeps at most this many hashes, the oldest dropped.
     static let doneLimit = 4096
     private static let doneLock = NSLock()
@@ -601,6 +623,12 @@ extension SharedContainer {
               item.count - prefix.count <= ShareOps.maxSave else { return .skipped }
         let hash = Self.itemHash(item)
         guard !held.contains(hash), !doneList().contains(hash) else { return .skipped }
+        return keepingCopies { writeCopy(item, prefix: prefix, blob: blob, from: name, noteKey: noteKey, notes: notes, member: member, id: id) }
+    }
+
+    /// The write of `tryKeepCopy`, under the inbox's lock.
+    private func writeCopy(_ item: Data, prefix: Data, blob: String, from name: String, noteKey: Data?, notes: [String: String],
+                           member: String, id: String) -> CopyKept {
         do {
             try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
             let url = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
@@ -653,17 +681,20 @@ extension SharedContainer {
     func keepMemberSaves(_ saves: [Data], notes: [Any] = [], member: String, name: String, noteKey: Data?) -> Int {
         guard let bytes = vaultBytes(), KeptMember.isMemberId(member) else { return 0 }
         let mark = Self.inboxMark(bytes)
-        var held = Set(inboxEntries(limit: Int.max).map(\.hash))
-        var kept = 0
-        for (i, save) in saves.prefix(ShareOps.maxSaves).enumerated() where !save.isEmpty && save.count <= ShareOps.maxSave {
-            let item = mark + save
-            let n = Self.cleanPeerNotes(i < notes.count ? notes[i] : nil)
-            if keepCopy(item, blob: "", from: name, noteKey: noteKey, notes: n, held: held, member: member) {
-                held.insert(Self.itemHash(item))
-                kept += 1
+        // What is held is read, and what is not is written, in one step: another session may bring the same saves.
+        return keepingCopies {
+            var held = Set(inboxEntries(limit: Int.max).map(\.hash))
+            var kept = 0
+            for (i, save) in saves.prefix(ShareOps.maxSaves).enumerated() where !save.isEmpty && save.count <= ShareOps.maxSave {
+                let item = mark + save
+                let n = Self.cleanPeerNotes(i < notes.count ? notes[i] : nil)
+                if keepCopy(item, blob: "", from: name, noteKey: noteKey, notes: n, held: held, member: member) {
+                    held.insert(Self.itemHash(item))
+                    kept += 1
+                }
             }
+            return kept
         }
-        return kept
     }
 
     /// The main vault's carried member saves: the item, the save without
@@ -1019,22 +1050,27 @@ final class LockedInboxSync: @unchecked Sendable {
         }
         main.addDone(done)
         var touched = main.dropDone() > 0
-        var held = Set(main.inboxEntries(limit: Int.max).map(\.hash))
         var want: [String] = []
-        for (i, s) in saves.enumerated() {
-            guard let item = s else { continue }
-            let blob = i < ids.count ? (ids[i] as? String ?? "") : ""
-            let n = SharedContainer.cleanPeerNotes(i < notes.count ? notes[i] : nil)
-            let member = i < members.count ? (members[i] as? String ?? "") : ""
-            let id = i < accepted.count ? (accepted[i] as? String ?? "") : ""
-            let kept = main.tryKeepCopy(item, blob: blob, from: from, noteKey: noteKey, notes: n, held: held, member: member, id: id)
-            if kept == .failed { lock.withLock { copyFailed = true } }
-            if kept == .kept {
-                held.insert(SharedContainer.itemHash(item))
-                touched = true
-                if member.isEmpty, isFileBlobId(id: blob) { want.append(blob) }
-            } else if held.contains(SharedContainer.itemHash(item)), isFileBlobId(id: blob) {
-                want.append(blob) // held already, its blob perhaps not yet
+        // What is held is read, and what is not is written, in one step for this home's inbox: another
+        // session (another device of the vault, or a second one with this device) may bring the same
+        // saves at the same moment, and each is kept once.
+        main.keepingCopies {
+            var held = Set(main.inboxEntries(limit: Int.max).map(\.hash))
+            for (i, s) in saves.enumerated() {
+                guard let item = s else { continue }
+                let blob = i < ids.count ? (ids[i] as? String ?? "") : ""
+                let n = SharedContainer.cleanPeerNotes(i < notes.count ? notes[i] : nil)
+                let member = i < members.count ? (members[i] as? String ?? "") : ""
+                let id = i < accepted.count ? (accepted[i] as? String ?? "") : ""
+                let kept = main.tryKeepCopy(item, blob: blob, from: from, noteKey: noteKey, notes: n, held: held, member: member, id: id)
+                if kept == .failed { lock.withLock { copyFailed = true } }
+                if kept == .kept {
+                    held.insert(SharedContainer.itemHash(item))
+                    touched = true
+                    if member.isEmpty, isFileBlobId(id: blob) { want.append(blob) }
+                } else if held.contains(SharedContainer.itemHash(item)), isFileBlobId(id: blob) {
+                    want.append(blob) // held already, its blob perhaps not yet
+                }
             }
         }
         if touched || newsCame { changed() }
@@ -1093,7 +1129,7 @@ protocol SyncHosting: AnyObject, Sendable {
 /// its main vault or a kept member with `sync_none`, swaps inboxes and
 /// records with an owner device ("Two locked devices", "Records while
 /// locked"), and keeps a member's saves for it ("A member, while locked").
-final class LockedSyncHost: SyncHosting, @unchecked Sendable {
+final class LockedSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
     let identity: IdentityKeyProvider
     let main: SharedContainer
     let blobs: BlobStore?
@@ -1104,7 +1140,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
     /// How often an open session checks for something new to send.
     let pollInterval: TimeInterval
     let tailcat: TailcatNode?
-    private let listener: NWListener
+    /// Nil: a room behind the device's door (`SyncDoor`), which listens for it.
+    private let listener: NWListener?
     private let queue = DispatchQueue(label: "vulti.lockedhost")
     private let changed: @Sendable () -> Void
     private let lock = NSLock()
@@ -1121,7 +1158,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
 
     init(identity: IdentityKeyProvider, main: SharedContainer, blobs: BlobStore?, noteKey: Data?, name: String,
          advertise: Bool = true, loopbackOnly: Bool = false, timing: Link.Timing = Link.Timing(), pollInterval: TimeInterval = 5,
-         tailcat: TailcatNode? = TailcatNode.shared, changed: @escaping @Sendable () -> Void = {}) throws {
+         tailcat: TailcatNode? = TailcatNode.shared, room: Bool = false,
+         changed: @escaping @Sendable () -> Void = {}) throws {
         self.identity = identity
         self.main = main
         self.blobs = blobs
@@ -1131,7 +1169,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         self.pollInterval = pollInterval
         self.tailcat = tailcat
         self.changed = changed
-        listener = try AutoSync.listener(advertise: advertise, loopbackOnly: loopbackOnly)
+        listener = room ? nil : try AutoSync.listener(advertise: advertise, loopbackOnly: loopbackOnly)
     }
 
     /// This device can host while locked: a main vault and its kept roster.
@@ -1142,6 +1180,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
     var onFailed: (@Sendable () -> Void)?
 
     func start() async throws -> UInt16 {
+        guard let listener else { return 0 }
         let ready = OneShot<UInt16>()
         listener.stateUpdateHandler = { [listener, weak self] state in
             switch state {
@@ -1157,8 +1196,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
     }
 
     func stop() {
-        tailcat?.stopHosting(sync: self)
-        listener.cancel()
+        if listener != nil { tailcat?.stopHosting(sync: self) }
+        listener?.cancel()
         let all: [KeptSession] = lock.withLock {
             stopped = true
             defer { sessions = [:] }
@@ -1179,12 +1218,13 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         Task.detached { [weak self] in
             do {
                 try await conn.start()
-                guard let self, !self.isStopped, !self.paused, let r = self.main.mainRoster() else { conn.close(); return }
-                let me = r.roster[r.device]
-                let peers = r.roster.sorted { $0.key < $1.key }.map(\.value).filter { !Pin.same($0, me) }
-                    + self.main.keptMembers().map(\.identity)
+                guard let self, !self.isStopped, !self.paused, let r = self.main.mainRoster(),
+                      let peers = self.roomPeers() else { conn.close(); return }
                 guard let ch = try await AutoSync.handshake(conn, identity: self.identity, allowedPeers: peers) else { return }
-                await self.serve(ch, r)
+                let hello = try await withTimeout(15) {
+                    try await ch.next { $0.t == "sync_hello" || CodePieces.scanOnlyTypes.contains($0.t) }
+                }
+                await self.serve(ch, r, hello: hello)
             } catch {
                 Log.net("auto: locked: connection dropped: \(error)")
                 conn.close()
@@ -1192,16 +1232,34 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         }
     }
 
-    private func serve(_ ch: SecureChannel, _ r: (device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String], tcsAt: [UInt8: Int64])) async {
+    // MARK: a room behind the device's one door (`SyncDoor`)
+
+    var roomMark: String? { main.mainMark }
+
+    /// The kept roster minus this device, and the members kept beside it.
+    func roomPeers() -> [Data]? {
+        guard !isStopped, let r = main.mainRoster() else { return nil }
+        let me = r.roster[r.device]
+        return r.roster.sorted { $0.key < $1.key }.map(\.value).filter { !Pin.same($0, me) } + main.keptMembers().map(\.identity)
+    }
+
+    func roomKnows(_ peer: Data) -> Bool { roomPeers()?.contains { Pin.same($0, peer) } == true }
+    func roomHasDevice(_ peer: Data) -> Bool { !isStopped && main.mainRoster()?.roster.id(of: peer) != nil }
+
+    /// A connection whose first message was read at the door.
+    func serve(_ ch: SecureChannel, hello: JSON) async {
+        guard !isStopped, !paused, let r = main.mainRoster() else { ch.close(); return }
+        await serve(ch, r, hello: hello)
+    }
+
+    private func serve(_ ch: SecureChannel, _ r: (device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String], tcsAt: [UInt8: Int64]),
+                       hello: JSON) async {
         do {
-            let hello = try await withTimeout(15) {
-                try await ch.next { $0.t == "sync_hello" || CodePieces.scanOnlyTypes.contains($0.t) }
-            }
             let peer = ch.session.peerIdentity()
             // A scan-only connection: from one of the vault's own devices, taken; then closed.
             if hello.t != "sync_hello" {
                 if let id = r.roster.id(of: peer), id != r.device {
-                    CodePieces.shared.takeScanOnly(hello)
+                    CodePieces.shared.takeScanOnly(hello, mark: main.mainMark, peer: peer)
                     // An AutoFill sheet waiting for the code: it goes back over this connection.
                     if CodePieces.wantsBack(hello) { await CodePieces.shared.keepForBack(ch, piece: hello); return }
                 }
@@ -1245,9 +1303,9 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             let wanted = sync.take(dh)
             var first = sync.next(always: true) ?? [:]
             for (k, v) in main.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: id) { first[k] = v }
-            let codes = CodePieces.shared.register(session)
+            let codes = CodePieces.shared.register(session, mark: mark)
             session.start(handle: { m in
-                if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }
+                if CodePieces.shared.handle(m, mark: mark, peer: peer, reply: { session.send($0) }) { return true }
                 if await records.handle(m) { return true }
                 if await boxes.handle(m) { return true }
                 return await sync.handle(m)
@@ -1314,7 +1372,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         let session = KeptSession(channel: ch, timing: timing)
         session.shown(as: name)
         let asks = CodeAsks.shared
-        let asking = asks.registerOwner(member: member.id, send: { session.send($0) }, isOpen: { session.isOpen })
+        let asking = asks.registerOwner(member: member.id, mark: main.mainMark, send: { session.send($0) }, isOpen: { session.isOpen })
         let codes = main.codeLogins()
         let allowed: (String, String) -> Bool = { h, u in codes.contains(CodeAsks.loginHash(host: h, username: u)) }
         let ids = asks.take(sh["asks"], member: member.id, name: name, session: asking, allowed: allowed)

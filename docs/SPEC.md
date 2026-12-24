@@ -1001,6 +1001,10 @@ test. App rules: `docs/APP-PROTOCOL.md`, "Vaults on a device".
 Requirement: a device can hold more than one vault, and a copy of its
 storage must not show how many vaults there are or what they are called.
 
+With homes (6.37, designed) a device keeps one `slots` directory, and one
+of everything called "main vault" below, for each of up to two vaults;
+what follows then describes one home.
+
 **Slot derivation** (one device-key operation, so one approval), for a typed
 vault name:
 
@@ -2591,10 +2595,12 @@ kept in a history, 6.15), and a retired login can be restored (6.28).
    `login`, the current one-time code. It asks again when those fields
    change (a form shown from a menu, the next step of a sign-in, a form
    the page draws again). Fields in open shadow roots count, and a frame
-   of the tab's own site asks and is filled as the page is. A frame on
-   another host of that site (a sign-in host shown inside the account
-   page) asks with its own host: the app checks that host against the
-   login as it would a page's, and only that frame is filled. A click
+   of the tab's own host asks and is filled as the page is. A frame on
+   another host asks only when both hosts are on a domain known to have one
+   owner (a list in the extension, `apple.com` alone: Apple's sign-in host
+   shown inside its account page), and with its own host: the app checks
+   that host against the login as it would a page's, and only that frame
+   is filled. Any other frame gets nothing. A click
    into a sign-in box asks again, for an arm made after the box was drawn. Once a
    username-first step is filled, later fills on that same page leave a
    username box that holds something as it is. The login's alternate sites
@@ -2616,7 +2622,7 @@ kept in a history, 6.15), and a retired login can be restored (6.28).
    was filled the report carries `reason`: `no_fields` (no sign-in or
    password box to type in), `sign_up_form`, `page_moved` (the tab left
    the site before the fill), `other_site_frame` (no box, and the page
-   holds a frame from another site) or `box_refused` (the box would not
+   holds a frame from another host that is not filled) or `box_refused` (the box would not
    keep the value); the app keeps only these words. The status also lists,
    as `other_sites_asked`, up to three hosts whose pages asked for a fill
    while the rotation was armed and are not the login's site or one of
@@ -3773,6 +3779,151 @@ and its Replace device runs the same screens: its slot holds the same
 share, so a real key reads as in the real vault, and the run ends as the
 decoy's Add device with the key ends, with nothing saved.
 
+### 6.37 Homes: a device in two vaults
+
+Status: built on every platform; not released. App rules: `docs/APP-PROTOCOL.md` "Homes".
+Screens: `docs/APP-UI.md` "Homes".
+
+Requirement: one device can be a full device of two vaults that belong to
+different people (a husband's and a wife's phone, each a device of the
+other's vault, so each backs the other up). Neither vault is the device's
+"own": the device has two vaults to unlock into. Each keeps everything a
+device keeps for a vault today, apart: the vault, its decoy, the logins
+shared with it, its inbox. Opening one opens nothing of the other.
+
+**A home** is everything 6.9 to 6.12 keep on a device for its one vault,
+in a folder of its own:
+
+| In each home | Was |
+|---|---|
+| `slots`: the vault's slot, its decoy's slot, the fillers | one `slots` directory per device (6.9, 6.12) |
+| the vault's public material, the quick store, the decoy's quick store, the key memo | "main vault" files (6.9, 6.7) |
+| the inbox of locked saves with its notes, and the lists kept for the other devices (6.5, 6.26) | one inbox per device |
+| the activity box (6.19), the use history kept while locked | one per device |
+| the roster copy for automatic sync while locked, the co-signers (6.35) | one per device |
+| the logins shared with this device by another vault, as a member (6.11) | one membership per device |
+| the blobs (6.10) | one directory per device |
+| `no-vault` | one per device |
+| the home's **colour** | new |
+
+A device has one home from the start (home 0) and at most two. It keeps
+once, for all homes: its identity keys and its quick device key (5.1), the
+Get limit (10.1), its device name, its network identity, its settings.
+
+**No main vault.** A home holds exactly one real vault, so the vault in a
+home is that home's vault for Get, Add, Fill, Save and the inbox, and the
+"main vault" of 6.9 is gone: nothing is marked, and unlocking a vault
+never takes those files from another. 6.9's slot derivation is unchanged
+and runs inside a home's `slots`: the same name gives the same tag in
+both homes, in two different directories.
+
+**Each home has its own decoy.** The decoy slot's tag is fixed for a
+device key (6.12), so one `slots` directory holds one decoy. Two
+directories hold two, each under its own vault's key shares, each mirrored
+from its own vault. Nothing in the core changes.
+
+**What no longer holds.** 6.9 said a copy of the storage must not show how
+many vaults a device has. With homes it shows whether there are one or
+two, and the home page shows it to anyone who picks the device up. It
+still shows no name, and cannot say which slot in a home is real. This was
+accepted: the second vault is another person's, and its inbox number on
+the home page is the point. A device that must hide a vault keeps one
+home.
+
+**The colour.** Each home has one of eight colours; home 0 starts gold. It
+is kept in plain beside the home (it must be read while locked), is chosen
+on that device and is never sent to another. Two homes on a device never
+have the same colour. The decoy has no colour of its own: it is in the
+home, so it wears the home's, and a wrong name opens something that looks
+the same. The colour says nothing about the vault: it is not derived from
+its name or key.
+
+**The home in front: the active vault.** One home is in front: the device
+remembers which, in plain. It is the active vault and the other is
+inactive. Everything a person does on this device acts on the active
+vault alone: in the app, Unlock, the Inbox, Get, Add and Save on the
+locked home; outside the app, system AutoFill, the browser extension, the
+share sheet, the passkeys offered to the system and the SSH agent's keys.
+Nothing outside the app searches, lists, fills from or saves to the
+inactive vault, and no result carries a label saying which vault it is
+from: there is only one it can be from. The inactive vault still syncs,
+still takes what its own devices and members send it (each message says
+which vault it is for), and still fills its Inbox. To use it, the person
+brings it to the front: a tap on its logo in the app, or a click on it in
+the browser extension's popup while no vault is open.
+
+**One vault open at a time.** Unlocking a vault in one home locks the
+other home's vault first. Both homes keep answering while locked, each
+for its own vault: automatic sync (6.5), a one-time code piece (6.23), a
+member's ask (6.30).
+
+**Finding the vault.**
+
+- *A typed name* is looked up in the home in front only: its vault, else
+  its decoy, as in 6.12. A name that is right for the other home opens
+  the front home's decoy, like any wrong name.
+- *A scanned code* carries the name (6.9) and the showing device's
+  identity key (6.2). The name is looked up in both homes (one approval,
+  up to four key operations). A home whose real slot answers is the one;
+  if both do, the one whose roster has the showing device, else the one in
+  front.
+  If neither does, the decoy that opens is that of a home whose roster has
+  the showing device: the one in front if it has it, else the other. If no
+  home knows the device, the answer is what a device with one home gives
+  today. The session then checks the pin and the vault as always (6.2,
+  6.4): choosing the home is only a lookup.
+
+**Joining a second vault.** Only from the home page's (+), never from a
+plain Scan: a device with a vault that scans another vault's setup or Add
+device code still says "Already set up" (6.8), so a decoy and another
+vault are told apart no better than before. Two vaults on a device may have
+one name, and (+) never says that a name is in use here: whoever made the
+owner give a name could otherwise try it there and learn whether it is the
+vault's or the decoy's. From (+) the device makes
+a second home under the number not in use (1, or 0 when home 0 was
+deleted), empty, and runs in it what a device with no vault runs: Add vault
+(6.3, 6.21, 6.27), scanning a setup or Add device code (6.8), or restoring
+(6.17, 6.18). The home is kept only when a vault is saved in it; a run
+that fails or is cancelled removes it. While both homes hold a vault there
+is no (+).
+
+**Two devices in two vaults.** The husband's phone and the wife's phone
+are then in each other's rosters twice, once for each vault, with the same
+identity keys. Everything between two devices is therefore kept by vault,
+not by device:
+
+- a device opens one automatic sync session with a peer **for each vault
+  they share**, and a host with two homes pins the devices of both
+  rosters, then takes the vault from the `mark` the guest sends first;
+- a message that can be the first on a connection and named no vault now
+  carries the vault's mark: the camera ask and its end, a one-time code
+  piece, a member's ask and its forwards, a bot's login ask. Without a
+  mark (an older build) it goes to the home whose roster has the sender,
+  home 0 if both do;
+- what a device shows for such a message is in that home's colour.
+
+**Deleting.** Delete vault removes its home: both slots, every file above,
+its blobs. From the decoy too it removes that home only, where 6.12
+removed everything on the device: the decoy cannot find its real slot, but
+it is in the same folder. The logins others shared with this device that
+were kept beside that vault go with it. The other home stays where it is,
+under its number, and comes to the front: no home is ever renumbered.
+Deleting the only home leaves an empty home 0 with `no-vault`.
+
+**Moving to homes.** At its first start with this version, a device moves
+what it has into home 0 by renaming, deleting nothing. When a pass ends
+with nothing failed the move is marked done and nothing at the old paths
+is moved or read afterwards.
+
+**What this guarantees.** A home's vault is opened only by two of its own
+key shares; the other home's share, on the same device, is of another
+polynomial and helps nothing. A member of one home's vault gets nothing
+of the other's. **What it does not.** The device's user check opens both
+homes' locked features: Get in either home, and each inbox, which lists
+the sites and usernames used on that vault's other devices (6.26). A
+person given a home on someone's phone sees those for that home's vault.
+The two homes share one quick device key and one Get limit.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -3954,12 +4105,21 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | `{"type":"add-code","host":H,"username":U,"images":[PNG...],"text":T}` | Save 2FA code (Mac app and desktop app). Saved in the open vault, the answer carries the new code as a Get's `totp` does (`{"code","remaining","next"?,"period"?}`), which the popup shows and the extension puts in the page's code box when its setup asks for one (never sent); a locked save carries none. `text`, when set, is what the user typed: an `otpauth://` link or a setup key (spaces and dashes dropped, base32, named after H's site). Otherwise `images` are base64 PNGs the extension cut from the visible tab, likeliest QR first (at most 8, read in order); the first QR holding an `otpauth://` link is used. The code goes on H's login named U (empty: H's only login) after one user check ("Save H"), like `edit`; the login's "Code on one device" stays as it was. Unlocked: the vault's login changes, the app comes forward on its page, and it sends its piece of the new code as `code_piece` (6.23), so the vault's other devices show "site · username · 2FA". Locked: a locked Edit, and no code here until the next unlock (its pieces need the vault). `{"ok":true,"locked":Bool,"username":U}`; several logins and no U: `{"ok":false,"error":"pick","usernames":[...]}`; no QR or key: `{"ok":false,"error":"no-code"}`. The secret never comes back to the browser. Not on the dev host |
 | `{"type":"generate","style":{"words":N,"digits":B,"special":B,"max":N}}` (`style` and each member optional) | `{"ok":true,"password":P,"style":{"words":N,"digits":B,"special":B}}`: a new password from the forms' Generate, with its kept options. `words`, `digits` and `special`, when given, become the kept options; `max` (8 to 64) is the longest this one password may be: the same style when one fits, else fewer words, else that many random characters. An app from before the options ignores `style` and sends none back, and the popup then shows no options. No user check: nothing of the vault goes out. Not on the dev host |
 | `{"type":"used","host":H,"username":U}` | `{"ok":true}`. A login the extension got and filled, noted for Recent as a Copy from a locked Get is (APP-UI.md "Locked home"). The Mac app also sends that login's held code piece (`query`) to the vault's other devices. Not on the dev host |
-| `{"type":"cards","host":H}` | Fill card (6.24; Mac app and desktop app): unlocked only, after one user check ("Fill a card on H"), `{"ok":true,"cards":[{title,holder,number,expiry,cvv}...]}`, the open vault's live card items with a number (digits only), never the PIN; none: `[]`. Locked: `{"ok":false,"error":"locked"}`: no device holds a whole card then. The extension offers **Fill card** when the page has a card number field (autocomplete `cc-number`, or an unmistakable name), fills number, expiry (whole, or month and year), CVV and cardholder in the frames of the tab's own site (its own host and frames on other hosts of the same site, such as a payments host) and in the card frames of a short list of known payment providers that the site's own pages show (Stripe, Braintree, Adyen, Checkout.com, Square, PayPal: the list is in the extension, by the host each serves its card boxes from; a frame must be on show and large enough to hold a box, and the button reads "Fill card (Stripe)" when the number box is the provider's); never any other frame from another site, and keeps the cards in the open popup only. Not on the dev host |
+| `{"type":"cards","host":H}` | Fill card (6.24; Mac app and desktop app): unlocked only, after one user check ("Fill a card on H"), `{"ok":true,"cards":[{title,holder,number,expiry,cvv}...]}`, the open vault's live card items with a number (digits only), never the PIN; none: `[]`. Locked: `{"ok":false,"error":"locked"}`: no device holds a whole card then. The extension offers **Fill card** when the page has a card number field (autocomplete `cc-number`, or an unmistakable name), fills number, expiry (whole, or month and year), CVV and cardholder in the tab's own host, page and frames (and, on `apple.com`, frames on its other hosts, 6.22), and in the card frames of a short list of known payment providers that the site's own pages show (Stripe, Braintree, Adyen, Checkout.com, Square, PayPal: the list is in the extension, by the host each serves its card boxes from; a frame must be on show and large enough to hold a box, and the button reads "Fill card (Stripe)" when the number box is the provider's); never any other host's frame, and keeps the cards in the open popup only. Not on the dev host |
 | `{"type":"code-ask","host":H,"username":U}` | A member's shared login whose code the owner keeps (`"ownerCode":true` in `query`'s credential, 6.30): the app asks the owner's devices, `{"ok":true,"id":I}`; `{"ok":false,"error"}` when it is not such a login |
 | `{"type":"code-ask-status","id":I}` | `{"ok":true,"state":"asking"\|"given"\|"declined"\|"ended","code"?,"remaining"?}`: `code` and its whole seconds left once given, while it lasts; `ended` when no answer came in 2 minutes or the code ran out. Never starts the app |
 | `{"type":"agent-fill","host":H}` | Mac and desktop apps: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
 | `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac and desktop apps: `{"ok":true}`; which fields the extension filled, no values (6.22) |
+| `{"type":"front","mark":M}` | Two vaults on the device (6.37; Mac app and desktop app): brings the vault with mark M to the front and answers as `status`. Errors, in the order checked: `gone` (no vault here has M), `open` (a vault is open: lock first), `busy` (something is in progress on the device) |
 | any error | `{"ok":false,"error":"..."}` |
+
+With two vaults on the device, `status` also has
+`"homes":[{"home":N,"colour":C,"mark":M,"active":B},...]`, the one in front
+first. Every row the app answers with (logins, cards, items) has
+`"mark":M`, the vault it is from. The extension sends that `mark` back in
+`used`, `code-ask`, `edit` and `add-code`; when it is no longer the vault in
+front the answer is `{"ok":false,"error":"gone"}` and nothing is done. Full
+rules: `docs/APP-PROTOCOL.md` "The home in front, and one open vault".
 
 **The Mac app** is the product host. On every launch it writes Chrome's
 native-messaging manifest for `com.vulti.host`, pointing at the helper

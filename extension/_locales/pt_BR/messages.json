@@ -119,6 +119,9 @@
  "m3f4d1f45": {
   "message": "Preenchido."
  },
+ "m0ec14d5d": {
+  "message": "Conclua primeiro o que está aberto no Vulti"
+ },
  "m867a6ea6": {
   "message": "Gerar uma senha"
  },
@@ -139,6 +142,9 @@
  },
  "mcd577cde": {
   "message": "Ocultar senha"
+ },
+ "m7cd5c40e": {
+  "message": "Bloqueie o Vulti para trocar de cofre"
  },
  "me689ee73": {
   "message": "Logins"
@@ -251,6 +257,9 @@
  "mf15d4eaf": {
   "message": "Caractere especial"
  },
+ "m1280d3b3": {
+  "message": "Trocar para o seu outro cofre"
+ },
  "m2fb418c2": {
   "message": "Isso não é uma chave de configuração."
  },
@@ -295,6 +304,9 @@
  },
  "mc55afb5b": {
   "message": "Para qual login é este código 2FA?"
+ },
+ "m5e63a4b7": {
+  "message": "Você trocou de cofre. Pressione Obter novamente."
  },
  "m2c29f04d": {
   "message": "qualquer"

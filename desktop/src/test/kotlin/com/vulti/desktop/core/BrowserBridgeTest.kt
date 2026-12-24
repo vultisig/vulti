@@ -431,7 +431,10 @@ class BrowserBridgeTest : LoopbackHarness() {
         // Fill, locked: one user check for the site, then its login.
         val asked = d.platform.userCheck.asked.size
         val fill = request(mapOf("type" to "query", "host" to "shop.com"))
-        assertEquals(listOf(mapOf("username" to "me", "password" to "s1b", "recent" to true)), fill["credentials"])
+        // Each row with the mark of the vault that served it (what is then asked about the row echoes it).
+        @Suppress("UNCHECKED_CAST") fun rows(r: JsonObject) = r["credentials"] as List<Map<String, Any?>>
+        assertEquals(listOf(mapOf("username" to "me", "password" to "s1b", "recent" to true)), rows(fill).map { it - "mark" })
+        assertTrue((rows(fill).single()["mark"] as? String)?.length == 16, "the row's mark")
         assertEquals("Get shop.com", d.platform.userCheck.asked.drop(asked).single())
         // Another site's logins never come back for this one.
         assertEquals(emptyList<Any>(), request(mapOf("type" to "query", "host" to "other.com"))["credentials"])
@@ -443,7 +446,7 @@ class BrowserBridgeTest : LoopbackHarness() {
         // Edit while locked: one user check, then a locked Edit; Get finds the change here at once.
         assertEquals(mapOf("ok" to true, "locked" to true),
             request(mapOf("type" to "edit", "host" to "shop.com", "username" to "me", "new_username" to "me2", "password" to "s1c")))
-        assertEquals(listOf(mapOf("username" to "me2", "password" to "s1c")), request(mapOf("type" to "query", "host" to "shop.com"))["credentials"])
+        assertEquals(listOf(mapOf("username" to "me2", "password" to "s1c")), rows(request(mapOf("type" to "query", "host" to "shop.com"))).map { it - "mark" })
         assertEquals("This login is no longer saved for this site.",
             request(mapOf("type" to "edit", "host" to "shop.com", "username" to "me", "password" to "x"))["error"])
         // A new site while locked: refused, nothing changes.

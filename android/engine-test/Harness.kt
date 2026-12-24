@@ -92,6 +92,7 @@ class MemoryStore : DeviceStore {
     val inboxCount: Int @Synchronized get() = items.size
 
     @Synchronized override fun hasSlots() = slots != null
+    @Synchronized override fun slotNames(): List<String> = slots?.keys?.toList().orEmpty()
     private var noVault = false
     @Synchronized override fun noVaultMark() = noVault
     @Synchronized override fun setNoVaultMark(on: Boolean) { noVault = on }

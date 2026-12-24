@@ -55,6 +55,7 @@ final class UnlockedDevice: @unchecked Sendable {
     private var watchers: [UUID: @Sendable (VaultContents) -> Void] = [:]
     private var onState: (@Sendable (State) -> Void)?
     private var rebuilding = false
+    private var rebuildRun: Task<Void, Never>?
     private var rebuildAgain = false
     private var quickDeclined = false
     /// The quick key's answers: the last session's (sealed to the vault,
@@ -77,6 +78,9 @@ final class UnlockedDevice: @unchecked Sendable {
     private var firstContents = false
     /// For `VaultStore.level` after a quick-store rebuild.
     private var store: VaultStore?
+    /// The mark of the vault of the home this device was unlocked in (the
+    /// same while its decoy is the one open); nil without a store.
+    var homeMark: String? { store?.main.mainMark }
 
     private init(session: VaultSession, contents: VaultContents, missing: Set<String>, quick: QuickTier?,
                  grant: SessionGrant) {
@@ -99,6 +103,9 @@ final class UnlockedDevice: @unchecked Sendable {
         // Tailcat addresses learned while locked join the slot first.
         let clock = Log.Clock("unlock start")
         store?.takeLockedTailcats(stored)
+        // Opened here: "Remove this vault" is no longer offered (`homes/<n>/unopened`). By its decoy
+        // too: a button that outlived an unlock would say that what was opened was the decoy.
+        store?.clearUnopened()
         let session = try VaultSession.open(stored: stored, unlocked: unlocked, store: store,
                                             reconcileNow: outcome == nil)
         clock.lap("vault opened")
@@ -140,7 +147,7 @@ final class UnlockedDevice: @unchecked Sendable {
         }
         device.emit()
         // Records that come in the locked role from now on (a session still open) join this vault at once.
-        if let store, !stored.isDecoy, store.isMain(stored.vault) {
+        if let store, !stored.isDecoy, store.isVault(stored.vault) {
             OpenVault.set(store.main.dir, owner: device) { [weak device] in await device?.drainInboxLog() }
             Task.detached { [weak device] in await device?.drainInboxLog() }
         }
@@ -196,7 +203,8 @@ final class UnlockedDevice: @unchecked Sendable {
                     emit doEmit: Bool = true, first: JSON = [:]) {
         let link = Link(channel: channel, session: session, peerId: peerId, peerName: peerName, timing: timing)
         link.firstExtra = first
-        if let store, !session.stored.isDecoy, store.isMain(session.stored.vault) {
+        link.relayMark = store?.main.mainMark
+        if let store, !session.stored.isDecoy, store.isVault(session.stored.vault) {
             link.cosignHelp = CosignLinkHelp(stored: session.stored, unlocked: session.unlocked, host: peerId) { [weak self, weak link] e in
                 store.main.keepCosigners(CosignerBook.adding(e, to: store.main.keptCosigners()))
                 self?.cosignersChanged(from: link)
@@ -354,7 +362,7 @@ final class UnlockedDevice: @unchecked Sendable {
     /// What a locked device of the vault last saw, as a session told it:
     /// kept beside the main vault, and its list made now.
     func rememberAsks(_ asks: [RelayAsk], direct: Bool) {
-        guard !asks.isEmpty, let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return }
+        guard !asks.isEmpty, let store, !session.stored.isDecoy, store.isVault(session.stored.vault) else { return }
         store.main.rememberAsks(asks, direct: direct, own: ownKey)
         listsQueue.async { [weak self] in self?.keepLists() }
     }
@@ -366,7 +374,7 @@ final class UnlockedDevice: @unchecked Sendable {
     /// device hears what changed with no device unlocked. Made again only
     /// when one would say something else. On `listsQueue`.
     private func keepLists() {
-        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault), let own = ownKey else { return }
+        guard let store, !session.stored.isDecoy, store.isVault(session.stored.vault), let own = ownKey else { return }
         let (c, ready): (VaultContents, Bool) = lock.withLock { (_state.contents, firstContents && !locked) }
         guard ready else { return }
         let standing = NewsNotes.standing(c, main: store.main, own: own)
@@ -408,7 +416,7 @@ final class UnlockedDevice: @unchecked Sendable {
     /// then are settled (done list). After every change, so after the first
     /// reconcile too.
     private func keepUp(_ c: VaultContents) {
-        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return }
+        guard let store, !session.stored.isDecoy, store.isVault(session.stored.vault) else { return }
         // Newer changes while a link is open: this device's record says so (its watermark).
         if lock.withLock({ links.values.contains { $0.isOpen } }) { noteSynced(Date()) }
         let start: Bool = lock.withLock {
@@ -451,7 +459,7 @@ final class UnlockedDevice: @unchecked Sendable {
     /// Without this they would wait for the next unlock, and the vault
     /// would show what the other devices already settled.
     func drainInboxLog() async {
-        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return }
+        guard let store, !session.stored.isDecoy, store.isVault(session.stored.vault) else { return }
         let start: Bool = lock.withLock {
             if draining || locked { return false }
             draining = true
@@ -536,7 +544,7 @@ final class UnlockedDevice: @unchecked Sendable {
 
     /// The main vault's container while this is the main vault (never the decoy).
     private func mainContainer() -> SharedContainer? {
-        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return nil }
+        guard let store, !session.stored.isDecoy, store.isVault(session.stored.vault) else { return nil }
         return store.main
     }
 
@@ -759,7 +767,7 @@ final class UnlockedDevice: @unchecked Sendable {
             return true
         }
         guard start else { return }
-        Task.detached { [weak self] in
+        let run = Task.detached { [weak self] in
             while let self {
                 let (all, memo, decoyIds) = self.lock.withLock {
                     (self._state.contents.entries, self.quickMemo, Set(self._state.contents.decoy?.shown ?? []))
@@ -785,17 +793,21 @@ final class UnlockedDevice: @unchecked Sendable {
                     self.lock.withLock { self.builtOrder = QuickTier.order(entries, recent: Set(recent.keys)) }
                     // No longer the main vault: what was just written goes.
                     // Otherwise the system lists this vault's passkeys.
-                    if self.quick == nil {
+                    if self.store?.main.gate?.gone == true {
+                        // The home was removed while this ran (Delete vault): nothing more is written for it.
+                    } else if self.quick == nil {
                         await quick.erase()
-                        PasskeyList.clear()
-                        if let dir = self.store?.dir { SshKeyList.clear(dir) }
+                        if let m = self.store?.main { PasskeyList.clear(mark: m.mainMark, active: m.isFront) }
+                        if let s = self.store { SshKeyList.clear(home: s.main.homeNumber, dir: s.deviceDir) }
                     } else {
-                        PasskeyList.replace(with: entries)
+                        if let m = self.store?.main { PasskeyList.replace(with: entries, main: m) }
                         // The SSH agent's list: public keys only (SPEC.md 6.31);
                         // and this device's share of the signing root, to sign while locked.
                         await quick.keepSshShare(self.session.stored.share)
-                        if let dir = self.store?.dir {
-                            SshKeyList.save(SshKeyList.keys(in: entries, me: self.session.stored.deviceId), dir: dir)
+                        if let s = self.store {
+                            // The list is the device's: this home's keys change, the other home's stay.
+                            SshKeyList.save(SshKeyList.keys(in: entries, me: self.session.stored.deviceId),
+                                            home: s.main.homeNumber, mark: s.main.mainMark, dir: s.deviceDir)
                         }
                     }
                     // The store was just written: its times go back in
@@ -818,6 +830,17 @@ final class UnlockedDevice: @unchecked Sendable {
                 }
                 if !again { return }
             }
+        }
+        lock.withLock { rebuildRun = run }
+    }
+
+    /// The rebuild running now, if any, has ended: nothing more is written
+    /// for this device's home (Delete vault waits for it before the home's
+    /// folder goes). A locked device starts no other.
+    func rebuildSettled() async {
+        while let run = lock.withLock({ rebuildRun }) {
+            await run.value
+            if lock.withLock({ !rebuilding }) { break }
         }
     }
 }

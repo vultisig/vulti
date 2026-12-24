@@ -1590,7 +1590,7 @@ private fun CodeTargetRow(e: Entry, onClick: () -> Unit) {
         headlineContent = { Text(shownSite(e.host).ifEmpty { dash }) },
         supportingContent = if (e.username.isEmpty()) null else { { Text(e.username) } },
         trailingContent = if (e.totp == null) null else {
-            { Text(tr("Replaces its code"), style = MaterialTheme.typography.labelMedium, color = reviewAmber) }
+            { Text(tr("Replaces its code"), style = MaterialTheme.typography.labelMedium, color = caution) }
         },
         modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp),
     )

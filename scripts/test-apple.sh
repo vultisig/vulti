@@ -11,7 +11,7 @@ set -u
 harness=$1
 logs=${2:-$(mktemp -d)}
 mkdir -p "$logs"
-alone="--identity --join-steps --card-scan --wifi-scan --cosigner --refresh --records --relay --fetch --login-asks"
+alone="--identity --join-steps --card-scan --wifi-scan --cosigner --refresh --records --relay --fetch --login-asks --homes --couple"
 bad=0
 for s in whole $alone; do
   log=$logs/${s#--}.log

@@ -212,37 +212,47 @@ struct StoredVault: @unchecked Sendable {
     func peers(except me: UInt8) -> [Data] { roster.filter { $0.key != me }.sorted { $0.key < $1.key }.map(\.value) }
 }
 
-/// A device's vaults (docs/APP-PROTOCOL.md "Vaults on a device"). Each
-/// vault is one encrypted file in `slots/`, named by a tag that only the
-/// device key and the vault's name give. Nothing lists the vaults or their
-/// names, and decoy files hide how many there are.
+/// The vaults of one home (docs/APP-PROTOCOL.md "Vaults on a device",
+/// "Homes"). Each vault is one encrypted file in `slots/`, named by a tag
+/// that only the device key and the vault's name give. Nothing lists the
+/// vaults or their names, and decoy files hide how many there are.
 ///
-/// One vault can be the main vault: `main` holds its public material, the
-/// quick store (opaque ciphertext) and the inbox of locked saves. The quick
-/// device key is in `quickSecrets`.
+/// A home holds one real vault: the one in its real slot. `main` holds
+/// its public material, the quick store (opaque ciphertext) and the inbox
+/// of locked saves. The quick device key is in `quickSecrets`.
 final class VaultStore: @unchecked Sendable {
-    let dir: URL
+    /// The home's folder in the app's own directory (`slots/`, `blobs/`).
+    /// Of a home that was removed since (`HomeGate`): nowhere.
+    var dir: URL { main.gate?.gone == true ? HomeGate.nowhere : base }
+    private let base: URL
+    /// The app's own directory, above every home: what the device keeps
+    /// once is there (the SSH agent's key list). `dir` for a store that is
+    /// not in a home.
+    let deviceDir: URL
     let secrets: SecretStore
     let quickSecrets: SecretStore
-    /// The main vault's files. iPhone: the App Group container shared with
-    /// the AutoFill extension.
+    /// The home's vault's files. iPhone: in the App Group container shared
+    /// with the AutoFill extension.
     let main: SharedContainer
     var quickURL: URL { main.quickURL }
-    /// What someone shared with this device, beside the main vault.
+    /// What someone shared with this device, beside the home's vault.
     var member: SharedContainer { main.member }
-    /// The encrypted files of every vault on this device, by blob id.
+    /// The encrypted files of the home's vault, by blob id.
     /// Always in the app's own directory, never the shared container.
     let blobs: BlobStore
     /// The blobs of the files someone shared with this device, apart from
     /// its own (`member/blobs/`, in the app's own directory too).
     var memberBlobs: BlobStore { blobs.member }
 
-    init(dir: URL, secrets: SecretStore, shared: SharedContainer? = nil, quickSecrets: SecretStore? = nil) {
-        self.dir = dir
+    init(dir: URL, secrets: SecretStore, shared: SharedContainer? = nil, quickSecrets: SecretStore? = nil,
+         io: NSLock = NSLock(), deviceDir: URL? = nil) {
+        base = dir
+        self.deviceDir = deviceDir ?? dir
         self.secrets = secrets
-        self.blobs = BlobStore(dir: dir.appendingPathComponent("blobs", isDirectory: true))
         self.main = shared ?? SharedContainer(dir: dir)
+        self.blobs = BlobStore(dir: dir.appendingPathComponent("blobs", isDirectory: true), gate: main.gate)
         self.quickSecrets = quickSecrets ?? secrets
+        self.io = io
         removeOldDrops()
     }
 
@@ -274,7 +284,12 @@ final class VaultStore: @unchecked Sendable {
     private var slotsURL: URL { dir.appendingPathComponent("slots", isDirectory: true) }
     /// One writer in `slots/` at a time: `levelLocked` reads and rewrites
     /// every file, and must not put back a slot that was saved meanwhile.
-    private let io = NSLock()
+    /// A device's homes share one (`Homes`): each levels the others' files.
+    private let io: NSLock
+    /// The stores of the device's other homes (`Homes`): `levelLocked`
+    /// levels their files in the same pass, so file times do not say which
+    /// home was used.
+    var levelWith: (@Sendable () -> [VaultStore])?
     /// Recent (docs/APP-UI.md "Long lists"): per slot tag, entry id to the
     /// time it was opened. Read with the slot, written with every save of
     /// it and by `saveRecent`; here so that a save from an older copy of
@@ -293,20 +308,26 @@ final class VaultStore: @unchecked Sendable {
     func level() { io.withLock { levelLocked() } }
 
     private func levelLocked() {
+        let now = Date()
+        levelFiles(at: now)
+        for other in levelWith?() ?? [] { other.levelFiles(at: now) }
+    }
+
+    /// Under `io` (this store's, shared with its device's other homes).
+    private func levelFiles(at now: Date) {
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(at: slotsURL, includingPropertiesForKeys: [.isRegularFileKey])
             .filter({ (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }) else { return }
         for f in files.shuffled() {
             if let d = try? Data(contentsOf: f) { try? d.write(to: f, options: .atomic) }
         }
-        let now = Date()
         let same: [FileAttributeKey: Any] = [.creationDate: now, .modificationDate: now]
         for f in files + [slotsURL] { try? fm.setAttributes(same, ofItemAtPath: f.path) }
         // Times only: the quick store and the activity box have their own
         // writers (QuickTier, AutoFill), and a real unlock may rewrite the box.
         // A real unlock empties the uses (logins copied while locked), a
         // decoy unlock never: their times follow too. The same for the copy
-        // of the main vault's log (written) and its inbox log (deleted), and
+        // of the vault's log (written) and its inbox log (deleted), and
         // the other devices' activity boxes kept beside them.
         for u in [main.quickURL, main.decoyQuickURL, main.activityURL, main.usesURL, main.mainLogURL, main.inboxLogURL, main.peerActivityURL, main.newsNotesURL, main.relayURL]
         where fm.fileExists(atPath: u.path) {
@@ -327,16 +348,36 @@ final class VaultStore: @unchecked Sendable {
     /// shows Get, and one with none says "No vault on this device" anyway.
     var hasNoVault: Bool {
         let fm = FileManager.default
+        // Slots from before homes still wait at the root: not known to hold none.
+        if unmovedRoot { return false }
         return fm.fileExists(atPath: noVaultURL.path) || !fm.fileExists(atPath: slotsURL.path)
     }
 
+    /// This store is a home's, and the device's root still holds slots that
+    /// were not moved in (`Homes.unmoved`): they may be the only copy of a
+    /// key share, so no fillers and no `no-vault` are made here meanwhile.
+    private var unmovedRoot: Bool { deviceDir != base && Homes.unmoved(deviceDir) }
+
     private func markNoVault(_ none: Bool) {
+        if none, unmovedRoot { return }
         if none { try? Data().write(to: noVaultURL) } else { try? FileManager.default.removeItem(at: noVaultURL) }
+    }
+
+    /// A new home's `slots/` with its fillers (`Homes.addNew`).
+    func prepareSlots() throws { try prepare() }
+
+    /// A home left with no vault: fresh fillers and `no-vault`.
+    func makeEmpty() {
+        try? prepare()
+        markNoVault(true)
     }
 
     private func prepare() throws {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: slotsURL.path) else { return }
+        // (Never for a home that was removed: its folder is not made again.)
+        if main.gate?.gone == true { throw StorageError(message: shown("This vault is no longer on this device")) }
+        if unmovedRoot { throw StorageError(message: Homes.unreadMessage) }
         // Filled next to its final place and moved in, so a half-made
         // directory (too few decoys) is never used.
         let tmp = dir.appendingPathComponent("slots.\(UUID().uuidString)", isDirectory: true)
@@ -439,9 +480,21 @@ final class VaultStore: @unchecked Sendable {
     /// A key change only counts up, so nothing ever needs the older share
     /// back in the slot.
     func save(_ v: StoredVault) throws {
+        // A store of a home that was removed since writes nothing: its
+        // folder's number may be another vault's now (`HomeGate`).
+        if main.gate?.gone == true { throw StorageError(message: shown("This vault is no longer on this device")) }
+        // A home's first vault (setup, Add device, a restore from a backup
+        // or with the emergency key): never the one the device's other
+        // home already holds, however it got here.
+        if !v.isDecoy, main.vaultBytes() == nil, main.heldElsewhere(try v.vault.toBytes()) { throw VaultNameError.alreadySetUp }
         try beforeSave?(v)
-        try prepare()
         try io.withLock {
+            // Asked again under the lock a discarded or deleted home is removed under
+            // (`Homes.discardNew`, `remove`): a save that lost that race writes nothing,
+            // makes no folder again (`prepare`, so under the lock too), and its caller
+            // (Add device's `saved`) hears the failure.
+            if main.gate?.gone == true { throw StorageError(message: shown("This vault is no longer on this device")) }
+            try prepare()
             var v = v
             let newer = newerInSlot(than: v)
             if let newer {
@@ -473,8 +526,10 @@ final class VaultStore: @unchecked Sendable {
             if let used = recents[v.slot.tag()], !used.isEmpty { j["recent"] = used.mapValues { Int($0) } }
             let sealed = try v.slot.seal(plaintext: try Wire.json(j))
             try sealed.write(to: url(v.slot), options: .atomic)
-            // Before the levelling: the copy of the log beside the main vault gets the slots' times.
-            noteMain(v)
+            // A real vault saved in a home that has none: it is the home's vault.
+            claim(v)
+            // Before the levelling: the copy of the log beside the vault gets the slots' times.
+            noteVault(v)
             levelLocked()
         }
         markNoVault(false)
@@ -536,15 +591,102 @@ final class VaultStore: @unchecked Sendable {
         return r.compactMapValues { ($0 as? NSNumber)?.uint64Value }
     }
 
-    /// The main vault's roster, kept beside its files for automatic sync
+    /// The home's vault's roster, kept beside its files for automatic sync
     /// while locked (docs/APP-PROTOCOL.md "Opening an automatic session"):
-    /// written whenever the main vault is saved or becomes the main vault.
+    /// written whenever the vault is saved.
     /// And the plain copy of its log, so a locked device sends the other
     /// devices what they lack ("Records while locked").
-    func noteMain(_ v: StoredVault) {
-        guard !v.isDecoy, isMain(v.vault) else { return }
+    func noteVault(_ v: StoredVault) {
+        guard !v.isDecoy, isVault(v.vault) else { return }
         do { try main.saveRoster(device: v.deviceId, roster: v.roster, tcs: v.tcs.all, tcsAt: v.tcs.stamps, seen: true) } catch { Log.net("storage: roster: \(error)") }
         do { main.keepLogCopy(try v.log.toBytes()) } catch { Log.net("storage: log copy: \(error)") }
+    }
+
+    /// A home's vault is the vault in its real slot (docs/APP-PROTOCOL.md
+    /// "No main vault"): its public bytes are written beside the slots when
+    /// a real vault is saved in a home that has none (setup, Add device,
+    /// restore). Never for the decoy, and never over another vault's: an
+    /// unlock takes nothing from the vault that is there.
+    /// A failed write is not the end of it: every later save of that vault
+    /// tries again, and so does `publishIfMissing`, which says whether the
+    /// bytes are there (the app says so when they are not, and keeps the home).
+    private func claim(_ v: StoredVault) {
+        guard !v.isDecoy, main.vaultBytes() == nil else { return }
+        claimNow(v)
+    }
+
+    private func claimNow(_ v: StoredVault) {
+        do {
+            try main.publish(v.vault)
+            // A vault just set up holds nothing yet: the other devices send it what it lacks.
+            main.keepEmptyLogCopy()
+        } catch { Log.net("storage: vault: \(error)") }
+    }
+
+    /// A real unlock from this home's own slot: `v` is the home's vault, and
+    /// the public bytes beside the slots are made its own when they are
+    /// missing or another's (stale, damaged). What was kept for the bytes
+    /// that were there goes, as when a home is made again: the quick
+    /// stores, the notes, the sync files. Never for the decoy, never in a
+    /// home that was removed, and never a vault the device's other home
+    /// holds. False: the bytes are not this vault's.
+    @discardableResult func takeOpened(_ v: StoredVault) -> Bool {
+        guard !v.isDecoy, let mine = try? v.vault.toBytes() else { return false }
+        return io.withLock {
+            let have = main.vaultBytes()
+            if have == mine { return true }
+            guard main.gate?.gone != true, !main.heldElsewhere(mine) else { return false }
+            if have != nil {
+                try? FileManager.default.removeItem(at: main.quickURL)
+                try? FileManager.default.removeItem(at: main.decoyQuickURL)
+                main.removeNotes()
+                main.clearSyncFiles()
+            }
+            claimNow(v)
+            return main.vaultBytes() == mine
+        }
+    }
+
+    /// `homes/<n>/unopened`, plain and empty: the vault was saved in a home
+    /// (+) made, by a join, and has not been unlocked here yet. Only such a
+    /// home offers "Remove this vault" on its locked home.
+    var unopenedURL: URL { dir.appendingPathComponent("unopened") }
+    var isUnopened: Bool { FileManager.default.fileExists(atPath: unopenedURL.path) }
+    /// Only in a home (+) made (its `new` marker is there).
+    func markUnopened() {
+        guard main.gate?.gone != true, FileManager.default.fileExists(atPath: newURL.path) else { return }
+        try? Data().write(to: unopenedURL)
+    }
+    /// The marker of a home (+) made that holds no vault yet (`Homes.addNew`).
+    private var newURL: URL { dir.appendingPathComponent("new") }
+    func clearUnopened() { try? FileManager.default.removeItem(at: unopenedURL) }
+
+    /// A first join here that failed before its `saved` was sent (nobody
+    /// else saved that key change): what it wrote goes again. In a home
+    /// (+) made, its slots only, with no filler in their place (the fillers
+    /// `Homes.addNew` listed are how a start tells that home holds no
+    /// vault); anywhere else, as Delete vault.
+    /// The app may have kept the home meanwhile (a Cancel that came to rest
+    /// with the vault's slot written: its marker is gone); it is a home (+)
+    /// made all the same, told by `unopened`, and is marked new again, with
+    /// no list: it holds nothing, so it is discarded and (+) is back.
+    func dropUnsaved(_ v: StoredVault) {
+        let fm = FileManager.default
+        let plus = fm.fileExists(atPath: newURL.path) || isUnopened
+        clearUnopened()
+        guard plus, main.gate?.gone != true else { return delete(v) }
+        io.withLock {
+            if isVault(v.vault) { clearVaultFiles() }
+            for slot in [v.slot, v.decoySlot].compactMap({ $0 }) { try? fm.removeItem(at: url(slot)) }
+            if !fm.fileExists(atPath: newURL.path) { try? Data().write(to: newURL) }
+        }
+    }
+
+    /// The home's vault's public bytes are beside its slots; written now
+    /// when an earlier write failed. False: still not there.
+    @discardableResult func publishIfMissing(_ v: StoredVault) -> Bool {
+        io.withLock { claim(v) }
+        return v.isDecoy || main.vaultBytes() != nil
     }
 
     /// The log changed. The slot is one blob, so this writes all of it.
@@ -593,7 +735,7 @@ final class VaultStore: @unchecked Sendable {
     /// At an unlock of the main vault: addresses learned while locked
     /// (kept beside the roster), where they are newer than the slot's.
     func takeLockedTailcats(_ v: StoredVault) {
-        guard !v.isDecoy, isMain(v.vault), let r = main.mainRoster(), r.device == v.deviceId,
+        guard !v.isDecoy, isVault(v.vault), let r = main.mainRoster(), r.device == v.deviceId,
               r.roster.sameDevices(v.roster), !r.tcs.isEmpty else { return }
         hear(tcs: r.tcs, at: r.tcsAt, in: v)
     }
@@ -611,8 +753,8 @@ final class VaultStore: @unchecked Sendable {
     /// its files go with it.
     func delete(_ v: StoredVault, blobs ids: [String] = []) {
         ids.forEach { blobs.delete($0) }
-        // The main vault gone: the device's one vault, so none is left.
-        if isMain(v.vault) { clearMain(); markNoVault(true) }
+        // The home's vault gone: none is left in it.
+        if isVault(v.vault) { clearVaultFiles(); markNoVault(true) }
         io.withLock {
             for slot in [v.slot, v.decoySlot].compactMap({ $0 }) where FileManager.default.fileExists(atPath: url(slot).path) {
                 try? FileManager.default.removeItem(at: url(slot))
@@ -784,12 +926,12 @@ final class VaultStore: @unchecked Sendable {
         }
     }
 
-    /// Delete vault, pressed in the decoy vault: the real vault's slot
-    /// cannot be found without its name, so every slot goes, with the main
-    /// vault's files and all files. The device is left with no vault, as
-    /// after any Delete vault.
+    /// Delete vault, pressed in the decoy vault, for a store that is not in
+    /// a home (the harness; the app removes the home: `Homes.remove`): the
+    /// real vault's slot cannot be found without its name, so every slot
+    /// goes, with the vault's files and all blobs.
     func deleteEverything() {
-        clearMain()
+        clearVaultFiles()
         main.wipe()
         blobs.all.forEach { blobs.delete($0) }
         try? FileManager.default.removeItem(at: slotsURL)
@@ -797,46 +939,33 @@ final class VaultStore: @unchecked Sendable {
         markNoVault(true)
     }
 
-    // MARK: main vault
+    // MARK: the home's vault
 
-    var hasMain: Bool { main.vault() != nil }
+    /// A vault is saved in this home (its public bytes are beside the slots).
+    var hasVault: Bool { main.vault() != nil }
 
-    /// The main vault is on this device alone (docs/SPEC.md 6.27): its
+    /// The home's vault is on this device alone (docs/SPEC.md 6.27): its
     /// Unlock reads a key instead of showing a code. Needs no key.
-    var mainIsOneDevice: Bool { main.mainRoster()?.roster.count == 1 }
+    var vaultIsOneDevice: Bool { main.mainRoster()?.roster.count == 1 }
 
     /// Saves made while locked that have not joined their vault yet: this
     /// device's own, and the ones for the owner of the shared logins. The
-    /// one count of "unsynced" on this device; needs no key.
-    func unsyncedCount() -> Int { main.unsyncedCount() + member.unsyncedCount() }
-    func unsyncedRefs() -> Set<String> { Set(main.unsyncedRefs() + member.unsyncedRefs()) }
+    /// one count of "unsynced" in this home; needs no key.
+    /// `decoy`: the decoy vault is open, which says nothing of what waits
+    /// for the real one; the saves for shared logins count in either.
+    func unsyncedCount(decoy: Bool = false) -> Int { (decoy ? 0 : main.unsyncedCount()) + member.unsyncedCount() }
+    func unsyncedRefs(decoy: Bool = false) -> Set<String> { Set((decoy ? [] : main.unsyncedRefs()) + member.unsyncedRefs()) }
 
-    func isMain(_ vault: Vault) -> Bool {
+    /// `vault` is this home's vault: always for the real vault saved here,
+    /// never for its decoy.
+    func isVault(_ vault: Vault) -> Bool {
         guard let mine = try? vault.toBytes() else { return false }
         return main.vaultBytes() == mine
     }
 
-    /// Get and Add now use `vault`. The quick store of the previous main
-    /// vault goes; the caller rebuilds it from this one.
-    func setMain(_ vault: Vault) throws {
-        guard !isMain(vault) else { return }
-        try? FileManager.default.removeItem(at: main.quickURL)
-        try? FileManager.default.removeItem(at: main.decoyQuickURL)
-        main.removeNotes()
-        // The roster and packages were the previous main vault's.
-        main.clearSyncFiles()
-        try main.publish(vault)
-        // A vault just set up holds nothing yet: the other devices send it what it lacks.
-        main.keepEmptyLogCopy()
-    }
-
-    /// `setMain`, and the roster beside it.
-    func setMain(_ v: StoredVault) throws {
-        try setMain(v.vault)
-        noteMain(v)
-    }
-
-    func clearMain() {
+    /// The files kept beside the slots for the home's vault go (its vault
+    /// was deleted here).
+    private func clearVaultFiles() {
         try? FileManager.default.removeItem(at: main.quickURL)
         try? FileManager.default.removeItem(at: main.decoyQuickURL)
         try? FileManager.default.removeItem(at: main.vaultURL)

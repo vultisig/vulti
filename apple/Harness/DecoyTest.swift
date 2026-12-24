@@ -13,7 +13,7 @@ enum DecoyTest {
                   && mac.find(" MAIN ").vault?.isDecoy == false, "the right name opens the vault, any other name the decoy vault")
             check(try phone.find("x").vault?.isDecoy == true && android.find("y").vault?.isDecoy == true,
                   "both phones have held the decoy vault since setup")
-            check(!mac.store.isMain(wrong.vault!.vault), "the decoy vault is never the main vault")
+            check(!mac.store.isVault(wrong.vault!.vault), "the decoy vault is never the main vault")
         }
         do {
             // Fillers are written once, a vault's slot often: times and file ids
@@ -143,10 +143,10 @@ enum DecoyTest {
             check(made && preState.decoy?.ids == [] && preState.entries.isEmpty, "its first unlock creates the decoy vault")
             u.lock()
             // Delete vault pressed inside the decoy: everything goes.
-            try pre.store.setMain(nv.vault)
-            check(try pre.find("whatever").vault?.isDecoy == true && pre.store.hasMain, "the decoy opens; the device has a main vault")
+            try pre.store.setVault(nv.vault)
+            check(try pre.find("whatever").vault?.isDecoy == true && pre.store.hasVault, "the decoy opens; the device has a main vault")
             pre.store.deleteEverything()
-            check(try pre.find("before").vault == nil && pre.find("whatever").vault == nil && !pre.store.hasMain
+            check(try pre.find("before").vault == nil && pre.find("whatever").vault == nil && !pre.store.hasVault
                   && (5...11).contains(pre.slotFiles.count),
                   "Delete vault in the decoy leaves no vault under any name, only new fillers")
         }

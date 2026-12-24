@@ -38,7 +38,7 @@ class DesktopStoreTest {
     private val blobId = "cd".repeat(32)
 
     @Test fun ownerOnlyAndWhole() {
-        val s = DesktopStore(dir)
+        val s = DesktopStore.flat(dir)
         s.createSlots(mapOf(tag to byteArrayOf(1), "ef".repeat(16) to byteArrayOf(2)))
         s.writeSlot(tag, byteArrayOf(9, 9))
         s.saveMain(byteArrayOf(3)); s.saveQuick(byteArrayOf(4)); s.addInbox(byteArrayOf(5)); s.writeBlob(blobId, byteArrayOf(6))
@@ -60,7 +60,7 @@ class DesktopStoreTest {
     }
 
     @Test fun inboxMetaAndDoneList() {
-        val s = DesktopStore(dir)
+        val s = DesktopStore.flat(dir)
         val main = byteArrayOf(3, 1, 4)
         s.saveMain(main)
         val mark = com.vulti.engine.Vaults.inboxMark(main)
@@ -78,7 +78,7 @@ class DesktopStoreTest {
     }
 
     @Test fun refusesNamesThatAreNotIds() {
-        val s = DesktopStore(dir)
+        val s = DesktopStore.flat(dir)
         s.createSlots(mapOf(tag to byteArrayOf(1)))
         assertFailsWith<IllegalArgumentException> { s.readSlot("../main.vault") }
         assertFailsWith<IllegalArgumentException> { s.writeSlot("AB", byteArrayOf()) }
@@ -87,20 +87,20 @@ class DesktopStoreTest {
     }
 
     @Test fun cutShortWritesAreCleanedUp() {
-        val s = DesktopStore(dir)
+        val s = DesktopStore.flat(dir)
         s.createSlots(mapOf(tag to byteArrayOf(1)))
         // What a crash mid-write leaves: temp files beside the real ones, and a half-made slots folder.
         Files.write(dir.resolve("slots/.0123.tmp"), byteArrayOf(7))
         Files.write(dir.resolve(".main.tmp"), byteArrayOf(7))
         Files.createDirectories(dir.resolve("abcd.tmp")).also { Files.write(it.resolve(tag), byteArrayOf(1)) }
-        val again = DesktopStore(dir)
+        val again = DesktopStore.flat(dir)
         Files.walk(dir).use { all -> assertTrue(all.noneMatch { it.name.endsWith(".tmp") }) }
         assertTrue(again.readSlot(tag)!!.contentEquals(byteArrayOf(1)))
         assertEquals(listOf(tag), again.slotFiles().map { it.name })
     }
 
     @Test fun slotTimesAreLevelled() {
-        val s = DesktopStore(dir)
+        val s = DesktopStore.flat(dir)
         val tags = (0 until 6).map { "%032x".format(it) }
         s.createSlots(tags.associateWith { byteArrayOf(it.length.toByte()) })
         s.saveQuick(byteArrayOf(1))
@@ -115,7 +115,7 @@ class DesktopStoreTest {
     }
 
     @Test fun activityBoxIsKeptAndLevelled() {
-        val s = DesktopStore(dir)
+        val s = DesktopStore.flat(dir)
         assertTrue(s.keepsActivity)
         assertNull(s.loadActivity())
         val tags = (0 until 6).map { "%032x".format(it) }
@@ -134,7 +134,7 @@ class DesktopStoreTest {
     }
 
     @Test fun automaticSyncFilesBesideTheMainVault() {
-        val s = DesktopStore(dir)
+        val s = DesktopStore.flat(dir)
         s.saveMainRoster(byteArrayOf(1)); s.saveDevicePackage(byteArrayOf(2)); s.saveWaitingShare(byteArrayOf(3))
         assertTrue(s.loadMainRoster()!!.contentEquals(byteArrayOf(1)))
         assertTrue(s.loadDevicePackage()!!.contentEquals(byteArrayOf(2)))
@@ -151,15 +151,15 @@ class DesktopStoreTest {
 
     @Test fun vaultsOnTheDesktopStore() {
         val key = SoftwareDeviceKey.ephemeral()
-        val v = Vaults(DesktopStore(dir), key)
+        val v = Vaults(DesktopStore.flat(dir), key)
         v.ensureSlots()
-        val n = DesktopStore(dir).slotFiles().size
+        val n = DesktopStore.flat(dir).slotFiles().size
         assertTrue(n in 5..11, "5 to 11 fillers")
         key.authorize(5_000)
         val at = v.locate("home")
         assertTrue(at.isEmpty)
         at.close()
-        assertEquals(n, DesktopStore(dir).slotFiles().size, "looking writes nothing")
+        assertEquals(n, DesktopStore.flat(dir).slotFiles().size, "looking writes nothing")
     }
 }
 
@@ -242,6 +242,28 @@ class PasswordImportTest {
         assertEquals("my note\nAccount Number: 12345", p.entries[0].notes, "a custom field is kept in notes")
         // A short headerless CSV is not mistaken for Keeper.
         assertFailsWith<ImportException> { PasswordImport.plan("a,b,c\n1,2,3\n".toByteArray(), emptyList()) }
+    }
+
+    /** Spaces at the ends of a password, a note or a custom field's value are part of it, in every layout. */
+    @Test fun spacesAreKept() {
+        val keeper = PasswordImport.plan(("Personal,Bank, alice ,  s3 cret\t ,https://bank.example,\"  my note\n\",,Door PIN,  12 34 \n" +
+            "Social,Example,bob,\" \",https://example.com,,\n").toByteArray(), emptyList())
+        assertEquals(listOf("  s3 cret\t ", " "), keeper.entries.map { it.password }, "Keeper")
+        assertEquals("alice", keeper.entries[0].username, "a username is trimmed, as the form does")
+        assertEquals("  my note\n\nDoor PIN:   12 34 ", keeper.entries[0].notes)
+        for (header in listOf("Title,URL,Username,Password,Notes,OTPAuth", "name,url,username,password,note,x", "Name,Url,Login,Pwd,Note,Folder",
+            "name,login_uri,login_username,login_password,notes,x", "title,website,username,password,notes,x")) {
+            val p = PasswordImport.plan("$header\nBank,https://bank.example, me ,  pw ,\"  a note \",\n".toByteArray(), emptyList())
+            assertEquals(listOf("me", "  pw ", "  a note "), p.entries.single().let { listOf(it.username, it.password, it.notes) }, header)
+        }
+        // A code's setup may have spaces round it: they are not part of the secret.
+        val code = PasswordImport.plan("url,username,password,totp\nhttps://a.example,me,pw,  gezd gnbv gy3t qojq  \n".toByteArray(), emptyList())
+        assertEquals("gezd gnbv gy3t qojq", code.entries.single().totp?.secret)
+        // A note an earlier version imported without its outer spaces is the same note.
+        val before = PasswordImport.newEntry("", "", "", "keep this")
+        val again = PasswordImport.plan("url,username,password,notes\n,,,\" keep this\n\"\n".toByteArray(), listOf(before))
+        assertEquals(1, again.duplicates)
+        assertEquals(emptyList(), again.entries.map { it.notes })
     }
 }
 

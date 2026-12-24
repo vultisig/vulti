@@ -6,7 +6,7 @@ import Foundation
 enum SetupTest {
     static func run() async throws {
         print("-- setup (Mac hosts)")
-        check(mac.slotFiles.isEmpty && !mac.store.hasMain, "a new device has no slots and no main vault")
+        check(mac.slotFiles.isEmpty && !mac.store.hasVault, "a new device has no slots and no main vault")
         check(try mac.find("main").vault == nil, "a device with no vault opens nothing, whatever the name")
         let (macSetup, guestSetups) = try await setUp(" Main ")
         // Three devices: the host's partial in `done` opens the vault on each guest too.
@@ -43,7 +43,7 @@ enum SetupTest {
               "all three derived the same vault key")
         check(try mac.stored.vault.toBytes() == phone.stored.vault.toBytes(), "all three store the same vault")
         check(mac.stored.name == "main" && phone.stored.name == "main", "the phones took the vault's name from the QR")
-        check(mac.store.isMain(mac.stored.vault) && phone.store.hasMain && android.store.hasMain, "the first vault is each device's main vault")
+        check(mac.store.isVault(mac.stored.vault) && phone.store.hasVault && android.store.hasVault, "the first vault is each device's main vault")
         let decoysAtStart = mac.slotFiles.count - 2
         check((5...11).contains(decoysAtStart) && mac.slotFiles.allSatisfy { $0.count == 64 },
               "the Mac's slots: the vault and its decoy vault among \(decoysAtStart) fillers, all named alike")
@@ -63,7 +63,7 @@ enum SetupTest {
               "Mac's first rebuild with a site asks once (\(mac.auth.count))")
         let firstGet = try await mac.quick.get(site: "https://first.example/login")
         check(firstGet == [Credential(username: "u", password: "p1", notes: "n", recent: true)]
-              && mac.auth.count == 2, "Get on the Mac finds it, with a fresh user check (\(mac.auth.count) checks)")
+              && mac.auth.count == 2, "Get on the Mac finds it, with a fresh user check (\(mac.auth.count) checks, \(firstGet?.count ?? -1) found, recent \(firstGet?.first?.recent == true))")
         macAfterSetup.lock()
         try mac.reload()
 
@@ -114,6 +114,6 @@ enum SetupTest {
         let hostFailed = await thrown { _ = try await withTimeout(20) { try await host.value } } != nil
         let otherFailed = await thrown { _ = try await withTimeout(20) { try await first.value } } != nil
         check(hostFailed && otherFailed, "a phone dropping mid-setup fails setup on the Mac and the other phone")
-        check((try failStore.load(failSlot, name: "fail")) == nil && !failStore.hasMain, "failed setup leaves nothing stored")
+        check((try failStore.load(failSlot, name: "fail")) == nil && !failStore.hasVault, "failed setup leaves nothing stored")
     }
 }

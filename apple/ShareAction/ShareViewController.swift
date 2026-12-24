@@ -40,7 +40,7 @@ final class ShareViewController: UIViewController {
     }
 
     private func show<V: View>(_ root: V) {
-        let host = UIHostingController(rootView: root)
+        let host = UIHostingController(rootView: root.activeTint(env.quick?.colour))
         addChild(host)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -130,7 +130,7 @@ struct ShareView: View {
                     Text(tr("Vulti works with a web page's address.")).foregroundStyle(.secondary)
                 } else if env.quick == nil {
                     LabeledContent(tr("Site"), value: page.site)
-                    Text(tr("No vault on this device")).foregroundStyle(.secondary)
+                    Text(Homes.noVaultText(tr("No vault on this device"))).foregroundStyle(.secondary)
                 } else {
                     Section {
                         LabeledContent(tr("Site")) {

@@ -115,14 +115,26 @@ enum CosignerTest {
         let (ch, s1) = try await session(owner: pixel, watch: watch, store: watchStore, vaultKey: pixelStored.vaultPublicKey,
                                          conditions: cond)
         defer { s1.stop() }
-        let got = await CosignAsk.unlock([(6, ch)], stored: pixelStored)
+        let got = await CosignAsk.unlock([(6, ch)], stored: pixelStored, home: pixel.store.main.mainMark)
         check(got?.cosigner == 6 && got?.near == "uwb", "cosigner: the Pixel unlocks with the watch")
+        // [R6] The ask names the home, not what is opened in it: the decoy's unlock says the real vault's
+        // mark, as the vault's own does, so the co-signer cannot tell the two apart by it.
+        if let decoy = try pixel.find("not the name").vault, let home = pixel.store.main.mainMark,
+           let dc = try? decoy.vault.unlockChallenge(), let rc = try? pixelStored.vault.unlockChallenge() {
+            let decoyMark = ShareOps.mark(try decoy.vault.toBytes())
+            let forDecoy = CosignAsk.unlockAsk(id: "d", challenge: dc, stored: decoy, home: home)
+            let forReal = CosignAsk.unlockAsk(id: "r", challenge: rc, stored: pixelStored, home: home)
+            check(decoy.isDecoy && decoyMark != home && forDecoy["mark"] as? String == home && forReal["mark"] as? String == home,
+                  "[R6] cosign_unlock for a decoy unlock carries the home's real vault's mark (\(forDecoy["mark"] as? String == decoyMark ? "the decoy's" : "the home's"))")
+            check(CosignAsk.unlockAsk(id: "n", challenge: dc, stored: decoy, home: nil)["mark"] as? String == decoyMark,
+                  "[R6] only a home with no vault's public bytes says the opened vault's own")
+        } else { check(false, "[R6] the Pixel has a decoy vault and its home's mark") }
 
         // Not near, or not in front: no answer, and the QR after 3 s.
         cond.near = nil
-        check(await CosignAsk.unlock([(6, ch)], stored: pixelStored, wait: 2) == nil, "cosigner: not near, no answer")
+        check(await CosignAsk.unlock([(6, ch)], stored: pixelStored, home: pixel.store.main.mainMark, wait: 2) == nil, "cosigner: not near, no answer")
         cond.near = "ble"; cond.front = false
-        check(await CosignAsk.unlock([(6, ch)], stored: pixelStored, wait: 2) == nil, "cosigner: not in front, no answer")
+        check(await CosignAsk.unlock([(6, ch)], stored: pixelStored, home: pixel.store.main.mainMark, wait: 2) == nil, "cosigner: not in front, no answer")
         cond.front = true
 
         // Another vault's challenge: refused.
@@ -130,7 +142,7 @@ enum CosignerTest {
         try await setUp("elsewhere", host: stranger, guests: [other2, other3])
         var strangerStored = try stranger.find("elsewhere").vault!
         strangerStored.share = try shareWithCosigner(share: strangerStored.share, id: 6)
-        check(await CosignAsk.unlock([(6, ch)], stored: strangerStored, wait: 2) == nil,
+        check(await CosignAsk.unlock([(6, ch)], stored: strangerStored, home: stranger.store.main.mainMark, wait: 2) == nil,
               "cosigner: it answers no other vault's challenge")
 
         // A 2FA code: the Pixel's piece and the watch's.
@@ -166,7 +178,7 @@ enum CosignerTest {
         check(saved.t == "cosign_saved" && watchStore.find(vaultKey: phoneNew.vaultPublicKey)?.epoch == macNew.share.epoch(),
               "cosigner: the watch takes its new share with no question")
         check(watchStore.find(vaultKey: phoneNew.vaultPublicKey)?.pieces.count == 1, "cosigner: its pieces stay")
-        let again = await CosignAsk.unlock([(6, ch2)], stored: phoneNew)
+        let again = await CosignAsk.unlock([(6, ch2)], stored: phoneNew, home: phone.store.main.mainMark)
         check(again != nil, "cosigner: after the key change it helps unlock again")
         // An old enroll (same epoch) is refused.
         try ch2.send(enroll.json)

@@ -15,13 +15,24 @@ import AuthenticationServices
 import SwiftUI
 
 final class CredentialProviderViewController: ASCredentialProviderViewController {
-    private lazy var quick: QuickTier? = {
-        guard let shared = MacShared.container(), let secrets = MacShared.quickSecrets(),
+    /// The active vault's quick tier (docs/APP-PROTOCOL.md "Homes"): the
+    /// one in front in the app, and the only one AutoFill looks in.
+    private lazy var quick: ActiveQuick? = {
+        guard let root = MacShared.container(), let secrets = MacShared.quickSecrets(),
               let key = QuickKeyLoader.load(secrets, create: false) else { return nil }
-        return QuickTier(url: shared.quickURL, sharedURL: shared.member.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
-                         throttle: GetThrottle(secrets: secrets), activity: shared)
+        // The home in front is held from before it is read here (and again by the user check:
+        // `FrontHolds`), so the app brings no other forward between the two.
+        frontHold = FrontHolds.begin(root.dir)
+        let auth = FrontHoldingAuthenticator(inner: DeviceOwnerAuthenticator(), root: root.dir)
+        return ActiveQuick(Homes(shared: root.dir, secrets: secrets)) { h in
+            QuickTier(url: h.main.quickURL, sharedURL: h.main.member.quickURL, key: key, auth: auth,
+                      throttle: GetThrottle(secrets: secrets), activity: h.main)
+        }
     }()
-    private lazy var shared: SharedContainer? = MacShared.container()
+
+    /// Taken when the sheet reads the home in front; let go with the sheet (or by its age).
+    private var frontHold: URL?
+    deinit { FrontHolds.end(frontHold) }
 
     override func loadView() { view = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 300)) }
 
@@ -77,7 +88,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             self.filled(c) { self.complete(c, codes: codes) }
         }
         // One view for the whole flow: the list, then the wait for the code.
-        embed(CodeFlowView(flow: flow, fill: fill, shared: shared) { [weak self] code in
+        embed(CodeFlowView(flow: flow, fill: fill, quick: quick) { [weak self] code in
             guard let self else { return }
             if #available(macOS 15.0, *), let code {
                 self.extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code), completionHandler: nil)
@@ -91,12 +102,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// for Recent, and its piece left for the app to send with the ask to
     /// send the code back. `then` gets the piece's id (nil: none was left).
     private func asked(_ c: FoundLogin, then: @escaping @MainActor (String?) -> Void) {
-        let quick = self.quick, shared = self.shared, page = pageSite
+        // The home the login came from: its Recent, its code piece.
+        let quick = self.quick, shared = quick?.main, page = pageSite
         Task {
-            if !c.shared {
-                await quick?.used(site: c.site, username: c.username)
-                await quick?.usedOn(site: c.site, username: c.username, page: page)
-            }
+            if !c.shared { await quick?.used(c, page: page) }
             let id = shared?.addedCodesOut([c], back: true).first?.id
             await MainActor.run { then(id) }
         }
@@ -106,12 +115,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// for the app to send to the vault's other devices (SPEC.md 6.23),
     /// before the request completes and the system may end this process.
     private func filled(_ c: FoundLogin, then: @escaping @MainActor () -> Void) {
-        let quick = self.quick, shared = self.shared, page = pageSite
+        // The home the login came from: its Recent, its code piece.
+        let quick = self.quick, shared = quick?.main, page = pageSite
         Task {
-            if !c.shared {
-                await quick?.used(site: c.site, username: c.username)
-                await quick?.usedOn(site: c.site, username: c.username, page: page)
-            }
+            if !c.shared { await quick?.used(c, page: page) }
             shared?.addCodesOut([c])
             // The code field that follows names this login (not a shared one: it is not listed).
             if !c.shared, c.totp != nil { await PasskeyList.pickCode(site: c.site, username: c.username) }
@@ -133,7 +140,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     private func embed<V: View>(_ v: V) {
-        let host = NSHostingView(rootView: v)
+        let host = NSHostingView(rootView: v.activeTint(quick?.colour))
         host.frame = view.bounds
         host.autoresizingMask = [.width, .height]
         view.subviews.forEach { $0.removeFromSuperview() }
@@ -195,7 +202,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         if #available(macOS 15.0, *) { excluded = r.excludedCredentials?.map(\.credentialID) ?? [] }
         let request = PasskeySave(rpId: id.relyingPartyIdentifier, userName: id.userName, userHandle: id.userHandle,
                                   clientDataHash: r.clientDataHash, excluded: excluded)
-        let v = MacPasskeySaveView(request: request, quick: quick, shared: shared, done: { [weak self] outcome in
+        // A new passkey is a locked save: it goes to the active vault.
+        let v = MacPasskeySaveView(request: request, quick: quick?.quick, shared: quick?.main, done: { [weak self] outcome in
             guard let self else { return }
             switch outcome {
             case .saved(let pk):
@@ -228,7 +236,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 /// `codes`: a one-time-code field; only logins with a code are offered.
 private struct MacFillView: View {
     @State var site: String
-    let quick: QuickTier?
+    let quick: ActiveQuick?
     let codes: Bool
     let done: (FoundLogin?) -> Void
     @State private var found: [FoundLogin]?
@@ -243,11 +251,11 @@ private struct MacFillView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: "shield.lefthalf.filled").foregroundStyle(.blue)
+                Image(systemName: "shield.lefthalf.filled").foregroundStyle(.tint)
                 Text("Vulti").font(.headline)
             }
             if quick == nil {
-                Text(tr("No vault on this device. Open Vulti and set one up first.")).foregroundStyle(.secondary)
+                Text(Homes.noVaultText(tr("No vault on this device. Open Vulti and set one up first."))).foregroundStyle(.secondary)
             } else {
                 HStack {
                     TextField(tr("Site or name, e.g. northbank"), text: $site)
@@ -257,7 +265,7 @@ private struct MacFillView: View {
                     Button(tr("Get"), action: search).disabled(site.isEmpty || busy)
                 }
                 if busy { ProgressView().controlSize(.small) }
-                if let blocked { Text(blocked).foregroundStyle(.orange) }
+                if let blocked { Text(blocked).cautionStyle() }
                 if let found {
                     if found.isEmpty {
                         Text(codes ? tr("No one-time code found. Try the site's name, e.g. northbank.")
@@ -265,7 +273,7 @@ private struct MacFillView: View {
                     } else {
                         if similar {
                             Text(tr("Saved for other sites named like {0}. Check this page really is that site before you fill.", asked))
-                                .font(.caption).foregroundStyle(.orange)
+                                .font(.caption).cautionStyle()
                         }
                         // Recent as its own group, apart from All (docs/APP-UI.md "Recent groups").
                         let rows = Array(found.enumerated())
@@ -309,7 +317,7 @@ private struct MacFillView: View {
                                         // In Recent: listed first, with the small clock.
                                         if c.recent {
                                             Image(systemName: "clock.arrow.circlepath").font(.caption)
-                                                .foregroundStyle(Color.accentColor)
+                                                .foregroundStyle(.tint)
                                                 .accessibilityLabel(tr("Recent"))
                                         }
                                     }
@@ -377,7 +385,7 @@ private struct MacPasskeySaveView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: "person.badge.key.fill").foregroundStyle(.blue)
+                Image(systemName: "person.badge.key.fill").foregroundStyle(.tint)
                 Text(tr("Save a passkey")).font(.headline)
             }
             LabeledContent(tr("Site"), value: request.rpId)
@@ -399,7 +407,7 @@ private struct MacPasskeySaveView: View {
 
     private func save() {
         guard let quick, let shared, shared.vault() != nil else {
-            failed = tr("No vault on this device. Open Vulti and set one up first.")
+            failed = Homes.noVaultText(tr("No vault on this device. Open Vulti and set one up first."))
             return
         }
         busy = true
@@ -429,7 +437,7 @@ private struct MacPasskeySaveView: View {
 /// too, and they are listed with the passkeys; only a lone password is filled at once.
 private struct MacPasskeySignInView: View {
     let request: PasskeySignIn
-    let quick: QuickTier?
+    let quick: ActiveQuick?
     let site: String?
     let pick: (FoundLogin) -> Void
     let usePassword: (() -> Void)?
@@ -442,11 +450,11 @@ private struct MacPasskeySignInView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: "person.badge.key.fill").foregroundStyle(.blue)
+                Image(systemName: "person.badge.key.fill").foregroundStyle(.tint)
                 Text(tr("Sign in to {0}", request.rpId)).font(.headline)
             }
             if quick == nil {
-                Text(tr("No vault on this device. Open Vulti and set one up first.")).foregroundStyle(.secondary)
+                Text(Homes.noVaultText(tr("No vault on this device. Open Vulti and set one up first."))).foregroundStyle(.secondary)
             } else if let found {
                 if found.isEmpty && logins.isEmpty {
                     Text(site == nil ? tr("No passkey for {0} in Vulti.", request.rpId)
@@ -456,7 +464,9 @@ private struct MacPasskeySignInView: View {
                         ForEach(found, id: \.credentialId) { pk in
                             Button { done(pk) } label: {
                                 VStack(alignment: .leading) {
-                                    Text(pk.userName.isEmpty ? tr("Passkey") : pk.userName)
+                                    HStack(spacing: 6) {
+                                        Text(pk.userName.isEmpty ? tr("Passkey") : pk.userName)
+                                    }
                                     Text(tr("Passkey · {0}", request.rpId)).font(.caption).foregroundStyle(.secondary)
                                 }
                             }.buttonStyle(.plain)
@@ -464,7 +474,9 @@ private struct MacPasskeySignInView: View {
                         ForEach(Array(logins.enumerated()), id: \.offset) { _, c in
                             Button { pick(c) } label: {
                                 VStack(alignment: .leading) {
-                                    Text(FillLabel.title(c, codes: false))
+                                    HStack(spacing: 6) {
+                                        Text(FillLabel.title(c, codes: false))
+                                    }
                                     Text(tr("Password · {0}", c.site)).font(.caption).foregroundStyle(.secondary)
                                 }
                             }.buttonStyle(.plain)
@@ -477,7 +489,7 @@ private struct MacPasskeySignInView: View {
             } else {
                 Button(tr("Sign in with Touch ID"), action: lookUp)
             }
-            if let blocked { Text(blocked).foregroundStyle(.orange) }
+            if let blocked { Text(blocked).cautionStyle() }
             Spacer(minLength: 0)
             HStack {
                 if let usePassword { Button(logins.isEmpty ? tr("Use a password instead") : tr("Search"), action: usePassword) }
@@ -531,13 +543,14 @@ private struct MacPasskeySignInView: View {
 private struct CodeFlowView: View {
     @ObservedObject var flow: CodeFlow
     let fill: MacFillView
-    let shared: SharedContainer?
+    let quick: ActiveQuick?
     /// The code to fill, or nil: cancelled.
     let done: (String?) -> Void
 
     var body: some View {
         if let w = flow.waiting {
-            CodeWaitView(login: w.login, id: w.id, shared: shared, done: done)
+            // The app leaves the code with the home the login is of.
+            CodeWaitView(login: w.login, id: w.id, shared: quick?.main, done: done)
         } else {
             fill
         }
@@ -571,10 +584,10 @@ private struct CodeWaitView: View {
             }
             .font(.callout)
             if declined {
-                Text(tr("Declined on your other device.")).font(.callout).foregroundStyle(.orange)
+                Text(tr("Declined on your other device.")).font(.callout).cautionStyle()
             } else if late || id == nil {
                 Text(tr("No code came. Open Vulti on your other device, press Show code there and type it in."))
-                    .font(.callout).foregroundStyle(.orange)
+                    .font(.callout).cautionStyle()
             } else {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)

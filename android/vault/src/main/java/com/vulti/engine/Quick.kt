@@ -130,7 +130,7 @@ class QuickTier(
     private fun queue(vault: ByteArray, sealedEntry: ByteArray, note: UnsyncedNote, blob: String = "", entry: Entry? = null) {
         val peers = try {
             when {
-                publicKey != null && vaults.isMain(vault) -> vaults.sealPeerNotes(note)
+                publicKey != null && vaults.isHomeVault(vault) -> vaults.sealPeerNotes(note)
                 vaults.sharedVault()?.contentEquals(vault) == true -> vaults.sealOwnerNotes(note)
                 else -> null
             }
@@ -205,6 +205,9 @@ class QuickTier(
         return NewsList(changes, rows.filter { it.kind == "used" && login(it.site ?: "", it.username) !in usedHere },
             (vaults.news() - changes.size).coerceAtLeast(0))
     }
+
+    /** A lookup that ran, for the Get limit. */
+    private fun counted(found: Boolean) { throttle?.record(found) }
 
     /** Seconds until a lookup may run; 0 = now. Ask before the user check, so a refused Get never prompts. */
     fun waitSeconds(): Int = throttle?.waitSeconds() ?: 0
@@ -289,7 +292,7 @@ class QuickTier(
         listOfNotNull(loadStore() to key, loadShared()?.let { it to key })
 
     /** Something to look up: a vault of this device's own, or shared logins. */
-    private fun canGet(): Boolean = vaults.hasMain() || vaults.sharedVault() != null
+    private fun canGet(): Boolean = vaults.hasVault() || vaults.sharedVault() != null
 
     /**
      * Exact-site Get, for browsers and autofill: a page only ever gets the
@@ -304,7 +307,7 @@ class QuickTier(
         useWaiting()
         val stores = loadAll()
         return recentOrder(stores.flatMap { (store, k) -> store.get(Limited(k, 1), host) }, { host }, { it.username }, { it.recent }, { it.copy(recent = true) }).also { found ->
-            throttle?.record(found.isNotEmpty())
+            counted(found.isNotEmpty())
             note("fill", host, found.map { FoundLogin(host, it.username, it.password) })
         }
     }
@@ -362,7 +365,7 @@ class QuickTier(
     fun codeWith(site: String, username: String, theirs: Totp): Totp? {
         // A card's CVV (SPEC.md 6.24): [site] is the card's title, [username] its holder.
         val host = if (theirs.fixed) null else siteToHost(site) ?: return null
-        if (!vaults.hasMain() || theirs.piece.toInt() == 0) return null
+        if (!vaults.hasVault() || theirs.piece.toInt() == 0) return null
         allowed()
         synchronized(this) { takeApproval() }
         useWaiting()
@@ -370,7 +373,7 @@ class QuickTier(
             loadStore().findWithFiles(Limited(key, 1), site)
                 .firstOrNull { it.card != null && it.site == site && it.username == username && it.totp?.fixed == true && it.totp?.piece?.toInt() != 0 }?.totp
         } else loadStore().get(Limited(key, 1), host).firstOrNull { it.username == username && it.totp?.piece?.toInt() != 0 && it.totp != null }?.totp
-        throttle?.record(mine != null)
+        counted(mine != null)
         if (mine == null || mine.piece == theirs.piece) return null
         val whole = try { totpJoin(mine, theirs) } catch (e: VultiException) { return null }
         vaults.recordActivity(if (theirs.fixed) "cvv_shown" else "code_shown", host ?: site, now = clockS())
@@ -406,7 +409,7 @@ class QuickTier(
         if (opened.isNotEmpty()) rebuildAfter(opened)
         // Recent first (a stable sort: each store's own order after that).
         return recentOrder(own + shared, { it.site }, { it.username }, { it.recent }, { it.copy(recent = true) }).also {
-            throttle?.record(it.isNotEmpty())
+            counted(it.isNotEmpty())
             note("get", query, it)
         }
     }
@@ -424,11 +427,11 @@ class QuickTier(
         allowed()
         synchronized(this) { takeApproval() }
         settled()
-        val own = if (!vaults.hasMain()) emptyList() else
+        val own = if (!vaults.hasVault()) emptyList() else
             (vaults.loadDecoyQuick()?.let { QuickStore.fromBytes(it) } ?: QuickStore()).findWithFiles(Limited(key, 1), query)
         val shared = loadShared()?.findWithFiles(Limited(key, 1), query)?.map { it.copy(shared = true) }.orEmpty()
         return (own.map { it.copy(recent = false) } + shared.map { it.copy(recent = false) }).also {
-            throttle?.record(it.isNotEmpty())
+            counted(it.isNotEmpty())
             note("get", query, it)
         }
     }
@@ -462,7 +465,7 @@ class QuickTier(
                    quickStore: Boolean = true): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
-        val own = vaults.mainVault()
+        val own = vaults.homeVault()
         val shared = toShared ?: (own == null)
         val main = (if (shared) vaults.sharedVault() else own) ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
@@ -537,7 +540,7 @@ class QuickTier(
         if (Items.kind(kind) == null) throw ProtocolException("not a kind")
         if (!Items.canSave(title, fields, notes)) throw ProtocolException("empty item")
         if (photos.isNotEmpty() && !Items.scans(kind)) throw ProtocolException("no photos for this kind")
-        val main = vaults.mainVault() ?: throw ProtocolException("no vault")
+        val main = vaults.homeVault() ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
         val t = clockS().toULong()
         val clean = fields - Items.PHOTOS
@@ -583,7 +586,7 @@ class QuickTier(
      * sync. [folder]: where it sat under a dropped folder ("Taxes/2025").
      */
     fun saveLockedFile(name: String, mime: String, bytes: ByteArray, folder: String = "", label: String = "", notes: String = ""): Entry {
-        val main = vaults.mainVault() ?: throw ProtocolException("no vault")
+        val main = vaults.homeVault() ?: throw ProtocolException("no vault")
         if (bytes.size.toULong() > maxFileSize()) throw ProtocolException("too large")
         val sealed = sealFile(bytes)
         if (!vaults.blobs.write(sealed.blobId, sealed.blob)) throw ProtocolException("blob not stored")
@@ -606,12 +609,12 @@ class QuickTier(
      */
     fun passkeys(rpId: String, allow: List<ByteArray>): List<Passkey> {
         val rp = rpId.lowercase()
-        if (siteKey(rp) == null || !vaults.hasMain()) return emptyList()
+        if (siteKey(rp) == null || !vaults.hasVault()) return emptyList()
         allowed()
         synchronized(this) { takeApproval() }
         settled()
         return loadStore().passkeys(Limited(key, 1), rp, allow).also {
-            throttle?.record(it.isNotEmpty())
+            counted(it.isNotEmpty())
             if (it.isEmpty()) vaults.recordActivity("get_none", now = clockS()) else vaults.recordActivity("passkey", rp, now = clockS())
         }
     }
@@ -627,7 +630,7 @@ class QuickTier(
      */
     fun createPasskey(rpId: String, userName: String, userHandle: ByteArray, excluded: List<ByteArray>,
                       propose: ((Entry) -> Unit)? = null): Passkey {
-        val main = vaults.mainVault() ?: throw ProtocolException("no vault")
+        val main = vaults.homeVault() ?: throw ProtocolException("no vault")
         val pk = passkeyCreate(rpId, userHandle, userName, "", clockS().toULong())
         val host = siteToHost(pk.rpId) ?: throw ProtocolException("not a site")
         synchronized(this) { takeApproval() }
@@ -656,7 +659,7 @@ class QuickTier(
     fun saveForMain(site: String, username: String, password: String): Boolean {
         val host = siteToHost(site) ?: return false
         if (password.isEmpty()) return false
-        val main = vaults.mainVault() ?: return false
+        val main = vaults.homeVault() ?: return false
         val t = clockS().toULong()
         val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false)
         queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(host, username, "add", t), entry = entry)
@@ -724,7 +727,7 @@ class QuickTier(
         val out = mutableListOf<Opened>()
         val dp = vaults.devicePackage()
         val own = publicKey?.invoke()
-        val main = vaults.mainVault()
+        val main = vaults.homeVault()
         if (dp != null && own != null && main != null) {
             try {
                 val p = openDevicePackage(key, own, dp)
@@ -885,7 +888,7 @@ class QuickTier(
         // A reconcile that finished as the vault locked: the session has no Recent any more, and
         // the store would be rebuilt without its order.
         if (session?.isLocked == true) return
-        val main = vaults.isMain(vault)
+        val main = vaults.isHomeVault(vault)
         // Each site's logins most recently used first, so a locked Get lists them that way.
         // Recent only grows during an unlock; a session that is locking reads empty for a moment,
         // so the last one seen for this session stands in.
@@ -1002,7 +1005,7 @@ class QuickTier(
      */
     fun used(site: String, username: String) {
         val host = siteToHost(site) ?: return
-        if (!vaults.hasMain()) return
+        if (!vaults.hasVault()) return
         // The next Get, still locked, lists it first and marks it (this process only: nothing on disk names it).
         siteKey(host)?.let { k -> synchronized(lockedUses) { lockedUses[k + "\u0000" + username] = clockS() }; saveLockedUses() }
         // Into the box too, sealed to the vault: any device's next unlock, or one this
@@ -1026,7 +1029,7 @@ class QuickTier(
      * here or on a device this one meets, adds it. True when it was noted.
      */
     fun usedOn(site: String, username: String, page: String): Boolean {
-        if (!vaults.hasMain()) return false
+        if (!vaults.hasVault()) return false
         val home = siteKey(siteToHost(site) ?: site) ?: return false
         val alt = siteKey(siteToHost(page) ?: page) ?: return false
         if (home == alt) return false
@@ -1147,10 +1150,10 @@ class QuickTier(
         // built (a sync's rebuild runs on the link's thread): nothing is written. The memo
         // first, outside this lock (sealing it takes the session's); the stores under it, so
         // [locked] cannot come between the check and the writes.
-        if (synchronized(this) { generation != gen } || !vaults.hasMain()) return false
+        if (synchronized(this) { generation != gen } || !vaults.hasVault()) return false
         saveMemo(memo, session)
         synchronized(this) {
-            if (generation != gen || !vaults.hasMain()) return false
+            if (generation != gen || !vaults.hasVault()) return false
             // Newer contents were built while this ran: they stay.
             if (seq < builtSeq) return true
             builtSeq = seq

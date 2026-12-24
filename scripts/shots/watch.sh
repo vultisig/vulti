@@ -11,6 +11,7 @@ root=$PWD
 work=$(mktemp -d "${TMPDIR:-/tmp}/vulti-watch-shots.XXXXXX")
 mkdir -p $work/bindings $work/out
 rsync -a --exclude build --exclude 'build-*' apple $work/
+cp -R i18n $work/
 cp -R bindings/ios bindings/swift $work/bindings/
 cd $work/apple
 python3 - <<'PY'
@@ -39,7 +40,8 @@ import re
 y=open('project.yml').read()
 m=re.search(r'(?ms)^  VultiWatch:\n    type: application.*?(?=^  (?:#|\w))',y)
 t=m[0].replace('org.vulti.app.watch','com.vulti.shotdemo.watch').replace('WKCompanionAppBundleIdentifier: org.vulti.app\n','WKWatchOnly: true\n')
-open('watch-shots.yml','w').write('name: VultiWatchShot\noptions:\n  deploymentTarget:\n    watchOS: "26.0"\nsettings:\n  base:\n    SWIFT_VERSION: "5.0"\n    MARKETING_VERSION: "26.6"\n    CURRENT_PROJECT_VERSION: "6"\ntargets:\n'+t)
+ver=lambda k: re.search(k+r': "(.*?)"',y)[1]
+open('watch-shots.yml','w').write('name: VultiWatchShot\noptions:\n  deploymentTarget:\n    watchOS: "26.0"\nsettings:\n  base:\n    SWIFT_VERSION: "5.0"\n    MARKETING_VERSION: "'+ver('MARKETING_VERSION')+'"\n    CURRENT_PROJECT_VERSION: "'+ver('CURRENT_PROJECT_VERSION')+'"\ntargets:\n'+t)
 PY
 xcodegen generate --spec watch-shots.yml >/dev/null
 xcodebuild -project VultiWatchShot.xcodeproj -scheme VultiWatch -configuration Debug \

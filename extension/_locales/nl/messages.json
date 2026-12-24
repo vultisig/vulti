@@ -119,6 +119,9 @@
  "m3f4d1f45": {
   "message": "Ingevuld."
  },
+ "m0ec14d5d": {
+  "message": "Rond eerst af wat in Vulti openstaat"
+ },
  "m867a6ea6": {
   "message": "Genereer een wachtwoord"
  },
@@ -139,6 +142,9 @@
  },
  "mcd577cde": {
   "message": "Verberg wachtwoord"
+ },
+ "m7cd5c40e": {
+  "message": "Vergrendel Vulti om van kluis te wisselen"
  },
  "me689ee73": {
   "message": "Logins"
@@ -251,6 +257,9 @@
  "mf15d4eaf": {
   "message": "Speciaal teken"
  },
+ "m1280d3b3": {
+  "message": "Naar je andere kluis wisselen"
+ },
  "m2fb418c2": {
   "message": "Dat is geen instelsleutel."
  },
@@ -295,6 +304,9 @@
  },
  "mc55afb5b": {
   "message": "Voor welke login is deze 2FA-code?"
+ },
+ "m5e63a4b7": {
+  "message": "Je bent van kluis gewisseld. Haal opnieuw op."
  },
  "m2c29f04d": {
   "message": "geen limiet"

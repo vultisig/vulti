@@ -34,7 +34,7 @@ final class CosignWatch: @unchecked Sendable {
     private var joining = false
     /// The vaults `stop` was called for, in order: a session still opening
     /// then is not in `session` yet, and must say so itself.
-    private var stopped: [Data] = []
+    private var stopped: [(vaultKey: Data, marks: [String])] = []
     /// The first session after joining tries the nearby check once, so that
     /// both devices ask for the radios' permissions now and not at an unlock.
     private var tryRadios = false
@@ -81,19 +81,23 @@ final class CosignWatch: @unchecked Sendable {
     private func serve(_ qr: String, _ info: OfferInfo, _ identity: IdentityKeyProvider) async {
         let before = lock.withLock { stopped.count }
         // Only a phone whose vault it helps, pinned: the code names it.
-        guard let state = store.all().first(where: { $0.owners.holds(info.identity) }),
+        // A phone in two vaults it helps offers one session: each ask on it
+        // is answered for the vault it names (`CosignerServe.which`).
+        let its = store.all().filter { $0.owners.holds(info.identity) }
+        guard let state = its.first,
               let responder = try? SessionResponder(qr: qr, identity: identity, allowedPeers: Array(state.owners.values)) else { return }
         do {
             let ch = try await link.connect(sid: info.sessionId, response: responder.response(),
                                             complete: { try responder.complete(finishMessage: $0) })
             guard let asker = state.owners.first(where: { $0.value == ch.session.peerIdentity() })?.key else { ch.close(); return }
             // Stopped while this session was opening: `stop` had no session to tell the phone on.
-            let (old, left) = lock.withLock { () -> (SecureChannel?, Bool) in
-                if stopped.dropFirst(before).contains(state.vaultKey) { return (nil, true) }
+            let (old, left) = lock.withLock { () -> (SecureChannel?, [[String]]) in
+                let left = stopped.dropFirst(before).filter { s in its.contains { $0.vaultKey == s.vaultKey } }.map(\.marks)
+                if !left.isEmpty { return (nil, left) }
                 defer { session = ch }
-                return (session, false)
+                return (session, [])
             }
-            if left { Self.sayLeft(ch); return }
+            if !left.isEmpty { Self.sayLeft(ch, left.flatMap { $0 }); return }
             old?.close()
             hooks.changed()
             let conditions = Conditions(front: hooks.foreground, radio: radio)
@@ -111,18 +115,25 @@ final class CosignWatch: @unchecked Sendable {
     /// Stop being a co-signer: the share goes, then the phone is told, if it is there
     /// (or its session is just opening).
     func stop(vaultKey: Data) {
+        // Which vault it left: the phone may have it for two.
+        // (`marks`: every mark it keeps for that vault; `mark`: the newest. Marks are the real
+        // vault's: none is learned from an unlock, which may be the decoy's.)
+        let marks = store.find(vaultKey: vaultKey)?.marks ?? []
         store.remove(vaultKey: vaultKey)
         let ch = lock.withLock { () -> SecureChannel? in
-            stopped.append(vaultKey)
+            stopped.append((vaultKey, marks))
             defer { session = nil }
             return session
         }
-        if let ch { Self.sayLeft(ch) }
+        if let ch { Self.sayLeft(ch, marks) }
         hooks.changed()
     }
 
-    private static func sayLeft(_ ch: SecureChannel) {
-        try? ch.send(["t": "cosign_left"])
+    /// `marks`, the newest last: which vault it left.
+    private static func sayLeft(_ ch: SecureChannel, _ marks: [String]) {
+        var left: JSON = ["t": "cosign_left"]
+        if let mark = marks.last { left["mark"] = mark; left["marks"] = marks }
+        try? ch.send(left)
         ch.closeSoon()
     }
 

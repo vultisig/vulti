@@ -135,7 +135,7 @@ struct ItemForm: View {
     /// Cards and IDs are scanned from a photo.
     private var scans: Bool { kind.kind == "card" || isID }
     /// The photos are kept on any Add or Edit; a locked Add seals them with the item, joining the vault with it.
-    private var keepsPhotos: Bool { ScanPhotos.kept(kind.kind) && (locked ? model.hasMain : model.device != nil) }
+    private var keepsPhotos: Bool { ScanPhotos.kept(kind.kind) && (locked ? model.hasVault : model.device != nil) }
     private var photoCount: Int { keptPhotos.count + newPhotos.count }
 
     struct NewPhoto: Identifiable {

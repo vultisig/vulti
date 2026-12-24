@@ -48,7 +48,7 @@ extension AppModel {
     /// mirrors the real vault's device records, and no screen may tell the
     /// two apart.
     var lostDevices: [DeviceBehind] {
-        guard let stored, device != nil, stored.isDecoy || store.isMain(stored.vault), !stored.isOneDevice else { return [] }
+        guard let stored, device != nil, stored.isDecoy || store.isVault(stored.vault), !stored.isOneDevice else { return [] }
         let now = VaultOps.now()
         let kept = store.main.lostKept()
         return unseenDevices(behind: contents.behind, me: stored.deviceId, roster: Data(stored.roster.keys.sorted()), now: now)

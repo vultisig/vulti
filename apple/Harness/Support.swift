@@ -15,6 +15,16 @@ func thrown(_ body: () async throws -> Void) async -> Error? {
 }
 
 /// Polls until `cond` holds.
+/// What a handler that several threads call at once gathers: each added
+/// under one lock. (`Box` read and then written loses one of two that
+/// come together.)
+final class Gathered<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [T] = []
+    func add(_ t: T) { lock.withLock { items.append(t) } }
+    var all: [T] { lock.withLock { items } }
+}
+
 func eventually(_ seconds: Double = 10, _ cond: () async -> Bool) async -> Bool {
     let end = Date().addingTimeInterval(seconds)
     while Date() < end {
@@ -26,7 +36,12 @@ func eventually(_ seconds: Double = 10, _ cond: () async -> Bool) async -> Bool 
 
 func ep(_ p: UInt16) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: p)!) }
 
-let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("vulti-harness-\(UUID().uuidString)")
+/// Where the test devices keep their files. `VULTI_HARNESS_TMP` names
+/// another place: a volume without data protection (a RAM disk) lets the
+/// harness run while the Mac's screen is locked, when the protected files
+/// it writes in the usual place cannot be read back.
+let tmp = (ProcessInfo.processInfo.environment["VULTI_HARNESS_TMP"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    ?? FileManager.default.temporaryDirectory).appendingPathComponent("vulti-harness-\(UUID().uuidString)")
 
 /// Every join picture a device was given, in order.
 final class Joins: @unchecked Sendable {
@@ -58,14 +73,27 @@ final class Device: @unchecked Sendable {
     let store: VaultStore
     /// Replaced only to stand for a device whose key changed (RefreshTest).
     var identity = SoftwareIdentity()
-    let key = SoftwareQuickKey()
+    let key: SoftwareQuickKey
     let auth = CountingAuth()
     let quick: QuickTier
     /// The vault called "main", as last read from its slot.
     var stored: StoredVault!
     let dir: URL
+    /// One home of a device with homes (HomesTest): the home's own store,
+    /// with the keys the device has once (`like`: its other home).
+    init(_ name: String, home: Home, like: Device? = nil) {
+        self.name = name
+        dir = home.store.dir
+        store = home.store
+        key = like?.key ?? SoftwareQuickKey()
+        if let like { identity = like.identity }
+        quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: key, auth: auth, packages: store.main,
+                          memberBlobs: store.memberBlobs)
+    }
+
     init(_ name: String) {
         self.name = name
+        key = SoftwareQuickKey()
         dir = tmp.appendingPathComponent(name)
         store = VaultStore(dir: dir, secrets: MemorySecrets())
         quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: key, auth: auth, packages: store.main,
@@ -147,7 +175,7 @@ func setUp(_ typed: String, host: Device = mac, guests: [Device] = [phone, andro
         got.link?.clearFlag = PictureKeyLink.flagClearer(store: d.store, vault: got.stored)
         out.append(got)
     }
-    for (d, v) in zip([host] + guests, [r.stored] + out.map(\.stored)) where !d.store.hasMain { try d.store.setMain(v.vault) }
+    for (d, v) in zip([host] + guests, [r.stored] + out.map(\.stored)) where !d.store.hasVault { try d.store.setVault(v.vault) }
     check(guests.allSatisfy { told.get($0.name) == devices }, "each guest was told \(devices) devices")
     if devices == 2 {
         check(r.link != nil && out.allSatisfy { $0.link?.key?.bytes() == r.picture?.bytes() && $0.link?.isHost == false }
@@ -231,7 +259,7 @@ func unlock(host: Device, guest: Device, vault: String = "main", approve: Bool =
     } catch { h.cancel(); server.stop(); throw error }
     let hs = Box<UnlockedDevice.State>(), gs = Box<UnlockedDevice.State>()
     // As the apps do: only the main vault takes the inbox and feeds the quick store.
-    let hostMain = host.store.isMain(hostStored.vault), guestMain = guest.store.isMain(guestStored.vault)
+    let hostMain = host.store.isVault(hostStored.vault), guestMain = guest.store.isVault(guestStored.vault)
     if hostMain { try host.store.main.importProposals(into: hostStored, store: host.store) }
     if guestMain { try guest.store.main.importProposals(into: guestStored, store: guest.store) }
     let hd = try await UnlockedDevice.start(stored: hostStored, unlocked: ho.unlocked, store: host.store, outcome: ho,
@@ -393,7 +421,7 @@ func addDeviceRun(host hostDevice: Device, typed: String, survivor: Device, newP
                                                   hooks: .init(assigned: { _ in assigned.value = true },
                                                                progress: { heard.value = (heard.value ?? 0) + 1; seen[newPhone.name]!.add($0) },
                                                                opened: { opened.value = $0 }))
-            if !newPhone.store.hasMain { try newPhone.store.setMain(v.vault) }
+            if !newPhone.store.hasVault { try newPhone.store.setVault(v.vault) }
             return openedView(opened.value)
         } catch {
             // A new device that never connected leaves the host waiting: the user cancels there.
@@ -589,5 +617,35 @@ func exportKeyLive(host: Device, typed: String, guests: [Device], form: Emergenc
         qrs.values.forEach { $0.fail(error) }
         for s in scans { _ = try? await withTimeout(10) { try await s.value } }
         throw error
+    }
+}
+
+/// The harness only: test devices are made without the app's flows, and
+/// some tests give a device another vault's public bytes. A home's vault
+/// is the vault saved in it (docs/APP-PROTOCOL.md "No main vault"); these
+/// put a fixture's there by hand.
+extension VaultStore {
+    /// `vault` is this store's vault from now on: the files kept for the
+    /// one before go, as when a home is made again.
+    func setVault(_ vault: Vault) throws {
+        guard !isVault(vault) else { return }
+        try? FileManager.default.removeItem(at: main.quickURL)
+        try? FileManager.default.removeItem(at: main.decoyQuickURL)
+        main.removeNotes()
+        main.clearSyncFiles()
+        try main.publish(vault)
+        main.keepEmptyLogCopy()
+    }
+
+    func setVault(_ v: StoredVault) throws {
+        try setVault(v.vault)
+        noteVault(v)
+    }
+
+    func clearVault() {
+        for u in [main.quickURL, main.decoyQuickURL, main.vaultURL, main.activityURL, main.usesURL] {
+            try? FileManager.default.removeItem(at: u)
+        }
+        main.clearSyncFiles()
     }
 }

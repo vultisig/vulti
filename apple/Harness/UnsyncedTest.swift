@@ -54,6 +54,21 @@ enum UnsyncedTest {
         }
         phone.auth.refuse = false
 
+        // The Inbox in an open vault: listed under the unlock's own check, with no new one.
+        let before = phone.auth.count
+        let session = SessionGrant(AuthGrant(context: nil))
+        let open = try await phone.quick.waiting(main: main, session: session, decoy: false)
+        check(open.changes.map(\.ref) == list.changes.map(\.ref) && open.changes.allSatisfy { $0.site != nil } && open.more == 0,
+              "an open vault lists the same saves")
+        let inDecoy = try await phone.quick.waiting(main: main, session: session, decoy: true)
+        check(inDecoy.changes.isEmpty && inDecoy.more == 0 && phone.store.unsyncedCount(decoy: true) == 0
+                && phone.store.unsyncedRefs(decoy: true).isEmpty, "the decoy vault lists and counts none of them")
+        session.invalidate()
+        let ended = try await phone.quick.waiting(main: main, session: session, decoy: false)
+        let endedDecoy = try await phone.quick.waiting(main: main, session: session, decoy: true)
+        check(ended.changes.isEmpty && ended.more == 3 && endedDecoy.more == 0, "with that check over they are only counted, in the decoy not at all")
+        check(phone.auth.count == before, "and none of it asks for a user check")
+
         // A save from a version without notes, a note without its item, and another vault's item.
         try main.addProposal(EntryList.new(site: "unsynced-old.example", username: "old", password: "pw"))
         let orphan = main.inboxURL.appendingPathComponent("\(UUID().uuidString).note")
@@ -92,7 +107,7 @@ enum UnsyncedTest {
                                         main: moved.store.main)
         check(moved.store.unsyncedCount() == 1 && files(moved.store.main, "note").count == 1, "a save for the first vault")
         if let decoy = try phone.find("another-name").vault {
-            try moved.store.setMain(decoy.vault)
+            try moved.store.setVault(decoy.vault)
             check(moved.store.unsyncedCount() == 0 && files(moved.store.main, "note").isEmpty,
                   "another main vault: nothing of the first counts, and its notes are gone")
         } else {

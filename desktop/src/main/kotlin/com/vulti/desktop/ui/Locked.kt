@@ -89,9 +89,8 @@ import com.vulti.engine.say
 @Composable
 private fun Brand(a: DesktopActions) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        VultiMark(Modifier.size(64.dp))
-        Text("VULTI", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 4.sp),
-            color = MaterialTheme.colorScheme.onSurface)
+        // The logo is the vault's card: the one in front, in its colour; (+) beside it, or a swipe to the other.
+        FrontLogo()
         if (!HelpDone.isDone(Help.INTRO)) Row(verticalAlignment = Alignment.CenterVertically) {
             Hint(tr("A private vault for passwords, files and 2FA codes"), Modifier.weight(1f, fill = false))
             HelpButton(Help.INTRO, a)
@@ -220,6 +219,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                 Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     s.note?.let { Hint(it) }
+                    if (state.homes.unopened) RemoveUnopened { a.removeUnopened() }
                     ShareLines(state, a)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Word(tr("Unlock"), { a.startUnlock() })
@@ -239,8 +239,11 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
         // The Inbox tray, top right: its number is what waits inside (saved here, changed there).
         if (state.hasMain && state.keyProblem == null && !usingGet) {
-            InboxButton(state.unsynced + state.news.coerceAtLeast(0), a, Modifier.align(Alignment.TopEnd).padding(8.dp))
+            InboxButton(state.unsynced + state.news.coerceAtLeast(0), a,
+                Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 8.dp, start = 8.dp, end = 8.dp))
         }
+        // (Whole, 64dp, its centre at 75% of the width, centred on the 128dp logo, which is 36dp from the top.)
+        if (state.homes.two && !usingGet) OtherLogo(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 68.dp))
     }
 }
 
@@ -413,7 +416,7 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>, qu
                 Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
                     if (c.site != null) {
                         Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else reviewAmber)
+                            color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else caution)
                     }
                     // A copy without its note: when it came here, not when it was saved.
                     if (c.atMs > 0) Text(if (c.kind == "carried") tr("Came {0}", ago(c.atMs, now)) else ago(c.atMs, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

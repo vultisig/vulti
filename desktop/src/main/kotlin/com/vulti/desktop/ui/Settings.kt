@@ -143,6 +143,9 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
             SectionHeader(tr("This vault"))
             VCard {
                 SettingRow(tr("Name")) { TrailingValue(state.vaultName ?: "") }
+                // This vault's colour on this computer: shows at once, here only.
+                CardDivider()
+                SettingRow(tr("Colour")) { ColourSwatches(state.homes.colour, state.homes.other, Modifier.padding(vertical = 6.dp)) { a.setColour(it) } }
                 state.devices.forEach { d ->
                     CardDivider()
                     SettingRow(d.name) {
@@ -176,12 +179,12 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
             Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Button(onClick = { deleting = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError)) { Text(tr("Delete vault")) }
-                Hint(deleteLine(state.twoDevices, state.oneDevice), Modifier.padding(top = 10.dp))
+                Hint(deleteLine(state.twoDevices, state.oneDevice, state.homes.two, state.sharedHere), Modifier.padding(top = 10.dp))
             }
             AboutSection(a)
         }
     }
-    if (deleting) DeleteVaultDialog(state.formError, deleteLine(state.twoDevices, state.oneDevice), onDismiss = { deleting = false }) { a.deleteVault(it) }
+    if (deleting) DeleteVaultDialog(state.formError, deleteLine(state.twoDevices, state.oneDevice, state.homes.two, state.sharedHere), onDismiss = { deleting = false }) { a.deleteVault(it) }
 }
 
 /**

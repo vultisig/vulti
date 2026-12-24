@@ -67,7 +67,7 @@ fun shareTest(net: LocalNet) {
         "share: after Share the owner shows Shared with Pixel M, the phone Shared by Owner A ($ho / $go)")
     check(m.approvals == 1 && m.finding == "device", "share: the phone asked once, right after the scan; opening and the quick store ran under it")
     val ms = m.vaults.membership()
-    check(ms != null && m.vaults.isMember() && m.vaults.sharedVault()!!.contentEquals(hub.vault.toBytes()) && !m.vaults.hasMain() && ms.key.contentEquals(m.key.publicKey) &&
+    check(ms != null && m.vaults.isMember() && m.vaults.sharedVault()!!.contentEquals(hub.vault.toBytes()) && !m.vaults.hasVault() && ms.key.contentEquals(m.key.publicKey) &&
         ms.mark == vaultMark(hub.vault.toBytes()) && ms.from == "Owner A" && ms.roster.keys == setOf(1, 2, 3) &&
         ms.roster.getValue(2).contentEquals(ownIdentity(a.identity)) && ms.roster.getValue(1).contentEquals(ownIdentity(hub.identity)) &&
         m.store.slotCount == slotsM, "share: the membership is stored beside the main vault's files (published vault, roster, mark), never in a slot")
@@ -175,7 +175,7 @@ fun shareTest(net: LocalNet) {
 
     // ---- Don't, and a phone with its own vault ----
     val (hd, gd, askedD) = shareWith(a, other, answer = false)
-    check(askedD == "Pixel Q" && hd == Outcome.Denied && gd == Outcome.NotShared && !other.vaults.isMember() && !other.vaults.hasMain(),
+    check(askedD == "Pixel Q" && hd == Outcome.Denied && gd == Outcome.NotShared && !other.vaults.isMember() && !other.vaults.hasVault(),
         "share: after Don't the phone is refused (share_denied: Not shared) and keeps nothing ($hd / $gd)")
     check(a.vault!!.sharedState().members.none { it.name == "Pixel Q" }, "share: and is not a member")
     a.qrs.clear()
@@ -348,6 +348,61 @@ fun shareTest(net: LocalNet) {
     check(a.vault!!.setShareEverything(true) && Sharing.everything(a.vault!!.sharedState()) && a.vault!!.sealShare(a.vault!!.sharedState().members[0], "x").blobs.isEmpty(),
         "any: Everything works inside the decoy, on its own state; no blob is shared")
     check(a.vault!!.setShareEverything(false) && a.vault!!.sharedIds() == setOf(mail.id), "any: and off again: back to what the decoy marked")
+    // ---- a decoy's member asks for a login: the marks on its session are the decoy's, and its answers reach it ----
+    val dbot = Device("Decoy Bot", net, windowMs = 14_000)
+    dbot.auto.openGrant = { sealed -> dbot.key.authenticate(); openLoginGrant(dbot.key, dbot.key.publicKey, sealed) }
+    a.qrs.clear(); a.asked.clear()
+    val hdq = a.hostShare()
+    val qd = a.qrs.next()
+    val gdq = dbot.async { it.joinShare(readScan(qd).qr, "", agent = true) }
+    a.asked.poll(10, TimeUnit.SECONDS); a.engine.answerShare(true)
+    val (hdo, gdo) = hdq.next() to gdq.next()
+    check(hdo is Outcome.SharedWith && gdo is Outcome.SharedBy && dbot.vaults.membership()!!.mark == vaultMark(decoyOf2), "marks: a bot joins the decoy's sharing, under the decoy's mark ($hdo / $gdo)")
+    a.auto.start(); dbot.auto.start()
+    fun asks(reason: String): String {
+        val id = dbot.auto.askLogins(listOf(mail.id), "use", reason, "Decoy Bot")!!
+        check(eventually { a.auto.loginAsks().any { it.id == id } }, "marks: the decoy's member's ask, with the decoy's mark, is taken by the decoy's session ($reason)")
+        return id
+    }
+    val d1 = asks("one")
+    check(a.auto.allowLogins(d1, listOf(mail.id), 15) != null && eventually { dbot.auto.myLoginAsk(d1)?.state == MyLoginAsk.State.ALLOWED },
+        "marks: a decoy's member gets its grant: the mark sent on a decoy session is the decoy's")
+    val d2 = asks("two")
+    check(a.auto.declineLoginAsk(d2) && eventually { dbot.auto.myLoginAsk(d2)?.state == MyLoginAsk.State.DECLINED }, "marks: and hears a decline")
+    // With no mark (a device from before homes): taken.
+    val d3 = asks("three")
+    a.auto.home(0)!!.marks = false
+    check(a.auto.declineLoginAsk(d3) && eventually { dbot.auto.myLoginAsk(d3)?.state == MyLoginAsk.State.DECLINED }, "marks: an answer with no mark passes")
+    a.auto.home(0)!!.marks = true
+    // With another vault's mark: dropped by the member's session, which is of the decoy only.
+    val d4 = asks("four")
+    a.auto.home(0)!!.markAs = vaultMark(a.vaults.homeVault()!!)
+    check(a.auto.declineLoginAsk(d4) && run { Thread.sleep(3_000); dbot.auto.myLoginAsk(d4)?.state != MyLoginAsk.State.DECLINED },
+        "marks: an answer that names another vault than the session's is dropped (${dbot.auto.myLoginAsk(d4)?.state})")
+    a.auto.home(0)!!.markAs = null
+    // The decoy open here, the vault's other device locked: its camera ask and its code piece are still delivered
+    // (what it sends carries the home's real vault's mark, and an own-device session takes that).
+    val otpD = a.vault!!.add("otp-d.example", "d", "0tp-d", "", totp = totpFromSecret("JBSWY3DPEHPK3PXP", "OtpD", "d"))
+    check(eventually { b.entry(otpD.id)?.totp != null }, "marks: a login with a code, in the decoy")
+    b.auto.start()
+    val scanU = b.auto.scanAsk("export", b.name)
+    check(eventually { a.scanAsks.any { it.first == scanU } }, "marks: with the decoy open on both, a camera ask is delivered")
+    b.auto.scanAskEnd(scanU)
+    b.lock()
+    val scanD = b.auto.scanAsk("unlock", b.name)
+    check(eventually { a.scanAsks.any { it.first == scanD } }, "marks: with the decoy open, a locked device's camera ask is delivered")
+    b.auto.scanAskEnd(scanD)
+    a.vault!!.delete(a.entry(otpD.id)!!)
+    // A decline made after the decoy locked: what the member hears later carries its own session's mark, never the home's.
+    val d5 = asks("five")
+    a.lock()
+    val late = a.auto.declineLoginAsk(d5)
+    check(unlockBoth(a, b, "not home") && a.vault!!.isDecoy && eventually { a.vault!!.ready }, "marks: the decoy again")
+    check(late && eventually { dbot.auto.myLoginAsk(d5)?.state == MyLoginAsk.State.DECLINED },
+        "marks: a decline made after the decoy locked reaches its member under the decoy's mark (${dbot.auto.myLoginAsk(d5)?.state})")
+    b.auto.stop()
+    a.auto.stop(); dbot.auto.stop()
+    a.vault!!.sharedState().members.firstOrNull { it.name == "Decoy Bot" }?.let { a.vault!!.removeMember(it.id) }
     a.lock(); b.lock()
     check(unlockBoth(a, b, "home") && eventually { a.vault!!.ready } && !a.vault!!.isDecoy, "share: the real vault once more")
     val after = a.vault!!.sharedState()
@@ -444,7 +499,7 @@ fun shareTest(net: LocalNet) {
     o.quick.saveLocked("mine.example", "me", "mine-pw")
     val (ho2, go2, askedO) = shareWith(a, o, answer = true)
     check(askedO == "Pixel O" && ho2 is Outcome.SharedWith && go2 is Outcome.SharedBy && o.vaults.isMember() &&
-        o.vaults.mainVault()!!.contentEquals(decoyOf2) && o.vaults.sharedVault()!!.contentEquals(a.vault!!.vaultBytes),
+        o.vaults.homeVault()!!.contentEquals(decoyOf2) && o.vaults.sharedVault()!!.contentEquals(a.vault!!.vaultBytes),
         "share: a phone with a vault of its own joins; its own stays the main vault ($ho2 / $go2)")
     val sharedHost = a.entries().first { it.id in a.vault!!.sharedIds() && it.password.isNotEmpty() }.host
     o.biometrics()
@@ -487,14 +542,14 @@ fun shareTest(net: LocalNet) {
     check(oSites != null && sharedHost in oSites && "mine.example" !in oSites, "share: the unlocked vault lists the shared sites only (${oSites?.size} sites)")
     o.vaults.leave()
     o.biometrics()
-    check(o.quick.lookup(sharedHost).isEmpty() && o.vaults.hasMain() && o.store.inboxCount == inboxBefore + 1,
+    check(o.quick.lookup(sharedHost).isEmpty() && o.vaults.hasVault() && o.store.inboxCount == inboxBefore + 1,
         "share: Leave removes the shared logins and keeps its own vault and saves")
     // An earlier version kept a member's files in place of the main vault's.
     val e = Device("Pixel E", net)
     e.store.main = n.store.shared; e.store.quick = n.store.sharedQuick; e.store.membership = n.store.membership
     e.vaults.moveMembershipAside()
     check(e.store.main == null && e.store.quick == null && e.store.shared!!.contentEquals(n.store.shared!!) &&
-        e.store.sharedQuick != null && e.vaults.isMember() && !e.vaults.hasMain(), "share: an earlier member's files move beside the main vault")
+        e.store.sharedQuick != null && e.vaults.isMember() && !e.vaults.hasVault(), "share: an earlier member's files move beside the main vault")
     a.lock(); b.lock()
 }
 
@@ -539,6 +594,15 @@ fun autoSyncTest(net: LocalNet) {
     check(eventually { c.store.devicePackage != null && c.store.inboxCount == 0 && c.deviceSynced > 0 },
         "auto: the locked phone got a device package and its inbox items were taken (${c.deviceSynced} syncs)")
     check(c.vaults.unsyncedCount() == 0 && c.store.noteCount == 0, "auto: the hand-over took the notes too: nothing is unsynced")
+    // A peer that connects again while its session is up (an orphan of a sync that was restarted): one session per peer stays.
+    Thread.sleep(1_000)
+    val hostedA = a.auto.home(0)!!.hostedNow(); val hostedB = b.auto.home(0)!!.hostedNow()
+    c.auto.home(0)!!.twiceForTest = true
+    c.auto.home(0)!!.dialAgainForTest()
+    Thread.sleep(3_000)
+    c.auto.home(0)!!.twiceForTest = false
+    check(hostedA + hostedB >= 1 && a.auto.home(0)!!.hostedNow() <= hostedA && b.auto.home(0)!!.hostedNow() <= hostedB,
+        "auto: a second session from the same device ends the older: never two for one vault ($hostedA/$hostedB, now ${a.auto.home(0)!!.hostedNow()}/${b.auto.home(0)!!.hostedNow()})")
     check(eventually { c.vaults.news() == 1 },
         "news: the package says one change from the other devices: the login added on A, not C's own save (${c.vaults.news()})")
     // What that change is: a note sealed to C's quick key, listed under one approval.
@@ -1338,6 +1402,8 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     check(eventually { bot.auto.myAsk(codeAsk)?.state == MyAsk.State.GIVEN } && bot.auto.myAsk(codeAsk)!!.current()?.first.let { c ->
         c == totpCode(totp, nowSeconds().toULong()).code || c == totpCode(totp, (nowSeconds() - 1).toULong()).code },
         "ask first: while the change grant runs, the bot's code ask is answered at once")
+    // Both phones may take the ask at the same moment: the one that answers second has nothing to ask either.
+    Thread.sleep(1_000)
     check(listOf(a, b).none { d -> d.codeAsks.any { it.id == codeAsk } }, "ask first: with no prompt on either owner phone")
     bot.auto.keepGrantsFor(setOf(mail.id))
     check(bot.auto.grantedLogin(bank.id) == null, "ask first: a package in which the login is no longer ask first drops its grant")
@@ -1355,6 +1421,17 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     val more = (6..10).map { i ->
         val id = bot.auto.askLogins(listOf(mail.id), "use", "Ask $i", "Auto Bot")!!
         check(eventually { a.auto.loginAsks().any { it.id == id } }, "ask first: ask $i of the hour reaches A")
+        if (i == 10) {
+            // Locked with the ask open, then the decoy: nothing of the real vault's shows there. The real vault again: it does.
+            a.lock(); b.lock()
+            check(a.auto.loginAsks().isEmpty(), "ask first: locked, no ask is listed")
+            val said = a.loginAskList.size
+            check(unlockBoth(a, b, "not home") && a.vault!!.isDecoy && eventually { a.vault!!.ready }, "ask first: the decoy opens")
+            Thread.sleep(2_000)
+            check(a.auto.loginAsks().isEmpty() && a.loginAskList.size == said, "ask first: the real vault's ask is not listed in the decoy, nor said there")
+            a.lock(); b.lock()
+            check(unlockBoth(a, b, "auto") && !a.vault!!.isDecoy && eventually { a.vault!!.ready && a.auto.loginAsks().any { it.id == id } }, "ask first: the real vault again: its ask is back")
+        }
         a.auto.declineLoginAsk(id)
         check(eventually { bot.auto.myLoginAsk(id)?.state == MyLoginAsk.State.DECLINED }, "ask first: and is declined")
         id

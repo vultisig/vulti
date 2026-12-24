@@ -77,7 +77,7 @@ enum VaultsTest {
         check(try [mac, phone, android].allSatisfy { try $0.find("main").vault?.isDecoy == true },
               "the old name now opens the decoy vault on all three")
         check([mac, phone, android].map(\.slotFiles.count) == counts, "the number of slots is unchanged on each")
-        check(mac.store.isMain(moved[0]!.vault) && mac.store.hasMain, "it is still the main vault for Get and Add")
+        check(mac.store.isVault(moved[0]!.vault) && mac.store.hasVault, "it is still the main vault for Get and Add")
         let rn = try await unlock(host: mac, guest: phone, vault: "new name")
         check(await settled(rn) && !rn.host.session.stored.isDecoy, "it unlocks under the new name")
         rn.lock()
@@ -102,8 +102,8 @@ enum VaultsTest {
         let second = try await setUp("Second", decoy: false).host
         check(second.stored.name == "second" && mac.slotFiles.count == slotsBefore.0.count + 1
               && phone.slotFiles.count == slotsBefore.1.count + 1, "the second vault is one more slot on each device")
-        check(try second.stored.vault.toBytes() != mac.stored.vault.toBytes() && !mac.store.isMain(second.stored.vault)
-              && mac.store.isMain(mac.stored.vault), "it is a different vault, and the first one stays the main vault")
+        check(try second.stored.vault.toBytes() != mac.stored.vault.toBytes() && !mac.store.isVault(second.stored.vault)
+              && mac.store.isVault(mac.stored.vault), "it is a different vault, and the first one stays the main vault")
         check(try mac.load("secund") == nil && mac.load("main second") == nil, "a wrong name finds nothing")
         check(try mac.load("  SECOND ")?.deviceId == 1, "the name is found however it is typed")
         do {
@@ -145,20 +145,24 @@ enum VaultsTest {
     }
 
     static func switchMain() async throws {
-        print("-- make another vault the main vault; delete a vault")
-        let s2 = try mac.load("second")!
-        try mac.store.setMain(s2.vault)
-        check(try mac.store.isMain(s2.vault) && !mac.store.isMain(mac.load("main")!.vault)
-              && !FileManager.default.fileExists(atPath: mac.store.quickURL.path),
-              "switching the main vault drops the old quick store")
+        // No main vault any more (docs/APP-PROTOCOL.md "Homes"): the vault
+        // a store's files are of is the one saved in it first, and neither
+        // saving nor unlocking another changes that. (A device's second
+        // vault lives in its second home: HomesTest.)
+        print("-- a store's vault stays its vault; delete a vault")
+        let s2 = try mac.load("second")!, m1 = try mac.load("main")!
+        check(mac.store.isVault(m1.vault) && !mac.store.isVault(s2.vault) && mac.store.hasVault
+              && FileManager.default.fileExists(atPath: mac.store.quickURL.path),
+              "another vault saved and unlocked beside it took nothing: the first is still the store's vault, its quick store kept")
         try await mac.quick.lockedAdd(EntryList.new(site: "late.example", username: "l", password: "late-pw"), main: mac.store.main)
-        let m1 = try mac.load("main")!
-        check(try mac.store.main.importProposals(into: m1, store: mac.store) == 0, "a locked save is not taken by a vault it was not made for")
-        check(try mac.store.main.importProposals(into: s2, store: mac.store) == 1, "it joins the vault that was the main vault then")
+        check(try mac.store.main.importProposals(into: s2, store: mac.store) == 0, "a locked save is not taken by a vault it was not made for")
+        mac.store.main.removeNotes()
         let count = mac.slotFiles.count
         mac.store.delete(s2)
-        check(try mac.load("second") == nil && mac.slotFiles.count == count && !mac.store.hasMain,
-              "Delete vault removes the slot and the main marker; a decoy keeps the slot count")
-        check(try mac.load("main") != nil, "the other vault is still there")
+        check(try mac.load("second") == nil && mac.slotFiles.count == count && mac.store.hasVault && mac.store.isVault(m1.vault),
+              "Delete of the other vault removes its slot only (a decoy keeps the slot count); the store's vault stays")
+        // The parts that follow start from a store with no vault's files, as before.
+        mac.store.clearVault()
+        check(try !mac.store.hasVault && mac.load("main") != nil, "the other vault is still there")
     }
 }

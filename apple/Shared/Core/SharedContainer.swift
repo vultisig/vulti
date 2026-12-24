@@ -23,9 +23,28 @@ enum PhoneShared {
 }
 
 struct SharedContainer: Sendable {
-    let dir: URL
+    /// Where the files are. Of a home that was removed since (`HomeGate`):
+    /// nowhere, so nothing is read and nothing can be written.
+    var dir: URL { gate?.gone == true ? HomeGate.nowhere : base }
+    private let base: URL
+    /// The root above the device's homes (the App Group container), where
+    /// what the device keeps once is: its name, the reminder's switch. Nil:
+    /// not in a home, and those are in `dir`.
+    var root: URL? = nil
+    /// The home's gate; nil: not in a home.
+    let gate: HomeGate?
+    var deviceDir: URL { root ?? base }
+
+    init(dir: URL, root: URL? = nil, gate: HomeGate? = nil) {
+        base = dir
+        self.root = root
+        self.gate = gate
+    }
 
     var quickURL: URL { dir.appendingPathComponent("quick.bin") }
+    /// The number of the home these files are of (`homes/<n>`); 0 for a
+    /// container that is not in a home.
+    var homeNumber: Int { root == nil ? 0 : Int(base.lastPathComponent) ?? 0 }
     /// The decoy's quick store: only what the decoy vault shows, for a
     /// Get held (`QuickTier.findDecoy`). Written at real unlocks.
     var decoyQuickURL: URL { dir.appendingPathComponent("quick-decoy.bin") }
@@ -120,7 +139,10 @@ struct SharedContainer: Sendable {
         (try? FileManager.default.attributesOfItem(atPath: activityURL.path))?[.modificationDate] as? Date
     }
 
-    func vaultBytes() -> Data? { try? Data(contentsOf: vaultURL) }
+    /// (An empty file is none: what a removal leaves of one it could not delete, `Homes.emptyFiles`.)
+    func vaultBytes() -> Data? {
+        return (try? Data(contentsOf: vaultURL)).flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     func vault() -> Vault? { vaultBytes().flatMap { try? Vault.fromBytes(bytes: $0) } }
 
@@ -310,7 +332,7 @@ struct SharedContainer: Sendable {
     /// The logins someone shared with this device (docs/APP-PROTOCOL.md
     /// "Sharing"): the same files as a main vault's, for the owner's vault,
     /// in their own folder, so they sit beside a vault of this device's own.
-    var member: SharedContainer { SharedContainer(dir: dir.appendingPathComponent("member", isDirectory: true)) }
+    var member: SharedContainer { SharedContainer(dir: base.appendingPathComponent("member", isDirectory: true), gate: gate) }
 
     /// An earlier version kept a member's files in place of the main
     /// vault's (a member had no vault of its own). They move to `member`.
@@ -604,7 +626,7 @@ final class CodesOutWatch: @unchecked Sendable {
 }
 
 extension SharedContainer {
-    private var ownNameURL: URL { dir.appendingPathComponent("device-name") }
+    private var ownNameURL: URL { deviceDir.appendingPathComponent("device-name") }
 
     /// This device's name as the app last said it (`noteOwnName`), for what
     /// runs without the app (the AutoFill extensions); empty before that.

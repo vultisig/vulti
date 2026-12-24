@@ -11,13 +11,13 @@ struct UnsyncedLabel: View {
     var body: some View {
         // A fixed place (with a vault of its own), so the field does not move when the line comes or goes.
         ZStack {
-            if model.hasMain { Color.clear.frame(height: 32) }
+            if model.hasVault { Color.clear.frame(height: 32) }
             label
         }
     }
 
     @ViewBuilder private var label: some View {
-        if model.unsyncedCount == 0, model.hasMain, let at = model.lockedSync {
+        if model.unsyncedCount == 0, model.hasVault, let at = model.lockedSync {
             // Nothing waiting: the last automatic sync while locked, in the same place.
             Hint(tr("Synced {0}", at.formatted(date: .omitted, time: .shortened)) + (model.lockedSyncRoute.map { " (\(say($0)))" } ?? ""))
                 .frame(minHeight: 32)

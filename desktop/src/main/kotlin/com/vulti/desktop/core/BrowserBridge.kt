@@ -23,6 +23,16 @@
 //     H's login (U, or the only one) after one user check, like an edit;
 //     {"ok":false,"error":"no-code"} when none reads,
 //     {"ok":false,"error":"pick","usernames":[...]} when H has several and U is empty
+//   Two vaults on this computer (docs/APP-PROTOCOL.md "Homes"): only the one in front answers. `status` adds
+//     "homes":[{"home":N,"colour":"<name>","mark":M,"active":true|false},...] (the one in front first); each of
+//     `credentials`, `logins` and `cards` carries "mark":M, and `used`, `code-ask`, `edit` and `add-code` echo it:
+//     {"ok":false,"error":"gone"} when that is no longer the vault in front (`save` carries none: it goes to
+//     the one in front when it arrives). `code-ask-status` for an ask made of another vault: "gone" too.
+//   {"type":"front","mark":M}                          -> a fresh `status`: that vault is in front now.
+//     Checked in this order: "gone" for a mark no vault here has; the vault already in front: done (also
+//     with it open, or something in progress); {"ok":false,"error":"open"} while a vault is open; "busy" while
+//     anything of the vault in front is still in progress in the app (a flow, a user check, a setup, the
+//     colour picker): nothing changed. With one vault none of these is sent.
 //   errors                                             -> {"ok":false,"error":"..."}
 // One thread per connection; each request is answered before the next is read.
 package com.vulti.desktop.core
@@ -92,6 +102,8 @@ interface BrowserActions {
     fun codeAsk(host: String, username: String): Result<String> = Result.failure(BrowserFailure("unrecognised request"))
     /** A member's ask and its answer now, or null. */
     fun codeAskStatus(id: String): com.vulti.engine.MyAsk? = null
+    /** [id] is an ask of another vault than the one in front: `code-ask-status` answers "gone". */
+    fun codeAskGone(id: String): Boolean = false
     /**
      * The extension filled [username] on [host]: if its code needs two devices, this computer's piece
      * goes to the vault's other devices with the ask to send the code back (SPEC.md 6.23). The id to
@@ -102,7 +114,24 @@ interface BrowserActions {
     fun agentFill(host: String): AgentFill? = null
     /** What the extension filled for an agent's rotation. */
     fun agentFilled(rotation: String, report: AgentFillReport) {}
+
+    // Two vaults on this computer (docs/APP-PROTOCOL.md "Homes"): the extension is answered by the one in front only.
+
+    /** Each vault here, the one in front first; null with one vault. */
+    fun homes(): List<BrowserHome>? = null
+    /** The mark of the vault these answers are of: every row carries it. Null: none to tell. */
+    fun mark(): String? = null
+    /**
+     * These answers, fixed on the vault that is in front now: the whole request is answered by it, whatever
+     * comes to the front meanwhile. Null: these answers are of one vault as they are.
+     */
+    fun fixed(): BrowserActions? = null
+    /** `front`: the vault with [mark] comes to the front. Null: done (also when it is in front already); "gone": no vault here has that mark; "open" while a vault is open; "busy" while something is in progress. */
+    fun front(mark: String): String? = "gone"
 }
+
+/** One vault on this computer, for `status`: its number, colour and mark, and whether it is the one in front. */
+data class BrowserHome(val home: Int, val colour: String, val mark: String, val active: Boolean)
 
 /** A card for the extension to fill (SPEC.md 6.24): never its PIN. */
 data class BrowserCard(val title: String, val holder: String, val number: String, val expiry: String, val cvv: String) {
@@ -192,22 +221,44 @@ object BrowserRequests {
      * returns passwords with no user check, so a program that merely runs
      * the relay gets "no fill" and the change stays armed.
      */
-    fun handle(req: JsonObject, actions: BrowserActions, fromBrowser: Boolean = false): JsonObject {
+    fun handle(req: JsonObject, front: BrowserActions, fromBrowser: Boolean = false): JsonObject {
         fun fail(s: String): JsonObject = mapOf("ok" to false, "error" to s)
         fun failure(e: Throwable) = fail((e as? BrowserFailure)?.message ?: tr("Failed"))
-        return when (req["type"]) {
+        fun status(a: BrowserActions): JsonObject =
+            (a.locked()?.let { mapOf("ok" to true, "locked" to it) } ?: mapOf("ok" to true)) +
+                (a.homes()?.let { hs -> mapOf("homes" to hs.map { h ->
+                    mapOf("home" to h.home.toLong(), "colour" to h.colour, "mark" to h.mark, "active" to h.active) }) } ?: emptyMap())
+        val type = req["type"] ?: req["t"]
+        // `front`: the other vault here comes to the front, only while none is open. The answer is a fresh `status`.
+        if (type == "front") {
+            val to = (req["mark"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("gone")
+            return front.front(to)?.let { fail(it) } ?: status(front)
+        }
+        // The vault in front when the request arrives answers all of it. A request about a row (`used`,
+        // `code-ask`, `edit`, `add-code`) echoes its row's "mark": not that vault's, and nothing is done.
+        val actions = front.fixed() ?: front
+        // Every row says which vault served it, and nothing else about the vaults here.
+        val mark = actions.mark()
+        if (type == "used" || type == "code-ask" || type == "edit" || type == "add-code") {
+            val echoed = req["mark"] as? String
+            // (With one vault an older extension's request has no mark: it is that vault's.)
+            if (if (echoed == null) actions.homes() != null else echoed != mark) return fail("gone")
+        }
+        fun JsonObject.marked(): JsonObject = if (mark == null) this else this + mapOf("mark" to mark)
+        return when (type) {
             // "locked": the popup, open while the vault unlocks, sees it and carries on.
-            "status" -> actions.locked()?.let { mapOf("ok" to true, "locked" to it) } ?: mapOf("ok" to true)
+            // "homes": with two vaults, each one's number, colour and mark, the one in front ("active") first.
+            "status" -> status(actions)
             "query" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
                 actions.query(host).fold(
-                    { creds -> mapOf("ok" to true, "credentials" to creds.map { credential(it) }) },
+                    { creds -> mapOf("ok" to true, "credentials" to creds.map { credential(it).marked() }) },
                     ::failure)
             }
             "find" -> {
                 val query = (req["query"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return fail("missing query")
                 actions.find(query).fold(
-                    { found -> mapOf("ok" to true, "logins" to found.map { found(it) }) },
+                    { found -> mapOf("ok" to true, "logins" to found.map { found(it).marked() }) },
                     ::failure)
             }
             "save" -> {
@@ -244,7 +295,7 @@ object BrowserRequests {
             }
             "cards" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
-                actions.cards(host).fold({ mapOf("ok" to true, "cards" to it.map(BrowserCard::json)) }, { failure(it) })
+                actions.cards(host).fold({ mapOf("ok" to true, "cards" to it.map { c -> (c.json as JsonObject).marked() }) }, { failure(it) })
             }
             "code-ask" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
@@ -252,6 +303,7 @@ object BrowserRequests {
             }
             "code-ask-status" -> {
                 val id = (req["id"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing id")
+                if (actions.codeAskGone(id)) return fail("gone")
                 val a = actions.codeAskStatus(id) ?: return mapOf("ok" to true, "state" to "ended")
                 val now = System.currentTimeMillis() / 1000
                 when (a.state) {

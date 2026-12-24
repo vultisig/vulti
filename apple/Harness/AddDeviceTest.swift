@@ -66,7 +66,7 @@ enum AddDeviceTest {
               && mac.stored.roster[3] == newPhone.pin, "all three hold the new roster")
         check([mac.stored, phone.stored, added].allSatisfy { $0.share.epoch() == epoch + 1 && $0.vaultPublicKey == key },
               "the key shares moved to the next epoch; the vault key is the same")
-        check(try added.vault.toBytes() == mac.stored.vault.toBytes() && newPhone.store.isMain(added.vault),
+        check(try added.vault.toBytes() == mac.stored.vault.toBytes() && newPhone.store.isVault(added.vault),
               "the new phone holds the same vault, as its main vault")
         check(try mac.find("not the name").vault?.share.epoch() == epoch + 1, "the decoy slot took the new share too")
         let fresh = try await unlock(host: mac, guest: newPhone)

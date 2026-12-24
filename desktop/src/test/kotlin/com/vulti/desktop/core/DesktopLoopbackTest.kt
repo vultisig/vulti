@@ -137,12 +137,27 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.model.get("hidden.com")
         assertEquals(listOf("hidden.com"), d.screen<Screen.Home>("get: everything") { it.found?.site == "hidden.com" }.found!!.logins.map { it.site })
 
+        // A save waiting for the real vault, which the open decoy must not tell of.
+        d.model.openAddLocked("waiting.example")
+        d.screen<Screen.AddLocked>("add")
+        d.model.saveLocked("waiting.example", "w", "w4iting")
+        d.screen<Screen.Home>("saved") { it.note == "Saved. Joins the vault at next unlock." }
+        assertTrue(eventually { d.state.unsynced == 1 }, "one save waits")
+
         // Any other name: the decoy vault, on both, looking the same.
         unlockHosted(d, a, name = "not my vault")
         val s = d.await("decoy contents") { it.ready && it.entries.isNotEmpty() }
         assertEquals(listOf("shown.com"), s.entries.filter { !it.deleted }.map { it.host })
         assertEquals("not my vault", s.vaultName)
         assertTrue(eventually { a.entries().filter { !it.deleted }.map { it.host } == listOf("shown.com") }, "the phone's decoy shows the same")
+
+        // The Inbox in an open vault: no user check, and in the decoy nothing of the real vault's.
+        val asked = d.platform.userCheck.asked.size
+        d.model.openInbox()
+        assertTrue(d.screen<Screen.Inbox>("inbox").waiting.changes.isEmpty(), "the decoy's Inbox lists nothing waiting")
+        assertEquals(emptySet<String>(), d.state.inboxRefs, "and counts nothing waiting")
+        assertEquals(asked, d.platform.userCheck.asked.size, "with no user check")
+        d.model.back()
         lockBoth(d, a)
     }
 
@@ -426,7 +441,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.await("removed") { it.members.isEmpty() }
         val q4 = m.joinShare(showCode(d))
         assertTrue(q4.next() is Outcome.NoLongerShared)
-        assertFalse(m.vaults.isMember() || m.vaults.hasMain(), "the phone has no vault now")
+        assertFalse(m.vaults.isMember() || m.vaults.hasVault(), "the phone has no vault now")
         d.model.done()
         lockBoth(d, a)
     }
@@ -489,7 +504,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertTrue(acct.state.offers.isEmpty(), "nothing offered before the owner shares")
 
         // Share with the account: its package is written, and it is a member that has nothing yet.
-        val mark = com.vulti.engine.vaultMark(d.model.vaults.mainVault()!!)
+        val mark = com.vulti.engine.vaultMark(d.model.vaults.homeVault()!!)
         d.model.shareWithAccount(7002)
         assertTrue(eventually { Files.exists(folder.packageFile(7002, mark)) }, "package written")
         assertEquals("rw-r--r--", fileMode(folder.packageFile(7002, mark)))
@@ -731,6 +746,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.await("marked") { it.sharedIds.isNotEmpty() }
         lockBoth(d, a)
         unlockHosted(d, a)
+        // The desktop is ready once it has the phone's changes; the phone may still be taking in the desktop's.
+        assertTrue(eventually { a.vault!!.sharedIds().isNotEmpty() }, "the phone has the shared login")
 
         // Another computer with no vault scans the owner phone's share code.
         val other = desk("Other PC")
@@ -746,13 +763,19 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertTrue(other.platform.userCheck.asked.contains("Get shared logins?"), "one check when the package arrived")
         other.model.done()
         assertEquals("Phone A", other.await("member home") { it.sharedBy != null }.sharedBy)
+        // Delete vault removes what is shared with this computer too, and says so, only where there is any.
+        assertTrue(other.state.sharedHere, "logins are shared with this computer")
+        assertTrue(deleteLine(other.state.twoDevices, other.state.oneDevice, other.state.homes.two, other.state.sharedHere).contains("Logins shared with this device are removed too."))
+        assertFalse(d.state.sharedHere, "none are shared with the owner's computer")
+        assertFalse(deleteLine(d.state.twoDevices, d.state.oneDevice, d.state.homes.two, d.state.sharedHere).contains("shared"))
         assertTrue(other.state.hasMain)
         other.model.get("shared")
         assertEquals(listOf("s-pw"), other.screen<Screen.Home>("found") { it.found != null }.found!!.logins.map { it.password })
         other.model.openAddLocked("other-new.example")
         other.screen<Screen.AddLocked>("add")
         other.model.saveLocked("other-new.example", "o", "o-pw")
-        other.screen<Screen.Home>("saved") { it.note == "Saved. Scan Phone A's code to send it." }
+        // (The owner's computer is open too, and may have sent a newer package by now.)
+        other.screen<Screen.Home>("saved") { it.note in setOf("Saved. Scan Phone A's code to send it.", "Saved. Scan Test PC's code to send it.") }
 
         // A computer of the same vault is refused: its own vault is not shared with it.
         a.qrs.clear()
@@ -918,13 +941,13 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val (d, a, b) = newVault()
         d.add("first.example", "f", "f1rst")
         d.lock()
-        assertTrue(Files.isRegularFile(d.dir.resolve("store/main.roster")), "the roster beside the main vault")
+        assertTrue(Files.isRegularFile(d.dir.resolve("store/homes/0/main.roster")), "the roster beside the main vault")
         d.model.openAddLocked("desk-locked.example")
         d.screen<Screen.AddLocked>("add")
         d.model.saveLocked("desk-locked.example", "dl", "dl0cked")
         d.screen<Screen.Home>("saved") { it.note == "Saved. Joins the vault at next unlock." }
         // The locked home says so, and the save has its note beside it.
-        val inbox = d.dir.resolve("store/inbox")
+        val inbox = d.dir.resolve("store/homes/0/inbox")
         fun notes() = Files.list(inbox).use { s -> s.filter { it.fileName.toString().endsWith(".note") }.count() }
         assertTrue(eventually { d.model.state.value.unsynced == 1 } && notes() == 1L, "one unsynced change, with its note")
         d.model.openInbox()
@@ -940,11 +963,11 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val gq = b.scan(a.qrs.next())
         assertTrue(a.adopt(hq.next()) && b.adopt(gq.next()), "the phones unlock")
         assertTrue(eventually { login(a.entries(), "desk-locked.example")?.password == "dl0cked" }, "the desktop's locked save reached the phone")
-        assertTrue(eventually { DesktopStore.unsyncedSaves(d.dir.resolve("store")).isEmpty() && Files.isRegularFile(d.dir.resolve("store/device.bin")) },
+        assertTrue(eventually { DesktopHomes.unsyncedSaves(d.dir.resolve("store")).isEmpty() && Files.isRegularFile(d.dir.resolve("store/homes/0/device.bin")) },
             "the desktop's inbox was taken and its device package stored")
         assertTrue(eventually { d.model.state.value.unsynced == 0 } && notes() == 0L,
             "the note went with the save, and the label is gone without anything done here")
-        val pkg = d.dir.resolve("store/device.bin")
+        val pkg = d.dir.resolve("store/homes/0/device.bin")
         val before = Files.readAllBytes(pkg)
         a.vault!!.add("phone-new.example", "pn", "ph0ne", "")
         assertTrue(eventually { Files.isRegularFile(pkg) && !Files.readAllBytes(pkg).contentEquals(before) }, "a new package while connected")
@@ -967,7 +990,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val tmp = Files.createTempDirectory("vd-drop")
         val scan = tmp.resolve("locked-scan.pdf").also { Files.writeString(it, "%PDF locked drop contents") }
         val other = tmp.resolve("other.txt").also { Files.writeString(it, "other contents") }
-        val blobs = d.dir.resolve("store/blobs")
+        val blobs = d.dir.resolve("store/homes/0/blobs")
         fun blobCount() = if (Files.isDirectory(blobs)) Files.list(blobs).use { it.count() } else 0L
         val held = blobCount()
 
@@ -1000,7 +1023,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertEquals("locked-scan", file.file!!.label)
         assertEquals("", file.file!!.folder)
         assertTrue(file.file!!.blob in d.state.held, "its blob is the one kept here")
-        assertTrue(DesktopStore.unsyncedSaves(d.dir.resolve("store")).isEmpty(), "the inbox was taken in")
+        assertTrue(DesktopHomes.unsyncedSaves(d.dir.resolve("store")).isEmpty(), "the inbox was taken in")
         assertTrue(eventually { a.store.blobs.containsKey(file.file!!.blob) }, "the phone asks for the blob and gets it")
         lockBoth(d, a)
     }

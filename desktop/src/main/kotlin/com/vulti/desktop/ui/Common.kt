@@ -190,11 +190,11 @@ fun Hint(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAli
 /** The amber warning line (the vault name's). */
 @Composable
 fun Warning(text: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().background(reviewAmber.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+    Row(modifier.fillMaxWidth().background(caution.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
         .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Alert, contentDescription = null, tint = reviewAmber, modifier = Modifier.size(20.dp))
+        Icon(Icons.Alert, contentDescription = null, tint = caution, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = reviewAmber)
+        Text(text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = caution)
     }
 }
 

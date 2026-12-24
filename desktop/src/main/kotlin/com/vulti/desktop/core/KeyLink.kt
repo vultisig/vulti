@@ -188,7 +188,8 @@ class HostKeyLink internal constructor(
     override val guest = false
     private val lock = Any()
     @Volatile private var closed = false
-    private var key: HiddenPicture? = key
+    /** Held through an object of the link's own: the caller destroys its own on another thread ([com.vulti.engine.HeldPicture]). */
+    private var key: com.vulti.engine.HeldPicture? = key?.let { com.vulti.engine.HeldPicture(it) }
     /** A picture was made here (kept whatever comes); `hide` is running here. */
     private var made = false
     private var hiding = false
@@ -262,10 +263,10 @@ class HostKeyLink internal constructor(
     }
 
     /** On [checker]: [png] goes to the listener only if it holds the picture key [k]. */
-    private fun check(by: String, n: Long, png: ByteArray, k: HiddenPicture) {
+    private fun check(by: String, n: Long, png: ByteArray, k: com.vulti.engine.HeldPicture) {
         val px = try { EmergencyImages.pixels(png) } catch (_: Throwable) { null } ?: return
         val ok = try {
-            EmergencyKey.fromPicture(px.rgba, px.width.toUInt(), px.height.toUInt()).use { it.isKeyOf(k) }
+            EmergencyKey.fromPicture(px.rgba, px.width.toUInt(), px.height.toUInt()).use { k.isIn(it) }
         } catch (_: Throwable) { false }
         if (!ok) return
         val l = synchronized(lock) {
@@ -326,7 +327,7 @@ class HostKeyLink internal constructor(
     override fun keyChecked(by: String) = sendAll(KeyLink.keyChecked(by))
 
     override fun close() {
-        synchronized(lock) { if (closed) return; closed = true; key = null }
+        synchronized(lock) { if (closed) return; closed = true; key?.drop(); key = null }
         checker.shutdownNow()
         // After what is already queued; nothing more is queued.
         try { out.execute { shut() } } catch (_: Exception) { shut() }

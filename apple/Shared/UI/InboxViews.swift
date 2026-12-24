@@ -5,7 +5,7 @@
 // another device), and which devices are connected right now.
 import SwiftUI
 
-/// The tray. A tap opens the Inbox, behind one user check when it has a list to show.
+/// The tray. A tap opens the Inbox, while locked behind one user check when it has a list to show.
 struct InboxButton: View {
     @ObservedObject var model: AppModel
 

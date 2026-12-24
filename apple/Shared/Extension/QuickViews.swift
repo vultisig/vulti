@@ -4,21 +4,37 @@
 import SwiftUI
 
 /// The files and key the app shares with its extensions.
+///
+/// A device has one or two vaults (docs/APP-PROTOCOL.md "Homes"): outside
+/// the app only the active one counts, the one in front in the app. `quick`
+/// looks in it alone and `shared` is its files, where a locked save goes.
 struct ExtensionEnvironment {
     let shared: SharedContainer?
-    let quick: QuickTier?
+    let quick: ActiveQuick?
     /// The keychain the app shares with its extensions.
     let secrets: KeychainStore
 
     init() {
-        shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PhoneShared.appGroup)
-            .map { SharedContainer(dir: $0) }
         let group = Bundle.main.object(forInfoDictionaryKey: "VultiSharedKeychainGroup") as? String
         let secrets = KeychainStore(service: PhoneShared.keychainService, accessGroup: group)
         self.secrets = secrets
-        if let shared, let key = QuickKeyLoader.load(secrets, create: false) {
-            quick = QuickTier(url: shared.quickURL, sharedURL: shared.member.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
-                              throttle: GetThrottle(secrets: secrets), activity: shared)
+        guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PhoneShared.appGroup) else {
+            shared = nil
+            quick = nil
+            return
+        }
+        let homes = Homes(shared: root, secrets: secrets)
+        // (A root the app has not moved in: nothing is read or saved, "Open Vulti first".)
+        // The home in front, read once: the files and the quick tier are the same home's.
+        let front = homes.needsApp ? nil : homes.front
+        shared = front?.main
+        if let key = QuickKeyLoader.load(secrets, create: false), let front {
+            // (Its user check holds the home in front in the app: `FrontHolds`.)
+            let auth = FrontHoldingAuthenticator(inner: DeviceOwnerAuthenticator(), root: root)
+            quick = ActiveQuick(homes, front: front) { h in
+                QuickTier(url: h.main.quickURL, sharedURL: h.main.member.quickURL, key: key, auth: auth,
+                          throttle: GetThrottle(secrets: secrets), activity: h.main)
+            }
         } else {
             quick = nil
         }
@@ -43,7 +59,7 @@ enum FillStart {
 /// `codes`: a one-time-code field; only logins with a code are offered.
 struct FillView: View {
     @State var site: String
-    let quick: QuickTier?
+    let quick: ActiveQuick?
     let codes: Bool
     var start = FillStart.asked
     let done: (FoundLogin?) -> Void
@@ -71,9 +87,9 @@ struct FillView: View {
                         Button(tr("Get"), action: search).disabled(site.isEmpty || busy || quick == nil)
                     }
                 }
-                if let blocked { Text(blocked).foregroundStyle(.orange) }
+                if let blocked { Text(blocked).cautionStyle() }
                 if quick == nil {
-                    Text(tr("No vault on this device")).foregroundStyle(.secondary)
+                    Text(Homes.noVaultText(tr("No vault on this device"))).foregroundStyle(.secondary)
                 } else if let found {
                     if found.isEmpty {
                         Text(codes ? tr("No one-time code found. Try the site's name, e.g. northbank.")
@@ -196,7 +212,6 @@ struct SaveView: View {
     @State private var busy = false
     @State private var failed: String?
     @State private var reveal = false
-
     var body: some View {
         NavigationStack {
             Form {
@@ -239,10 +254,12 @@ struct SaveView: View {
     }
 
     private func save() {
-        guard let quick = env.quick, let shared = env.shared, shared.vault() != nil || shared.member.vault() != nil else {
-            failed = tr("No vault on this device")
+        // The active vault, as it was when the sheet opened.
+        guard let tier = env.quick, tier.main.vault() != nil || tier.main.member.vault() != nil else {
+            failed = Homes.noVaultText(tr("No vault on this device"))
             return
         }
+        let quick = tier.quick, shared = tier.main
         busy = true
         let entry = EntryList.new(site: draft.site, username: draft.username, password: draft.password,
                                   loginPage: draft.loginPage)

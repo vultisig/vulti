@@ -38,8 +38,8 @@ enum PhonePlatform {
         } ?? KeychainStore(service: PhoneShared.appService)
         return PlatformInfo(isMac: false,
                             deviceName: UIDevice.current.name,
-                            store: VaultStore(dir: dir, secrets: KeychainStore(service: PhoneShared.appService),
-                                              shared: shared, quickSecrets: quickSecrets),
+                            homes: Homes(dir: dir, secrets: KeychainStore(service: PhoneShared.appService),
+                                         shared: shared?.dir, quickSecrets: quickSecrets),
                             watch: PhoneWatch())
     }
 

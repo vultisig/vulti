@@ -64,7 +64,7 @@ extension AppModel {
         let auth = self.auth
         // The other devices open their scanners (`scan_ask`): sent before the lock, which
         // closes this device's links.
-        let ask = CodePieces.shared.askScan(for: "export", by: deviceName)
+        let ask = CodePieces.shared.askScan(for: "export", by: deviceName, mark: home.mark)
         lock()
         let id = begin()
         scanAskOut = ask
@@ -922,9 +922,11 @@ extension AppModel {
                 let (g, found) = try await self.open(r.name, reason: tr("Restore {0}?", r.name))
                 grant = g
                 guard found.vault == nil else { throw RestoreError.vaultHere }
+                // (Into the home in front now: the vault its other home holds is refused before any new key is made.)
+                let main = self.store.main
                 let p = try await Task.detached(priority: .userInitiated) {
                     try RestoreOnNewDevice.prepare(head: head, r.first, key, identity: identity, name: r.name,
-                                                   slot: found.slot, decoySlot: found.decoySlot)
+                                                   slot: found.slot, decoySlot: found.decoySlot, main: main)
                 }.value
                 guard id == self.flow else { g.invalidate(); return }
                 self.restoring = nil
@@ -964,7 +966,7 @@ extension AppModel {
         task = Task {
             do {
                 try RestoreOnNewDevice.commit(p, store: store)
-                self.adoptFirstVault(p.stored)
+                self.adoptFirstVault(p.stored, in: store)
                 try await self.enterUnlocked(p.stored, p.unlocked, outcome: nil, grant: grant, id)
                 guard id == self.flow, self.device != nil else { return }
                 self.emergencyShare = p.made.key
