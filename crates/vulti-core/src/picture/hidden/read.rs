@@ -6,6 +6,18 @@ use super::{
     CODED, KEY, SCRAMBLES,
 };
 
+/// What the reader saw on its way, on standard error when `VULTI_DEBUG` is
+/// set: in this crate's own tests only. A shipped app must not say where in
+/// a picture a key is.
+macro_rules! trace {
+    ($($what:tt)*) => {
+        #[cfg(test)]
+        if std::env::var_os("VULTI_DEBUG").is_some() {
+            eprintln!($($what)*);
+        }
+    };
+}
+
 /// Images are read at most this size (long side).
 const WORK: usize = 2048;
 /// The tile's repetition is first looked for at this size.
@@ -47,10 +59,6 @@ pub fn read_gray(g: &Gray, p: &Params) -> Option<Reading> {
 }
 
 type V = [f32; 2];
-
-fn debug() -> bool {
-    std::env::var("VULTI_DEBUG").is_ok()
-}
 
 fn len(a: V) -> f32 {
     (a[0] * a[0] + a[1] * a[1]).sqrt()
@@ -264,19 +272,17 @@ fn find_lattice(g: &Gray, n: usize) -> Vec<Lattice> {
             b: [-p[1], p[0]],
         });
     }
-    if debug() {
-        eprintln!(
-            "lattice {}x{}: rmin {rmin} rmax {rmax} tau {tau:.4} peaks {:?} found {:?}",
-            g.w,
-            g.h,
-            peaks
-                .iter()
-                .take(8)
-                .map(|p| (p.1, (p.0 * 1e4).round() / 1e4))
-                .collect::<Vec<_>>(),
-            out
-        );
-    }
+    trace!(
+        "lattice {}x{}: rmin {rmin} rmax {rmax} tau {tau:.4} peaks {:?} found {:?}",
+        g.w,
+        g.h,
+        peaks
+            .iter()
+            .take(8)
+            .map(|p| (p.1, (p.0 * 1e4).round() / 1e4))
+            .collect::<Vec<_>>(),
+        out
+    );
     out
 }
 
@@ -530,12 +536,10 @@ fn try_lattice(y: &Gray, layout: &Layout, lat: Lattice) -> Option<Reading> {
         }
     }
     cands.sort_by(|p, q| q.0.total_cmp(&p.0));
-    if debug() {
-        eprintln!(
-            "  cp {cp:.2} orientations z: {:?}",
-            cands.iter().take(6).map(|c| c.0).collect::<Vec<_>>()
-        );
-    }
+    trace!(
+        "  cp {cp:.2} orientations z: {:?}",
+        cands.iter().take(6).map(|c| c.0).collect::<Vec<_>>()
+    );
     let mut tried: Vec<(V, V)> = vec![];
     for &(z, u, v, d) in cands.iter() {
         if z < 3.0 || tried.len() == 3 {
@@ -646,9 +650,7 @@ fn grow(
             }
         }
     }
-    if debug() {
-        eprintln!("  grow x{t}: {} of {} patches", found.len(), centres.len());
-    }
+    trace!("  grow x{t}: {} of {} patches", found.len(), centres.len());
     if found.len() < 6 {
         return None;
     }
@@ -801,9 +803,7 @@ fn decode(
             }
         }
     }
-    if debug() {
-        eprintln!("  fine offset {:?}", best.0);
-    }
+    trace!("  fine offset {:?}", best.0);
     let mut f = equalize(&fold_at(res, m, r, n, best.0, w), &layout.pilot, n);
     let beta = f.iter().zip(&layout.pilot).map(|(a, b)| a * b).sum::<f32>() / (n * n) as f32;
     for (v, p) in f.iter_mut().zip(&layout.pilot) {
@@ -813,7 +813,8 @@ fn decode(
     for i in 0..n * n {
         l[layout.bit[i] as usize] += layout.sign[i] * f[i];
     }
-    if debug() {
+    #[cfg(test)]
+    if std::env::var_os("VULTI_DEBUG").is_some() {
         let bits = conv::decode(&l);
         let rms = (l.iter().map(|v| v * v).sum::<f32>() / l.len() as f32).sqrt();
         let coded = conv::encode(&bits);
