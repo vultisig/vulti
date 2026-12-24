@@ -3185,7 +3185,8 @@ last use, change and creation are all more than 180 days ago. Health
 lists such logins under "Not used in 6 months" with Retire; an unused
 login is not "at risk" (it wants cleaning up, not a new password). At-risk
 logins are ordered by their uses in the last 90 days, busiest first, so
-a busy weak password comes before a forgotten one.
+a busy weak password comes before a forgotten one. Equals, and the rest
+after them, are by site, username and id, so every device shows one order.
 
 **Retired.** `Entry.retired_at` (Unix seconds; 0 or absent: not retired)
 puts a login aside, by the user's choice, confirmed: it leaves the list,

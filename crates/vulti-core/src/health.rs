@@ -29,6 +29,7 @@ use crate::genpass::{
 use crate::quick::normalize_host;
 use crate::vault::Entry;
 use sha1::{Digest, Sha1};
+use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
@@ -518,7 +519,9 @@ impl LoginHealth {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
-    /// Flagged logins, in the order given.
+    /// Flagged logins: those whose password wants changing first, by uses,
+    /// most first; then the rest. Equals are by site, username and id, as
+    /// the vault lists them, so every device shows the same order.
     pub logins: Vec<LoginHealth>,
     pub reused: u32,
     pub weak: u32,
@@ -573,7 +576,8 @@ pub fn analyze_with_usage(
     let counting = usage
         .since
         .is_some_and(|s| now.saturating_sub(s) >= crate::usage::UNUSED_AFTER_SECS);
-    let logins: Vec<&Entry> = entries.iter().filter(|e| is_login(e)).collect();
+    let mut logins: Vec<&Entry> = entries.iter().filter(|e| is_login(e)).collect();
+    logins.sort_by(|a, b| (&a.host, &a.username, &a.id).cmp(&(&b.host, &b.username, &b.id)));
     let mut uses: HashMap<&str, u32> = HashMap::new();
     for e in &logins {
         *uses.entry(e.password.as_str()).or_default() += 1;
@@ -634,16 +638,10 @@ pub fn analyze_with_usage(
         report.at_risk += h.at_risk() as u32;
         report.logins.push(h);
     }
-    // Busy first: the ones to change by uses, most first; then the rest, as given.
-    report.logins.sort_by(|a, b| {
-        b.at_risk().cmp(&a.at_risk()).then_with(|| {
-            if a.at_risk() {
-                b.uses.cmp(&a.uses)
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        })
-    });
+    // Stable, so equals keep the order above.
+    report
+        .logins
+        .sort_by_key(|h| Reverse(h.at_risk().then_some(h.uses)));
     report
 }
 
@@ -1004,6 +1002,30 @@ mod tests {
         let r = analyze(&entries, NOW, &ranges);
         assert_eq!(r.breached, 1);
         assert_eq!(r.logins.iter().find(|l| l.id == "w").unwrap().breaches, 42);
+    }
+
+    #[test]
+    fn the_order_does_not_depend_on_the_order_given() {
+        let strong = ["x7#Kp9!vQ2$m", "hT8@qL2!zR5w", "9fK2mX7pQ4vB8nL3"];
+        let mut entries = vec![
+            login("5", "b.com", strong[0], NOW),
+            login("4", "a.com", strong[1], NOW),
+            login("3", "a.com", "password", NOW),
+            login("2", "a.com", "hello", NOW),
+            login("1", "c.com", "monkey", NOW),
+            login("0", "d.com", strong[2], NOW),
+        ];
+        entries[2].username = "zoe".into();
+        let mut usage = crate::usage::Summary::default();
+        usage.recent.insert("1".into(), 9);
+        usage.recent.insert("0".into(), 99);
+        for turn in 0..entries.len() {
+            entries.rotate_left(turn);
+            let r = analyze_with_usage(&entries, NOW, &HashMap::new(), &usage);
+            let ids: Vec<_> = r.logins.iter().map(|l| l.id.as_str()).collect();
+            // At risk by uses, then by site, username and id; then the rest.
+            assert_eq!(ids, ["1", "2", "3", "4", "5", "0"]);
+        }
     }
 
     #[test]
