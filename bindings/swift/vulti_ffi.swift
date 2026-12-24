@@ -4295,6 +4295,8 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
     /**
      * Seal an authenticated version of an entry. Use for every save, edit
      * and delete made while unlocked, then `VaultLog.add` it and reconcile.
+     * A device's sync record (`device_entry`) replaces the one the last
+     * reconcile read, even one dated ahead by a clock that was wrong.
      */
     func sealEntry(vault: Vault, entry: Entry) throws  -> Data
     
@@ -4639,6 +4641,8 @@ open func resolve(vault: Vault, log: VaultLog, record: String, resolution: SaveR
     /**
      * Seal an authenticated version of an entry. Use for every save, edit
      * and delete made while unlocked, then `VaultLog.add` it and reconcile.
+     * A device's sync record (`device_entry`) replaces the one the last
+     * reconcile read, even one dated ahead by a clock that was wrong.
      */
 open func sealEntry(vault: Vault, entry: Entry)throws  -> Data  {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -6325,6 +6329,11 @@ public struct DeviceBehind: Equatable, Hashable {
      * When the oldest of them was made (Unix seconds); 0 when none.
      */
     public var oldestMissing: UInt64
+    /**
+     * Its watermark cannot be read, so what it has is not known: `missing`
+     * counts every change of the vault, the most it can be.
+     */
+    public var unknown: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6337,12 +6346,17 @@ public struct DeviceBehind: Equatable, Hashable {
          */missing: UInt32, 
         /**
          * When the oldest of them was made (Unix seconds); 0 when none.
-         */oldestMissing: UInt64) {
+         */oldestMissing: UInt64, 
+        /**
+         * Its watermark cannot be read, so what it has is not known: `missing`
+         * counts every change of the vault, the most it can be.
+         */unknown: Bool = false) {
         self.id = id
         self.name = name
         self.lastSeen = lastSeen
         self.missing = missing
         self.oldestMissing = oldestMissing
+        self.unknown = unknown
     }
 
     
@@ -6365,7 +6379,8 @@ public struct FfiConverterTypeDeviceBehind: FfiConverterRustBuffer {
                 name: FfiConverterString.read(from: &buf), 
                 lastSeen: FfiConverterUInt64.read(from: &buf), 
                 missing: FfiConverterUInt32.read(from: &buf), 
-                oldestMissing: FfiConverterUInt64.read(from: &buf)
+                oldestMissing: FfiConverterUInt64.read(from: &buf), 
+                unknown: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -6375,6 +6390,7 @@ public struct FfiConverterTypeDeviceBehind: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.lastSeen, into: &buf)
         FfiConverterUInt32.write(value.missing, into: &buf)
         FfiConverterUInt64.write(value.oldestMissing, into: &buf)
+        FfiConverterBool.write(value.unknown, into: &buf)
     }
 }
 
@@ -6528,7 +6544,9 @@ public struct DeviceSeen: Equatable, Hashable {
      */
     public var name: String
     /**
-     * Unix seconds of its last sync.
+     * Unix seconds of its last sync. As `reconcile` gives it: never more
+     * than a day ahead of this device's clock unless that clock is behind,
+     * and 0 when a wrong clock left it unknown (SPEC.md 6.36).
      */
     public var syncedAt: UInt64
     /**
@@ -6548,7 +6566,9 @@ public struct DeviceSeen: Equatable, Hashable {
          * The name it gives itself, as shown when linking.
          */name: String, 
         /**
-         * Unix seconds of its last sync.
+         * Unix seconds of its last sync. As `reconcile` gives it: never more
+         * than a day ahead of this device's clock unless that clock is behind,
+         * and 0 when a wrong clock left it unknown (SPEC.md 6.36).
          */syncedAt: UInt64, 
         /**
          * The newest change it holds (`VaultContents.watermark` when it
@@ -11434,7 +11454,7 @@ public struct VaultContents: Equatable, Hashable {
      */
     public var devices: [DeviceSeen]
     /**
-     * The newest change in the vault (Unix seconds): what a device records
+     * The newest change in the vault, a deletion included (Unix seconds): what a device records
      * as its watermark when it syncs (`DeviceSeen.watermark`).
      */
     public var watermark: UInt64
@@ -11510,7 +11530,7 @@ public struct VaultContents: Equatable, Hashable {
          * is missing.
          */devices: [DeviceSeen] = [], 
         /**
-         * The newest change in the vault (Unix seconds): what a device records
+         * The newest change in the vault, a deletion included (Unix seconds): what a device records
          * as its watermark when it syncs (`DeviceSeen.watermark`).
          */watermark: UInt64 = UInt64(0), 
         /**
@@ -15790,11 +15810,30 @@ public func sharedIds(state: SharedState, entries: [Entry]) -> [String]  {
 })
 }
 /**
+ * The devices of `roster` that have no sync record in `devices`
+ * (`VaultContents.devices`), sorted by id: one that joined and never
+ * synced, so that nothing says when it was last seen. An app writes each
+ * a record (`device_entry`) dated now, as it does for a locked device it
+ * hosts, and `unseen_devices` asks about it a month on; the device's own
+ * first sync replaces the record.
+ */
+public func unrecordedDevices(devices: [DeviceSeen], roster: Data) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_unrecorded_devices(
+        FfiConverterSequenceTypeDeviceSeen.lower(devices),
+        FfiConverterData.lower(roster),uniffiCallStatus
+    )
+})
+}
+/**
  * The devices this device (`me`) asks about at `now`, from
  * `VaultContents.behind`: those not seen for `UNSEEN_ASK`, for "<name>
  * hasn't synced in a month. Still have it?" with Replace device. Every
  * other device asks the same. `roster`: the vault's device ids now (a
- * record of a device no longer in the roster is ignored).
+ * record of a device no longer in the roster is ignored); a co-signer or an
+ * emergency key in it is never asked about. Sorted by id, each device
+ * once (its newest record counts), whatever order they come in.
  */
 public func unseenDevices(behind: [DeviceBehind], me: UInt8, roster: Data, now: UInt64) -> [DeviceBehind]  {
     return try!  FfiConverterSequenceTypeDeviceBehind.lift(try! rustCall() {
@@ -16180,7 +16219,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_folder_path() != 29870) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_generate_password() != 1495) {
+    if (uniffi_vulti_ffi_checksum_func_generate_password() != 9910) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_id_from_barcode() != 10345) {
@@ -16516,7 +16555,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_shared_ids() != 27522) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_unseen_devices() != 47264) {
+    if (uniffi_vulti_ffi_checksum_func_unrecorded_devices() != 4822) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_unseen_devices() != 2272) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_cosign_unlock() != 51890) {
@@ -16819,7 +16861,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_resolve() != 313) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry() != 26686) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry() != 27814) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy() != 62863) {

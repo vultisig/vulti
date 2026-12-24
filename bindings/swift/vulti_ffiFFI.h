@@ -1912,6 +1912,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_seal_login_grant(RustBuffer member_key, Rust
 RustBuffer uniffi_vulti_ffi_fn_func_shared_ids(RustBuffer state, RustBuffer entries, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_UNRECORDED_DEVICES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_UNRECORDED_DEVICES
+RustBuffer uniffi_vulti_ffi_fn_func_unrecorded_devices(RustBuffer devices, RustBuffer roster, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_UNSEEN_DEVICES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_UNSEEN_DEVICES
 RustBuffer uniffi_vulti_ffi_fn_func_unseen_devices(RustBuffer behind, uint8_t me, RustBuffer roster, uint64_t now, RustCallStatus *_Nonnull out_status
@@ -3155,6 +3160,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_seal_login_grant(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_IDS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_IDS
 uint16_t uniffi_vulti_ffi_checksum_func_shared_ids(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_UNRECORDED_DEVICES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_UNRECORDED_DEVICES
+uint16_t uniffi_vulti_ffi_checksum_func_unrecorded_devices(void
     
 );
 #endif

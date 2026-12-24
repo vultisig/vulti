@@ -1083,6 +1083,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_shared_ids(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_unrecorded_devices(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_unseen_devices(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_cosign_unlock(
@@ -2044,6 +2046,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_shared_ids(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_unrecorded_devices(`devices`: RustBuffer.ByValue,`roster`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_unseen_devices(`behind`: RustBuffer.ByValue,`me`: Byte,`roster`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_cosign_unlock(`share`: Long,`challenge`: RustBuffer.ByValue,`allowed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2308,7 +2312,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_folder_path() and 0xFFFF) != 29870) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 1495) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 9910) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_id_from_barcode() and 0xFFFF) != 10345) {
@@ -2644,7 +2648,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_ids() and 0xFFFF) != 27522) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_unseen_devices() and 0xFFFF) != 47264) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_unrecorded_devices() and 0xFFFF) != 4822) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_unseen_devices() and 0xFFFF) != 2272) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_cosign_unlock() and 0xFFFF) != 51890) {
@@ -2947,7 +2954,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_resolve() and 0xFFFF) != 313) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry() and 0xFFFF) != 26686) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry() and 0xFFFF) != 27814) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy() and 0xFFFF) != 62863) {
@@ -9585,6 +9592,8 @@ public interface UnlockedVaultInterface {
     /**
      * Seal an authenticated version of an entry. Use for every save, edit
      * and delete made while unlocked, then `VaultLog.add` it and reconcile.
+     * A device's sync record (`device_entry`) replaces the one the last
+     * reconcile read, even one dated ahead by a clock that was wrong.
      */
     fun `sealEntry`(`vault`: Vault, `entry`: Entry): kotlin.ByteArray
     
@@ -10052,6 +10061,8 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
     /**
      * Seal an authenticated version of an entry. Use for every save, edit
      * and delete made while unlocked, then `VaultLog.add` it and reconcile.
+     * A device's sync record (`device_entry`) replaces the one the last
+     * reconcile read, even one dated ahead by a clock that was wrong.
      */
     @Throws(VultiException::class)override fun `sealEntry`(`vault`: Vault, `entry`: Entry): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -12062,6 +12073,12 @@ data class DeviceBehind (
      * When the oldest of them was made (Unix seconds); 0 when none.
      */
     var `oldestMissing`: kotlin.ULong
+    , 
+    /**
+     * Its watermark cannot be read, so what it has is not known: `missing`
+     * counts every change of the vault, the most it can be.
+     */
+    var `unknown`: kotlin.Boolean = false 
     
 ){
     
@@ -12083,6 +12100,7 @@ public object FfiConverterTypeDeviceBehind: FfiConverterRustBuffer<DeviceBehind>
             FfiConverterULong.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -12091,7 +12109,8 @@ public object FfiConverterTypeDeviceBehind: FfiConverterRustBuffer<DeviceBehind>
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterULong.allocationSize(value.`lastSeen`) +
             FfiConverterUInt.allocationSize(value.`missing`) +
-            FfiConverterULong.allocationSize(value.`oldestMissing`)
+            FfiConverterULong.allocationSize(value.`oldestMissing`) +
+            FfiConverterBoolean.allocationSize(value.`unknown`)
     )
 
     override fun write(value: DeviceBehind, buf: ByteBuffer) {
@@ -12100,6 +12119,7 @@ public object FfiConverterTypeDeviceBehind: FfiConverterRustBuffer<DeviceBehind>
             FfiConverterULong.write(value.`lastSeen`, buf)
             FfiConverterUInt.write(value.`missing`, buf)
             FfiConverterULong.write(value.`oldestMissing`, buf)
+            FfiConverterBoolean.write(value.`unknown`, buf)
     }
 }
 
@@ -12201,7 +12221,9 @@ data class DeviceSeen (
     var `name`: kotlin.String
     , 
     /**
-     * Unix seconds of its last sync.
+     * Unix seconds of its last sync. As `reconcile` gives it: never more
+     * than a day ahead of this device's clock unless that clock is behind,
+     * and 0 when a wrong clock left it unknown (SPEC.md 6.36).
      */
     var `syncedAt`: kotlin.ULong
     , 
@@ -15869,7 +15891,7 @@ data class VaultContents (
     var `devices`: List<DeviceSeen> = listOf() 
     , 
     /**
-     * The newest change in the vault (Unix seconds): what a device records
+     * The newest change in the vault, a deletion included (Unix seconds): what a device records
      * as its watermark when it syncs (`DeviceSeen.watermark`).
      */
     var `watermark`: kotlin.ULong = 0uL 
@@ -20952,11 +20974,33 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * The devices of `roster` that have no sync record in `devices`
+         * (`VaultContents.devices`), sorted by id: one that joined and never
+         * synced, so that nothing says when it was last seen. An app writes each
+         * a record (`device_entry`) dated now, as it does for a locked device it
+         * hosts, and `unseen_devices` asks about it a month on; the device's own
+         * first sync replaces the record.
+         */ fun `unrecordedDevices`(`devices`: List<DeviceSeen>, `roster`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_unrecorded_devices(
+    
+        
+        FfiConverterSequenceTypeDeviceSeen.lower(`devices`),
+        FfiConverterByteArray.lower(`roster`),_status)
+}
+    )
+    }
+    
+
+        /**
          * The devices this device (`me`) asks about at `now`, from
          * `VaultContents.behind`: those not seen for `UNSEEN_ASK`, for "<name>
          * hasn't synced in a month. Still have it?" with Replace device. Every
          * other device asks the same. `roster`: the vault's device ids now (a
-         * record of a device no longer in the roster is ignored).
+         * record of a device no longer in the roster is ignored); a co-signer or an
+         * emergency key in it is never asked about. Sorted by id, each device
+         * once (its newest record counts), whatever order they come in.
          */ fun `unseenDevices`(`behind`: List<DeviceBehind>, `me`: kotlin.UByte, `roster`: kotlin.ByteArray, `now`: kotlin.ULong): List<DeviceBehind> {
             return FfiConverterSequenceTypeDeviceBehind.lift(
     uniffiRustCall() { _status ->
