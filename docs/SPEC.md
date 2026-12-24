@@ -1779,8 +1779,8 @@ size}]}`: the public vault material, the vault log exactly as stored
 (sealed records and signed retirements), and the id and size of each blob
 that follows. It is sealed like an authenticated record (6.5): the JSON
 `{body, auth}` with the author-key HMAC, sealed to the entry key with the
-hybrid seal (6.1), but under AAD `"vulti/backup/v1" || "VULTIBAK" || version`, so it can
-never be taken for a record. Each blob is already encrypted under a key that
+hybrid seal (6.1), but under AAD `"vulti/backup/v1" || "VULTIBAK" || version ||
+public part`, so it can never be taken for a record. Each blob is already encrypted under a key that
 only its sealed entry holds (6.10).
 
 - *A backup supplies no share.* The public material includes wrapped `m`.
@@ -1793,8 +1793,9 @@ only its sealed entry holds (6.10).
   entry key), or with any changed header byte is refused whole
   (`OtherVault`, "This backup is from another vault, or it was changed").
   Not a backup, or a later version: `NotBackup` / `BackupVersion`.
-- *What the file shows.* That it is a Vulti backup, its version, the header
-  length (about the size of the log) and the total size. Not the number of
+- *What the file shows.* That it is a Vulti backup, its version, the
+  vault's public part (below), the header length (about the size of the log)
+  and the total size. Not the number of
   entries or files. A real vault's and its decoy's backups look alike.
 
 **Files are optional.** "Include files" (on by default, offered when the

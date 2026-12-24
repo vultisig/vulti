@@ -47,9 +47,13 @@
 //! vault: a new vault has a new entry key and cannot open the old records.
 //!
 //! What the file shows without the key: that it is a Vulti backup, its
-//! version, the size of its header (about the size of the log), and the
-//! number and sizes of the blobs only to someone who can split them, which
-//! needs the header. Its total size is visible to anyone.
+//! version, the vault's public part (so two backups of one vault can be told
+//! to be of one vault, though not of which), the size of its header (about
+//! the size of the log) and its total size. The number and sizes of the
+//! blobs only to someone who can split them, which needs the header.
+//!
+//! An old backup is as good as a new one: it restores, and only `created_at`
+//! says how old it is.
 
 use crate::blob::{is_blob_id, MAX_BLOB};
 use crate::error::{Error, Result};
