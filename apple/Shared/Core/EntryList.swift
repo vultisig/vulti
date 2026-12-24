@@ -156,7 +156,7 @@ enum EntryList {
 
     /// The key site rows group logins by, and an import tells duplicates by:
     /// one registrable domain.
-    static func rootKey(_ host: String) -> String { Sites.lower(Sites.shown(host)) }
+    static func rootKey(_ host: String) -> String { Sites.rootKey(host) }
 
     /// "PDF · 1.2 MB": the file name's extension in capitals ("FILE" if it
     /// has none) and the size.
@@ -342,10 +342,10 @@ enum EntryList {
 
     /// The live logins saved for `site` under `username` (a password or a code; never a passkey alone).
     static func logins(_ entries: [Entry], site: String, username: String) -> [Entry] {
-        guard let h = try? normalizeHost(host: Sites.lookupHost(site) ?? site) else { return [] }
+        guard let h = Sites.ofLogin(Sites.lookupHost(site) ?? site) else { return [] }
         return entries.filter {
             $0.isLive && $0.item == nil && $0.file == nil && $0.username == username
-                && (!$0.password.isEmpty || $0.totp != nil) && (try? normalizeHost(host: $0.host)) == h
+                && (!$0.password.isEmpty || $0.totp != nil) && Sites.ofLogin($0.host) == h
         }
     }
 
@@ -492,7 +492,7 @@ enum EntryList {
     /// Where an AI agent is told to start for `e`: `shownPage` when it is on
     /// the login's own site, else the site's root; never the stored text.
     static func agentPage(_ e: Entry) -> String? {
-        if let p = shownPage(e), let site = try? normalizeHost(host: Sites.clean(e.host)),
+        if let p = shownPage(e), let site = Sites.ofLogin(Sites.clean(e.host)),
            site == (try? normalizeHost(host: Sites.clean(p))) { return p }
         return changePasswordUrl(host: e.host)
     }

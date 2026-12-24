@@ -740,7 +740,7 @@ final class AppModel: ObservableObject {
                 return
             }
             let e = device.state.contents.entries.first {
-                $0.isLive && $0.username == ask.username && $0.totp != nil && Sites.lookupHost($0.host) == ask.host
+                $0.isLive && $0.username == ask.username && $0.totp != nil && Sites.ofLogin(Sites.clean($0.host)) == ask.host
             }
             if let t = e?.totp, !t.isPiece { if share { sendCodeBack(ask, t) } else { showHere(ask, t) } } else { codeAsk?.failed = true }
             return

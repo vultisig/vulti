@@ -18,6 +18,11 @@ settings:
     CURRENT_PROJECT_VERSION: "6"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
+  configs:   # Rust.xcconfig
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG $(VULTI_RUST_CONDITION)"
+    Release:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(VULTI_RUST_CONDITION)"
 
 # The generated bindings (../bindings/swift/vulti_ffi.swift) are referenced
 # in place, not copied, and the Rust core is linked from the xcframework

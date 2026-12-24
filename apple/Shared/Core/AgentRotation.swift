@@ -562,7 +562,7 @@ actor AgentRotations {
             guard from == "notes" else { throw AgentFailure("A code is moved from the notes.") }
             guard !retire else { throw AgentFailure("A code stays with its login: retire is not taken with Code.") }
             guard e.totp == nil else { throw AgentFailure("The login has a code already: nothing was moved.") }
-            guard let code = Self.setupKey(moved, issuer: Sites.lookupHost(e.host) ?? e.host, account: e.username) else {
+            guard let code = Self.setupKey(moved, issuer: Sites.ofLogin(Sites.clean(e.host)) ?? e.host, account: e.username) else {
                 throw AgentFailure("That is not a 2FA setup key (base32, 16 characters or more, or an otpauth:// address): nothing was moved.")
             }
             e.totp = code
@@ -887,7 +887,7 @@ actor AgentRotations {
         let entries = await s.contents.entries
         let now = clock()
         func onSite(_ r: Rotation) -> Bool {
-            if (try? normalizeHost(host: r.host)) == site { return true }
+            if Sites.ofLogin(r.host) == site { return true }
             let alt = entries.first(where: { $0.id == r.entryId && !$0.deleted })?.altHosts ?? []
             return alt.contains { (try? normalizeHost(host: $0)) == site }
         }

@@ -232,7 +232,7 @@ struct SharedContainer: Sendable {
                                 at: UInt64(max(0, Date().timeIntervalSince1970)))
         }
         let site = entry.passkey?.rpId ?? entry.host
-        return UnsyncedNote(site: Sites.lookupHost(site) ?? site, username: entry.passkey?.userName ?? entry.username,
+        return UnsyncedNote(site: Sites.ofLogin(Sites.clean(site)) ?? site, username: entry.passkey?.userName ?? entry.username,
                             kind: entry.passkey != nil ? "passkey" : entry.editOf != nil ? "edit" : "add",
                             at: UInt64(max(0, Date().timeIntervalSince1970)))
     }
@@ -449,7 +449,7 @@ extension SharedContainer {
                                           notify: String? = SharedContainer.codesOutNotification) -> [CodeOut] {
         let new: [CodeOut] = found.filter { !$0.shared && $0.totp?.isPiece == true }.prefix(CodePieces.maxPerGet).compactMap { f in
             guard let t = f.totp else { return nil }
-            let host = t.fixed ? f.site : (Sites.lookupHost(f.site) ?? f.site)
+            let host = t.fixed ? f.site : (Sites.ofLogin(Sites.clean(f.site)) ?? f.site)
             return CodeOut(id: UUID().uuidString, host: host, username: f.username, totp: t, at: now, back: back && !t.fixed)
         }
         guard !new.isEmpty else { return [] }

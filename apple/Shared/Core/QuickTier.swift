@@ -817,7 +817,7 @@ actor QuickTier {
     /// Returns whether it was noted.
     @discardableResult func usedOn(site: String, username: String, page: String) -> Bool {
         guard let activity, activity.vault() != nil,
-              let home = try? normalizeHost(host: Sites.lookupHost(site) ?? site),
+              let home = Sites.ofLogin(Sites.lookupHost(site) ?? site),
               let alt = try? normalizeHost(host: Sites.lookupHost(page) ?? page), home != alt else { return false }
         activity.recordActivity(EntryList.altSiteEvent, site: home + " " + alt, name: username)
         return true
@@ -836,7 +836,7 @@ actor QuickTier {
         let k = key.provider(grant)
         var bySite: [String: [Entry]] = [:]
         for e in entries where !e.deleted {
-            if let h = try? normalizeHost(host: e.host) { bySite[h, default: []].append(e) }
+            if let h = Sites.ofLogin(e.host) { bySite[h, default: []].append(e) }
         }
         var used: [String: UInt64] = [:]
         for sealed in notes {
@@ -846,7 +846,7 @@ actor QuickTier {
             } catch {
                 continue // not readable (another key): dropped
             }
-            guard n.kind == "used", let h = try? normalizeHost(host: n.site) else { continue }
+            guard n.kind == "used", let h = Sites.ofLogin(n.site) else { continue }
             for e in bySite[h] ?? [] where e.username == n.username && (used[e.id] ?? 0) < n.at { used[e.id] = n.at }
         }
         // Any noted while these were read stay for next time.
@@ -862,7 +862,7 @@ actor QuickTier {
     static func order(_ entries: [Entry], recent: Set<String> = []) -> [String] {
         entries.filter { $0.quick && $0.isLive }
             .compactMap { (e: Entry) -> (String, String)? in
-                guard let host = try? normalizeHost(host: e.passkey?.rpId ?? e.host) else { return nil }
+                guard let host = Sites.of(e) else { return nil }
                 let mark = recent.contains(e.id) ? "\u{0}recent" : ""
                 // Its alternate sites are slots of their own: a change there is a new store.
                 let alt = e.altHosts.isEmpty ? "" : "\u{0}alt:" + e.altHosts.joined(separator: ",")
@@ -967,7 +967,7 @@ actor QuickTier {
     /// still takes a slot and a key operation).
     static func quickSites(_ entries: [Entry]) -> Int {
         let sites = Set(entries.filter { $0.quick && $0.isLive && (!$0.password.isEmpty || $0.totp != nil || $0.passkey != nil) }
-            .compactMap { try? normalizeHost(host: $0.passkey?.rpId ?? $0.host) })
+            .compactMap(Sites.of))
         let files = Set(entries.filter { $0.isLive }.compactMap { $0.file?.label }
             .map { $0.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
             .filter { !$0.isEmpty && !$0.contains(".") })
@@ -1154,29 +1154,14 @@ enum Sites {
     }
 
     /// What stands before the first dot, dots at the start aside.
-    private static func firstPart(_ host: String) -> String? {
+    static func firstPart(_ host: String) -> String? {
         host.unicodeScalars.split(separator: ".").first.map(String.init)
     }
 
     /// "https://www.Bank.com:443/login" -> "www.bank.com". Keeps the
     /// hostname only; the quick tier reduces it to the registrable domain.
     static func clean(_ input: String) -> String {
-        // By scalar, not by character: a mark after a "/" or an "@" does not hide it.
-        var s = Array(lower(trim(input)).unicodeScalars)[...]
-        if let i = s.indices.first(where: { s[$0...].starts(with: "://".unicodeScalars) }) { s = s[(i + 3)...] }
-        if let i = s.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) { s = s[..<i] }
-        if let at = s.lastIndex(of: "@") { s = s[(at + 1)...] }
-        func digits(_ p: ArraySlice<Unicode.Scalar>) -> Bool { p.allSatisfy { ("0"..."9").contains($0) } }
-        if s.first == "[" {
-            // An IPv6 address with a port: the brackets hold the address.
-            if let end = s.firstIndex(of: "]"), s[(end + 1)...].first == ":", digits(s[(end + 2)...]) { s = s[...end] }
-        } else if s.filter({ $0 == ":" }).count > 1,
-                  s.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) || $0 == ":" || $0 == "." }) {
-            // A bare IPv6 address: its last part is no port.
-        } else if let colon = s.lastIndex(of: ":"), digits(s[(colon + 1)...]) {
-            s = s[..<colon]
-        }
-        return string(s)
+        RustCore.sites ? siteClean(address: input) : SitesBefore.clean(input)
     }
 
     /// `s` as the list compares, groups and searches text: in lower case, a
@@ -1236,7 +1221,115 @@ enum Sites {
 
     /// What a login's site is stored as: `clean`, without a leading
     /// "www." ("https://www.bank.com/login" -> "bank.com").
-    static func site(_ input: String) -> String { withoutWww(clean(input)) }
+    static func site(_ input: String) -> String {
+        RustCore.sites ? siteToStore(address: input) : withoutWww(clean(input))
+    }
+
+    /// A site without a leading "www." (what a new login is stored as, and
+    /// what an import tells duplicates by). "www.com" and "www.gov.uk", which
+    /// are other sites without it, stay as they are.
+    static func withoutWww(_ host: String) -> String {
+        RustCore.sites ? siteWithoutWww(host: host) : SitesBefore.withoutWww(host)
+    }
+
+    private static let known = LabelCache()
+
+    /// What the core shows, finds and groups a login's site by, asked once per site.
+    private static func labels(_ host: String) -> SiteLabels {
+        if let l = known.get(host) { return l }
+        let l = siteLabels(host: host)
+        known.set(host, l)
+        return l
+    }
+
+    /// A stored site as the list names, sorts and groups it: its
+    /// registrable domain (the core's `normalizeHost`, by the public suffix
+    /// list), so "beta.foreflight.com" is "foreflight.com", under F, with
+    /// the site's other logins. Anything that is not a domain (an address,
+    /// "localhost") is shown without a leading "www.".
+    static func shown(_ host: String) -> String {
+        RustCore.sites ? labels(host).shown : SitesBefore.shown(host)
+    }
+
+    /// What search matches a login's site by: its root name, the
+    /// registrable domain without its public suffix ("beta.foreflight.com"
+    /// -> "foreflight", "login.bbc.co.uk" -> "bbc"), so neither a subdomain
+    /// nor ".com" finds it. An address or "localhost" is matched whole.
+    static func rootName(_ host: String) -> String {
+        RustCore.sites ? labels(host).name : SitesBefore.rootName(host)
+    }
+
+    /// The key site rows group logins by, and an import tells duplicates by:
+    /// one registrable domain.
+    static func rootKey(_ host: String) -> String {
+        RustCore.sites ? labels(host).key : lower(shown(host))
+    }
+
+    /// True for a bare site name ("github"), false for a host or address.
+    static func isBareName(_ asked: String) -> Bool {
+        let c = clean(asked)
+        return !c.isEmpty && !has(c, ".") && !has(c, ":")
+    }
+
+    /// What Add is prefilled with after "None found": a bare name gets
+    /// ".com", to be corrected in the form.
+    static func fullSite(_ asked: String) -> String {
+        isBareName(asked) ? clean(asked) + ".com" : asked
+    }
+
+    /// The quick-tier lookup key, or nil if `input` is not a site.
+    static func lookupHost(_ input: String) -> String? {
+        RustCore.sites ? siteLookup(address: input) : SitesBefore.lookupHost(input)
+    }
+
+    /// The site of a login in the vault, by its host as stored. Not for a
+    /// page's host: one an earlier version stored as "bank.com.." is
+    /// bank.com's login, but a page there is not bank.com's.
+    static func ofLogin(_ host: String) -> String? {
+        RustCore.sites ? siteOfLogin(host: host) : try? normalizeHost(host: host)
+    }
+
+    /// The site a login or a passkey is found by.
+    static func of(_ e: Entry) -> String? {
+        if let p = e.passkey { return try? normalizeHost(host: p.rpId) }
+        return ofLogin(e.host)
+    }
+}
+
+/// Which site rule runs: the core's (`sites.rs`), or the one that was written
+/// here, kept until the core's has shipped. Chosen at build time: `VULTI_RUST`
+/// (Rust.xcconfig).
+enum RustCore {
+    #if VULTI_RUST
+    static let sites = true
+    #else
+    static let sites = false
+    #endif
+}
+
+/// The site rule as it was written here: what `Sites` answers with
+/// `RustCore.sites` off, and what the core's is compared with (SitesTest.swift).
+enum SitesBefore {
+    /// "https://www.Bank.com:443/login" -> "www.bank.com". Keeps the
+    /// hostname only; the quick tier reduces it to the registrable domain.
+    static func clean(_ input: String) -> String {
+        // By scalar, not by character: a mark after a "/" or an "@" does not hide it.
+        var s = Array(Sites.lower(Sites.trim(input)).unicodeScalars)[...]
+        if let i = s.indices.first(where: { s[$0...].starts(with: "://".unicodeScalars) }) { s = s[(i + 3)...] }
+        if let i = s.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) { s = s[..<i] }
+        if let at = s.lastIndex(of: "@") { s = s[(at + 1)...] }
+        func digits(_ p: ArraySlice<Unicode.Scalar>) -> Bool { p.allSatisfy { ("0"..."9").contains($0) } }
+        if s.first == "[" {
+            // An IPv6 address with a port: the brackets hold the address.
+            if let end = s.firstIndex(of: "]"), s[(end + 1)...].first == ":", digits(s[(end + 2)...]) { s = s[...end] }
+        } else if s.filter({ $0 == ":" }).count > 1,
+                  s.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) || $0 == ":" || $0 == "." }) {
+            // A bare IPv6 address: its last part is no port.
+        } else if let colon = s.lastIndex(of: ":"), digits(s[(colon + 1)...]) {
+            s = s[..<colon]
+        }
+        return Sites.string(s)
+    }
 
     /// A site without a leading "www." (what a new login is stored as, and
     /// what an import tells duplicates by). "www.com" stays as it is.
@@ -1266,20 +1359,8 @@ enum Sites {
     /// -> "foreflight", "login.bbc.co.uk" -> "bbc"), so neither a subdomain
     /// nor ".com" finds it. An address or "localhost" is matched whole.
     static func rootName(_ host: String) -> String {
-        let r = fold(shown(host))
-        return isAddress(r) ? r : firstPart(r) ?? r
-    }
-
-    /// True for a bare site name ("github"), false for a host or address.
-    static func isBareName(_ asked: String) -> Bool {
-        let c = clean(asked)
-        return !c.isEmpty && !has(c, ".") && !has(c, ":")
-    }
-
-    /// What Add is prefilled with after "None found": a bare name gets
-    /// ".com", to be corrected in the form.
-    static func fullSite(_ asked: String) -> String {
-        isBareName(asked) ? clean(asked) + ".com" : asked
+        let r = Sites.fold(shown(host))
+        return Sites.isAddress(r) ? r : Sites.firstPart(r) ?? r
     }
 
     /// The quick-tier lookup key, or nil if `input` is not a site.
@@ -1290,7 +1371,7 @@ enum Sites {
     }
 }
 
-/// `Sites.shown` answers, so sorting a long list asks the core once per site.
+/// `SitesBefore.shown` answers, so sorting a long list asks the core once per site.
 /// By bytes: two Swift strings are equal when they only look the same, and
 /// one site would get the other's answer.
 private final class RootCache: @unchecked Sendable {
@@ -1298,6 +1379,21 @@ private final class RootCache: @unchecked Sendable {
     private var map: [Data: String] = [:]
     func get(_ k: String) -> String? { let k = Data(k.utf8); return lock.withLock { map[k] } }
     func set(_ k: String, _ v: String) {
+        let k = Data(k.utf8)
+        lock.withLock {
+            if map.count > 50_000 { map.removeAll() }
+            map[k] = v
+        }
+    }
+}
+
+/// The core's answers, so sorting and searching a long list asks it once per
+/// site. By bytes, as `RootCache`.
+private final class LabelCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var map: [Data: SiteLabels] = [:]
+    func get(_ k: String) -> SiteLabels? { let k = Data(k.utf8); return lock.withLock { map[k] } }
+    func set(_ k: String, _ v: SiteLabels) {
         let k = Data(k.utf8)
         lock.withLock {
             if map.count > 50_000 { map.removeAll() }

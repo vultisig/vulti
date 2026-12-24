@@ -456,7 +456,7 @@ enum MemberOps {
         let p = try openSharePackage(key: key, ownKey: m.key, sealed: sealed)
         let live = p.logins.filter { !$0.deleted }
         let hosts = live.filter { $0.file == nil && $0.item == nil && !$0.host.isEmpty }
-            .map { (try? normalizeHost(host: $0.host)) ?? $0.host.lowercased() }
+            .map { Sites.ofLogin($0.host) ?? $0.host.lowercased() }
         func items(_ kind: String) -> [String] {
             live.compactMap { e in e.item.flatMap { $0.kind == kind ? Items.title($0) : nil } }.sorted(by: byName)
         }

@@ -1319,7 +1319,7 @@ enum NewsNotes {
         }
         // A save waiting for review there: a member's edit, a locked device's change to a login.
         changes += c.pending.filter(pending).map {
-            UnsyncedNote(site: Sites.lookupHost($0.host) ?? $0.host, username: $0.username, kind: "review", at: $0.savedAt)
+            UnsyncedNote(site: Sites.ofLogin(Sites.clean($0.host)) ?? $0.host, username: $0.username, kind: "review", at: $0.savedAt)
         }
         changes.sort { $0.at > $1.at }
         // Used, not changed: a change is listed once, as the change.

@@ -273,7 +273,7 @@ extension AppModel {
             guard let t = c.totp, t.isPiece, !t.fixed else { return c }
             let own = c.home.isEmpty ? site : c.home
             let whole = entries.first {
-                $0.isLive && $0.username == c.username && Sites.lookupHost($0.host) == own
+                $0.isLive && $0.username == c.username && Sites.ofLogin(Sites.clean($0.host)) == own
             }?.totp
             guard let whole, !whole.isPiece, !whole.secret.isEmpty else { return c }
             var out = c
@@ -298,7 +298,7 @@ extension AppModel {
                 // A password login, not a passkey or an item (a passkey often has the same username).
                 let logins = contents.entries.filter {
                     $0.isLive && $0.file == nil && $0.item == nil && $0.passkey == nil && $0.retiredAt == 0
-                        && Sites.lookupHost($0.host) == h && (username.isEmpty || $0.username == username)
+                        && Sites.ofLogin(Sites.clean($0.host)) == h && (username.isEmpty || $0.username == username)
                 }
                 guard let e = logins.first else { return .failure(none) }
                 // Asked only when the usernames differ: one username twice would be asked again and again.
@@ -422,7 +422,7 @@ extension AppModel {
             if let device {
                 let h = try? normalizeHost(host: host)
                 guard let e = contents.entries.first(where: {
-                    !$0.deleted && $0.username == before && (try? normalizeHost(host: $0.host)) == h
+                    !$0.deleted && $0.username == before && Sites.ofLogin($0.host) == h
                 }) else { return .failure(BrowserFailure("This login is no longer in the vault.")) }
                 let grant = try await auth.authenticate(reason: tr("Save {0}", h ?? host))
                 grant.invalidate() // no key operation: the check is the user's yes

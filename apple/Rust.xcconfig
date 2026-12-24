@@ -1,0 +1,8 @@
+// Which code answers where the core (Rust) has taken over from the Swift
+// there was: RustCore in Shared/Core/QuickTier.swift. Both are compiled.
+//
+//   xcodebuild ... VULTI_RUST=NO     (or in Local.xcconfig)
+VULTI_RUST = NO
+VULTI_RUST[config=Debug] = YES
+VULTI_RUST_CONDITION_YES = VULTI_RUST
+VULTI_RUST_CONDITION = $(VULTI_RUST_CONDITION_$(VULTI_RUST))

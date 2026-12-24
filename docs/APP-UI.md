@@ -823,7 +823,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Sites without "www."** A new login (typed, imported, shared or saved
   from a browser) is kept without a leading "www.": an import of
   `https://www.bank.com/login` is the site `bank.com`, with that address as
-  its login page. An edit keeps the site as typed.
+  its login page. Where the site differs without it (`www.gov.uk`: every name
+  under `gov.uk` is a site of its own) the "www." stays. An edit keeps the
+  site as typed.
 - **Sites by their root domain.** The list, the headings and site rows
   name, sort and group a login by its site's registrable domain (the
   core's `normalizeHost`, by the public suffix list): `beta.foreflight.com`
