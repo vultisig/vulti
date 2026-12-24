@@ -244,7 +244,7 @@
       ]
      },
      {
-      "p": "Cards, IDs, Wi-Fi, notes and SSH keys need an unlocked vault."
+      "p": "Cards, IDs, Wi-Fi networks, notes and SSH keys can be added while locked too."
      }
     ],
     "image": null,
@@ -476,7 +476,7 @@
        "The scan's photos stay with the item, in [Files](#files) under Scans. Tap one to see them all. A scan on a locked device keeps its photos too; they join the vault with the item at the next unlock.",
        "On the Wi-Fi form, **Scan** reads a join code from a router sticker or another phone's Share Wi-Fi.",
        "A Wi-Fi network has **Show QR** for another phone to join, and **Join** on iPhone, Android, Windows and Linux.",
-       "[Get](#get) finds items while locked. They can go in the decoy, but can't be shared.",
+       "[Get](#get) finds items while locked. They can go in the decoy, and can be [shared](#sharing) to view.",
        "On a computer, see **Fill card** in [AutoFill](#autofill).",
        "**SSH agent (Mac):** turn on Settings, **SSH agent**, and `ssh` and `git` sign through Vulti. Make a key in this Mac's Secure Enclave (one check per signature), or a key two of your devices sign with together: your other device shows **Sign once**, **Allow for 15 minutes** or **Decline**. No device ever holds that key, and the vault keeps only its public key."
       ]
@@ -747,7 +747,7 @@
       "p": "The vault log has one sharing record (members and shared entries), writable only while unlocked. Members have a device key but no key share."
      },
      {
-      "p": "The owner seals a package of the shared logins (notes, no files) to the member's hybrid device key. The member builds a quick store from it that can only look up one site at a time."
+      "p": "The owner seals a package of what is shared with them to the member's hybrid device key. The member builds a quick store from it that can only look up one site at a time."
      },
      {
       "p": "Member saves are proposals sealed to `E`, handled like [locked saves](#locked-save). Phones get packages over a QR-code session, then by automatic sync. Other accounts on the computer use a shared folder."
