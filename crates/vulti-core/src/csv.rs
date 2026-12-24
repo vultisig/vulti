@@ -127,10 +127,18 @@ fn otpauth_uri(t: &Totp) -> String {
         .filter(|c| !is_filler(*c))
         .collect::<String>()
         .to_ascii_uppercase();
-    let label = if t.issuer.is_empty() {
+    // The label is "issuer:account", and readers split it at the first colon
+    // after undoing the percent signs. So a colon in the issuer is a space
+    // here (the `issuer` parameter has it as it is, and wins), and an account
+    // with a colon and no issuer follows an empty one.
+    let label = if t.issuer.is_empty() && !t.account.contains(':') {
         percent(&t.account)
     } else {
-        format!("{}:{}", percent(&t.issuer), percent(&t.account))
+        format!(
+            "{}:{}",
+            percent(&t.issuer.replace(':', " ")),
+            percent(&t.account)
+        )
     };
     let algorithm = match t.algorithm {
         Algorithm::Sha1 => "SHA1",
@@ -504,6 +512,45 @@ mod tests {
                 back.code_at(1_234_567_890).unwrap(),
                 t.code_at(1_234_567_890).unwrap()
             );
+        }
+    }
+
+    #[test]
+    fn every_issuer_and_account_reads_back() {
+        let names = [
+            "",
+            "Acme",
+            "a:b",
+            ":",
+            "::",
+            ":a",
+            "a:",
+            "Ex ample & Co",
+            "me@x.com",
+            "100%",
+            "%3A",
+            "a%3Ab",
+            "?&=#/",
+            "\u{e9}\u{4e2d}\u{1f511}",
+            "a\"b,c",
+            "a b",
+            "https://x.com:8443/y",
+            "a\0b",
+            "\u{fffd}",
+        ];
+        for issuer in names {
+            for account in names {
+                let t = Totp {
+                    issuer: issuer.into(),
+                    account: account.into(),
+                    ..coded("JBSWY3DPEHPK3PXP")
+                };
+                let back = parse_otpauth(&otpauth_uri(&t)).unwrap();
+                assert_eq!(
+                    (back.issuer.as_str(), back.account.as_str()),
+                    (issuer, account)
+                );
+            }
         }
     }
 }
