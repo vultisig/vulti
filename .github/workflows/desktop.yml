@@ -140,7 +140,7 @@ jobs:
             https://github.com/JetBrains/kotlin/releases/download/v2.4.21/kotlin-compiler-2.4.21.zip
           unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/kotlinc/bin/kotlinc" bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt \
-            android/vault/src/main/java/com/vulti/engine/*.kt android/engine-test/*.kt \
+            android/vault/src/main/java/com/vulti/engine/*.kt android/vault/src/rust/on/*.kt android/engine-test/*.kt \
             -cp bindings/kotlin-smoke/lib/jna-5.17.0.jar -include-runtime -d "$out/test.jar" 2>&1 | grep -v '^warning:' || true
           java -Djna.library.path=target/debug -cp "$out/test.jar:bindings/kotlin-smoke/lib/jna-5.17.0.jar:i18n" LoopbackTestKt
 

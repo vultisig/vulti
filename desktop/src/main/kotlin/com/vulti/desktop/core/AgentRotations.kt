@@ -673,7 +673,7 @@ class AgentRotations(
         val site = normalize(host) ?: return null
         val now = clock()
         val entries = s.contents.entries
-        fun onSite(r: Rotation) = normalize(r.host) == site ||
+        fun onSite(r: Rotation) = com.vulti.engine.loginSite(r.host) == site ||
             entries.firstOrNull { it.id == r.entryId && !it.deleted }?.altHosts.orEmpty().any { normalize(it) == site }
         val r = synchronized(lock) {
             val r = rotations.values.firstOrNull { it.state == State.ARMED && (it.armedUntil ?: 0) > now && onSite(it) }

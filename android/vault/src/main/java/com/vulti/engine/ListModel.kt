@@ -10,7 +10,9 @@ import uniffi.vulti_ffi.itemSearchText
 import uniffi.vulti_ffi.labelMenu
 import uniffi.vulti_ffi.loginLabelName
 import uniffi.vulti_ffi.loginLabels
-import uniffi.vulti_ffi.normalizeHost
+import uniffi.vulti_ffi.SiteLabels
+import uniffi.vulti_ffi.siteLabels
+import uniffi.vulti_ffi.siteWithoutWww
 import java.util.Locale
 
 enum class Sort(private val en: String) {
@@ -90,12 +92,18 @@ fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: sh
 
 /**
  * A site without a leading "www." (what a new login is stored as, and what
- * an import tells duplicates by). "www.com" stays as it is.
+ * an import tells duplicates by). "www.com" and "www.gov.uk", which are
+ * other sites without it, stay as they are.
  */
-fun withoutWww(host: String): String =
-    if (host.startsWith("www.", ignoreCase = true) && host.substring(4).contains('.')) host.substring(4) else host
+fun withoutWww(host: String): String = if (RustCore.sites) siteWithoutWww(host) else SitesBefore.withoutWww(host)
 
-private val roots = java.util.concurrent.ConcurrentHashMap<String, String>()
+/** What the core shows, finds and groups a login's site by, asked once per site. */
+private val known = java.util.concurrent.ConcurrentHashMap<String, SiteLabels>()
+
+private fun labels(host: String): SiteLabels = known[host] ?: siteLabels(host).also {
+    if (known.size > 50_000) known.clear()
+    known[host] = it
+}
 
 /**
  * A stored site as the list names, sorts and groups it: its registrable
@@ -104,14 +112,7 @@ private val roots = java.util.concurrent.ConcurrentHashMap<String, String>()
  * logins. Anything that is not a domain (an address, "localhost") is shown
  * without a leading "www.".
  */
-fun shownSite(host: String): String {
-    if (host.isEmpty()) return host
-    roots[host]?.let { return it }
-    val root = try { normalizeHost(host) } catch (e: Exception) { withoutWww(host) }
-    if (roots.size > 50_000) roots.clear()
-    roots[host] = root
-    return root
-}
+fun shownSite(host: String): String = if (RustCore.sites) labels(host).shown else SitesBefore.shownSite(host)
 
 /**
  * What search matches a login's site by: its root name, the registrable
@@ -120,14 +121,10 @@ fun shownSite(host: String): String {
  * An address or "localhost" is matched whole. A query with a dot also
  * matches the start of the registrable domain ("foreflight.com").
  */
-fun rootName(host: String): String {
-    val r = Sites.fold(shownSite(host))
-    if (r.contains(':') || r.split('.').all { p -> p.all { it.isDigit() } }) return r
-    return r.substringBefore('.')
-}
+fun rootName(host: String): String = if (RustCore.sites) labels(host).name else SitesBefore.rootName(host)
 
 /** The key site rows group logins by, and an import tells duplicates by: one registrable domain. */
-fun rootSiteKey(host: String): String = Sites.lower(shownSite(host))
+fun rootSiteKey(host: String): String = if (RustCore.sites) labels(host).key else SitesBefore.rootSiteKey(host)
 
 /** What Name order goes by: a file's label, an item's title, a login's site. */
 private fun nameOf(e: Entry): String = Sites.fold(titleOf(e))
@@ -194,8 +191,7 @@ fun shownPage(e: Entry): String? = e.loginUrl?.let { try { uniffi.vulti_ffi.norm
 
 /** Where an AI agent is told to start for [e]: [shownPage] when it is on the login's own site, else the site's root; never the stored text. */
 fun agentPage(e: Entry): String? {
-    fun site(s: String): String? = try { normalizeHost(Sites.clean(s)) } catch (x: Exception) { null }
-    return shownPage(e)?.takeIf { p -> site(e.host).let { it != null && it == site(p) } } ?: uniffi.vulti_ffi.changePasswordUrl(e.host)
+    return shownPage(e)?.takeIf { p -> loginSite(Sites.clean(e.host)).let { it != null && it == siteKey(Sites.clean(p)) } } ?: uniffi.vulti_ffi.changePasswordUrl(e.host)
 }
 
 // ----------------------------------------------------------------- labels
@@ -316,10 +312,10 @@ fun addingAltSite(e: Entry, site: String, now: ULong): Entry? {
 
 /** The live logins saved for [site] under [username] (a password or a code; never a passkey alone). */
 fun loginsFor(entries: List<Entry>, site: String, username: String): List<Entry> {
-    val h = siteKey(siteToHost(site) ?: site) ?: return emptyList()
+    val h = loginSite(siteToHost(site) ?: site) ?: return emptyList()
     return entries.filter {
         !it.deleted && it.retiredAt == 0uL && it.item == null && it.file == null && it.username == username &&
-            (it.password.isNotEmpty() || it.totp != null) && siteKey(it.host) == h
+            (it.password.isNotEmpty() || it.totp != null) && loginSite(it.host) == h
     }
 }
 

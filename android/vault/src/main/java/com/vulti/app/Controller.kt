@@ -68,6 +68,8 @@ import com.vulti.engine.previewOf
 import com.vulti.engine.readScan
 import com.vulti.engine.siteToHost
 import com.vulti.engine.getQuery
+import com.vulti.engine.loginHost
+import com.vulti.engine.loginSite
 import com.vulti.engine.siteKey
 import com.vulti.engine.IdentityCheck
 import uniffi.vulti_ffi.IdentityKeyProvider
@@ -3205,7 +3207,7 @@ class Controller private constructor(context: Context) {
                   error: (String) -> Unit) {
         val v = vault ?: return
         // A new login is kept without a leading "www."; an edit keeps its site as typed.
-        val host = siteToHost(site)?.let { if (id == null) withoutWww(it) else it } ?: return error(tr("Not a site"))
+        val host = (if (id == null) siteToHost(site)?.let(::withoutWww) else loginHost(site)) ?: return error(tr("Not a site"))
         val page = normalizeLoginUrl(loginPage, host)
         val alsoForMain = id == null && saveToMain
         io.execute {
@@ -4877,7 +4879,7 @@ class Controller private constructor(context: Context) {
             val v = vault
             if (v != null && !v.isDecoy) {
                 val t = v.contents.entries.firstOrNull {
-                    !it.deleted && it.username == ask.username && it.totp != null && siteKey(it.host) == siteKey(ask.host)
+                    !it.deleted && it.username == ask.username && it.totp != null && loginSite(it.host) == siteKey(ask.host)
                 }?.totp
                 io.execute { answered(ask, t?.let { autoSync.giveCodeOf(id, it) }) }
                 return@authenticate
@@ -5049,7 +5051,7 @@ class Controller private constructor(context: Context) {
                         (i.title.trim().ifEmpty { "Card" }) == host
                 }?.item?.fields?.get("cvv")?.let { totpFixedValue(it) }
                 else v.contents.entries.firstOrNull {
-                    !it.deleted && it.username == username && it.totp != null && siteKey(it.host) == siteKey(host)
+                    !it.deleted && it.username == username && it.totp != null && loginSite(it.host) == siteKey(host)
                 }?.totp
                 shown(host, username, p, t, cvv, share)
                 return@authenticate

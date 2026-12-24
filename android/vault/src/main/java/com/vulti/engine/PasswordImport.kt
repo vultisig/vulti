@@ -77,21 +77,7 @@ object Sites {
     fun fold(s: String): String = s.lowercase().replace('ς', 'σ')
 
     /** "https://www.Bank.com:443/login" -> "www.bank.com": the hostname only, not validated. */
-    fun clean(input: String): String {
-        var s = lower(trim(input))
-        s.indexOf("://").takeIf { it >= 0 }?.let { s = s.substring(it + 3) }
-        s.indexOfFirst { it in "/?#" }.takeIf { it >= 0 }?.let { s = s.substring(0, it) }
-        s.lastIndexOf('@').takeIf { it >= 0 }?.let { s = s.substring(it + 1) }
-        if (s.startsWith("[")) {
-            // An IPv6 address with a port: the brackets hold the address.
-            val end = s.indexOf(']')
-            if (end >= 0 && s.length > end + 1 && s[end + 1] == ':' && s.substring(end + 2).all { it in '0'..'9' }) s = s.substring(0, end + 1)
-        } else if (!(s.count { it == ':' } > 1 && s.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' })) { // not a bare IPv6 address
-            val colon = s.lastIndexOf(':')
-            if (colon >= 0 && s.substring(colon + 1).all { it in '0'..'9' }) s = s.substring(0, colon)
-        }
-        return s
-    }
+    fun clean(input: String): String = if (RustCore.sites) uniffi.vulti_ffi.siteClean(input) else SitesBefore.clean(input)
 }
 
 object PasswordImport {

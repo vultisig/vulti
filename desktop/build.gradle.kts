@@ -77,6 +77,9 @@ sourceSets {
         kotlin.srcDir("../bindings/kotlin")
         // The engine only: com.vulti.app is the Android app.
         kotlin.srcDir("../android/vault/src/main/java")
+        // Where the core (Rust) has taken over from Kotlin (engine/SitesBefore.kt): -Pvulti.rust=on builds the app
+        // with it. Without the property the app keeps the Kotlin, and the tests run the core's; with off, neither.
+        kotlin.srcDir("../android/vault/src/rust/" + (if (findProperty("vulti.rust") == "on") "on" else "off"))
         kotlin.exclude("com/vulti/app/**")
         resources.srcDir("native")
         resources.srcDir(bundleTailcat)
@@ -117,6 +120,8 @@ tasks.test {
     systemProperty("vulti.relay", rootDir.resolve("../target/debug/vulti-relay$exe").canonicalPath)
     // DevPlatform records the reminder instead of showing it in the tray.
     systemProperty("vulti.test", "1")
+    systemProperty("vulti.rust", findProperty("vulti.rust") ?: "on")
+    System.getProperty("vulti.time")?.let { systemProperty("vulti.time", it) } // SitesTest
     // The tests read the English text.
     inputs.property("lang", providers.environmentVariable("VULTI_LANG").orElse("")) // ScreenshotTest
     systemProperty("user.language", "en")

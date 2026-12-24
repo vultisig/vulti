@@ -66,6 +66,7 @@ import com.vulti.engine.getQuery
 import com.vulti.engine.hasFiles
 import com.vulti.engine.previewOf
 import com.vulti.engine.readScan
+import com.vulti.engine.loginHost
 import com.vulti.engine.siteToHost
 import com.vulti.engine.tooManyTries
 import com.vulti.engine.visibleEntries
@@ -2729,7 +2730,7 @@ class DesktopModel(
                            loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, label: String?, altSites: String?) = onMain {
         val v = vault ?: return@onMain
         // A new login is kept without a leading "www."; an edit keeps its site as typed.
-        val host = siteToHost(site)?.let { if (id == null) withoutWww(it) else it } ?: run { formError(tr("Not a site")); return@onMain }
+        val host = (if (id == null) siteToHost(site)?.let(::withoutWww) else loginHost(site)) ?: run { formError(tr("Not a site")); return@onMain }
         // The login page: only what normalizeLoginUrl keeps (SPEC.md 6.20); nothing removes it.
         val page = loginPage.trim().takeIf { it.isNotEmpty() }?.let { try { normalizeLoginUrl(it, host) } catch (e: Exception) { null } }
         val form = screen as? Screen.Edit
@@ -4301,7 +4302,7 @@ class DesktopModel(
     override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, loginPage: String) = onMain {
         val form = screen as? Screen.AddLocked
         val edit = form?.edit == true
-        val host = (if (edit) form.site else null)?.let { siteToHost(it) } ?: siteToHost(site) ?: run { formError(tr("Not a site")); return@onMain }
+        val host = (if (edit) form.site else null)?.let { loginHost(it) } ?: siteToHost(site) ?: run { formError(tr("Not a site")); return@onMain }
         // A locked Add's login page; a locked Edit has none (its login keeps its own).
         val page = if (edit) null else loginPage.trim().takeIf { it.isNotEmpty() }?.let { try { normalizeLoginUrl(it, host) } catch (e: Exception) { null } }
         if (password.isEmpty()) { formError(tr("Password needed")); return@onMain }
@@ -4484,7 +4485,7 @@ class DesktopModel(
                         val v = vault
                         if (v != null) {
                             val old = v.contents.entries.firstOrNull {
-                                !it.deleted && it.file == null && it.item == null && it.username == before && siteToHost(it.host) == site
+                                !it.deleted && it.file == null && it.item == null && it.username == before && loginHost(it.host) == site
                             }
                             if (old == null) Result.failure(BrowserFailure(tr("This login is no longer in the vault.")))
                             else {
@@ -4678,7 +4679,7 @@ class DesktopModel(
             // A password login, not a passkey (it often has the same username) or a retired one.
             fun logins(v: VaultSession) = v.contents.entries.filter {
                 !it.deleted && it.file == null && it.item == null && it.passkey == null && it.retiredAt == 0uL &&
-                    siteToHost(it.host) == site && (username.isEmpty() || it.username == username)
+                    loginHost(it.host) == site && (username.isEmpty() || it.username == username)
             }
             vault?.let { v ->
                 val found = logins(v)
@@ -4817,7 +4818,7 @@ class DesktopModel(
         val t = c.totp
         if (t == null || t.piece.toInt() == 0 || t.fixed) return@map c
         val own = c.home.ifEmpty { site }
-        val whole = entries.firstOrNull { !it.deleted && it.retiredAt == 0uL && it.username == c.username && it.totp != null && siteToHost(it.host) == own }?.totp
+        val whole = entries.firstOrNull { !it.deleted && it.retiredAt == 0uL && it.username == c.username && it.totp != null && loginHost(it.host) == own }?.totp
         if (whole == null || whole.piece.toInt() != 0 || whole.secret.isEmpty()) c else c.copy(totp = whole)
     }
 
@@ -4859,7 +4860,7 @@ class DesktopModel(
                     i.title.trim().ifEmpty { "Card" } == p.host
             }?.item?.fields?.get("cvv")?.let { uniffi.vulti_ffi.totpFixedValue(it) }
             else v.contents.entries.firstOrNull {
-                !it.deleted && it.username == p.username && it.totp != null && siteToHost(it.host) == p.host
+                !it.deleted && it.username == p.username && it.totp != null && loginHost(it.host) == p.host
             }?.totp?.takeIf { it.piece.toInt() == 0 }
             if (share && sendBack(p, t)) { dismissCode(); return@onMain }
             val waits = showThere(p, t)
@@ -4935,7 +4936,7 @@ class DesktopModel(
         approve(tr("Share the code for {0} with {1}", ask.host, ask.member), null) {
             if (v != null && !v.isDecoy) {
                 val t = v.contents.entries.firstOrNull {
-                    !it.deleted && it.username == ask.username && it.totp != null && siteToHost(it.host) == ask.host
+                    !it.deleted && it.username == ask.username && it.totp != null && loginHost(it.host) == ask.host
                 }?.totp
                 val sent = t?.let { autoSync.giveCodeOf(id, it) }
                 done(tr("No code here for this login."), sent != null)

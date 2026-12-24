@@ -1713,11 +1713,11 @@ class AutoSync(
         val agent = (m["agent"] as? String)?.trim()?.take(64) ?: ""
         val leftMs = (number(m["left"]) * 1000).coerceIn(0, ASK_MS)
         if (leftMs <= 1000) return
-        val norm = try { siteToHost(host) } catch (_: Exception) { null } ?: host
+        val norm = try { loginHost(host) } catch (_: Exception) { null } ?: host
         val shared = try {
             val unlocked = session?.takeIf { !it.isLocked }
             if (unlocked != null) unlocked.sharedCodeLogins().any { (h, u) ->
-                u == username && (h == host || (try { siteToHost(h) } catch (_: Exception) { null } ?: h) == norm)
+                u == username && (h == host || (try { loginHost(h) } catch (_: Exception) { null } ?: h) == norm)
             } else vaults.codeLoginKnown(host, username) || vaults.codeLoginKnown(norm, username)
         } catch (_: Exception) { false }
         if (!shared) return
@@ -2067,7 +2067,7 @@ class AutoSync(
 
     /** Whether [ask] is for [username] on [norm] (a site as [siteToHost] writes it). */
     private fun sameLogin(ask: MemberAsk, norm: String, username: String): Boolean =
-        ask.username == username && (try { siteToHost(ask.host) } catch (_: Exception) { null } ?: ask.host) == norm
+        ask.username == username && (try { loginHost(ask.host) } catch (_: Exception) { null } ?: ask.host) == norm
     /** Owner: when each member asked, for [ASKS_PER_HOUR]. */
     private val asksRate = HashMap<String, ArrayDeque<Long>>()
 
@@ -2098,10 +2098,10 @@ class AutoSync(
         val agent = (m["agent"] as? String)?.trim()?.take(64) ?: ""
         val now = System.currentTimeMillis()
         // The site as the member's package has it, or the same site written another way.
-        val norm = try { siteToHost(host) } catch (_: Exception) { null } ?: host
+        val norm = try { loginHost(host) } catch (_: Exception) { null } ?: host
         val shared = try {
             if (unlocked != null) unlocked.sharedCodeLogins(memberId).any { (h, u) ->
-                u == username && (h == host || (try { siteToHost(h) } catch (_: Exception) { null } ?: h) == norm)
+                u == username && (h == host || (try { loginHost(h) } catch (_: Exception) { null } ?: h) == norm)
             } else vaults.codeLoginKnown(host, username) || vaults.codeLoginKnown(norm, username)
         } catch (_: Exception) { false }
         if (!shared) return null
@@ -2705,11 +2705,11 @@ class AutoSync(
             grantsRunning.values.filter { it.memberId == memberId && it.purpose == "change" && it.untilSec > nowSec && nowSec < it.atSec + CHANGE_CODES_SEC }.flatMap { it.ids }.toSet()
         }
         if (ids.isEmpty()) return false
-        val norm = try { siteToHost(ask.host) } catch (_: Exception) { null } ?: ask.host
+        val norm = try { loginHost(ask.host) } catch (_: Exception) { null } ?: ask.host
         val t = try {
             s.contents.entries.firstOrNull { e ->
                 !e.deleted && e.id in ids && e.username == ask.username && e.totp != null &&
-                    (e.host == ask.host || (try { siteToHost(e.host) } catch (_: Exception) { null } ?: e.host) == norm)
+                    (e.host == ask.host || (try { loginHost(e.host) } catch (_: Exception) { null } ?: e.host) == norm)
             }?.totp
         } catch (_: Exception) { null } ?: return false
         note("code ask answered by a change grant")

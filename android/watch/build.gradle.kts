@@ -80,6 +80,10 @@ android {
             // The languages (engine/Words.kt).
             resources.srcDir("../../i18n")
         }
+        // As the phone app's: -Pvulti.rust.
+        for ((type, usual) in listOf("debug" to "on", "release" to "off", "profile" to "off")) {
+            getByName(type).kotlin.srcDir("../vault/src/rust/" + (findProperty("vulti.rust") ?: usual))
+        }
     }
 }
 

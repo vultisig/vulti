@@ -19,40 +19,27 @@ class NotApprovedException : ProtocolException("not approved")
 class PasskeyExistsException : ProtocolException("passkey exists")
 
 /** "https://Login.Bank.com:443/x" -> "login.bank.com", or null if it is not a valid site. */
-fun siteToHost(input: String): String? {
-    var s = input.trim()
-    val scheme = s.indexOf("://")
-    if (scheme >= 0) s = s.substring(scheme + 3)
-    s = s.takeWhile { it != '/' && it != '?' && it != '#' }
-    s = s.substringAfterLast('@')
-    s = if (s.startsWith("[")) {
-        s.substringBefore(']') + "]"
-    } else if (s.count { it == ':' } == 1) {
-        s.substringBefore(':')
-    } else s
-    s = s.lowercase().trimEnd('.')
-    if (s.isEmpty()) return null
-    return try { normalizeHost(s); s } catch (e: VultiException) { null }
-}
+fun siteToHost(input: String): String? = if (RustCore.sites) siteTypedHost(input) else SitesBefore.siteToHost(input)
+
+/**
+ * [siteToHost] of a login's own site, as the vault has it. Not for a page's: one an earlier version stored as
+ * "bank.com.." is bank.com's login, but a page there is not bank.com's.
+ */
+fun loginHost(host: String): String? = siteToHost(host.trim().trimEnd('.'))
 
 /**
  * The web address in text shared to Vulti (a browser shares the page's
  * address, some apps a title and then the address): the first https or http
  * address that names a site. Null when there is none.
  */
-fun sharedAddress(text: String): String? = text.split(Regex("\\s+"))
-    .firstOrNull { (it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)) && siteToHost(it) != null }
+fun sharedAddress(text: String): String? = if (RustCore.sites) siteFromText(text) else SitesBefore.sharedAddress(text)
 
 /**
  * What Get looks up for what was typed: a bare name as typed ("github",
  * "tax return", which can also name a file), otherwise the site's host.
  * Null when it is neither.
  */
-fun getQuery(input: String): String? {
-    val t = input.trim()
-    if (t.isNotEmpty() && t.none { it in ".:/@?#" }) return t.lowercase()
-    return siteToHost(input)
-}
+fun getQuery(input: String): String? = if (RustCore.sites) siteQuery(input) else SitesBefore.getQuery(input)
 
 /** True for a bare site name ("github"), false for a host ("github.com") or an address. */
 fun isBareName(asked: String): Boolean = asked.isNotEmpty() && '.' !in asked && ':' !in asked
@@ -60,7 +47,6 @@ fun isBareName(asked: String): Boolean = asked.isNotEmpty() && '.' !in asked && 
 /** What Add is prefilled with after "None found": a bare name gets ".com", to be corrected in the form. */
 fun fullSite(asked: String): String = if (isBareName(asked)) "$asked.com" else asked
 
-/** Registrable domain, or null for an invalid host. */
 /**
  * [entries] with the most recently used first ([recent]: entry id to when),
  * the rest in their order: the order a site's logins take in the quick
@@ -70,7 +56,11 @@ fun byRecent(entries: List<Entry>, recent: Map<String, Long>): List<Entry> =
     if (recent.isEmpty()) entries
     else entries.withIndex().sortedWith(compareByDescending<IndexedValue<Entry>> { recent[it.value.id] ?: -1L }.thenBy { it.index }).map { it.value }
 
+/** Registrable domain, or null for an invalid host. */
 fun siteKey(host: String): String? = try { normalizeHost(host) } catch (e: VultiException) { null }
+
+/** [siteKey] of a login's own site, as the vault has it (see [loginHost]). */
+fun loginSite(host: String): String? = if (RustCore.sites) siteOfLogin(host) else siteKey(host)
 
 /** A key that allows at most [uses] operations. */
 /** The item kinds a locked Get finds besides cards (SPEC.md 6.25). */
@@ -183,7 +173,7 @@ class QuickTier(
         val toldSealed = vaults.newsUses()
         val k = Limited(key, sealed.size + mine.size + toldSealed.size)
         val listed = sealed.mapNotNull { try { openUnsyncedNote(k, own, it) } catch (e: Exception) { null } }
-        fun login(site: String, username: String) = (siteKey(site) ?: site.lowercase()) + "\u0000" + username
+        fun login(site: String, username: String) = (loginSite(site) ?: site.lowercase()) + "\u0000" + username
         // With what the other devices used while locked, told by them: each login once, at its newest use.
         val told = HashMap<String, UnsyncedNote>()
         // A change is listed once, as the change.
@@ -785,7 +775,7 @@ class QuickTier(
         val p = try { openSharePackage(Limited(key, 1), m.key, sealed) } catch (e: VultiException.DeviceKey) { throw NotApprovedException() }
         // The sites, then ([notes]) the shared notes by title.
         return p.logins.filter { !it.deleted && it.file == null && it.host.isNotEmpty() }
-            .map { siteKey(it.host) ?: it.host.lowercase() }.toSortedSet().toList() +
+            .map { loginSite(it.host) ?: it.host.lowercase() }.toSortedSet().toList() +
             (if (notes) p.logins.filter { !it.deleted && it.item?.kind == "note" }.map { Items.title(it.item!!) }.sorted() +
                 p.logins.filter { !it.deleted && it.item != null && it.item?.kind != "note" }.map { Items.title(it.item!!) }.sorted() +
                 p.logins.filter { !it.deleted }.mapNotNull { it.file?.label }.sorted() else emptyList())
@@ -983,7 +973,7 @@ class QuickTier(
      */
     private fun <T> recentOrder(found: List<T>, site: (T) -> String, user: (T) -> String, marked: (T) -> Boolean, mark: (T) -> T): List<T> {
         val uses = synchronized(lockedUses) { HashMap(lockedUses) }
-        fun usedAt(x: T): Long? = if (uses.isEmpty()) null else siteKey(site(x))?.let { uses[it + "\u0000" + user(x)] }
+        fun usedAt(x: T): Long? = if (uses.isEmpty()) null else loginSite(site(x))?.let { uses[it + "\u0000" + user(x)] }
         return found.withIndex().sortedWith(compareByDescending<IndexedValue<T>> { usedAt(it.value) ?: -1L }
             .thenByDescending { marked(it.value) }.thenBy { it.index })
             .map { if (usedAt(it.value) != null && !marked(it.value)) mark(it.value) else it.value }
@@ -1001,7 +991,7 @@ class QuickTier(
      * approval). The next unlock reads it; until then Get keeps its order.
      */
     fun used(site: String, username: String) {
-        val host = siteToHost(site) ?: return
+        val host = loginHost(site) ?: return
         if (!vaults.hasMain()) return
         // The next Get, still locked, lists it first and marks it (this process only: nothing on disk names it).
         siteKey(host)?.let { k -> synchronized(lockedUses) { lockedUses[k + "\u0000" + username] = clockS() }; saveLockedUses() }
@@ -1027,7 +1017,7 @@ class QuickTier(
      */
     fun usedOn(site: String, username: String, page: String): Boolean {
         if (!vaults.hasMain()) return false
-        val home = siteKey(siteToHost(site) ?: site) ?: return false
+        val home = loginSite(siteToHost(site) ?: site) ?: return false
         val alt = siteKey(siteToHost(page) ?: page) ?: return false
         if (home == alt) return false
         vaults.recordActivity(ALT_SITE, "$home $alt", username, now = clockS())
@@ -1052,8 +1042,8 @@ class QuickTier(
             val n = try { openUnsyncedNote(k, own, sealed) } catch (e: VultiException.DeviceKey) { return false } catch (e: Exception) { null }
                 ?: continue // not readable (another key): dropped
             if (n.kind != "used") continue
-            val key = siteKey(n.site)
-            for (e in entries) if (!e.deleted && e.username == n.username && siteKey(e.host) == key) {
+            val key = loginSite(n.site)
+            for (e in entries) if (!e.deleted && e.username == n.username && loginSite(e.host) == key) {
                 val at = n.at.toLong()
                 if ((ids[e.id] ?: -1L) < at) ids[e.id] = at
             }
@@ -1189,7 +1179,7 @@ class QuickTier(
     private fun inQuick(e: Entry) = e.retiredAt == 0uL && (e.password.isNotEmpty() || e.totp != null || e.passkey != null)
 
     /** Where the core puts a login: a passkey under its rpId's site, anything else under its host's. */
-    private fun quickSite(e: Entry): String? = siteKey(e.passkey?.rpId ?: e.host)
+    private fun quickSite(e: Entry): String? = e.passkey.let { if (it != null) siteKey(it.rpId) else loginSite(e.host) }
 
     /**
      * The names the store seals, for its decoys: each quick site, each file

@@ -30,6 +30,7 @@ import com.vulti.engine.QuickTier
 import com.vulti.engine.SyncAdvertiser
 import com.vulti.engine.SyncBrowser
 import com.vulti.engine.Vaults
+import com.vulti.engine.loginHost
 import com.vulti.engine.siteToHost
 import uniffi.vulti_ffi.PasswordStyle
 import java.nio.file.Path
@@ -546,7 +547,7 @@ class RemoteAgent(
             ids[hostOf(it.site) to it.username]?.singleOrNull()?.third.orEmpty()) }
     }
 
-    private fun hostOf(site: String): String = siteToHost(site) ?: site.lowercase()
+    private fun hostOf(site: String): String = loginHost(site) ?: site.lowercase()
 
     /** The last package's logins (with entry ids) and its ask-first logins, opened once for each package that comes. */
     private var opened: Triple<ByteArray, List<uniffi.vulti_ffi.Entry>, List<uniffi.vulti_ffi.AskFirstLogin>>? = null

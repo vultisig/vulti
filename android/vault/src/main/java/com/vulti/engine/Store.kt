@@ -2925,7 +2925,7 @@ private fun newsNote(e: Entry, kind: String, at: ULong): UnsyncedNote {
     e.file?.let { return UnsyncedNote(it.label, it.name, kind, at) }
     e.item?.let { return UnsyncedNote(itemTitle(it), "", kind, at) }
     val site = e.passkey?.rpId ?: e.host
-    return UnsyncedNote(siteKey(site) ?: site, e.passkey?.userName ?: e.username, kind, at)
+    return UnsyncedNote(loginSite(site) ?: site, e.passkey?.userName ?: e.username, kind, at)
 }
 
 /**
@@ -2948,7 +2948,7 @@ fun newsNotesFor(c: VaultContents, ask: RelayAsk, mine: Set<String> = ask.mine.t
         newsNote(e, kind, e.updatedAt)
     } + c.pending.filter { ask.isNew(it, mine) }.map {
         // A save waiting for review there: a member's edit, a locked device's change to a login.
-        UnsyncedNote(siteKey(it.host) ?: it.host, it.username, "review", it.savedAt)
+        UnsyncedNote(loginSite(it.host) ?: it.host, it.username, "review", it.savedAt)
     }).sortedByDescending { it.at }
     // Used, not changed: a change is listed once, as the change.
     val skip = changed.map { it.id }.toSet() + mine
