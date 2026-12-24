@@ -942,4 +942,65 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn credentials_and_tricks_never_reach_the_vault_or_the_browser() {
+        // What is before the last "@" of the authority is dropped, and the
+        // host is the one a browser would go to.
+        for (given, kept) in [
+            ("https://user:pass@a.example/x", "https://a.example/x"),
+            ("https://user:p%40ss@a.example/x", "https://a.example/x"),
+            ("https://user:p@ss@a.example/x", "https://a.example/x"),
+            (
+                "https://user%3Apass@a.example:81/x",
+                "https://a.example:81/x",
+            ),
+            (
+                "https://good.example@evil.example/x",
+                "https://evil.example/x",
+            ),
+            (
+                "https://good.example:443@evil.example/x",
+                "https://evil.example/x",
+            ),
+            ("https://@a.example/x", "https://a.example/x"),
+            ("https://jo:pw@[::1]/x", "https://[::1]/x"),
+        ] {
+            assert_eq!(n(given).as_deref(), Some(kept));
+            assert_eq!(open_url("a.com", Some(given)).as_deref(), Some(kept));
+        }
+        let mut bad: Vec<String> = [
+            // Not an "@" to a browser, so not a host.
+            "https://good.example%40evil.example/x",
+            "https://good.example\\@evil.example/x",
+            "https://good.example/\\@evil.example/x",
+            "https:\\\\evil.example/x",
+            "https://good.example\u{ff20}evil.example/x",
+            "https://good.example\u{2044}@evil.example/x",
+            "https://good.example%2Fx@/x",
+            "https://jo:pw@/x",
+        ]
+        .map(String::from)
+        .to_vec();
+        // Browsers drop a tab or a line break inside an address, and some
+        // readers stop at a NUL.
+        for c in (0..=0x20u8)
+            .chain([0x7f])
+            .map(char::from)
+            .chain(['\u{85}', '\u{a0}', '\u{202e}'])
+        {
+            bad.push(format!("https://good.example{c}.evil.example/x"));
+            bad.push(format!("ht{c}tps://evil.example/x"));
+            bad.push(format!("https://evil.example/x{c}y"));
+            bad.push(format!("https://jo:p{c}w@evil.example/x"));
+        }
+        for bad in bad {
+            assert_eq!(n(&bad), None, "{bad:?}");
+            assert_eq!(
+                open_url("a.com", Some(&bad)).as_deref(),
+                Some("https://a.com/"),
+                "{bad:?}"
+            );
+        }
+    }
 }
