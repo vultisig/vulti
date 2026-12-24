@@ -8,6 +8,7 @@
 
 use super::image::Gray;
 use crate::picture::Rng;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
@@ -185,7 +186,7 @@ fn ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// [`Gray::fbm`], the same noise, made row by row on demand: a scene's
+/// Fractal noise as [`Gray::fbm`]'s, made row by row on demand: a scene's
 /// largest noise is 22 times the picture, and is only ever read a few rows
 /// at a time. What it keeps is the octaves' grids.
 struct Noise {
@@ -243,20 +244,30 @@ impl Noise {
 }
 
 /// The standard deviation of `w x h` values of mean 0, `row` giving a row of
-/// them; at least a billionth.
-fn deviation(w: usize, h: usize, row: impl Fn(usize, &mut [f32])) -> f32 {
-    let mut buf = vec![0f32; w];
-    let mut sum = 0f32;
-    for y in 0..h {
-        row(y, &mut buf);
-        for v in &buf {
-            sum += v * v;
-        }
-    }
-    (sum / (w * h) as f32).sqrt().max(1e-9)
+/// them; at least a billionth. Summed as f64: an f32 stops growing after a
+/// few million, and one octave of a 4096 x 4096 picture's largest noise came
+/// out twice as strong. Each row is summed on its own and the rows in order, so that
+/// it is the same on any number of threads.
+fn deviation(w: usize, h: usize, row: impl Fn(usize, &mut [f32]) + Sync) -> f32 {
+    let sums = |rows: &Range<usize>| -> Vec<f64> {
+        let mut buf = vec![0f32; w];
+        rows.clone()
+            .map(|y| {
+                row(y, &mut buf);
+                buf.iter().fold(0.0, |s, v| s + (v * v) as f64)
+            })
+            .collect()
+    };
+    let per = if w * h < 1 << 16 { h } else { h.div_ceil(8) };
+    let runs: Vec<_> = (0..h).step_by(per).map(|y| y..(y + per).min(h)).collect();
+    let sum = super::par::map(&runs, sums)
+        .iter()
+        .flatten()
+        .fold(0.0, |s, v| s + v);
+    (sum / (w * h) as f64).sqrt().max(1e-9) as f32
 }
 
-/// [`Gray::fbm`], without its three copies.
+/// A plane of [`Noise`].
 fn fbm(w: usize, h: usize, scale: f32, octaves: u32, seed: u64) -> Gray {
     let n = Noise::new(w, h, scale, octaves, seed);
     let mut out = Gray::new(w, h, 0.0);
@@ -2094,17 +2105,61 @@ mod tests {
     }
 
     #[test]
+    fn noise_is_as_strong_at_any_size() {
+        // 25 million values: past 2^20 a sum in f32 no longer takes in 1/16.
+        assert_eq!(deviation(4096, 6000, |_, row| row.fill(0.25)), 0.25);
+        assert_eq!(deviation(1, 3, |_, row| row.fill(0.25)), 0.25);
+        assert_eq!(deviation(9, 9, |_, row| row.fill(0.0)), 1e-9);
+    }
+
+    /// Fractal noise as [`Gray::fbm`] makes it, a plane at a time, but
+    /// summed as f64.
+    fn whole(w: usize, h: usize, scale: f32, octaves: u32, seed: u64) -> Gray {
+        let level = |g: Gray| {
+            let rows = g.px.chunks_exact(w);
+            let sum = rows.map(|r| r.iter().fold(0.0, |s, v| s + (v * v) as f64));
+            let sum = sum.fold(0.0, |s, v| s + v);
+            let sd = (sum / (w * h) as f64).sqrt().max(1e-9) as f32;
+            g.map(|v| v / sd)
+        };
+        let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+        let mut acc = Gray::new(w, h, 0.0);
+        for o in 0..octaves {
+            let scale = (scale / (1 << o) as f32).max(1.0);
+            let mut rng = Rng::new(seed + o as u64 * 7919);
+            let gw = (w as f32 / scale) as usize + 3;
+            let gh = (h as f32 / scale) as usize + 3;
+            let grid: Vec<f32> = (0..gw * gh).map(|_| rng.f() - 0.5).collect();
+            let mut n = Gray::new(w, h, 0.0);
+            for y in 0..h {
+                for x in 0..w {
+                    let (gx, gy) = (x as f32 / scale, y as f32 / scale);
+                    let (i, j) = (gx as usize, gy as usize);
+                    let (fx, fy) = (smooth(gx.fract()), smooth(gy.fract()));
+                    let a = grid[j * gw + i] * (1.0 - fx) + grid[j * gw + i + 1] * fx;
+                    let b = grid[(j + 1) * gw + i] * (1.0 - fx) + grid[(j + 1) * gw + i + 1] * fx;
+                    n.px[y * w + x] = a * (1.0 - fy) + b * fy;
+                }
+            }
+            acc = acc.zip(&level(n), |a, b| a + 0.5f32.powi(o as i32) * b);
+        }
+        level(acc)
+    }
+
+    #[test]
     fn noise_by_rows_is_the_whole_plane_s() {
         // Big enough for threads, a strip, one pixel; squeezed, spread,
         // and of the last band's rows only.
         for (w, h) in [(300, 220), (40, 97), (1, 9), (9, 1), (1, 1)] {
             for (scale, octaves) in [(60.0, 4), (2.5, 3), (0.4, 1)] {
-                let whole = Gray::fbm(w, h, scale, octaves, 7);
-                assert_eq!(bits(&fbm(w, h, scale, octaves, 7)), bits(&whole));
+                assert_eq!(
+                    bits(&fbm(w, h, scale, octaves, 7)),
+                    bits(&whole(w, h, scale, octaves, 7))
+                );
             }
             for (sx, sy) in [(40.0, 1.8), (10.0, 9.0), (6.0, 70.0), (5.0, 5.0)] {
                 let gh = ((h as f32 * sx / sy).round() as usize).max(2);
-                let whole = Gray::fbm(w.max(2), gh, sx, 3, 7).resize(w, h);
+                let whole = whole(w.max(2), gh, sx, 3, 7).resize(w, h);
                 assert_eq!(bits(&stretched(w, h, sx, sy, 3, 7)), bits(&whole));
             }
         }
