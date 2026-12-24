@@ -197,7 +197,7 @@ data class UiState(
     val mainOneDevice: Boolean = false,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
-)
+) { override fun toString() = "UiState" }
 
 /** The locked home's main vault is on this device alone (SPEC.md 6.27). */
 /** The locked home's one-device main vault has a watch: Unlock asks it. */

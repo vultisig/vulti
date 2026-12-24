@@ -97,3 +97,8 @@ enum CredentialExchange {
         return out
     }
 }
+
+// What an import read holds passwords (PasswordImport.swift, which stands
+// without the rest of the app's files): never printed.
+extension ImportRow: Redacted {}
+extension ImportPlan: Redacted {}

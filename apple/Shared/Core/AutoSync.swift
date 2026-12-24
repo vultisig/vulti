@@ -1431,7 +1431,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
     /// `device_same`.
     private var lastSent: [UInt8: (seq: UInt64, contents: PackageContents)] = [:]
     /// What a device package holds: the logins, and those in Recent.
-    struct PackageContents: Equatable {
+    struct PackageContents: Equatable, Redacted {
         let entries: [Entry]
         let recent: [String]
     }
@@ -2866,7 +2866,7 @@ final class CodePieces: @unchecked Sendable {
     /// Pieces sent per Get.
     static let maxPerGet = 3
 
-    struct Piece: Sendable, Identifiable {
+    struct Piece: Sendable, Identifiable, Redacted {
         let id = UUID()
         let host: String
         let username: String
@@ -2882,7 +2882,7 @@ final class CodePieces: @unchecked Sendable {
     /// A code another device of the vault made for a piece this one sent
     /// with `"back":true` (`code_piece_code`): the current code, the end of
     /// its period, and the next period's code.
-    struct CodeBack: Sendable, Equatable {
+    struct CodeBack: Sendable, Equatable, Redacted {
         let id: String
         let code: String
         let next: String?
@@ -2893,7 +2893,7 @@ final class CodePieces: @unchecked Sendable {
         var declined = false
     }
     /// Where a piece sent with `back` stands, for the one waiting on it.
-    enum BackState: Equatable, Sendable {
+    enum BackState: Equatable, Sendable, Redacted {
         case asking
         /// The code to use now and its whole seconds left, and the next one's with how long it lasts.
         case given(code: String, remaining: Int, next: String?, period: Int)
@@ -2967,7 +2967,7 @@ final class CodePieces: @unchecked Sendable {
     static let maxFixed = 16
     /// What Show code (or Show CVV) on another device sent for a Get here:
     /// the code, the next one and the end of its period; a CVV has no end.
-    struct Shown: Sendable, Equatable {
+    struct Shown: Sendable, Equatable, Redacted {
         let code: String
         var next: String? = nil
         var until: Date? = nil

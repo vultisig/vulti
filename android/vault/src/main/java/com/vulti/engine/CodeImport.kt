@@ -25,6 +25,7 @@ object CodeImport {
         /** issuer\u0000account\u0000secret of every code held, to drop a re-scan. */
         val seen: Set<String> = emptySet(),
     ) {
+        override fun toString() = "Gathered" // never what it holds in a log
         /** A batch has been started but not every QR of it scanned yet. */
         val batchIncomplete: Boolean get() = batches.any { it.value.first.size < it.value.second.toInt() }
     }
@@ -73,7 +74,7 @@ object CodeImport {
     fun placements(entries: List<Entry>, codes: List<Totp>): List<CodePlacement> = planCodeImport(entries, codes)
 
     /** A login to make (with a code), or a code to attach to an existing login. */
-    data class Actions(val newLogins: List<Entry>, val attach: List<Pair<Entry, Totp>>)
+    data class Actions(val newLogins: List<Entry>, val attach: List<Pair<Entry, Totp>>) { override fun toString() = "Actions" }
 
     /**
      * Resolve the gathered codes into logins to create and codes to attach.

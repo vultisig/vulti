@@ -58,7 +58,7 @@ class BrowserFailure(message: String) : Exception(message)
 data class BrowserGenStyle(val words: Int? = null, val digits: Boolean? = null, val special: Boolean? = null, val max: Int? = null)
 
 /** A generated password and the options it was made with. */
-data class BrowserGenerated(val password: String, val words: Int, val digits: Boolean, val special: Boolean)
+data class BrowserGenerated(val password: String, val words: Int, val digits: Boolean, val special: Boolean) { override fun toString() = "BrowserGenerated" }
 
 /** What the app does for each request. Both block until there is an answer. */
 interface BrowserActions {

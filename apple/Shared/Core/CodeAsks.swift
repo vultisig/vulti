@@ -97,7 +97,7 @@ final class CodeAsks: @unchecked Sendable {
 
     /// An ask's state now, with the code and its whole seconds left once
     /// given, and while that is the current one, the next period's code.
-    struct Status: Equatable, Sendable {
+    struct Status: Equatable, Sendable, Redacted {
         let state: State
         let code: String?
         let remaining: Int?
@@ -108,7 +108,7 @@ final class CodeAsks: @unchecked Sendable {
         var period = 30
     }
 
-    private struct Mine {
+    private struct Mine: Redacted {
         let id: String
         let host: String
         let username: String
@@ -274,7 +274,7 @@ final class CodeAsks: @unchecked Sendable {
     // MARK: - owner side
 
     /// An ask waiting on this owner device.
-    struct Pending: Identifiable, Equatable, Sendable {
+    struct Pending: Identifiable, Equatable, Sendable, Redacted {
         let id: String
         let memberId: String
         /// The member's name ("<member> asks for the 2FA code").
@@ -526,7 +526,7 @@ final class CodeAsks: @unchecked Sendable {
 
     /// What Send code gave: the current code, the next, and the seconds the
     /// current one had left (the owner's sheet shows them).
-    struct Given: Equatable, Sendable {
+    struct Given: Equatable, Sendable, Redacted {
         let code: String
         let next: String?
         let left: Int

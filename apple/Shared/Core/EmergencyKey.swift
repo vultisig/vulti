@@ -37,7 +37,7 @@ enum EmergencyError: Error, LocalizedError, Equatable {
 }
 
 /// What Export emergency key makes: a QR under a passphrase, or a picture.
-enum EmergencyForm: Equatable, Sendable {
+enum EmergencyForm: Equatable, Sendable, Redacted {
     case qr(passphrase: String)
     case picture
 }
@@ -176,7 +176,7 @@ struct EmergencyCheck: @unchecked Sendable {
 }
 
 /// The key an export made, and how to check it.
-struct EmergencyMade: @unchecked Sendable {
+struct EmergencyMade: @unchecked Sendable, Redacted {
     let key: EmergencyExport
     /// A two-device vault's host: its run ends with the check.
     let check: EmergencyCheck?

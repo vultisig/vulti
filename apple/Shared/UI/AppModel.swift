@@ -20,7 +20,7 @@ struct PlatformInfo {
 }
 
 /// A login to put into the Add form (from "None found", or from the browser).
-struct AddDraft: Identifiable, Equatable {
+struct AddDraft: Identifiable, Equatable, Redacted {
     let id = UUID()
     var site: String
     var username = ""
@@ -40,7 +40,7 @@ struct AddDraft: Identifiable, Equatable {
 
 /// An otpauth:// setup link, waiting for the person to pick the login it
 /// belongs to (or make a new one).
-struct CodeDraft: Identifiable {
+struct CodeDraft: Identifiable, Redacted {
     let id = UUID()
     let totp: Totp
 }
@@ -73,7 +73,7 @@ enum GetOutcome: Equatable {
 
 @MainActor
 final class AppModel: ObservableObject {
-    enum Screen: Equatable {
+    enum Screen: Equatable, Redacted {
         case loading
         /// The vault-name field: for an unlock, or for Add vault (a device
         /// with no vault; the name typed twice).
@@ -500,7 +500,7 @@ final class AppModel: ObservableObject {
     /// "site · username · 2FA": another device of the vault did a Get for a
     /// login whose code needs two devices; Show code here joins this
     /// device's piece with the one it sent (SPEC.md 6.23).
-    struct CodeAsk: Identifiable, Equatable {
+    struct CodeAsk: Identifiable, Equatable, Redacted {
         let id: UUID
         let host: String
         let username: String
@@ -2653,7 +2653,7 @@ final class AppModel: ObservableObject {
 
     /// Codes gathered to import, from scanned Google transfer QR codes
     /// (several in a row) or an authenticator app's export file.
-    struct CodeImportState: Identifiable {
+    struct CodeImportState: Identifiable, Redacted {
         let id = UUID()
         var source: String
         var codes: [Totp] = []

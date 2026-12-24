@@ -179,7 +179,7 @@ struct FillView: View {
     }
 }
 
-struct SaveDraft {
+struct SaveDraft: Redacted {
     var site: String
     var username: String
     var password: String

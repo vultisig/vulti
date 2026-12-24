@@ -107,6 +107,9 @@ private val NOT_THIS_KEY: String get() = tr("That isn't this vault's key")
 private val NO_KEY_IN_PICTURE: String get() = tr("This picture doesn't open a vault")
 
 sealed class Screen {
+    /** The screen's name alone, for every screen: what is on one (a password, a code, a key) is never text for a log. */
+    final override fun toString(): String = this::class.java.simpleName
+
     object Scan : Screen()
     /** Unlock, as host: which vault? The typed name lives in the field only. */
     object VaultName : Screen()
@@ -173,7 +176,7 @@ sealed class Screen {
      */
     class Inbox(val arrived: com.vulti.engine.NewsList, val waiting: UnsyncedList,
                 /** Opened from the locked home. */
-                val locked: Boolean) : Screen() { override fun toString() = "Inbox" }
+                val locked: Boolean) : Screen()
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -185,7 +188,6 @@ sealed class Screen {
     class Site(val host: String) : Screen() {
         override fun equals(other: Any?) = other is Site && other.host.equals(host, ignoreCase = true)
         override fun hashCode() = host.lowercase().hashCode()
-        override fun toString() = "Site"
     }
     /**
      * id == null: "+" (new entry), with optional prefill; with [kind] a new
@@ -239,14 +241,14 @@ sealed class Screen {
      * watch did not answer an unlock of the vault named [name] (Try again);
      * else what needs it. Not a data class: the name must never be logged.
      */
-    class NeedCode(val title: String, val hint: String, val name: String? = null) : Screen() { override fun toString() = "NeedCode" }
+    class NeedCode(val title: String, val hint: String, val name: String? = null) : Screen()
     /**
      * The emergency key screen: the key's QR, Save image, Done. The device is
      * locked. Not a data class: the key must never be logged.
      */
-    class EmergencyKeyCode(val qr: String) : Screen() { override fun toString() = "EmergencyKeyCode" }
+    class EmergencyKeyCode(val qr: String) : Screen()
     /** A scanned emergency key: Passphrase, Vault name, Open. Not a data class: the key must never be logged. */
-    class OpenKey(val text: String) : Screen() { override fun toString() = "OpenKey" }
+    class OpenKey(val text: String) : Screen()
     /** Settings, Activity (APP-UI.md "Activity"). */
     object ActivityPage : Screen()
     object BackupPage : Screen()
@@ -274,7 +276,6 @@ sealed class Screen {
         val png: ByteArray? = null,
         val madeOn: String? = null,
     ) : Screen() {
-        override fun toString() = "KeyPicture"
     }
     /**
      * "Picture key made on <by>" (APP-PROTOCOL.md "The picture on every
@@ -286,7 +287,7 @@ sealed class Screen {
     /** "No picture was made here" / [hint]: the connection closed before a picture was made here. Done. */
     data class NoPictureHere(val hint: String) : Screen()
     /** A chosen picture that holds a key: Vault name, Open (no passphrase). */
-    class OpenPicture(val key: uniffi.vulti_ffi.EmergencyKey) : Screen() { override fun toString() = "OpenPicture" }
+    class OpenPicture(val key: uniffi.vulti_ffi.EmergencyKey) : Screen()
     /** Add vault (host): the name, Two devices / Three devices, Create vault. */
     object AddVault : Screen()
     /** Settings, the vault's name, Edit: New name, typed twice, then Rename. */
@@ -302,11 +303,11 @@ sealed class Screen {
     /** "Check your emergency key": Choose image, Scan; [error] the last check's answer. */
     data class CheckKey(val error: String? = null) : Screen()
     /** The check, a scanned QR code: its passphrase. Not a data class: the key must never be logged. */
-    class CheckPassphrase(val text: String) : Screen() { override fun toString() = "CheckPassphrase" }
+    class CheckPassphrase(val text: String) : Screen()
 }
 
 /** What Get was asked for and what it found, each login with its own site. */
-data class Found(val site: String, val logins: List<FoundLogin>)
+data class Found(val site: String, val logins: List<FoundLogin>) { override fun toString() = "Found" }
 
 /** What the activity provides: biometrics, and a way to close itself. */
 interface Ui {

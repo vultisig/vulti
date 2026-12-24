@@ -83,7 +83,7 @@ struct BrowserGenStyle: Sendable, Equatable {
 }
 
 /// A generated password and the options it was made with.
-struct BrowserGenerated: Sendable, Equatable {
+struct BrowserGenerated: Sendable, Equatable, Redacted {
     let password: String
     let words: Int
     let digits: Bool

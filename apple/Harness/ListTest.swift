@@ -6,6 +6,7 @@ import CoreImage
 enum ListTest {
     static func run() async throws {
         print("-- list")
+        secrecy()
         let e1 = Entry(id: "1", host: "b.com", username: "zed", password: "x", notes: "", quick: true, createdAt: 10, updatedAt: 50, deleted: false)
         let e2 = Entry(id: "2", host: "A.com", username: "amy", password: "x", notes: "gym", quick: true, createdAt: 30, updatedAt: 20, deleted: false)
         let e3 = Entry(id: "3", host: "c.org", username: "bob", password: "x", notes: "", quick: true, createdAt: 20, updatedAt: 40, deleted: false)
@@ -349,5 +350,22 @@ enum ListTest {
         let used = await quick.takeUses(entries: all, session: SessionGrant())
         check(used == ["c": 300, "a": 200], "uses map to the vault's logins of that site and username, the latest of each")
         check(auth.count == before + 1 && !FileManager.default.fileExists(atPath: main.usesURL.path), "one approval; the uses are emptied")
+    }
+
+    /// Nothing that holds a secret prints it.
+    static func secrecy() {
+        let p = "hunter2-secret"
+        let e = Entry(id: "1", host: "b.com", username: "zed", password: p, notes: p, quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        let t = Totp(secret: p, issuer: "", account: "", digits: 6, period: 30, algorithm: .sha1)
+        let held: [(String, Any)] = [
+            ("Entry", e), ("Totp", t), ("ListRow", ListRow.entry(e)), ("ImportRow", ImportRow(password: p)),
+            ("EmergencyForm", EmergencyForm.qr(passphrase: p)), ("array", [e]), ("optional", Optional(e) as Any),
+            ("AgentFill", AgentFill(rotation: "r", form: "f", username: "u", current: p, new: p, code: p)),
+        ]
+        for (name, v) in held {
+            var dumped = ""
+            dump(v, to: &dumped)
+            check(!"\(v)".contains(p) && !String(reflecting: v).contains(p) && !dumped.contains(p), "secrets: \(name) prints none")
+        }
     }
 }

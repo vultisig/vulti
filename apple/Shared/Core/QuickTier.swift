@@ -1064,7 +1064,7 @@ struct NewsList: Identifiable, Equatable, Sendable {
 
 /// New contents for the quick store, found under a Get's check: written
 /// first, then `commit` records that they were taken.
-struct QuickRefresh: @unchecked Sendable {
+struct QuickRefresh: @unchecked Sendable, Redacted {
     let entries: [Entry]
     let commit: () throws -> Void
     /// Those of `entries` in Recent, by id (a device package's `recent`).
@@ -1099,7 +1099,7 @@ struct FillMatches: Sendable {
 }
 
 /// What "Vulti…" offers on a sign-in that takes a passkey or a password.
-struct SignInChoices: Sendable {
+struct SignInChoices: Sendable, Redacted {
     var passkeys: [Passkey]
     var logins: [FoundLogin]
     /// The one saved login where there is no passkey: filled at once, as

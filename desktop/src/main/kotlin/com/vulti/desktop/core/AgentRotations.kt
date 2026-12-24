@@ -141,6 +141,7 @@ data class AgentPasswordStyle(val kind: Kind = Kind.WORDS, val length: Int? = nu
 
 /** What the extension gets for a page on the login's site. */
 data class AgentFill(val rotation: String, val form: String, val username: String, val current: String, val new: String, val code: String?) {
+    override fun toString() = "AgentFill" // never what it holds in a log
     val json: JsonObject get() = buildMap {
         put("rotation", rotation); put("form", form); put("username", username); put("current", current); put("new", new)
         code?.let { put("code", it) }
@@ -210,6 +211,7 @@ class AgentRotations(
         /** A sign-in check (vulti_check_signin): one login fill with a password Vulti holds, nothing to commit. */
         val check: Boolean = false,
     ) {
+        override fun toString() = "Rotation" // never what it holds in a log
         val open: Boolean get() = state == State.STARTED || state == State.ARMED || state == State.FILLED
         /** Holds the login: no other change to it while open. */
         val holds: Boolean get() = open && !check

@@ -98,7 +98,7 @@ enum CosignAnswer {
 
 /// One vault the co-signer helps: its share, the owner devices it answers,
 /// the vault's unlock challenges and its code pieces. Never the vault.
-struct CosignerState: @unchecked Sendable {
+struct CosignerState: @unchecked Sendable, Redacted {
     var share: KeyShare
     /// The P-256 key parts are sealed to: a software key kept with the share,
     /// so it opens them with no user check (the share is no better kept).

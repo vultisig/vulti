@@ -24,6 +24,9 @@ import com.vulti.engine.tr
 
 /** One screen of the main window. Sheets (help, import) and the error alert sit on top of it, in [UiState]. */
 sealed class Screen {
+    /** The screen's name alone, for every screen: what is on one (a password, a code, a key) is never text for a log. */
+    final override fun toString(): String = this::class.java.simpleName
+
     /** Until the device key and the store are ready, at start only. A spinner. */
     object Loading : Screen()
 
@@ -38,7 +41,7 @@ sealed class Screen {
                 /** Opened from the locked home. */
                 val locked: Boolean,
                 /** Saves for shared logins go through the shared folder ("<name> gets them at their next unlock"). */
-                val folder: Boolean = false) : Screen() { override fun toString() = "Inbox" }
+                val folder: Boolean = false) : Screen()
 
     /**
      * Locked home. Get (a site field, "Get") and its results only when the
@@ -188,7 +191,6 @@ sealed class Screen {
     class Site(val host: String) : Screen() {
         override fun equals(other: Any?) = other is Site && other.host.equals(host, ignoreCase = true)
         override fun hashCode() = host.lowercase().hashCode()
-        override fun toString() = "Site"
     }
 
     /**
@@ -403,7 +405,6 @@ sealed class Screen {
     class OpenKey(val passphrase: Boolean) : Screen() {
         override fun equals(other: Any?) = other is OpenKey && other.passphrase == passphrase
         override fun hashCode() = passphrase.hashCode()
-        override fun toString() = "OpenKey"
     }
 
     // ---- one-device vaults (docs/SPEC.md 6.27; docs/APP-UI.md "Locked home", "Adding a vault")
@@ -450,7 +451,7 @@ data class DocsState(val help: com.vulti.engine.HelpPages.Help? = null, val fail
 data class ActivityRow(val id: String, val text: String, val device: String, val atMs: Long)
 
 /** Get's answer: what was asked for, and each login with its own site. */
-data class Found(val site: String, val logins: List<FoundLogin>)
+data class Found(val site: String, val logins: List<FoundLogin>) { override fun toString() = "Found" }
 
 /** The help sheets (docs/APP-UI.md "Help sheets"), each opened from its (?). */
 enum class Help {
@@ -580,7 +581,7 @@ data class CodeAskState(val host: String, val username: String, val code: uniffi
                         /** A card's CVV (SPEC.md 6.24): [host] is the card's title, [username] its holder. */
                         val cvv: Boolean = false,
                         /** A code field waits on the device that asked: Share (fills it there and closes) and Show code; closing declines. */
-                        val back: Boolean = false)
+                        val back: Boolean = false) { override fun toString() = "CodeAskState" }
 
 /**
  * A member asks for a shared login's code (SPEC.md 6.30): Share sends it
@@ -808,6 +809,7 @@ data class UiState(
     /** "Make an emergency key" offers the picture: this computer holds a picture key for it (not after Add device to a one-device vault). */
     val keyPictureOffered: Boolean = true,
 ) {
+    override fun toString() = "UiState" // never what it holds in a log
     /** The unlocked vault has two devices (and an emergency key): the lines that count devices say so. */
     val twoDevices: Boolean get() = devices.size == 2
 }

@@ -17,7 +17,7 @@ final class ListCache {
         let mode: ListMode
         let used: [String: UInt64]
     }
-    struct Rows {
+    struct Rows: Redacted {
         let visible: [Entry]
         let recent: [Entry]
         /// A flat list's rows: `recent` first, then the rest of `visible`.

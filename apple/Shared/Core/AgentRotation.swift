@@ -165,7 +165,7 @@ struct AgentPasswordStyle: Sendable, Equatable {
 }
 
 /// What the extension gets for a page on the login's site.
-struct AgentFill: Sendable, Equatable {
+struct AgentFill: Sendable, Equatable, Redacted {
     let rotation: String
     /// "login" or "change".
     let form: String
@@ -220,7 +220,7 @@ struct AgentAfterSubmit: Sendable, Equatable {
 actor AgentRotations {
     enum State: String, Sendable { case started, armed, filled, committed, aborted, done }
 
-    struct Rotation: Sendable {
+    struct Rotation: Sendable, Redacted {
         let id: String
         let entryId: String
         let host: String
