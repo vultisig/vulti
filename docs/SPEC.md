@@ -3167,7 +3167,9 @@ Recent counts (a detail opened, a Copy on a locked Get, a fill), at most
 one an hour for an entry. Days older than 730 are dropped, and at most
 20,000 day cells are kept: over that, exactly as many go as are over,
 days after tomorrow first (the farthest first), then the oldest, and of
-one day's cells the entries' in the order of their ids. `since` is the first day the
+one day's cells the entries' in the order of their ids; an entry left
+with no cell keeps its last use (`<id>:[<last use>]`) until that is 730
+days old, so the use is not counted a second time. `since` is the first day the
 device counted. A record is read tolerantly: a day, a count or a time
 that is not a whole number in its range (days and counts up to 2^32 - 1)
 is left out alone, never cut down to a smaller number, and the rest of

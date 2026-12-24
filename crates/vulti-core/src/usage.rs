@@ -121,7 +121,10 @@ impl Record {
 /// `prev` with this device's own uses (`own`: entry id, Unix seconds) added
 /// at `now`: each use newer than the last counted for its entry counts once,
 /// on its day. Days over two years old go, and what is over [`MAX_CELLS`]
-/// (as said there). `None` when nothing new was counted.
+/// (as said there). An entry whose days all went as over the most stays,
+/// with its last use and no day, until that use is two years old, so the
+/// same use passed again is not counted again. `None` when nothing new was
+/// counted.
 ///
 /// A last use later than `now` by more than [`CLOCK_SLACK_SECS`] (the clock
 /// was wrong when it was counted) does not hold the entry's next use back:
@@ -188,7 +191,13 @@ pub fn add(prev: Option<Record>, own: &[(String, u64)], now: u64) -> Option<Reco
             days.retain(|(d, _)| !gone.contains(&(i, *d)));
         }
     }
-    r.uses.retain(|_, (_, d)| !d.is_empty());
+    // An entry with no day left goes, unless its last use is still within
+    // the two years (its days went as the most a record keeps): forgotten,
+    // that use would be counted again the next time it is passed.
+    r.uses.retain(|_, (last, d)| {
+        !d.is_empty()
+            || (*last > 0 && *last <= ahead && day(*last).saturating_add(KEEP_DAYS) >= today)
+    });
     Some(r)
 }
 
@@ -542,6 +551,42 @@ mod tests {
         assert_eq!(r.uses["e00007"].1, vec![(19_500, 1)]);
         assert!(r.uses.get("e00000").is_none_or(|u| u.1.is_empty()));
         assert_eq!(r.uses["e00001"].1, vec![(19_500, 1)]);
+    }
+
+    // An entry whose only day went as over the most was forgotten with its
+    // last use, so the same use, still in the device's Recent, was counted
+    // again at the next call, and pushed another count out.
+    #[test]
+    fn a_use_whose_day_went_is_not_counted_again() {
+        let prev = many(MAX_CELLS, 19_500);
+        let old = ("e00000".to_string(), 19_500 * D);
+        let r = add(Some(prev), &[old.clone(), ("x".into(), NOW)], NOW).unwrap();
+        assert_eq!(r.uses["e00000"], (19_500 * D, vec![]));
+        assert_eq!(cells(&r), MAX_CELLS);
+        // It is written, and read back, without a day.
+        let r = Record::parse(&r.to_notes()).unwrap();
+        assert_eq!(r.uses["e00000"], (19_500 * D, vec![]));
+        assert_eq!(
+            entry_usage(&[(1, r.clone())], "e00000", NOW).last_used,
+            19_500 * D
+        );
+        // The same uses again: nothing new, nothing written.
+        assert!(add(Some(r.clone()), &[old.clone(), ("x".into(), NOW)], NOW).is_none());
+        // Used again, it is counted; two years after its last use it goes.
+        let r2 = add(Some(r.clone()), &[("e00000".into(), NOW)], NOW).unwrap();
+        assert_eq!(r2.uses["e00000"], (NOW, vec![(20_000, 1)]));
+        let later = 19_500 * D + 731 * D;
+        let r3 = add(Some(r), &[("y".into(), later)], later).unwrap();
+        assert!(!r3.uses.contains_key("e00000"));
+        // One whose last use is none or from the future goes with its days.
+        let mut prev = many(3, 19_000);
+        prev.uses.get_mut("e00001").unwrap().0 = 0;
+        prev.uses.get_mut("e00002").unwrap().0 = NOW + 9 * D;
+        let r = add(Some(prev), &[("x".into(), NOW)], NOW).unwrap();
+        assert_eq!(r.uses.keys().collect::<Vec<_>>(), ["x"]);
+        let none = record(0, "a", 0, vec![]);
+        let r = add(Some(none), &[("x".into(), 5 * D)], 5 * D).unwrap();
+        assert_eq!(r.uses.keys().collect::<Vec<_>>(), ["x"]);
     }
 
     // Days yet to come were never the oldest, so they kept their places
