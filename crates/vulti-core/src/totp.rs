@@ -35,7 +35,10 @@ pub enum Algorithm {
 /// site; the rest come from the QR.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Totp {
-    /// The shared secret, base32 (RFC 4648) as it appears in the QR / setup key.
+    /// The shared secret, base32 (RFC 4648): upper case, unpadded and with no
+    /// white space, however the QR / setup key had it. Codes stored by earlier
+    /// versions keep the text they were entered with; reading tolerates it, and
+    /// does not rewrite it, so devices of both versions hold the same entry.
     pub secret: String,
     /// Who the code is for, e.g. "Northbank". May be empty.
     pub issuer: String,
@@ -121,8 +124,8 @@ impl Totp {
     /// Build from a base32 setup key typed by hand, with the usual defaults.
     /// Validates that the secret decodes, with nothing missing.
     pub fn from_secret(secret: &str, issuer: &str, account: &str) -> Result<Self> {
-        let totp = Self {
-            secret: secret.trim().to_string(),
+        Ok(Self {
+            secret: canonical_secret(secret)?,
             issuer: issuer.trim().to_string(),
             account: account.trim().to_string(),
             digits: DEFAULT_DIGITS,
@@ -131,9 +134,7 @@ impl Totp {
             piece: 0,
             alone: false,
             fixed: false,
-        };
-        canonical_secret(&totp.secret)?;
-        Ok(totp)
+        })
     }
 
     /// The code for the step containing `unix_seconds`, zero-padded to
@@ -377,7 +378,7 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
         }
         match key.as_str() {
             "secret" => secret = value,
-            "issuer" => issuer = value,
+            "issuer" => issuer = value.trim().to_string(),
             "digits" => digits = number(&value, DEFAULT_DIGITS)?,
             "period" => period = number(&value, DEFAULT_PERIOD)?,
             "algorithm" => {
@@ -395,13 +396,9 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
     if !(6..=8).contains(&digits) || period == 0 {
         return Err(Error::CodeNotSupported);
     }
-    if secret.is_empty() {
-        return Err(Error::BadOtpauth);
-    }
-    canonical_secret(&secret)?;
 
     Ok(Totp {
-        secret,
+        secret: canonical_secret(&secret)?,
         issuer: if issuer.is_empty() {
             label_issuer
         } else {
@@ -704,5 +701,29 @@ mod tests {
         let stored = |s: &str| code(s, Algorithm::Sha1, 59);
         assert_eq!(stored("GEZDGNBVGY3TQOJQG"), stored("GEZDGNBVGY3TQOJQ"));
         assert_eq!(stored("JBSWY3DPEHPK3PZ"), stored("JBSWY3DPEHPK3PY"));
+    }
+
+    #[test]
+    fn one_key_is_stored_one_way_however_it_came_in() {
+        let typed = Totp::from_secret(" gezd gnbv\tgy3t qojq== ", "Shop", "bob").unwrap();
+        assert_eq!(typed.secret, "GEZDGNBVGY3TQOJQ");
+        for secret in [
+            "GEZDGNBVGY3TQOJQ",
+            "gezdgnbvgy3tqojq",
+            "GEZD%20GNBV%20gy3tqojq%3D%3D",
+        ] {
+            let link = format!("otpauth://totp/Shop:bob?secret={secret}&issuer=%20Shop%20");
+            assert_eq!(parse_otpauth(&link).unwrap(), typed, "{secret}");
+        }
+        // A blank issuer is none: the label's stands.
+        let t = parse_otpauth("otpauth://totp/Shop:bob?secret=GEZDGNBVGY3TQOJQ&issuer=%20");
+        assert_eq!(t.unwrap(), typed);
+        // One stored in another form gives the same code and stays as it is.
+        let old: Totp = serde_json::from_str(
+            r#"{"secret":"gezd gnbv gy3t qojq=","issuer":"Shop","account":"bob","digits":6,"period":30}"#,
+        )
+        .unwrap();
+        assert_eq!(old.code_at(59).unwrap(), typed.code_at(59).unwrap());
+        assert_eq!(old.secret, "gezd gnbv gy3t qojq=");
     }
 }
