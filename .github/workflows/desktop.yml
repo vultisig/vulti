@@ -60,10 +60,15 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      # One Java, by its checksum: the packages carry it (scripts/ci-java.sh).
+      - name: Java, checked
+        id: java
+        run: sh scripts/ci-java.sh fetch "$RUNNER_TEMP"
       - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          distribution: jdkfile
+          jdkFile: ${{ steps.java.outputs.file }}
+          java-version: "17.0.21"
 
       # desktop/gradlew pins the Gradle version; this adds caching.
       - uses: gradle/actions/setup-gradle@v4
@@ -159,7 +164,9 @@ jobs:
 
       - name: Installers
         working-directory: desktop
-        run: ./gradlew ${{ matrix.package }} --no-daemon
+        run: |
+          ./gradlew ${{ matrix.package }} --no-daemon
+          sh ../scripts/ci-java.sh packed build/compose
 
       - uses: actions/upload-artifact@v4
         with:
@@ -224,10 +231,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # One Java, by its checksum: the packages carry it (scripts/ci-java.sh).
+      - name: Java, checked
+        id: java
+        run: sh scripts/ci-java.sh fetch "$RUNNER_TEMP"
       - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          distribution: jdkfile
+          jdkFile: ${{ steps.java.outputs.file }}
+          java-version: "17.0.21"
       - uses: gradle/actions/setup-gradle@v4
       - uses: actions/setup-go@v5
         with:
@@ -248,6 +260,7 @@ jobs:
         working-directory: desktop
         run: |
           ./gradlew test --tests com.vulti.desktop.core.RemoteAgentTest agentTar -PagentRes=${{ matrix.res }} --no-daemon
+          sh ../scripts/ci-java.sh packed build/agent-runtime
           t=$(mktemp -d)
           mkdir "$t/agent release"
           tar xzf build/dist/vulti-agent-${{ matrix.res }}.tar.gz -C "$t/agent release"
