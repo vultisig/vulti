@@ -129,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !SshAgentSetting.on }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Clipboard.clearSecret()
         browser?.stop()
         agent?.stop()
         ssh?.stop()

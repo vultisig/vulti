@@ -486,6 +486,7 @@ class DesktopModel(
     override fun close() {
         if (closed) return
         closed = true
+        copiedSecret?.let { clearCopied(it) }
         val done = CompletableFuture<Unit>()
         main.execute { try { closeVault(); stopFlow() } finally { done.complete(Unit) } }
         try { done.get(5, TimeUnit.SECONDS) } catch (_: Exception) {}
@@ -4748,10 +4749,17 @@ class DesktopModel(
 
     override fun copy(text: String, secret: Boolean) {
         try { platform.copyToClipboard(text, secret) } catch (e: Exception) { warn("copy", e); return }
-        if (secret) timers.schedule({
-            // Only what Vulti put there: something copied since stays.
-            try { if (platform.clipboardText() == text) platform.clearClipboard() } catch (e: Exception) { warn("clipboard", e) }
-        }, config.clipboardClearMs, TimeUnit.MILLISECONDS)
+        copiedSecret = text.takeIf { secret }
+        if (secret) timers.schedule({ clearCopied(text) }, config.clipboardClearMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** The last secret copied, until it is cleared: Vulti quitting takes it along (its timer goes too). */
+    @Volatile private var copiedSecret: String? = null
+
+    /** Takes [text] off the clipboard. Only what Vulti put there: something copied since stays. */
+    private fun clearCopied(text: String) {
+        if (copiedSecret == text) copiedSecret = null
+        try { if (platform.clipboardText() == text) platform.clearClipboard() } catch (e: Exception) { warn("clipboard", e) }
     }
 
     /** Join: one at a time; the line under the buttons says how it went. */

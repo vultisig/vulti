@@ -247,6 +247,16 @@ class LinuxPlatform : Platform {
 
     override val wifi: com.vulti.desktop.platform.WifiJoin? get() = if (LinuxWifi.available) LinuxWifi else null
 
+    override fun copyToClipboard(text: String, secret: Boolean) {
+        if (secret) try {
+            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(SecretText(text), null)
+            return
+        } catch (e: Exception) {
+            // Copied without the mark, then.
+        }
+        super.copyToClipboard(text, secret)
+    }
+
     override fun open(target: String) {
         val refused = OpenTarget.refuse(target) { p -> p.startsWith("/") && Files.exists(Paths.get(p)) }
         if (refused != null) return

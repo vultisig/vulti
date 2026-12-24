@@ -1543,7 +1543,11 @@ device can only add an item, never change or delete one.
     masked under "Other fields" and kept on Edit. An item of a kind this
     version does not know shows its title and notes, with no Edit.
 - **Edit**: the same form, filled in. **Delete** removes it everywhere.
-- Copied secrets leave the clipboard after 60 s where the platform allows.
+- Copied secrets leave the clipboard after 60 s where the platform allows,
+  and when Vulti quits on a computer. They are marked for the system and for
+  clipboard managers to leave out of history and sync: this device only on
+  iPhone and Mac, sensitive on Android, out of clipboard history on Windows,
+  and the mark clipboard managers read on Mac and Linux.
 
 ## Notes
 

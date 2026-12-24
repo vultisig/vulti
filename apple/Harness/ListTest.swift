@@ -2,6 +2,9 @@
 // site cleaning; and the framing limit.
 import Foundation
 import CoreImage
+#if os(macOS)
+import AppKit
+#endif
 
 enum ListTest {
     static func run() async throws {
@@ -352,7 +355,7 @@ enum ListTest {
         check(auth.count == before + 1 && !FileManager.default.fileExists(atPath: main.usesURL.path), "one approval; the uses are emptied")
     }
 
-    /// Nothing that holds a secret prints it.
+    /// Nothing that holds a secret prints it; a copied secret is marked for clipboard managers.
     static func secrecy() {
         let p = "hunter2-secret"
         let e = Entry(id: "1", host: "b.com", username: "zed", password: p, notes: p, quick: true, createdAt: 1, updatedAt: 1, deleted: false)
@@ -367,5 +370,14 @@ enum ListTest {
             dump(v, to: &dumped)
             check(!"\(v)".contains(p) && !String(reflecting: v).contains(p) && !dumped.contains(p), "secrets: \(name) prints none")
         }
+        #if os(macOS)
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        Clipboard.put(p, secret: true, on: pb)
+        check(pb.string(forType: .string) == p && pb.types?.contains(Clipboard.concealed) == true && pb.types?.contains(Clipboard.transient) == true,
+              "clipboard: a secret is there, marked concealed")
+        Clipboard.put("zed", secret: false, on: pb)
+        check(pb.string(forType: .string) == "zed" && pb.types?.contains(Clipboard.concealed) == false, "clipboard: a username is not marked")
+        #endif
     }
 }

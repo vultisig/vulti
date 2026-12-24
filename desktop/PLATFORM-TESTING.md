@@ -219,6 +219,11 @@ E.g. a minimal window manager session with no gnome-keyring / KWallet, account n
 6. Policy not installed (run from a build tree without the package): `available` = `false`, `verify` = `false`.
 7. **Launched from the GNOME app menu** (not a terminal): GNOME starts apps in a systemd user scope outside the login session, and polkit must then map the process to the user's graphical session to apply `allow_active`. Check the dialog still appears and approving works. If it is refused at once instead (`verify` false with no dialog), polkit on that distribution does not do this mapping and the subject must change (Polkit.kt); report the polkit version (`pkcheck --version`).
 
+### L4b. Clipboard
+
+1. Copy a password in the app and paste it in a text editor: the text is right. `wl-paste --list-types` (Wayland) or `xclip -selection clipboard -o -t TARGETS` (X11) lists `x-kde-passwordManagerHint`.
+2. KDE: the password does not show in Klipper's history. After 60 s, and when Vulti quits sooner, the clipboard no longer holds it.
+
 ### L5. Session lock
 
 1. `PlatformCheck --watch`.
