@@ -654,7 +654,7 @@ private fun PendingBanner(count: Int, a: Actions) {
 }
 
 /**
- * A device unseen for a month (SPEC.md 6.37), on the list and under
+ * A device unseen for a month (SPEC.md 6.36), on the list and under
  * Settings' devices: Replace device starts Add device in its place (a
  * two-device vault: with the emergency key, read first);
  * I still have it hides the card for that device for 30 days.

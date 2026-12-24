@@ -143,7 +143,7 @@ final class PrevShare: @unchecked Sendable {
     }
 }
 
-/// Replace device on a lost device's card (docs/SPEC.md 6.37). A two-device
+/// Replace device on a lost device's card (docs/SPEC.md 6.36). A two-device
 /// vault has one device left: it and the emergency key stand in for the lost
 /// one (`emergencyKey`). Three devices: the two left run Add device. A vault
 /// already opened with the key runs Add device, which uses that key.
@@ -204,7 +204,7 @@ struct StoredVault: @unchecked Sendable {
     /// A two-device vault (docs/SPEC.md 6.21), or one that has two devices
     /// again after a recovery.
     var isTwoDevice: Bool { deviceIds.count == 2 }
-    /// What Replace device on a lost device's card starts (docs/SPEC.md 6.37).
+    /// What Replace device on a lost device's card starts (docs/SPEC.md 6.36).
     func replaceLost(openedWithKey: Bool) -> ReplaceLost { .path(devices: deviceIds.count, openedWithKey: openedWithKey) }
 
     var vaultPublicKey: Data { share.vaultPublicKey() }

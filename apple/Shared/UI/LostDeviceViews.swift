@@ -1,4 +1,4 @@
-// A device not seen for a month (docs/SPEC.md 6.37): every other device of
+// A device not seen for a month (docs/SPEC.md 6.36): every other device of
 // the vault asks "<name> hasn't synced in a month. Still have it?" at the
 // top of the vault list and under the device in Settings. Replace device
 // starts Add device (a new device in the lost one's place); in a two-device

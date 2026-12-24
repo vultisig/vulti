@@ -692,7 +692,7 @@ class VaultSession(
      * After a sync: device [me]'s record of its name, last sync and watermark
      * (the newest change this vault holds, which a device that just synced
      * with it holds too), in the vault so the other devices see it and count
-     * what it misses (SPEC.md 6.37). At most every 5 minutes, or every minute
+     * what it misses (SPEC.md 6.36). At most every 5 minutes, or every minute
      * while the watermark grows: the write is itself a change the link syncs,
      * and must not keep it busy. [atS] is Unix seconds. Returns true if it
      * wrote one.

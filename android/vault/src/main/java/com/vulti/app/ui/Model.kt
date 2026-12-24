@@ -135,7 +135,7 @@ data class UiState(
     val settingUpWatch: Boolean = false,
     /** The locked home's one-device main vault has a watch: Unlock asks it, not for the key. */
     val hasWatch: Boolean = false,
-    /** The month card (SPEC.md 6.37), on the list and under Settings' devices: devices unseen for 30 days. */
+    /** The month card (SPEC.md 6.36), on the list and under Settings' devices: devices unseen for 30 days. */
     val lostDevices: List<LostDevice> = emptyList(),
     /** Settings, Activity: newest first. */
     val activity: List<ActivityRow> = emptyList(),
