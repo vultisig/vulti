@@ -494,6 +494,7 @@ fun runAll() {
     backupTest(net)
     emergencyTest(net)
     prevShareTest(net)
+    signingRootTest(LocalNet())
     pictureSentTest(net)
     twoDeviceTest(net)
     setupFailTest(LocalNet())
