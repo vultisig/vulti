@@ -1908,6 +1908,11 @@ that the file holds every password in plain text and then offer to delete
 it, as the CSV import does. The Apple CSV import reads it back unchanged
 (harness).
 
+The core wipes what it allocates for the CSV: the text as it grows, and
+what `export_logins` returns when it is dropped (`tests/csv_wipe.rs`). What
+the bindings copy out of it, the apps' strings and byte arrays, is not
+wiped.
+
 **No decrypted temporary files.** The CSV and the backup are built in
 memory (Apple) or streamed (Android) and written only where the user
 chooses (save panel on the Mac, the Files save dialog on the iPhone, the

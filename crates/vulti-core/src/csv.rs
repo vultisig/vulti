@@ -16,6 +16,7 @@
 
 use crate::totp::{Algorithm, Totp};
 use crate::vault::Entry;
+use zeroize::Zeroizing;
 
 /// The header row.
 const HEADER: [&str; 6] = ["Title", "URL", "Username", "Password", "Notes", "OTPAuth"];
@@ -23,8 +24,9 @@ const HEADER: [&str; 6] = ["Title", "URL", "Username", "Password", "Notes", "OTP
 /// What the export makes: the file's text, and what it could not carry, for
 /// the app to say beside it.
 pub struct LoginsCsv {
-    /// The CSV. It holds every password: wipe it once it is written.
-    pub text: String,
+    /// The CSV. It holds every password, and is wiped when dropped; a copy
+    /// made of it is the caller's to wipe.
+    pub text: Zeroizing<String>,
     /// The logins in it.
     pub logins: usize,
     /// One-time codes left out because they make no code on their own (see
@@ -49,6 +51,28 @@ impl core::fmt::Debug for LoginsCsv {
             .field("passkeys_left_out", &self.passkeys_left_out)
             .field("nul_replaced", &self.nul_replaced)
             .finish()
+    }
+}
+
+/// The text as it is written. A `String` that grows leaves its old block, with
+/// every password so far, to whoever gets that memory next; this one wipes
+/// it. Everything secret is written straight into it, with no copy between.
+struct Text(Zeroizing<String>);
+
+impl Text {
+    fn push_str(&mut self, s: &str) {
+        let need = self.0.len() + s.len();
+        if need > self.0.capacity() {
+            let mut grown = Zeroizing::new(String::with_capacity(need.max(2 * self.0.capacity())));
+            grown.push_str(&self.0);
+            // The old one is wiped as it is dropped here.
+            self.0 = grown;
+        }
+        self.0.push_str(s);
+    }
+
+    fn push(&mut self, c: char) {
+        self.push_str(c.encode_utf8(&mut [0; 4]));
     }
 }
 
@@ -99,72 +123,91 @@ fn is_login(e: &Entry) -> bool {
 /// or refuse the whole file, and every login after it would be lost. It is
 /// written as U+FFFD, so the place shows. No site takes a NUL in a password;
 /// one can only come from a damaged import.
-fn field(out: &mut String, s: &str) {
+fn field(out: &mut Text, s: &str) {
     if s.is_empty() {
         return;
     }
     out.push('"');
-    out.push_str(&s.replace('"', "\"\"").replace('\0', "\u{fffd}"));
+    quoted(out, s);
     out.push('"');
 }
 
-fn percent(s: &str) -> String {
-    let mut out = String::new();
+/// Text inside a quoted field.
+fn quoted(out: &mut Text, s: &str) {
+    for piece in s.split_inclusive(['"', '\0']) {
+        match piece.strip_suffix('\0') {
+            Some(before) => {
+                out.push_str(before);
+                out.push('\u{fffd}');
+            }
+            None => {
+                out.push_str(piece);
+                if piece.ends_with('"') {
+                    out.push('"');
+                }
+            }
+        }
+    }
+}
+
+fn percent(out: &mut Text, s: &str) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            out.push('%');
+            out.push(HEX[usize::from(b >> 4)] as char);
+            out.push(HEX[usize::from(b & 15)] as char);
         }
     }
-    out
 }
 
 /// The `otpauth://totp/` URI for a one-time code, as an authenticator app
 /// or another password manager reads it back. Digits and period as
 /// [`Totp::code_at`] uses them (6 to 8, and 30 for 0), so the other app makes
 /// the same codes from a record with odd ones.
-fn otpauth_uri(t: &Totp) -> String {
-    let secret: String = t
-        .secret
-        .chars()
-        .filter(|c| !is_filler(*c))
-        .collect::<String>()
-        .to_ascii_uppercase();
+fn otpauth_uri(out: &mut Text, t: &Totp) {
+    out.push_str("otpauth://totp/");
     // The label is "issuer:account", and readers split it at the first colon
     // after undoing the percent signs. So a colon in the issuer is a space
     // here (the `issuer` parameter has it as it is, and wins), and an account
     // with a colon and no issuer follows an empty one.
-    let label = if t.issuer.is_empty() && !t.account.contains(':') {
-        percent(&t.account)
-    } else {
-        format!(
-            "{}:{}",
-            percent(&t.issuer.replace(':', " ")),
-            percent(&t.account)
-        )
-    };
+    for (i, part) in t.issuer.split(':').enumerate() {
+        if i > 0 {
+            out.push_str("%20");
+        }
+        percent(out, part);
+    }
+    if !t.issuer.is_empty() || t.account.contains(':') {
+        out.push(':');
+    }
+    percent(out, &t.account);
+    out.push_str("?secret=");
+    for c in t.secret.chars().filter(|c| !is_filler(*c)) {
+        out.push(c.to_ascii_uppercase());
+    }
+    if !t.issuer.is_empty() {
+        out.push_str("&issuer=");
+        percent(out, &t.issuer);
+    }
     let algorithm = match t.algorithm {
         Algorithm::Sha1 => "SHA1",
         Algorithm::Sha256 => "SHA256",
         Algorithm::Sha512 => "SHA512",
     };
-    let mut uri = format!("otpauth://totp/{label}?secret={}", percent(&secret));
-    if !t.issuer.is_empty() {
-        uri.push_str(&format!("&issuer={}", percent(&t.issuer)));
-    }
-    uri.push_str(&format!(
-        "&algorithm={algorithm}&digits={}&period={}",
-        t.digits.clamp(6, 8),
-        if t.period == 0 { 30 } else { t.period }
+    let digits = t.digits.clamp(6, 8);
+    let period = if t.period == 0 { 30 } else { t.period };
+    out.push_str(&format!(
+        "&algorithm={algorithm}&digits={digits}&period={period}"
     ));
-    uri
 }
 
 /// Every login in `entries` as CSV text, header first, in the order given.
-/// The caller wipes it. [`export_logins`] also says what was left out.
+/// The caller wipes it, and every copy made of it. [`export_logins`] also
+/// says what was left out.
 pub fn logins_csv(entries: &[Entry]) -> String {
-    export_logins(entries).text
+    std::mem::take(&mut *export_logins(entries).text)
 }
 
 /// [`logins_csv`] with what the CSV could not carry.
@@ -178,25 +221,32 @@ pub fn export_logins(entries: &[Entry]) -> LoginsCsv {
             passkeys_left_out += usize::from(e.passkey.is_some());
         }
     }
-    let mut out = String::new();
+    let mut out = Text(Zeroizing::new(String::new()));
     out.push_str(&HEADER.join(","));
     out.push_str("\r\n");
     for e in entries.iter().filter(|e| is_login(e)) {
+        field(&mut out, &e.host);
+        out.push(',');
         // The login page when the login has one, otherwise the site.
-        let url = match crate::login_page::open_url("", e.login_url.as_deref()) {
-            Some(page) => page,
-            None if e.host.is_empty() => String::new(),
-            None => format!("https://{}", e.host),
-        };
-        let otp = code(e).map(otpauth_uri).unwrap_or_default();
-        for (i, f) in [&e.host, &url, &e.username, &e.password, &e.notes, &otp]
-            .into_iter()
-            .enumerate()
-        {
-            if i > 0 {
-                out.push(',');
+        match crate::login_page::open_url("", e.login_url.as_deref()) {
+            Some(page) => field(&mut out, &Zeroizing::new(page)),
+            None if e.host.is_empty() => {}
+            None => {
+                out.push_str("\"https://");
+                quoted(&mut out, &e.host);
+                out.push('"');
             }
+        }
+        for f in [&e.username, &e.password, &e.notes] {
+            out.push(',');
             field(&mut out, f);
+        }
+        out.push(',');
+        if let Some(t) = code(e) {
+            // Nothing in a URI needs doubling.
+            out.push('"');
+            otpauth_uri(&mut out, t);
+            out.push('"');
         }
         out.push_str("\r\n");
         logins += 1;
@@ -206,7 +256,7 @@ pub fn export_logins(entries: &[Entry]) -> LoginsCsv {
         nul_replaced += usize::from(nul);
     }
     LoginsCsv {
-        text: out,
+        text: out.0,
         logins,
         codes_left_out,
         passkeys_left_out,
@@ -385,6 +435,12 @@ mod tests {
         assert!(logins_csv(&[login("a.com", "", "p", "")]).ends_with(",,\"p\",,\r\n"));
     }
 
+    fn uri_of(t: &Totp) -> String {
+        let mut out = Text(Zeroizing::new(String::new()));
+        otpauth_uri(&mut out, t);
+        out.0.to_string()
+    }
+
     /// A code with everything a stored one can hold.
     fn coded(secret: &str) -> Totp {
         Totp {
@@ -504,7 +560,7 @@ mod tests {
                 period,
                 ..coded("JBSWY3DPEHPK3PXP")
             };
-            let uri = otpauth_uri(&t);
+            let uri = uri_of(&t);
             assert!(
                 !uri.contains("period=0") && !uri.contains("digits=255"),
                 "{uri}"
@@ -552,7 +608,7 @@ mod tests {
                     account: account.into(),
                     ..coded("JBSWY3DPEHPK3PXP")
                 };
-                let back = parse_otpauth(&otpauth_uri(&t)).unwrap();
+                let back = parse_otpauth(&uri_of(&t)).unwrap();
                 assert_eq!(
                     (back.issuer.as_str(), back.account.as_str()),
                     (issuer, account)
