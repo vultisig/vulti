@@ -33,7 +33,9 @@ runs it on the tag too, and nothing is released if it fails.
      not answer.
 2. **Tests.** The `desktop` and `flows` runs are green on the commit to be
    tagged, not on one before it. CI fails if fewer tests ran than last time
-   or one was skipped. On a Mac: `sh scripts/test-apple.sh` with the built
+   or one was skipped. Every gallery picture holds a key: `cargo test
+   --release -p vulti-core --lib every_gallery_picture -- --ignored`, too
+   long for CI. On a Mac: `sh scripts/test-apple.sh` with the built
    `VultiHarness` (with no argument the harness leaves out ten sections),
    and Apple with Android (`scripts/interop-inbox.sh`).
 3. **Coverage.** `python3 flows/vflows.py status`: nothing failing, and every
