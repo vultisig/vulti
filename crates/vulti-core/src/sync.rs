@@ -1248,6 +1248,8 @@ fn accepted_as(id: String, created_at: u64, updated_at: u64, proposal: &Entry) -
         // Alternate sites are set unlocked only: a locked save names none.
         alt_hosts: Vec::new(),
         agent_change: false,
+        // Cleaned, as one an Edit sets is (SPEC.md 6.29).
+        label: clean_label(&proposal.label).unwrap_or_default(),
         // A locked device's piece of a code (from its quick store) is not
         // the code: a new login gets none.
         totp: proposal.totp.clone().filter(|t| t.piece == 0),
@@ -1307,7 +1309,7 @@ fn accepted_together(id: String, saves: &[Version], now: u64) -> Entry {
         one.second_factor = saves[i].entry.second_factor.clone();
     }
     if let Some(i) = last(&|e, add, c| !e.label.is_empty() && (add || c.label)) {
-        one.label = saves[i].entry.label.clone();
+        one.label = clean_label(&saves[i].entry.label).unwrap_or_default();
     }
     if one.login_url.is_none() {
         let pages = saves.iter().rev();

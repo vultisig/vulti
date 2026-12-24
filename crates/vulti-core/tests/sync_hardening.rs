@@ -736,3 +736,18 @@ fn the_same_change_is_asked_about_once() {
     sync(&v, &mut a, &mut b);
     assert!(read(&v, &u, &mut b, NOW + 3).pending.is_empty());
 }
+
+#[test]
+fn a_new_logins_label_is_cleaned_like_any_other() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let long = "x".repeat(5_000);
+    for (i, label) in ["\u{7} Work ", "my\nown", &long].into_iter().enumerate() {
+        let mut e = login("x", &format!("s{i}.com"), "al", "pw", 10);
+        e.label = label.into();
+        locked_save(&v, &mut log, &e);
+    }
+    let got = read(&v, &u, &mut log, NOW);
+    let labels: Vec<_> = got.entries.iter().map(|e| &*e.label).collect();
+    assert_eq!(labels, ["work", "myown", ""]);
+}
