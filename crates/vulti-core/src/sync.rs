@@ -42,11 +42,16 @@ fn record_id(sealed: &[u8]) -> String {
 }
 
 const BATCH_DST: &[u8] = b"vulti/retire-batch/v3";
-/// With more batches than this, the next reconcile signs one batch for
-/// every retired record and the others go ([`VaultLog::retire_all`]): a
-/// batch's signatures are 3.4 KB, a record's id in it 32 bytes, and a log
-/// keeps its retirements for good.
+/// With more batches than this (and the full ones it needs), the next
+/// reconcile signs every retired record again in as few as hold them, and
+/// the others go ([`VaultLog::retire_all`]): a batch's signatures are
+/// 3.4 KB, a record's id in it 32 bytes, and a log keeps its retirements for
+/// good.
 pub const MERGE_BATCHES: usize = 32;
+/// The most records one batch lists. A batch goes whole with any retirement
+/// in it, and a frame of the link holds 1 MiB: this many are 36 KB packed,
+/// 75 KB as JSON.
+pub const BATCH_IDS: usize = 1024;
 /// A retirement's value: this prefix and its batch's id.
 const IN_BATCH: &str = "b:";
 
@@ -152,6 +157,9 @@ impl Delta {
         // `{"records":[],"retired":{}}` and a little room.
         const FRAME: usize = 64;
         let mut parts = vec![Delta::default()];
+        // Those of one batch together, so that few parts carry it.
+        let mut retired: Vec<(String, String)> = self.retired.into_iter().collect();
+        retired.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
         // What the part holds, and its biggest batch that does not fit a
         // part on its own: a merged batch names every retired record and
         // may be bigger than `max`. That one does not count against the room
@@ -162,7 +170,7 @@ impl Delta {
         let oversized = |m: usize| if FRAME + m > max { m } else { 0 };
         let batches = self.batches;
         let json = |b: &Batch| serde_json::to_string(b).map_or(0, |j| j.len());
-        for (id, sig) in self.retired {
+        for (id, sig) in retired {
             let n = id.len() + sig.len() + 6;
             let named = sig
                 .strip_prefix(IN_BATCH)
@@ -789,7 +797,8 @@ impl VaultLog {
         // A batch that also lists records retired here under a smaller one
         // (the sender merged its batches): they go under it, so the smaller
         // ones can go. The bigger batch wins, then the greater id, so two
-        // devices settle on the same one.
+        // devices settle on the same one; but one over the most a batch
+        // should list (an older app makes them) only over none or another.
         for (b, batch) in &delta.batches {
             for id in &batch.ids {
                 let Some(now) = self.retired.get(id).and_then(|v| v.strip_prefix(IN_BATCH)) else {
@@ -799,6 +808,9 @@ impl VaultLog {
                     continue;
                 }
                 let smaller = match self.batches.get(now) {
+                    Some(held) if batch.ids.len() > BATCH_IDS && held.ids.len() <= BATCH_IDS => {
+                        false
+                    }
                     Some(held) => (held.ids.len(), now) < (batch.ids.len(), b.as_str()),
                     None => true,
                 };
@@ -923,10 +935,11 @@ impl VaultLog {
     }
 
     /// Retire `ids` with the retire key of `unlocked`: one batch for them
-    /// all. With more than [`MERGE_BATCHES`] batches held, that one batch
-    /// is for every retired record, `ids` or none with them, and the
-    /// batches it replaces go: the log of a vault in use for years is then
-    /// its records and one signature, not a signature for every save.
+    /// all, or one for each [`BATCH_IDS`] of them, in the order of the ids.
+    /// With more than [`MERGE_BATCHES`] batches held beyond the full ones,
+    /// they are for every retired record, `ids` or none with them, and the
+    /// batches they replace go: the log of a vault in use for years is then
+    /// its records and a few signatures, not one for every save.
     /// Another device takes the merged batch like any other, with the
     /// first retirement under it that is new to it ([`Self::apply`]), or
     /// makes the same one at its own next reconcile (a batch's id is the
@@ -938,7 +951,7 @@ impl VaultLog {
         ids: &[String],
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
-        let merge = self.batches.len() > MERGE_BATCHES;
+        let merge = self.batches.len() > MERGE_BATCHES + self.retired.len() / BATCH_IDS;
         if ids.is_empty() && !merge {
             return Ok(());
         }
@@ -948,18 +961,20 @@ impl VaultLog {
         }
         sorted.sort();
         sorted.dedup();
-        let RetireSig(ec, pq) = unlocked.sign_retirement(&Batch::message(&sorted), rng)?;
-        let batch = Batch {
-            ids: sorted,
-            ec: hex::encode(ec.to_der().as_bytes()),
-            pq: hex::encode(pq.as_slice()),
-        };
-        let b = batch.id();
-        for id in &batch.ids {
-            self.records.remove(id);
-            self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
+        for ids in sorted.chunks(BATCH_IDS) {
+            let RetireSig(ec, pq) = unlocked.sign_retirement(&Batch::message(ids), rng)?;
+            let batch = Batch {
+                ids: ids.to_vec(),
+                ec: hex::encode(ec.to_der().as_bytes()),
+                pq: hex::encode(pq.as_slice()),
+            };
+            let b = batch.id();
+            for id in ids {
+                self.records.remove(id);
+                self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
+            }
+            self.batches.insert(b, batch);
         }
-        self.batches.insert(b, batch);
         if merge {
             self.drop_unnamed_batches();
         }

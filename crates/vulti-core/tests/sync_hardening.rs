@@ -312,3 +312,35 @@ fn a_delta_of_many_retirements_takes_time_in_proportion() {
     let most = few * 8 * 3 + Duration::from_millis(50);
     assert!(many < most, "{few:?} for 1,000, {many:?} for 8,000");
 }
+
+/// A frame of the protocol holds 1 MiB (docs/APP-PROTOCOL.md). One batch for
+/// every retirement ever made outgrew it, and no new device could be sent
+/// the vault any more.
+#[test]
+fn a_vault_with_many_retirements_still_fits_the_links_frames() {
+    const FRAME: usize = 1 << 20;
+    const PART: usize = 64 * 1024;
+    let (v, u) = setup();
+    let mut a = retired_log(&v, &u, 40_000);
+    // Used on, until its batches merge.
+    for i in 0..45 {
+        let e = login("a", "bank.com", "al", &format!("pw{i}"), 10 + i);
+        save(&v, &u, &mut a, &e);
+        read(&v, &u, &mut a, NOW + i);
+    }
+    let parts = a.delta_for(&Default::default()).split(PART);
+    let mut b = VaultLog::default();
+    let (mut most, mut all) = (0, 0);
+    for part in parts {
+        // The bigger of the two ways a part is sent: JSON as base64.
+        let sent = serde_json::to_vec(&part).unwrap().len().div_ceil(3) * 4;
+        most = most.max(sent);
+        all += sent;
+        b.apply(&v, &part).unwrap();
+    }
+    assert!(most < FRAME, "a part of {most} bytes");
+    let once = serde_json::to_vec(&a).unwrap().len();
+    assert!(all < 4 * once, "{all} bytes sent for a log of {once}");
+    assert_eq!(a.summary().retired, b.summary().retired);
+    assert_eq!(read(&v, &u, &mut b, NOW + 99).entries[0].password, "pw44");
+}
