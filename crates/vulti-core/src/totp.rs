@@ -428,9 +428,13 @@ fn decode_secret(secret: &str) -> Result<Zeroizing<Vec<u8>>> {
 /// nothing would say so. A parameter that is missing or empty is the usual one;
 /// a link that gives its secret, or what the code depends on, twice is rejected.
 pub fn parse_otpauth(uri: &str) -> Result<Totp> {
+    // A link's scheme and host may be in either case (RFC 3986, 3.1 and 3.2.2),
+    // and QR codes hold capitals in less space.
+    const START: &str = "otpauth://totp/";
     let rest = uri
-        .strip_prefix("otpauth://totp/")
-        .or_else(|| uri.strip_prefix("otpauth://TOTP/"))
+        .get(..START.len())
+        .filter(|start| start.eq_ignore_ascii_case(START))
+        .map(|_| &uri[START.len()..])
         .ok_or(Error::BadOtpauth)?;
     let (label, query) = rest.split_once('?').unwrap_or((rest, ""));
 
@@ -851,5 +855,16 @@ mod tests {
             ..marker
         };
         assert_eq!(damaged.code_at(59), Err(Error::BadOtpauth));
+    }
+
+    #[test]
+    fn a_link_in_capitals_is_the_same_link() {
+        let want = parse_otpauth("otpauth://totp/Shop:bob?secret=GEZDGNBVGY3TQOJQ").unwrap();
+        for start in ["OTPAUTH://TOTP/", "OTPAUTH://totp/", "Otpauth://Totp/"] {
+            let link = format!("{start}Shop:bob?SECRET=GEZDGNBVGY3TQOJQ");
+            assert_eq!(parse_otpauth(&link).unwrap(), want, "{start}");
+        }
+        assert!(parse_otpauth("OTPAUTH://HOTP/x?secret=GEZDGNBVGY3TQOJQ").is_err());
+        assert!(parse_otpauth("otpauth://totpé?secret=GEZDGNBVGY3TQOJQ").is_err());
     }
 }
