@@ -27,6 +27,8 @@ files="/usr/share/polkit-1/actions/org.vulti.desktop.policy
 
 installed() {
     [ -x /opt/vulti/bin/Vulti ] || fail "/opt/vulti/bin/Vulti missing (vulti.desktop's Exec)"
+    # Browsers start it as the user, straight from here.
+    [ -x /opt/vulti/lib/app/resources/vulti-relay ] || fail "vulti-relay is missing or not executable after $1"
     [ ! -L /var/lib/vulti/shared ] && [ -d /var/lib/vulti/shared ] || fail "/var/lib/vulti/shared missing"
     got=$(stat -c '%a %U %G' /var/lib/vulti/shared)
     [ "$got" = "1777 root root" ] || fail "/var/lib/vulti/shared is $got, not 1777 root root"
