@@ -9,6 +9,8 @@ struct ShareContext: Sendable {
     let folder: SharedFolder
     /// "Shared by": this account's name.
     let from: String
+    /// A digest as this version of Vulti makes it; the harness stands in for another version's.
+    var digested: @Sendable (String) -> String = { $0 }
 }
 
 /// Set once, from any thread: the vault was locked.
@@ -444,7 +446,8 @@ actor VaultSession {
     /// shared made on another device that has not reached this one yet.
     /// Saved only when one of them really changes (a save after every
     /// reconcile would never stop); a member that is gone meanwhile is left
-    /// alone. True if it saved.
+    /// alone. True if it saved. `sent` and `sentSeq` are what this device
+    /// wrote itself: unless `change` sets them, its record keeps its own.
     @discardableResult func trackMember(_ id: String, _ change: (inout SharedMember) -> Void) throws -> Bool {
         let state = ShareOps.state(contents)
         guard let old = state.members.first(where: { $0.id == id }) else { return false }
@@ -454,9 +457,12 @@ actor VaultSession {
                 || new.sentSeq != old.sentSeq || new.syncedVersion != old.syncedVersion else { return false }
         let me = stored.deviceId
         let mine = contents.shareStatus.first { $0.device == me }
+        let own = ownStatus(id)
+        let wrote = new.sent != old.sent || new.sentSeq != old.sentSeq
         var members = (mine?.members ?? []).filter { $0.member != id }
-        members.append(MemberStatus(member: id, lastSeen: new.lastSeen, synced: new.synced, sent: new.sent,
-                                    sentSeq: new.sentSeq, syncedVersion: new.syncedVersion))
+        members.append(MemberStatus(member: id, lastSeen: new.lastSeen, synced: new.synced,
+                                    sent: wrote ? new.sent : own?.sent ?? "",
+                                    sentSeq: wrote ? new.sentSeq : own?.sentSeq ?? 0, syncedVersion: new.syncedVersion))
         members.sort { $0.member < $1.member }
         let now = VaultOps.now()
         // `save` makes updatedAt newer than this.
@@ -465,9 +471,18 @@ actor VaultSession {
         return true
     }
 
+    /// What this device itself recorded about a member. A Mac member's
+    /// package is a file on this computer, so whether it is current, and
+    /// taken, is judged by this device's own `sent` and `sentSeq`:
+    /// `SharedMember.sent` is the last any of the owner's devices wrote,
+    /// maybe into another computer's folder.
+    private func ownStatus(_ id: String) -> MemberStatus? {
+        contents.shareStatus.first { $0.device == stored.deviceId }?.members.first { $0.member == id }
+    }
+
     /// Mac: after every change, and once at unlock, each Mac member's
     /// package is written when it is missing or what is shared changed
-    /// since (`sent`), recording `sent` and `sentSeq`; otherwise any
+    /// since this device wrote it (its own `sent`), recording `sent` and `sentSeq`; otherwise any
     /// `.removed` for it goes. Its `.seen` says what it holds. An account
     /// that is no longer a member (removed on another device too) gets its
     /// `.removed`. Before the package, the member's `.blobs` folder is
@@ -485,12 +500,12 @@ actor VaultSession {
             let macs = state.members.filter { $0.kind == "mac" }
             for m in macs {
                 // Each member's own: what it gets may differ from the default (`memberShare`).
-                let digest = ShareOps.digest(contents, member: m.id)
+                let digest = ctx.digested(ShareOps.digest(contents, member: m.id))
                 ctx.folder.keepBlobs(ShareOps.blobs(contents, member: m.id), member: m.uid, mark: mark) { [store] in store?.blobs.read($0) }
-                if !ctx.folder.hasPackage(member: m.uid, mark: mark) || m.sent != digest {
+                if !ctx.folder.hasPackage(member: m.uid, mark: mark) || ownStatus(m.id)?.sent != digest {
                     let sealed = try sealShare(for: m, from: ctx.from, after: m.sentSeq)
                     try ctx.folder.writePackage(sealed.bytes, member: m.uid, mark: mark)
-                    try trackMember(m.id) { $0.sent = sealed.digest; $0.sentSeq = sealed.seq }
+                    try trackMember(m.id) { $0.sent = ctx.digested(sealed.digest); $0.sentSeq = sealed.seq }
                 } else {
                     ctx.folder.clearRemoved(member: m.uid, mark: mark)
                 }
@@ -505,14 +520,15 @@ actor VaultSession {
     }
 
     /// A Mac member's `.seen`: `synced = sent` when it took the last
-    /// package written; `lastSeen` its time if later, never later than now.
+    /// package this device wrote (noted once: another device may have noted
+    /// its own since, and the two must not take turns); `lastSeen` its time if later, never later than now.
     private func readSeen(_ id: String, mark: String) throws {
         guard let ctx = sharing, let m = ShareOps.state(contents).members.first(where: { $0.id == id }),
               let seen = ctx.folder.seen(member: m.uid, mark: mark) else { return }
-        let now = VaultOps.now()
+        let at = min(seen.at, VaultOps.now()), own = ownStatus(id)
         try trackMember(id) { cur in
-            if seen.seq == cur.sentSeq && !cur.sent.isEmpty { cur.synced = cur.sent }
-            cur.lastSeen = max(cur.lastSeen, min(seen.at, now))
+            if let own, !own.sent.isEmpty, seen.seq == own.sentSeq, own.synced != own.sent || at > cur.lastSeen { cur.synced = own.sent }
+            cur.lastSeen = max(cur.lastSeen, at)
         }
     }
 

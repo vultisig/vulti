@@ -345,15 +345,17 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
  */
 class FolderOwner(val folder: SharedFolder, private val from: String, private val now: () -> Long = ::nowSeconds,
                   /** This device's quick key, public half: the packages' note keys. */
-                  private val ownKey: (() -> ByteArray)? = null) {
+                  private val ownKey: (() -> ByteArray)? = null,
+                  /** A digest as this version of Vulti makes it; a test stands in for another version's. */
+                  private val digested: (String) -> String = { it }) {
     private val log = Logger.getLogger("vulti")
     private var takenIn = false
 
     /**
      * At unlock and after every change to the contents or the state: each
      * "mac" member's package is written when it is missing or what is shared
-     * changed since (`sent`), recording `sent` and `sentSeq`; its `.seen`
-     * says what it holds. An account that is no longer a member (removed on
+     * changed since this device wrote it (its own `sent`), recording `sent`
+     * and `sentSeq`; its `.seen` says what it holds. An account that is no longer a member (removed on
      * another device) gets its `.removed`. The first run also takes in the
      * shared inbox.
      */
@@ -366,14 +368,14 @@ class FolderOwner(val folder: SharedFolder, private val from: String, private va
             val macs = state.members.filter { it.kind == "mac" }
             for (m in macs) {
                 // Each member's own: what it gets may differ from the default (`memberShare`).
-                val digest = session.currentSharedDigest(m.id)
+                val digest = digested(session.currentSharedDigest(m.id))
                 // The shared files' blobs this device holds, before the package that names them.
                 val blobs = session.heldSharedBlobs(m.id)
                 try { folder.keepBlobs(m.uid.toLong(), mark, blobs) { session.blobFor(it) } } catch (e: Exception) { log.warning("share: blobs: ${e::class.java.simpleName}") }
-                if (!folder.hasPackage(m.uid.toLong(), mark) || m.sent != digest) {
+                if (!folder.hasPackage(m.uid.toLong(), mark) || session.ownStatus(m.id)?.sent != digest) {
                     val sealed = session.sealShare(m, from, after = m.sentSeq.toLong(), ownKey = try { ownKey?.invoke() } catch (_: Exception) { null })
                     folder.writePackage(sealed.bytes, m.uid.toLong(), mark)
-                    session.trackMember(m.id) { it.copy(sent = sealed.digest, sentSeq = sealed.seq.toULong()) }
+                    session.trackMember(m.id) { it.copy(sent = digested(sealed.digest), sentSeq = sealed.seq.toULong()) }
                 } else {
                     folder.clearRemoved(m.uid.toLong(), mark)
                 }
@@ -385,15 +387,21 @@ class FolderOwner(val folder: SharedFolder, private val from: String, private va
         }
     }
 
-    /** A member's `.seen`: `synced = sent` when it took the last package written; `lastSeen` never later than now. */
+    /**
+     * A member's `.seen`: `synced = sent` when it took the last package this
+     * device wrote (noted once: another device may have noted its own since,
+     * and the two must not take turns); `lastSeen` never later than now.
+     */
     private fun readSeen(session: VaultSession, id: String, mark: String) {
         val m = session.sharedState().members.firstOrNull { it.id == id } ?: return
         val (seq, at) = folder.seen(m.uid.toLong(), mark) ?: return
-        val t = now()
+        val seen = minOf(at, now()).coerceAtLeast(0).toULong()
+        val own = session.ownStatus(id)
+        val took = own != null && own.sent.isNotEmpty() && seq.toULong() == own.sentSeq
         session.trackMember(id) { cur ->
             cur.copy(
-                synced = if (seq.toULong() == cur.sentSeq && cur.sent.isNotEmpty()) cur.sent else cur.synced,
-                lastSeen = maxOf(cur.lastSeen, minOf(at, t).coerceAtLeast(0).toULong()),
+                synced = if (took && (own!!.synced != own.sent || seen > cur.lastSeen)) own.sent else cur.synced,
+                lastSeen = maxOf(cur.lastSeen, seen),
             )
         }
     }

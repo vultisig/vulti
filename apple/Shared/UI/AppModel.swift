@@ -2391,16 +2391,16 @@ final class AppModel: ObservableObject {
     /// "Files"). Kept in memory only and dropped at lock, so no folder name
     /// is written outside the vault or seen from the decoy: a folder is kept
     /// (and reaches the other devices) with its first file.
-    @Published var emptyFolders: Set<String> = []
+    @Published var emptyFolders: FolderPaths = []
 
     /// Every folder the explorer shows; empty ones that now hold files are dropped.
-    var fileFolders: Set<String> { FileTree.folders(contents.entries, extra: emptyFolders) }
+    var fileFolders: FolderPaths { FileTree.folders(contents.entries, extra: emptyFolders) }
 
     /// New folder `name` inside `parent`. Returns its path, or nil for a
     /// name that is empty or already taken there.
     @discardableResult func newFolder(_ name: String, in parent: String) -> String? {
         let path = FileTree.join(parent, name.replacingOccurrences(of: "/", with: "-"))
-        guard !path.isEmpty, FileTree.parent(path) == parent, !fileFolders.contains(path) else { return nil }
+        guard !path.isEmpty, FileTree.same(FileTree.parent(path), parent), !fileFolders.contains(path) else { return nil }
         emptyFolders.insert(path)
         return path
     }
@@ -2410,8 +2410,8 @@ final class AppModel: ObservableObject {
     @discardableResult func renameFolder(_ path: String, to name: String) -> String? {
         let parent = FileTree.parent(path)
         let new = FileTree.join(parent, name.replacingOccurrences(of: "/", with: "-"))
-        guard !new.isEmpty, FileTree.parent(new) == parent else { return nil }
-        if new == path { return path }
+        guard !new.isEmpty, FileTree.same(FileTree.parent(new), parent) else { return nil }
+        if FileTree.same(new, path) { return path }
         guard !fileFolders.contains(new) else { return nil }
         moveFolder(path, to: new)
         return new
@@ -2423,7 +2423,7 @@ final class AppModel: ObservableObject {
     }
 
     private func moveFolder(_ from: String, to: String) {
-        emptyFolders = Set(emptyFolders.map { FileTree.moved($0, from: from, to: to) }.filter { !$0.isEmpty })
+        emptyFolders = FolderPaths(emptyFolders.map { FileTree.moved($0, from: from, to: to) }.filter { !$0.isEmpty })
         let changed = FileTree.movedFiles(contents.entries, from: from, to: to)
         guard let device, !changed.isEmpty else { return }
         Task {
@@ -2433,13 +2433,13 @@ final class AppModel: ObservableObject {
 
     /// Move one file or note into `folder`.
     func moveFile(_ e: Entry, to folder: String) {
-        guard let old = FileTree.folder(e), old != folder else { return }
+        guard let old = FileTree.folder(e), !FileTree.same(old, folder) else { return }
         save(FileTree.placed(e, in: folder))
     }
 
     /// The folders a file may move to: the top, then every folder by path.
     var moveTargets: [String] {
-        [""] + fileFolders.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        [""] + fileFolders.sorted(by: FileTree.before)
     }
 
     /// The file picker's answer: read the file and show the add form, or

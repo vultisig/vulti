@@ -787,6 +787,10 @@ fun autoSyncTest(net: LocalNet) {
     a.vault!!.setShared(a.entry(added.id)!!, true)
     check(eventually { m.memberUpdated > updates && m.store.waitingShare != null }, "auto: a change to what is shared reaches M while connected, stored sealed")
     settled { m.store.waitingShare } // both owner phones send one
+    // What each records about it wakes the other: neither sends again for that.
+    val sentBoth = m.memberUpdated
+    Thread.sleep(2_000)
+    check(m.memberUpdated == sentBoth && sentBoth - updates <= 4, "auto: two owner phones come to rest: ${sentBoth - updates} updates for one change, none after")
     // A device that has not yet synced the change sends later, with a later seq but older content: it must not replace it.
     val waitingNow = m.store.waitingShare
     val held = WaitingShare.from(waitingNow)!!

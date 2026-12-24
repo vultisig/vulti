@@ -38,6 +38,25 @@ enum LongListTest {
         check(FileTree.join("Taxes", " 2026 ") == "Taxes/2026" && FileTree.join("", "/") == "", "names come out clean")
         check(FileTree.search(fs, "2025").map(\.id) == ["2"], "search looks at folders too")
 
+        // Names that only look the same (K and the Kelvin sign, Å and the Ångström sign, Ω and the
+        // Ohm sign, ι and the Greek prosgegrammeni): two folders each, as on the other platforms.
+        for (a, b) in [("K", "\u{212A}"), ("\u{C5}", "\u{212B}"), ("\u{3A9}", "\u{2126}"), ("\u{3B9}", "\u{1FBE}")] {
+            func bytes(_ s: [String]) -> [[UInt8]] { s.map { Array($0.utf8) } }
+            let two = [file("a", "One", a + "/x"), file("b", "Two", b)]
+            let all = FileTree.folders(two, extra: [b + "/new"])
+            check(Set(bytes(Array(all))) == Set(bytes([a, a + "/x", b, b + "/new"]))
+                  && bytes(FileTree.subfolders(of: "", in: all)) == bytes([a, b]),
+                  "\(a): both folders are listed, always in the same order")
+            check(bytes(FileTree.subfolders(of: a, in: all)) == bytes([a + "/x"]) && bytes(FileTree.subfolders(of: b, in: all)) == bytes([b + "/new"]),
+                  "\(a): each holds its own folders")
+            check(FileTree.files(in: a, two).isEmpty && FileTree.files(in: b, two).map(\.id) == ["b"]
+                  && FileTree.count(in: a, two) == 1 && FileTree.count(in: b, two) == 1, "\(a): and its own files")
+            check(FileTree.movedFiles(two, from: a, to: "Z").map(\.id) == ["a"], "\(a): renaming one leaves the other")
+            let same = FileTree.movedFiles(two, from: b, to: a)
+            check(same.map(\.id) == ["b"] && bytes([same.first?.file?.folder ?? ""]) == bytes([a]), "\(a): one can take the other's name")
+        }
+        check(FileTree.parent("a/\u{301}b") == "a" && FileTree.name("a/\u{301}b") == "\u{301}b", "a name starting with an accent is still a name")
+
         print("-- notes in folders")
         let note = Items.new(kind: "note", title: "Tax plan", fields: [:], notes: "file in **April**", folder: " Taxes ")
         let card = Items.new(kind: "card", title: "Visa", fields: [:], notes: "", folder: "Taxes")

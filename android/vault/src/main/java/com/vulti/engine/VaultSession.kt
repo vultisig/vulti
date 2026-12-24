@@ -1017,13 +1017,25 @@ class VaultSession(
     } catch (_: Exception) { emptyList() }
 
     /**
+     * What this device itself recorded about member [id]. A "mac" member's
+     * package is a file on this computer, so whether it is current, and
+     * taken, is judged by this device's own `sent` and `sentSeq`:
+     * [SharedMember.sent] is the last any of the owner's devices wrote,
+     * maybe into another computer's folder.
+     */
+    fun ownStatus(id: String): MemberStatus? = synchronized(lock) {
+        contents.shareStatus.firstOrNull { it.device == me }?.members?.firstOrNull { it.member == id }
+    }
+
+    /**
      * A member's tracking (`lastSeen`, `synced`, `sent`, `sentSeq`), as
      * [change] makes it from what every device recorded. Written to this
      * device's own status record (`shareStatusEntry`), never the sharing
      * record, so it cannot undo a change to what is shared made on another
      * device that has not reached this one yet. Saved only when one of them
      * really changes; a member that is gone meanwhile is left alone. True if
-     * it saved.
+     * it saved. `sent` and `sentSeq` are what this device wrote itself:
+     * unless [change] sets them, its record keeps its own.
      */
     fun trackMember(id: String, change: (SharedMember) -> SharedMember): Boolean {
         fun status(): Entry? {
@@ -1032,10 +1044,13 @@ class VaultSession(
             if (new.lastSeen == old.lastSeen && new.synced == old.synced && new.sent == old.sent && new.sentSeq == old.sentSeq &&
                 new.syncedVersion == old.syncedVersion) return null
             val mine = contents.shareStatus.firstOrNull { it.device == me }
+            val own = mine?.members?.firstOrNull { it.member == id }
+            val wrote = new.sent != old.sent || new.sentSeq != old.sentSeq
             val t = now()
             val at = maxOf(t, (mine?.updatedAt ?: 0u) + 1u)
             val members = (mine?.members.orEmpty().filter { it.member != id } +
-                MemberStatus(id, new.lastSeen, new.synced, new.sent, new.sentSeq, new.syncedVersion)).sortedBy { it.member }
+                MemberStatus(id, new.lastSeen, new.synced, if (wrote) new.sent else own?.sent ?: "",
+                    if (wrote) new.sentSeq else own?.sentSeq ?: 0u, new.syncedVersion)).sortedBy { it.member }
             return shareStatusEntry(ShareStatus(me, members, mine?.createdAt ?: t, at))
         }
         // No reconcile when nothing changes: a caller that runs after every reconcile would never stop.

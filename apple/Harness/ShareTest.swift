@@ -557,6 +557,99 @@ enum ShareTest {
     // MARK: Mac accounts
 
     /// Returns the real vault's sharing state at the end.
+    /// Two linked owner devices, each with a shared folder of its own, as two
+    /// Macs of one owner: the share loop of each (`keepShares`, run after
+    /// every change) comes to rest, whether or not both versions of Vulti
+    /// digest the same contents alike, and a change reaches both folders
+    /// (the same steps as the desktop's `twoOwners`).
+    static func twoOwners(_ what: String, digested: @escaping @Sendable (String) -> String) async throws {
+        print("-- sharing: two owners, \(what)")
+        let pair = try await unlock(host: mac, guest: phone)
+        check(await settled(pair), "both unlocked")
+        let names: @Sendable (UInt32) -> String? = { [7001: "Owner Account", 7002: "Member Account"][$0] }
+        var counts: [Counted] = [], folders: [SharedFolder] = [], members: [SharedFolder] = []
+        for i in 0..<2 {
+            let root = tmp.appendingPathComponent("two-owners-\(UUID().uuidString)/Vulti", isDirectory: true)
+            let owners = Counted()
+            counts.append(owners)
+            folders.append(SharedFolder(root: root, uid: 7001, owners: owners, accountName: names))
+            members.append(SharedFolder(root: root, uid: 7002, owners: owners, accountName: names))
+            let ctx = i == 0 ? ShareContext(folder: folders[0], from: "One") : ShareContext(folder: folders[1], from: "Two", digested: digested)
+            await (i == 0 ? pair.host : pair.guest).session.setSharing(ctx)
+        }
+        let id = "two-owners-\(what)"
+        func written() -> [Int] { counts.map(\.packages) }
+        /// Both wrote at least `least` and nothing for two seconds.
+        func rest(_ least: [Int]) async -> Bool {
+            var last = written(), since = Date()
+            return await eventually(20) {
+                let now = counts.map(\.packages)
+                if now != last { last = now; since = Date() }
+                return zip(now, least).allSatisfy { $0 >= $1 } && Date().timeIntervalSince(since) > 2
+            }
+        }
+        for (i, h) in ["two-a.example", "two-b.example"].enumerated() {
+            let e = EntryList.new(site: h, username: "u\(i)", password: "p\(i)")
+            try await pair.host.save(e)
+            if i == 0 { try await pair.host.setShared(e.id, true) }
+        }
+        let key = try SoftwareQuickKey().publicKey()
+        _ = try await pair.host.addMember(SharedMember(id: id, name: "Member Account", kind: "mac", key: key, identity: Data(), uid: 7002, addedAt: VaultOps.now()))
+        check(await rest([1, 1]), "\(what): a new member: each folder has its package, then nothing more is written (\(written()))")
+        let first = written()
+        check(first.allSatisfy { $0 <= 2 }, "\(what): one package a folder, or two when both start at once (\(first))")
+
+        let mark = ShareOps.mark(try mac.stored.vault.toBytes())
+        let was = folders.map { try? Data(contentsOf: $0.package(7002, mark)) }
+        let b = await pair.host.session.contents.entries.first { $0.host == "two-b.example" && !$0.deleted }!
+        try await pair.host.setShared(b.id, true)
+        check(await rest(first.map { $0 + 1 }), "\(what): a change is written to both folders, then nothing more (\(first), \(written()))")
+        let changed = written()
+        check(zip(folders, was).allSatisfy { f, old in (try? Data(contentsOf: f.package(7002, mark))) != old }
+              && zip(changed, first).allSatisfy { $0 - $1 <= 2 }, "\(what): both packages are new, once")
+
+        func status() async -> [ShareStatus] { await pair.host.session.contents.shareStatus }
+        func own(_ s: [ShareStatus], _ device: UInt8) -> MemberStatus? { s.first { $0.device == device }?.members.first { $0.member == id } }
+        let before = await status()
+        for (i, d) in [pair.host.session.stored.deviceId, pair.guest.session.stored.deviceId].enumerated() {
+            try members[i].writeSeen(mark: mark, seq: own(before, d)?.sentSeq ?? 0)
+        }
+        try await pair.host.cameToFront()
+        try await pair.guest.cameToFront()
+        var records = await status(), since = Date()
+        let taken = await eventually {
+            let m = ShareOps.state(await pair.host.session.contents).members.first { $0.id == id }
+            return m.map { m in m.lastSeen > 0 && records.contains { own([$0], $0.device)?.sent == m.synced } } == true
+        }
+        let rested = await eventually(20) {
+            let now = await status()
+            if now != records { records = now; since = Date() }
+            return Date().timeIntervalSince(since) > 2
+        }
+        check(taken && rested && written() == changed, "\(what): each owner sees its own package taken; no record or package follows (\(written()))")
+        await pair.host.session.setSharing(nil)
+        await pair.guest.session.setSharing(nil)
+        try await pair.host.removeMember(id)
+        for h in ["two-a.example", "two-b.example"] {
+            if let e = await pair.host.session.contents.entries.first(where: { $0.host == h && !$0.deleted }) { try await pair.host.setShared(e.id, false) }
+        }
+        check(await settled(pair), "\(what): done")
+        pair.lock()
+    }
+
+    /// `TestOwners` that counts the packages written.
+    final class Counted: FileOwners, @unchecked Sendable {
+        private let lock = NSLock()
+        private var n = 0
+        private let owners = TestOwners()
+        var packages: Int { lock.withLock { n } }
+        func owner(of url: URL, reported: UInt32) -> UInt32 { owners.owner(of: url, reported: reported) }
+        func created(_ url: URL, by uid: UInt32) {
+            if url.pathExtension == "bin" { lock.withLock { n += 1 } }
+            owners.set(url, uid)
+        }
+    }
+
     static func macAccounts(unlocked: UnlockedVault) async throws -> SharedState? {
         print("-- sharing: Mac accounts through the shared folder")
         let root = tmp.appendingPathComponent("Users Shared/Vulti", isDirectory: true)

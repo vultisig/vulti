@@ -1894,7 +1894,9 @@ them the same way. For this to work:
   into `contents.shared.members`: the latest `lastSeen`; `synced` from the
   highest `syncedVersion`, then the latest `lastSeen` (the member keeps the
   newest content, whoever reached it last); `sent` from the highest
-  `sentSeq`; between equal ones, the record written last.
+  `sentSeq`; between equal ones, the record written last. A device's own
+  record keeps the `sent` and `sentSeq` of the packages it wrote itself,
+  never another device's.
   `contents.shareStatus` lists the records, so a device updates its own.
   Save only when one of these values really changes.
 - **The decoy vault** has all of this too, on what the decoy holds, with
@@ -2212,9 +2214,12 @@ card and are not members. Choosing one adds
 `SharedMember(new id, card.name, "mac", card.key, <empty>, card.uid, now)`.
 On every unlock and after every change to the contents or the state, for
 each `"mac"` member: if its package file is missing or the current
-`sharedDigest` differs from the member's `sent`, write the package and set
-`sent` to that digest and `sentSeq` to the package's `seq`; and remove any
-`.removed` file. At the same times, **before** writing the package, bring
+`sharedDigest` differs from the `sent` in this device's own record, write
+the package and set `sent` to that digest and `sentSeq` to the package's
+`seq`; and remove any `.removed` file. The own record, not the merged
+member: each of the owner's computers has a shared folder of its own, and
+two that compared the merged value would skip a folder the other had not
+written, or, on versions that digest differently, write in turns for ever. At the same times, **before** writing the package, bring
 the member's `<vault mark>.blobs/` directory in line with
 `sharedBlobs(state, contents.entries)`: write each of those blobs that
 the owner's blob store holds and that is not there yet (to a temporary
@@ -2222,7 +2227,9 @@ name in that directory, then renamed to `<blob id>`), and delete every
 other file in the directory. A blob the owner's device does not hold yet
 is written at a later one of these times, once it has it. At the same times, and when the app comes to the front
 while unlocked, read the member's `.seen` file: if its `seq` equals
-`sentSeq`, set `synced = sent`; set `lastSeen` to its `at` if that is later
+`sentSeq` in this device's own record, set `synced` to the `sent` there
+(once: only while that record says otherwise, or with a later `lastSeen`);
+set `lastSeen` to its `at` if that is later
 (never later than now). When a member is removed: delete its package and
 its `<vault mark>.blobs/` directory and write the `.removed` file. On every unlock, and when the app comes to the
 front while unlocked: take in every file in `inbox/<vault mark>/` that is
