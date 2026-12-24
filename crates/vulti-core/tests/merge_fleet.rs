@@ -113,12 +113,12 @@ impl Device {
             let others: Vec<Entry> = of.iter().map(|(_, e)| e.clone()).collect();
             drop.extend(of.into_iter().map(|(r, _)| r));
             let merged = match self.app {
-                New => merge::merge_versions(&newest, &others).map(|e| (e, merge::LATER)),
-                Old => old::merge_versions(&newest, &others).map(|e| (e, 1)),
+                New => merge::merge_versions(&newest, &others)
+                    .map(|e| (e, merge::after(newest.updated_at))),
+                Old => old::merge_versions(&newest, &others).map(|e| (e, newest.updated_at + 1)),
                 Before => None,
             };
-            if let Some((e, later)) = merged {
-                let updated_at = newest.updated_at + later;
+            if let Some((e, updated_at)) = merged {
                 self.seal(rng, Entry { updated_at, ..e });
                 drop.push(record);
             }
@@ -130,9 +130,9 @@ impl Device {
         let live: Vec<Entry> = self.log.values().filter(|e| !e.deleted).cloned().collect();
         if live.len() > 1 && live.iter().all(|e| e.password == live[0].password) {
             let newest = live.iter().map(|e| e.updated_at).max().unwrap();
-            let (one, later) = match self.app {
-                New => (merge::combine(&live).unwrap(), merge::LATER),
-                Old => (old::combine(&live), 1),
+            let (one, updated_at) = match self.app {
+                New => (merge::combine(&live).unwrap(), merge::after(newest)),
+                Old => (old::combine(&live), newest + 1),
                 Before => return,
             };
             for e in live.iter().filter(|e| e.id != one.id) {
@@ -145,7 +145,6 @@ impl Device {
                 };
                 self.seal(rng, gone);
             }
-            let updated_at = newest + later;
             self.seal(rng, Entry { updated_at, ..one });
         }
     }

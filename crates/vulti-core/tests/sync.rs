@@ -1353,3 +1353,49 @@ fn a_locked_save_dated_ahead_is_dated_now() {
         (NOW, NOW)
     );
 }
+
+/// Versions dated by a clock at the end of its range: the unlock merges
+/// them, and logins added twice, and never fails or dates one at 0.
+#[test]
+fn versions_dated_at_the_end_of_time_still_merge() {
+    let (vault, unlocked) = setup();
+    let base = entry("x", "bank.com", "alice", "pw", 10);
+    for at in [u64::MAX, u64::MAX - 1] {
+        let mut log = VaultLog::default();
+        save(&vault, &unlocked, &mut log, &base);
+        unlocked
+            .reconcile(&vault, &mut log, NOW, &mut OsRng)
+            .unwrap();
+        for (notes, label, updated_at) in [("n", "", at - 1), ("", "work", at)] {
+            let e = Entry {
+                notes: notes.into(),
+                label: label.into(),
+                updated_at,
+                ..base.clone()
+            };
+            save(&vault, &unlocked, &mut log, &e);
+        }
+        let got = unlocked
+            .reconcile(&vault, &mut log, NOW, &mut OsRng)
+            .unwrap();
+        let e = &got.entries[0];
+        assert_eq!((&*e.notes, &*e.label), ("n", "work"));
+        assert_eq!(e.updated_at, u64::MAX);
+        // The same login again, under an id of its own.
+        save(
+            &vault,
+            &unlocked,
+            &mut log,
+            &Entry {
+                id: "y".into(),
+                ..base.clone()
+            },
+        );
+        let got = unlocked
+            .reconcile(&vault, &mut log, NOW, &mut OsRng)
+            .unwrap();
+        assert_eq!(got.entries.len(), 1);
+        assert_eq!(got.entries[0].notes, "n");
+        assert_eq!(got.entries[0].updated_at, u64::MAX);
+    }
+}

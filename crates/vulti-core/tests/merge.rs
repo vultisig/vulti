@@ -251,8 +251,8 @@ fn version(r: &mut Rng, from: &Entry) -> Entry {
     e
 }
 
-/// The merge of versions as one version, dated by the newest: `+ LATER` is
-/// reconcile's. As it reads, whatever its spelling: [`normal`].
+/// The merge of versions as one version, dated by the newest: the date is
+/// reconcile's to set. As it reads, whatever its spelling: [`normal`].
 fn join(versions: &[&Entry]) -> Entry {
     let mut all = versions.to_vec();
     all.sort_by_cached_key(|e| {

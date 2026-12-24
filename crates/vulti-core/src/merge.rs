@@ -132,7 +132,13 @@ pub fn stamped(entry: &Entry, previous: Option<&Entry>) -> Entry {
 /// past password otherwise. Of two versions with one date the record id
 /// decides, by chance, and what the other held is gone. Two seconds later
 /// this merge wins over theirs of the same versions, always.
-pub const LATER: u64 = 2;
+const LATER: u64 = 2;
+
+/// The date of a merge whose newest version is dated `newest`:
+/// [`LATER`], or the last there is for one dated by a clock gone wrong.
+pub fn after(newest: u64) -> u64 {
+    newest.saturating_add(LATER)
+}
 
 fn longer(a: &str, b: &str) -> Ordering {
     a.len().cmp(&b.len()).then_with(|| a.cmp(b))
@@ -270,7 +276,7 @@ fn merged_history(password: &str, versions: &[&Entry]) -> Vec<PastPassword> {
 }
 
 /// The merge of `newest` (the version that wins by date) with the other
-/// versions of the entry, field by field, dated [`LATER`] by the caller:
+/// versions of the entry, field by field, to be dated [`after`] it:
 /// `None` when `newest` already holds all of it. A deleted `newest` wins
 /// whole; deleted others are older than it and lose. Every device merging
 /// the same versions gets the same entry, whatever order they arrived in
