@@ -156,11 +156,11 @@ fun listTests() {
         val ways = listOf(withCode, sms, sms2, mail, app, none)
         fun ids(q: String, kind: Kind = Kind.ALL) = visibleEntries(ways, q, Sort.NAME, kind).map { it.id }.sorted()
         check(ids("", Kind.CODES) == listOf("c1", "t2", "t3", "t4", "t5"), "filter 2FA: a code, or another second factor (${ids("", Kind.CODES)})")
-        check(hasFiles(listOf(app)) && !hasFiles(listOf(none)) && !hasFiles(listOf(app.copy(retiredAt = 5u))),
-            "another second factor alone offers the filter; a retired login's does not")
+        check(!hasFiles(listOf(app, none)) && hasFiles(listOf(app, withCode)) && !hasFiles(listOf(withCode.copy(retiredAt = 5u))),
+            "the filter is offered for a file, a code or an item; a retired login's code does not")
         check(ids("555-0100") == listOf("t2", "t3") && ids("me@mail") == listOf("t4") && ids("authy") == listOf("t5") && ids("501") == listOf("t3"),
             "search finds a 2FA address, or a number however it is spaced")
-        check(ids(" GYM") == listOf("t2"), "search matches a login's notes, case-insensitive")
+        check(ids("gym").isEmpty(), "search leaves a login's notes out")
         val noted = pass.copy(notes = "renew in May")
         check(visibleEntries(listOf(noted), "renew", Sort.NAME).isEmpty(), "search matches a file by its label and name, not its notes")
     }
@@ -225,6 +225,30 @@ fun listTests() {
         check(visibleEntries(listOf(bank, jira, shop, amex), "", Sort.LABEL).map { it.id } == listOf("x", "b", "j", "s") &&
             visibleEntries(listOf(bank, jira, amex), "jira", Sort.LABEL).map { it.id } == listOf("j") && labelGroups(emptyList()).isEmpty(),
             "sort Label: the list in group order; search applies first")
+        // Which labels are one is the core's to say: the same cases as apple/Harness/ListTest.swift.
+        fun groups(vararg labels: String): List<List<String>> {
+            val rows = labels.mapIndexed { i, s -> l("$i", "s$i.com", "me", s) }
+            check(visibleEntries(rows, "", Sort.LABEL).size == rows.size, "sort Label: every login is in the list (${labels.joinToString()})")
+            return labelGroups(rows).map { g -> listOf(g.label) + g.entries.map { it.id } }
+        }
+        check(groups("\u0130x", "i\u0307x") == listOf(listOf("\u0130x", "0", "1")), "labels: one the core joins and this platform would not")
+        check(groups("\u03BF\u03B4\u03BF\u03C2", "\u039F\u0394\u039F\u03A3") == listOf(listOf("\u03BF\u03B4\u03BF\u03C2", "0", "1")), "labels: Greek capitals are the same label")
+        check(groups("\u0131", "i").size == 2, "labels: a dotless i is another label")
+        check(groups("caf\u00E9", "cafe\u0301").size == 2, "labels: two that only look the same are two, as in the core")
+    }
+    run {
+        // A Greek word in capitals is found in small letters and the other way round, by its last letter too.
+        val note = Entry("n", "", "", "", "", false, 1u, 1u, false, item = Item("note", "\u039F\u0394\u039F\u03A3", emptyMap(), ""))
+        check(listOf("\u039F\u0394\u039F\u03A3", "\u03BF\u03B4\u03BF\u03C2", "\u03BF\u03B4\u03BF\u03C3").all { visibleEntries(listOf(note), it, Sort.NAME).size == 1 },
+            "search: Greek capitals, final sigma or not")
+        check(visibleEntries(e, " \n", Sort.NAME).size == e.size, "search: only white space is no search")
+        // Sort Name asks for each title once: 5,000 items in well under the 135 ms and more it took before.
+        val many = (0 until 5_000).map { i -> Entry("i$i", "", "", "", "", false, 1u, 1u, false, item = Item("wifi", "", mapOf("ssid" to "net ${i * 7919 % 5000}"), "")) }
+        repeat(3) { visibleEntries(many, "", Sort.NAME) }
+        val ms = (0 until 5).minOf { val t = System.nanoTime(); visibleEntries(many, "", Sort.NAME); (System.nanoTime() - t) / 1_000_000 }
+        println("      sort Name of 5,000 items: $ms ms")
+        check(listOf(0L, 999L, 1000L, 999_499L, 999_500L, 1_250_000L, 1_249_999L, 9_960_000L).map(::fileSize) ==
+            listOf("0 B", "999 B", "1 KB", "999 KB", "1.0 MB", "1.3 MB", "1.2 MB", "10.0 MB"), "file sizes, halves up")
     }
 }
 

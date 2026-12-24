@@ -22,7 +22,35 @@ enum ListTest {
         check(Dates.addedAndUsed(0, t - 86_400, now: now).hasPrefix("Last used yesterday"), "used, no added date")
         check(EntryList.visible([e1, e2, e3], query: "", sort: .newest).map(\.id) == ["2", "3", "1"], "sort Newest")
         check(EntryList.visible([e1, e2, e3], query: "", sort: .changed).map(\.id) == ["1", "3", "2"], "sort Recently changed")
-        check(EntryList.visible([e1, e2, e3], query: " GYM", sort: .name).map(\.id) == ["2"], "search matches notes, case-insensitive")
+        check(EntryList.visible([e1, e2, e3], query: "gym", sort: .name).isEmpty, "search leaves a login's notes out")
+        // The same cases as the desktop's CoreUnitTest.
+        for (typed, site) in [("::1", "::1"), ("http://[::1]:8080/x", "[::1]"), ("[2001:db8::10]", "[2001:db8::10]"), ("2001:DB8::10", "2001:db8::10"),
+                              ("https://me@[fe80::1]:443", "[fe80::1]"), ("10.0.0.1:8080", "10.0.0.1"), ("a.com:80", "a.com"), ("localhost:3000", "localhost")] {
+            check(Sites.clean(typed) == site && Sites.clean(site) == site, "a site's address, IPv6 too (\(typed): \(Sites.clean(typed)))")
+        }
+        // Which labels are one is the core's to say: the same cases as the
+        // Android engine test's (Units.kt).
+        func groups(_ labels: String...) -> [[String]] {
+            let rows = labels.enumerated().map { i, l in
+                Entry(id: "\(i)", host: "s\(i).com", username: "me", password: "p", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false, label: l)
+            }
+            check(EntryList.visible(rows, query: "", sort: .label).count == rows.count, "sort Label: every login is in the list")
+            return EntryList.labelGroups(rows).map { g in [g.label] + g.entries.map(\.id) }
+        }
+        check(groups("\u{130}x", "i\u{307}x") == [["\u{130}x", "0", "1"]], "labels: one the core joins")
+        check(groups("\u{3BF}\u{3B4}\u{3BF}\u{3C2}", "\u{39F}\u{394}\u{39F}\u{3A3}") == [["\u{3BF}\u{3B4}\u{3BF}\u{3C2}", "0", "1"]], "labels: Greek capitals are the same label")
+        check(groups("\u{131}", "i").count == 2, "labels: a dotless i is another label")
+        check(groups("caf\u{E9}", "cafe\u{301}").count == 2, "labels: two that only look the same are two, as in the core")
+        // A Greek word in capitals is found in small letters and the other
+        // way round, by its last letter too.
+        let odos = Items.new(kind: "note", title: "\u{39F}\u{394}\u{39F}\u{3A3}", fields: [:], notes: "")
+        check(["\u{39F}\u{394}\u{39F}\u{3A3}", "\u{3BF}\u{3B4}\u{3BF}\u{3C2}", "\u{3BF}\u{3B4}\u{3BF}\u{3C3}"].allSatisfy { EntryList.visible([odos], query: $0, sort: .name).count == 1 },
+              "search: Greek capitals, final sigma or not")
+        check(EntryList.visible([e1, e2, e3], query: " \n", sort: .name).count == 3, "search: only white space is no search")
+        check([0, 999, 1000, 999_499, 999_500, 1_250_000, 1_249_999, 9_960_000].map(EntryList.fileSize)
+              == ["0 B", "999 B", "1 KB", "999 KB", "1.0 MB", "1.3 MB", "1.2 MB", "10.0 MB"], "file sizes, halves up")
+        check(EntryList.byRecent([e1, e2], used: ["2": .max]).map(\.id) == ["2", "1"]
+              && EntryList.siteLogins([e1, e3], site: "b.com", used: ["1": 1 << 63]).map(\.id) == ["1"], "a last use of any size is only a time")
         check(EntryList.visible([e1, e2, e3], query: "bo", sort: .name).map(\.id) == ["3"], "search matches username")
         // 2FA by kind (docs/APP-UI.md "The list"): Vulti code, each address, each number, Other, None.
         var tf1 = e1; tf1.totp = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "b.com", account: "zed")

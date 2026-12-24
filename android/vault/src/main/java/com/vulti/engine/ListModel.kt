@@ -121,7 +121,7 @@ fun shownSite(host: String): String {
  * matches the start of the registrable domain ("foreflight.com").
  */
 fun rootName(host: String): String {
-    val r = shownSite(host).lowercase()
+    val r = Sites.fold(shownSite(host))
     if (r.contains(':') || r.split('.').all { p -> p.all { it.isDigit() } }) return r
     return r.substringBefore('.')
 }
@@ -132,20 +132,30 @@ fun rootSiteKey(host: String): String = Sites.lower(shownSite(host))
 /** What Name order goes by: a file's label, an item's title, a login's site. */
 private fun nameOf(e: Entry): String = Sites.fold(titleOf(e))
 
-private val byName = compareBy<Entry>({ nameOf(it) }, { it.username.lowercase() }, { it.id })
+/** An entry with what Name order compares, made once: an item's title comes from the core each time it is asked for. */
+private class Named(val e: Entry) {
+    val name = nameOf(e)
+    val username = Sites.fold(e.username)
+}
+
+private val byName = compareBy<Named>({ it.name }, { it.username }, { it.e.id })
+
+/** In Name order; with [newest], the latest of that time first and Name order within one time. */
+private fun List<Entry>.ordered(newest: ((Entry) -> ULong)? = null): List<Entry> =
+    map(::Named).sortedWith(if (newest == null) byName else compareByDescending<Named> { newest(it.e) }.then(byName)).map { it.e }
 
 /**
  * Entries of [kind] matching [query], in [sort] order. A login matches on its
- * site's root name ([rootName]), username, notes or the address or number its 2FA goes to (a number with any
- * spacing), a file on its label or file name, an item on its title, kind, fields that are not secret and
- * notes; case-insensitive.
+ * site's root name ([rootName]), username or the address or number its 2FA goes to (a number with any spacing),
+ * never its notes; a file on its label or file name; an item on its title, kind, fields that are not secret
+ * and notes; case-insensitive.
  * [only]: the "decoy" segment of the filter pill, the ids that are in the
  * decoy; null shows everything. Search, sort and kind apply within either.
  * Retired logins only with [Sort.RETIRED], and then nothing else, whatever [kind];
  * and in [only] (the decoy shows them with "Use retired logins as decoy").
  */
 fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind = Kind.ALL, only: Set<String>? = null): List<Entry> {
-    val q = query.trim().lowercase()
+    val q = Sites.fold(Sites.trim(query))
     val shown = if (only == null) entries else entries.filter { it.id in only }
     // In a pill's own set (the decoy's, with "Use retired logins as decoy") a retired login
     // is listed by its kind like any other: that is what the decoy shows.
@@ -158,19 +168,19 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
     val matching = if (q.isEmpty()) ofKind else ofKind.filter { e ->
         val f = e.file
         val item = e.item
-        if (f != null) f.label.lowercase().contains(q) || f.name.lowercase().contains(q)
-        else if (item != null) itemSearchText(item).contains(q) || e.notes.lowercase().contains(q)
-        else rootName(e.host).contains(q) || (q.contains('.') && shownSite(e.host).lowercase().startsWith(q)) || e.username.lowercase().contains(q) ||
-            e.notes.lowercase().contains(q) || e.secondFactor?.detail.orEmpty().let { d ->
-                d.lowercase().contains(q) || (byNumber && d.filter { it.isDigit() }.contains(qDigits)) }
+        if (f != null) Sites.fold(f.label).contains(q) || Sites.fold(f.name).contains(q)
+        else if (item != null) Sites.fold(itemSearchText(item)).contains(q) || Sites.fold(e.notes).contains(q)
+        else rootName(e.host).contains(q) || (q.contains('.') && Sites.fold(shownSite(e.host)).startsWith(q)) || Sites.fold(e.username).contains(q) ||
+            e.secondFactor?.detail.orEmpty().let { d ->
+                Sites.fold(d).contains(q) || (byNumber && d.filter { it.isDigit() }.contains(qDigits)) }
     }
     return when (sort) {
-        Sort.NAME -> matching.sortedWith(byName)
-        Sort.NEWEST -> matching.sortedWith(compareByDescending<Entry> { it.createdAt }.then(byName))
-        Sort.RECENT -> matching.sortedWith(compareByDescending<Entry> { it.updatedAt }.then(byName))
+        Sort.NAME -> matching.ordered()
+        Sort.NEWEST -> matching.ordered { it.createdAt }
+        Sort.RECENT -> matching.ordered { it.updatedAt }
         Sort.LABEL -> labelGroups(matching).flatMap { it.entries }
         Sort.USERNAME -> usernameGroups(matching).flatMap { it.entries }
-        Sort.RETIRED -> matching.sortedWith(compareByDescending<Entry> { it.retiredAt }.then(byName))
+        Sort.RETIRED -> matching.ordered { it.retiredAt }
     }
 }
 
@@ -217,25 +227,38 @@ val NO_USERNAME: String get() = tr("No username")
  * item too); Name order inside; no empty group.
  */
 fun usernameGroups(entries: List<Entry>): List<LabelGroup> {
-    val key = { e: Entry -> if (e.file == null && e.item == null) e.username.trim().lowercase() else "" }
+    val key = { e: Entry -> if (e.file == null && e.item == null) Sites.fold(Sites.trim(e.username)) else "" }
     val by = entries.groupBy(key)
     val named = by.keys.filter { it.isNotEmpty() }.sorted().map { k ->
-        val rows = by.getValue(k).sortedWith(byName)
-        LabelGroup("user:$k", rows, rows.first().username.trim())
+        val rows = by.getValue(k).ordered()
+        LabelGroup("user:$k", rows, Sites.trim(rows.first().username))
     }
-    return named + listOfNotNull(by[""]?.let { LabelGroup("user:", it.sortedWith(byName), NO_USERNAME) })
+    return named + listOfNotNull(by[""]?.let { LabelGroup("user:", it.ordered(), NO_USERNAME) })
 }
 
 /** [entries] grouped by [labelOf]: the labels in menu order, No label last, Name order inside; no empty group. */
 fun labelGroups(entries: List<Entry>): List<LabelGroup> {
     // The user's own labels group whatever their case ("Kids" and "kids" are one).
     val menu = labelMenu(entries.map(::labelOf))
-    val by = entries.groupBy { e -> labelOf(e).let { l -> if (l.isEmpty()) "" else menu.firstOrNull { it.equals(l, ignoreCase = true) } ?: l } }
-    return (menu + "").mapNotNull { l -> by[l]?.let { LabelGroup(l, it.sortedWith(byName)) } }
+    val places = HashMap<String, Int>()
+    val by = entries.groupBy { e -> labelOf(e).let { l -> places.getOrPut(l) { labelPlace(l, menu) } } }
+    return (menu + "").mapIndexedNotNull { i, l -> by[i]?.let { LabelGroup(l, it.ordered()) } }
+}
+
+/**
+ * [label]'s place in [menu], a menu made with it: itself, or the one the menu kept for it. Which of two labels
+ * are one is the core's to say (`labelMenu` keeps one of them), never this platform's idea of upper and lower
+ * case: a login under a label the menu does not have would be in no group at all. No label, the last place,
+ * for none, and for a label the core gives no place.
+ */
+private fun labelPlace(label: String, menu: List<String>): Int {
+    if (label.isEmpty()) return menu.size
+    menu.indexOf(label).let { if (it >= 0) return it }
+    return menu.indexOfFirst { it !in LOGIN_LABELS && labelMenu(listOf(it, label)).size == LOGIN_LABELS.size + 1 }.let { if (it >= 0) it else menu.size }
 }
 
 /** The filter is offered only when there is more than one kind to choose from. */
-fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.retiredAt == 0uL && (it.file != null || it.totp != null || it.item != null || it.secondFactor != null) }
+fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.retiredAt == 0uL && (it.file != null || it.totp != null || it.item != null) }
 
 /** The pending-saves banner and page title (the same words as the iPhone). */
 fun pendingTitle(n: Int): String = trn(n, "{0} saved logins to review")
@@ -309,7 +332,7 @@ fun letterOf(title: String): String {
 /** A login (not a file or an item) with a site: what site rows group. */
 fun groupable(e: Entry): Boolean = e.file == null && e.item == null && e.host.isNotEmpty()
 
-private val byUsername = compareBy<Entry>({ it.username.lowercase() }, { it.id })
+private val byUsername = compareBy<Entry>({ Sites.fold(it.username) }, { it.id })
 
 /** A row of the long list: one entry, or the logins of one site (two or more), by username. */
 sealed class ListRow {
@@ -403,11 +426,11 @@ fun defaultLabel(fileName: String): String {
 /** The file name's extension in capitals, "FILE" if it has none. */
 fun fileType(fileName: String): String = extension(fileName).uppercase().ifEmpty { tr("FILE") }
 
-/** "512 B", "340 KB", "1.2 MB": decimal units, as the system (and the Apple apps) show file sizes. */
+/** "512 B", "340 KB", "1.2 MB" ("1,2 MB" in German): decimal units, halves up; the same on every platform. */
 fun fileSize(bytes: Long): String = when {
     bytes < 1000 -> "$bytes B"
     bytes < 999_500 -> "${(bytes + 500) / 1000} KB"
-    else -> String.format(Locale.US, "%.1f MB", bytes / 1_000_000.0)
+    else -> ((bytes / 50_000 + 1) / 2).let { tenths -> "${tenths / 10}${Words.decimalPoint}${tenths % 10} MB" }
 }
 
 /** A file's second line in the list: "PDF · 1.2 MB". */
@@ -508,10 +531,10 @@ object FileTree {
 
     /** Files whose label, name or folder matches [query], and notes whose title, text or folder does, by label. */
     fun search(entries: List<Entry>, query: String): List<Entry> {
-        val q = query.trim().lowercase()
+        val q = Sites.fold(Sites.trim(query))
         return files(entries).filter {
-            q.isEmpty() || label(it).lowercase().contains(q) || (it.file?.name ?: it.notes).lowercase().contains(q) ||
-                folder(it)!!.lowercase().contains(q)
+            q.isEmpty() || Sites.fold(label(it)).contains(q) || Sites.fold(it.file?.name ?: it.notes).contains(q) ||
+                Sites.fold(folder(it)!!).contains(q)
         }.sortedWith(byLabel)
     }
 

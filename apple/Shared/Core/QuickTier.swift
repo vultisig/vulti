@@ -1245,7 +1245,7 @@ enum Sites {
     /// -> "foreflight", "login.bbc.co.uk" -> "bbc"), so neither a subdomain
     /// nor ".com" finds it. An address or "localhost" is matched whole.
     static func rootName(_ host: String) -> String {
-        let r = shown(host).lowercased()
+        let r = fold(shown(host))
         guard !r.contains(":"), !r.split(separator: ".").allSatisfy({ $0.allSatisfy(\.isNumber) }),
               let first = r.split(separator: ".").first else { return r }
         return String(first)

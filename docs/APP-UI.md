@@ -833,7 +833,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   without its suffix (`foreflight`, `bbc`), so neither a subdomain (`beta`)
   nor a suffix (`com`) finds it; a query with a dot also matches the start
   of the registrable domain (`foreflight.com`). It also matches a login's
-  username and notes, and the address or number its 2FA goes to (below).
+  username, and the address or number its 2FA goes to (below); not its
+  notes.
   What is stored is unchanged (the whole
   site, so the detail still shows `beta.foreflight.com`); an import tells
   duplicates by the root domain too. An address or a name
