@@ -2087,6 +2087,9 @@ impl UnlockedVault {
                 ..filled_in(one, &logins)
             };
             self.seal_exact(vault, &one, rng).map(|s| log.add(&s))?;
+            // Each deletion is dated by what it deletes, not by the newest of
+            // them all: a change made to that login on another device
+            // meanwhile is newer, and stays.
             for e in logins.iter().filter(|e| e.id != one.id) {
                 self.write(
                     vault,
@@ -2094,7 +2097,7 @@ impl UnlockedVault {
                     &Entry {
                         id: e.id.clone(),
                         created_at: e.created_at,
-                        updated_at: newest + 1,
+                        updated_at: later(0, e.updated_at),
                         deleted: true,
                         ..Entry::default()
                     },

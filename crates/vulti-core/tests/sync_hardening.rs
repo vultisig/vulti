@@ -866,3 +866,37 @@ fn a_waiting_save_names_no_login_that_is_gone() {
         assert_eq!(p.matches, ["real"], "not {}", copy.id);
     }
 }
+
+/// Two logins become one when the first is given the second's password. A
+/// new password the second got meanwhile, on a device that had not heard, is
+/// newer than the login it was given to, not than the first's change: it is
+/// still there, whichever device reads first.
+#[test]
+fn a_new_password_outlives_the_joining_of_its_login_elsewhere() {
+    let (v, u) = setup();
+    let mut one = VaultLog::default();
+    let first = login("a", "bank.com", "al", "one", 10);
+    let second = login("b", "bank.com", "al", "two", 20);
+    save(&v, &u, &mut one, &first);
+    save(&v, &u, &mut one, &second);
+    assert_eq!(read(&v, &u, &mut one, NOW).entries.len(), 2);
+    let mut two = one.clone();
+    let change = |log: &mut VaultLog, e: &Entry, password: &str, at: u64| {
+        let mut new = e.clone();
+        new.password = password.into();
+        new.updated_at = at;
+        new.carry_password_history(e, at);
+        save(&v, &u, log, &new);
+        read(&v, &u, log, at + 1).entries.len()
+    };
+    assert_eq!(change(&mut two, &second, "three", NOW + 5), 2);
+    assert_eq!(change(&mut one, &first, "two", NOW + 10), 1);
+    sync(&v, &mut one, &mut two);
+    for log in [&mut one, &mut two] {
+        read(&v, &u, log, NOW + 20);
+        let got = read(&v, &u, log, NOW + 21);
+        let mut now: Vec<&str> = got.entries.iter().map(|e| e.password.as_str()).collect();
+        now.sort_unstable();
+        assert_eq!(now, ["three", "two"]);
+    }
+}
