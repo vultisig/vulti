@@ -405,8 +405,17 @@ fn two_hosts_are_one_site_only_under_one_owner() {
 #[test]
 fn the_extensions_shared_sites_are_shared_here_too() {
     let js = include_str!("../../../extension/background.js");
-    let line = js.lines().find(|l| l.starts_with("const SHARED_SITES = ")).unwrap();
-    let list = line.split_once(r"(^|\.)(").unwrap().1.split_once(")\\.?$/").unwrap().0;
+    let line = js
+        .lines()
+        .find(|l| l.starts_with("const SHARED_SITES = "))
+        .unwrap();
+    let list = line
+        .split_once(r"(^|\.)(")
+        .unwrap()
+        .1
+        .split_once(")\\.?$/")
+        .unwrap()
+        .0;
     let domains: Vec<String> = list.split('|').map(|d| d.replace('\\', "")).collect();
     assert_eq!(domains.len(), 25, "{domains:?}");
     for d in domains {
