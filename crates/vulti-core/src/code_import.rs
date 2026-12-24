@@ -1021,13 +1021,22 @@ impl Site {
     }
 }
 
-/// A secret to compare: upper case, with no white space and no
-/// padding.
-fn plain_secret(t: &Totp) -> Zeroizing<String> {
+/// What the numbers a code gives depend on. A stored code's odd digits or
+/// period count as `Totp::code_at` takes them. None for a device's piece of a
+/// code and for a fixed value, which are no code to compare with.
+fn makes(t: &Totp) -> Option<(Zeroizing<String>, Algorithm, u8, u32)> {
+    if t.piece != 0 || t.fixed {
+        return None;
+    }
     let mut secret = Zeroizing::new(String::with_capacity(t.secret.len()));
     let letters = t.secret.chars().filter(|c| !c.is_whitespace() && *c != '=');
     secret.extend(letters.map(|c| c.to_ascii_uppercase()));
-    secret
+    let period = if t.period == 0 {
+        DEFAULT_PERIOD
+    } else {
+        t.period
+    };
+    (!secret.is_empty()).then(|| (secret, t.algorithm, t.digits.clamp(6, 8), period))
 }
 
 /// Where each of `codes` goes among the vault's `entries`:
@@ -1061,14 +1070,14 @@ pub fn plan(entries: &[Entry], codes: &[Totp]) -> Vec<Placement> {
     let there: Vec<_> = entries
         .iter()
         .filter(|e| !e.deleted)
-        .filter_map(|e| Some((plain_secret(e.totp.as_ref()?), &e.id)))
+        .filter_map(|e| Some((makes(e.totp.as_ref()?)?, &e.id)))
         .collect();
     codes
         .iter()
         .map(|code| {
             // A code already in the vault, on any entry: done.
-            let secret = plain_secret(code);
-            if let Some((_, id)) = there.iter().find(|(s, _)| *s == secret) {
+            let made = makes(code);
+            if let Some((_, id)) = there.iter().find(|(m, _)| Some(m) == made.as_ref()) {
                 return Placement::AlreadyThere((*id).clone());
             }
             let (site, name) = issuer_keys(&code.issuer);

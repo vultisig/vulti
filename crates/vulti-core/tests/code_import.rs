@@ -741,3 +741,26 @@ fn a_large_vault_takes_no_time_to_plan_for() {
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     assert!((0..1_000).all(|i| got[i] == Placement::Attach(format!("e{i}"))));
 }
+
+#[test]
+fn the_same_secret_with_other_settings_is_another_code() {
+    let mut there = code("Mail", "me", "mfrg gzdf mztw q2lk");
+    there.secret = "mfrg gzdf mztw q2lk=".into();
+    let entries = [with_code(
+        common::login("mail", "mail.example.com", "me", "pw", 1),
+        there,
+    )];
+    let same = code("Mail", "me", "MFRGGZDFMZTWQ2LK");
+    let mut others = [same.clone(), same.clone(), same.clone()];
+    others[0].digits = 8;
+    others[1].period = 60;
+    others[2].algorithm = Algorithm::Sha256;
+    assert_eq!(
+        plan(&entries, &[same]),
+        [Placement::AlreadyThere("mail".into())]
+    );
+    assert_eq!(
+        plan(&entries, &others),
+        vec![Placement::Place(vec!["mail".into()]); 3]
+    );
+}
