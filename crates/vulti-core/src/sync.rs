@@ -39,6 +39,7 @@ use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use zeroize::Zeroize;
 
 /// What a record is sealed under (`crate::vault`).
 const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
@@ -1031,6 +1032,45 @@ struct Version {
     entry: Entry,
 }
 
+/// Wiped when dropped: a version that lost, a save that was taken in. What
+/// goes on (into the vault, or to the user) is taken out first.
+impl Drop for Version {
+    fn drop(&mut self) {
+        wipe(&mut self.entry);
+    }
+}
+
+/// Entries that are read here and go no further, wiped when dropped.
+#[derive(Default)]
+struct Passing(Vec<Entry>);
+
+impl Drop for Passing {
+    fn drop(&mut self) {
+        self.0.iter_mut().for_each(wipe);
+    }
+}
+
+/// Empties what is secret in `e`, over its bytes.
+fn wipe(e: &mut Entry) {
+    e.password.zeroize();
+    e.notes.zeroize();
+    e.note_line.zeroize();
+    for p in &mut e.password_history {
+        p.password.zeroize();
+    }
+    if let Some(t) = &mut e.totp {
+        t.secret.zeroize();
+    }
+    if let Some(i) = &mut e.item {
+        i.fields.values_mut().for_each(Zeroize::zeroize);
+    }
+    if let Some(f) = &mut e.file {
+        f.key.zeroize();
+    }
+    // A passkey wipes its key itself.
+    e.passkey = None;
+}
+
 impl Version {
     /// Newest wins; the record id breaks ties so every device agrees.
     fn rank(&self) -> (u64, &str) {
@@ -1410,7 +1450,7 @@ struct Scan {
     invalid: usize,
     /// The versions of each entry that did not win (they are still retired),
     /// by entry id: merged field by field with the winner.
-    rivals: BTreeMap<String, Vec<Entry>>,
+    rivals: BTreeMap<String, Passing>,
 }
 
 impl UnlockedVault {
@@ -1460,19 +1500,16 @@ impl UnlockedVault {
             };
             match scan.winners.get(&v.entry.id) {
                 Some(current) if current.rank() >= v.rank() => {
-                    scan.drop.push(v.record);
-                    scan.rivals
-                        .entry(v.entry.id.clone())
-                        .or_default()
-                        .push(v.entry);
+                    let mut v = v;
+                    scan.drop.push(std::mem::take(&mut v.record));
+                    let rivals = scan.rivals.entry(v.entry.id.clone()).or_default();
+                    rivals.0.push(std::mem::take(&mut v.entry));
                 }
                 _ => {
-                    if let Some(old) = scan.winners.insert(v.entry.id.clone(), v) {
-                        scan.drop.push(old.record);
-                        scan.rivals
-                            .entry(old.entry.id.clone())
-                            .or_default()
-                            .push(old.entry);
+                    if let Some(mut old) = scan.winners.insert(v.entry.id.clone(), v) {
+                        scan.drop.push(std::mem::take(&mut old.record));
+                        let rivals = scan.rivals.entry(old.entry.id.clone()).or_default();
+                        rivals.0.push(std::mem::take(&mut old.entry));
                     }
                 }
             }
@@ -1661,7 +1698,7 @@ impl UnlockedVault {
         let custom = merge.and_then(|m| rivals.get(m.id).map(|r| (m, r)));
         if let Some((m, rivals)) = custom {
             if let Some(newest) = winners.get_mut(m.id) {
-                if let Some(merged) = (m.merge)(&newest.entry, rivals) {
+                if let Some(merged) = (m.merge)(&newest.entry, &rivals.0) {
                     let entry = Entry {
                         id: m.id.to_owned(),
                         updated_at: later(now, newest.entry.updated_at),
@@ -1686,14 +1723,12 @@ impl UnlockedVault {
             };
             // What is older than a deletion went with it, whatever is newer
             // than both.
-            let deleted = others.iter().filter(|e| e.deleted);
+            let deleted = others.0.iter().filter(|e| e.deleted);
             let deleted = deleted.map(|e| e.updated_at).max();
-            let others: Vec<Entry> = others
-                .iter()
-                .filter(|e| deleted.is_none_or(|at| e.updated_at > at))
-                .cloned()
-                .collect();
-            if let Some(merged) = crate::merge::merge_versions(&newest.entry, &others) {
+            let after = others.0.iter();
+            let after = after.filter(|e| deleted.is_none_or(|at| e.updated_at > at));
+            let after = Passing(after.cloned().collect());
+            if let Some(merged) = crate::merge::merge_versions(&newest.entry, &after.0) {
                 // Dated by the versions, not by when it is read: every
                 // device that merges them writes the same entry.
                 let entry = Entry {
@@ -1703,6 +1738,7 @@ impl UnlockedVault {
                 let sealed = self.seal_exact(vault, &entry, rng)?;
                 log.add(&sealed);
                 drop.push(std::mem::replace(&mut newest.record, record_id(&sealed)));
+                wipe(&mut newest.entry);
                 newest.entry = entry;
             }
         }
@@ -1719,6 +1755,7 @@ impl UnlockedVault {
                 let sealed = self.seal_exact(vault, &bare, rng)?;
                 log.add(&sealed);
                 drop.push(std::mem::replace(&mut v.record, record_id(&sealed)));
+                wipe(&mut v.entry);
                 v.entry = bare;
             }
         }
@@ -1728,7 +1765,7 @@ impl UnlockedVault {
         };
         let (dead, mut live): (Vec<Entry>, Vec<Entry>) = winners
             .into_values()
-            .map(|v| v.entry)
+            .map(|mut v| std::mem::take(&mut v.entry))
             .partition(|e| e.deleted);
 
         // Group proposals by the login they are for. Proposals that are not
@@ -1749,7 +1786,7 @@ impl UnlockedVault {
         // it beat does.
         let mut deletions: BTreeMap<(String, String), u64> = BTreeMap::new();
         for e in &dead {
-            for beaten in rivals.get(&e.id).into_iter().flatten() {
+            for beaten in rivals.get(&e.id).into_iter().flat_map(|r| &r.0) {
                 if let Some(k) = login_key(beaten).filter(|_| !beaten.deleted) {
                     let at = deletions.entry(k).or_default();
                     *at = e.updated_at.max(*at);
@@ -1799,7 +1836,7 @@ impl UnlockedVault {
                 let (retires, rest): (Vec<Version>, Vec<Version>) = group
                     .into_iter()
                     .partition(|v| is_retire(&v.entry) || v.entry.agent_change || went(v));
-                drop.extend(retires.into_iter().map(|v| v.record));
+                drop.extend(retires.iter().map(|v| v.record.clone()));
                 group = rest;
                 if group.is_empty() {
                     continue;
@@ -1849,7 +1886,7 @@ impl UnlockedVault {
                 };
                 let entry = self.write(vault, log, &entry, rng)?;
                 out.accepted += 1;
-                drop.extend(group.into_iter().map(|v| v.record));
+                drop.extend(group.iter().map(|v| v.record.clone()));
                 if let Some(k) = login_key(&entry) {
                     by_login.entry(k).or_default().push(live.len());
                 }
@@ -1863,10 +1900,12 @@ impl UnlockedVault {
             // every device drops the same ones.
             group.sort_by(|a, b| b.record.cmp(&a.record));
             let mut seen: BTreeSet<String> = BTreeSet::new();
-            for p in group {
-                let same = serde_json::to_string(&p.entry).map_err(|_| Error::Malformed)?;
-                if !seen.insert(hex::encode(Sha256::digest(same))) {
-                    drop.push(p.record);
+            for mut p in group {
+                let mut same = serde_json::to_string(&p.entry).map_err(|_| Error::Malformed)?;
+                let what = hex::encode(Sha256::digest(&same));
+                same.zeroize();
+                if !seen.insert(what) {
+                    drop.push(p.record.clone());
                     continue;
                 }
                 // Nothing to change: already the stored password (and, for an
@@ -1896,7 +1935,7 @@ impl UnlockedVault {
                         if e.label != label {
                             relabel.push((e.id.clone(), label.clone()));
                         }
-                        drop.push(p.record);
+                        drop.push(p.record.clone());
                         continue;
                     }
                 }
@@ -1907,29 +1946,30 @@ impl UnlockedVault {
                     !changes(e)
                 };
                 if matches.iter().any(same) {
-                    drop.push(p.record);
+                    drop.push(p.record.clone());
                 } else {
                     let is_note = note_edit(&p.entry).is_some();
+                    let e = &mut p.entry;
+                    let mut note_line = std::mem::take(&mut e.note_line);
+                    if !c.note_line {
+                        note_line.zeroize();
+                    }
                     out.pending.push(PendingSave {
-                        record: p.record,
-                        host: p.entry.host,
-                        username: p.entry.username,
-                        password: p.entry.password,
-                        notes: p.entry.notes,
-                        second_factor: p.entry.second_factor.filter(|_| c.second_factor),
-                        keeps_password: p.entry.edit_of.is_some() && !c.password,
+                        host: std::mem::take(&mut e.host),
+                        username: std::mem::take(&mut e.username),
+                        password: std::mem::take(&mut e.password),
+                        notes: std::mem::take(&mut e.notes),
+                        second_factor: e.second_factor.take().filter(|_| c.second_factor),
+                        keeps_password: e.edit_of.is_some() && !c.password,
                         changes: c,
-                        note_line: if c.note_line {
-                            p.entry.note_line
-                        } else {
-                            String::new()
-                        },
-                        edit_of: p.entry.edit_of,
-                        saved_at: p.entry.updated_at,
+                        note_line,
+                        edit_of: e.edit_of.take(),
+                        saved_at: e.updated_at,
                         matches: ids.clone(),
                         retire,
-                        item: if is_note { p.entry.item } else { None },
-                        agent_change: p.entry.agent_change,
+                        item: if is_note { e.item.take() } else { None },
+                        agent_change: e.agent_change,
+                        record: std::mem::take(&mut p.record),
                     });
                 }
             }
@@ -2184,5 +2224,25 @@ mod tests {
         assert_eq!((got.entries.len(), got.dropped), (0, 1));
         let left: Vec<&String> = log.records.keys().collect();
         assert_eq!(left, [&record_id(&later)]);
+    }
+
+    /// Every field that holds a secret is emptied over its bytes.
+    #[test]
+    fn a_wiped_entry_holds_no_secret() {
+        let json = r#"{"id":"a","host":"h","username":"u","password":"s1","notes":"s2",
+            "quick":false,"updated_at":1,"note_line":"s3",
+            "password_history":[{"password":"s4","replaced_at":1}],
+            "totp":{"secret":"s5","issuer":"","account":"","digits":6,"period":30},
+            "item":{"kind":"card","title":"t","fields":{"number":"s6"}},
+            "passkey":{"rp_id":"r","credential_id":"01","user_handle":"02",
+                "user_name":"n","private_key":"0708"},
+            "file":{"label":"l","name":"n","mime":"m","size":1,"blob":"b","key":"s7"}}"#;
+        let mut e: Entry = serde_json::from_str(json).unwrap();
+        wipe(&mut e);
+        let left = serde_json::to_string(&e).unwrap();
+        for n in 1..8 {
+            assert!(!left.contains(&format!("\"s{n}\"")), "s{n}");
+        }
+        assert!(!left.contains("0708"));
     }
 }
