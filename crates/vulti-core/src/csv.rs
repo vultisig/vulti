@@ -103,7 +103,9 @@ fn code(e: &Entry) -> Option<&Totp> {
 }
 
 /// True for what the export calls a login: not a file, not deleted, with
-/// a site, a password or a one-time code. A note alone is left out.
+/// a site, a password or a one-time code. A note alone is left out. A
+/// retired login is one: retiring deletes nothing (SPEC.md 6.28), and who
+/// leaves with this file must not lose the old accounts without a word.
 fn is_login(e: &Entry) -> bool {
     // Not an item (a card, a key, ...) and not a passkey alone: a CSV cannot carry either.
     let passkey_only = e.passkey.is_some() && e.password.is_empty() && code(e).is_none();
@@ -630,5 +632,12 @@ mod tests {
         gone.deleted = true;
         let x = export_logins(&[with("p"), with(""), gone, login("b.com", "u", "p", "")]);
         assert_eq!((x.logins, x.passkeys_left_out), (2, 2));
+    }
+
+    #[test]
+    fn a_retired_login_is_exported() {
+        let mut old = login("old.com", "u", "p", "");
+        old.retired_at = 5;
+        assert_eq!(parse(&logins_csv(&[old]))[1][0], "old.com");
     }
 }

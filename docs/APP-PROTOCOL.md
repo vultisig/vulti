@@ -1690,7 +1690,7 @@ files look the same as a real vault's.
   restore into a different vault.
 - **CSV export**: `loginsCsv(entries)` over the reconciled entries: header
   `Title,URL,Username,Password,Notes,OTPAuth`, CRLF, logins only (not
-  deleted, not a file). Saved only after a plain-text warning, then the
+  deleted, not a file, not an item; retired ones too). Saved only after a plain-text warning, then the
   app offers to delete the file, as after a CSV import.
 
 ## Sharing
