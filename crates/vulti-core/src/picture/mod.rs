@@ -32,10 +32,25 @@ impl Rng {
     pub fn range(&mut self, a: f32, b: f32) -> f32 {
         a + (b - a) * self.f()
     }
+    /// Under `n`; 0 when `n` is 0.
     pub fn below(&mut self, n: usize) -> usize {
-        (self.next() % n as u64) as usize
+        self.next().checked_rem(n as u64).unwrap_or(0) as usize
     }
     pub fn chance(&mut self, p: f32) -> bool {
         self.f() < p
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn below_nothing_is_zero_and_still_draws() {
+        let (mut a, mut b) = (Rng::new(5), Rng::new(5));
+        assert_eq!(a.below(0), 0);
+        b.next();
+        assert_eq!(a.next(), b.next());
+        assert!((0..100).all(|_| a.below(7) < 7));
     }
 }
