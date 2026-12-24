@@ -145,3 +145,186 @@ pub(crate) fn site_name(normalized: &str) -> Option<String> {
         .filter(|l| !l.is_empty())
         .map(str::to_owned)
 }
+
+// What a person types, a file holds and a browser hands over is an address,
+// not a host. What follows reads one: `clean` and `typed_host` find the host
+// in it, `lookup` its site. A host already in the vault is read by
+// `site_of_login`, which still takes what earlier versions stored.
+
+/// White space of any script, the ASCII separators, and the invisible U+200B
+/// and U+FEFF that spreadsheets and web pages leave behind.
+pub fn is_space(c: char) -> bool {
+    matches!(c,
+        '\u{9}'..='\u{D}' | '\u{1C}'..='\u{20}' | '\u{85}' | '\u{A0}' | '\u{1680}'
+        | '\u{2000}'..='\u{200B}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}'
+        | '\u{3000}' | '\u{FEFF}')
+}
+
+/// `s` without the white space at its ends.
+pub fn trim(s: &str) -> &str {
+    s.trim_matches(is_space)
+}
+
+/// `s` in lower case, letter by letter: Latin, Greek, Cyrillic and Armenian,
+/// whose letters no longer change between Unicode versions. A Greek capital
+/// sigma is always σ, as in a site's address.
+pub fn lower(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\0'..='\u{58F}' | '\u{1E00}'..='\u{1FFF}' | '\u{FF21}'..='\u{FF3A}' => {
+                out.extend(c.to_lowercase());
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// `s` as a list compares, groups and searches text: in lower case, a Greek
+/// final sigma as any other.
+pub fn fold(s: &str) -> String {
+    let l = s.to_lowercase();
+    if l.contains('ς') {
+        l.replace('ς', "σ")
+    } else {
+        l
+    }
+}
+
+/// The host in an address, in lower case and not checked:
+/// `https://me@www.Bank.com:443/login` is `www.bank.com`. Text that holds no
+/// host comes back as text no host is equal to. Cleaning twice is cleaning
+/// once.
+///
+/// As a browser reads one: a scheme only before the first `/`, `?` or `#`
+/// (`bank.com/?next=https://evil.com` is `bank.com`), a port only of digits,
+/// and a backslash is a slash to it (`evil.com\@bank.com` is on `evil.com`),
+/// so what is before an `@` is not dropped where there is one.
+pub fn clean(address: &str) -> String {
+    let text = lower(trim(address));
+    let end = |s: &str| s.find(['/', '?', '#']).unwrap_or(s.len());
+    let mut s = text.as_str();
+    if let Some(i) = s.find("://").filter(|i| *i < end(s)) {
+        s = &s[i + 3..];
+    }
+    s = &s[..end(s)];
+    if !s.contains('\\') {
+        s = s.rsplit('@').next().unwrap_or(s);
+    }
+    s = trim(s);
+    let digits = |p: &str| p.bytes().all(|b| b.is_ascii_digit());
+    let port = if s.starts_with('[') {
+        // The brackets hold an IPv6 address.
+        s.find(']')
+            .map(|i| i + 1)
+            .filter(|i| s[*i..].starts_with(':'))
+    } else {
+        // More than one colon is an IPv6 address, which has no port here.
+        s.find(':').filter(|i| s.rfind(':') == Some(*i))
+    };
+    if let Some(i) = port.filter(|i| digits(&s[i + 1..])) {
+        s = &s[..i];
+    }
+    trim(s).to_owned()
+}
+
+/// The whole host an address names, without the trailing dot of a full name:
+/// `https://Login.Bank.com:443/x` is `login.bank.com`. `None` when it names
+/// none.
+pub fn typed_host(address: &str) -> Option<String> {
+    let mut host = clean(address);
+    normalize_host(&host).ok()?;
+    if host.ends_with('.') {
+        host.pop();
+    }
+    Some(host)
+}
+
+/// The site of an address: what a page's logins are found by. `None` when it
+/// names no host.
+pub fn lookup(address: &str) -> Option<String> {
+    normalize_host(&clean(address)).ok()
+}
+
+/// The site a login is for, from its host as the vault has it. Earlier
+/// versions took `bank.com..` for `bank.com` and may have stored it, so every
+/// trailing dot is dropped. Only for a host from the vault: a page's own is
+/// read by [`normalize_host`] or [`lookup`], since `bank.com..` is another
+/// host to a browser.
+pub fn site_of_login(host: &str) -> Option<String> {
+    normalize_host(host.trim().trim_end_matches('.')).ok()
+}
+
+/// `host` without a leading `www.`, when it is the same site without it:
+/// `www.com`, `www.gov.uk` (every name under `gov.uk` is a site of its own)
+/// and `www.acme.okta.com` stay as they are.
+pub fn without_www(host: &str) -> &str {
+    let Some((www, rest)) = host.split_at_checked(4) else {
+        return host;
+    };
+    let same = || site_of_login(rest) == site_of_login(host);
+    if www.eq_ignore_ascii_case("www.") && rest.contains('.') && same() {
+        rest
+    } else {
+        host
+    }
+}
+
+/// What a new login's site is stored as: [`clean`], [`without_www`].
+pub fn to_store(address: &str) -> String {
+    without_www(&clean(address)).to_owned()
+}
+
+/// How a list names a login's site, finds it and groups by it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Labels {
+    /// The site ([`site_of_login`]): `beta.foreflight.com` is
+    /// `foreflight.com`, beside the site's other logins. What is no host is
+    /// shown as it is, without a leading `www.`.
+    pub shown: String,
+    /// What a search looks in: the site without its public suffix
+    /// (`foreflight`; `bbc` for `login.bbc.co.uk`), so neither a subdomain
+    /// nor `.com` finds it. An address is whole.
+    pub name: String,
+    /// What the logins of one site have in common.
+    pub key: String,
+}
+
+/// The [`Labels`] of a login's host as the vault has it.
+pub fn labels(host: &str) -> Labels {
+    let shown = site_of_login(host).unwrap_or_else(|| without_www(host).to_owned());
+    let mut name = fold(&shown);
+    let address = name.contains(':') || name.bytes().all(|b| b == b'.' || b.is_ascii_digit());
+    if !address {
+        if let Some(first) = name.split('.').find(|l| !l.is_empty()) {
+            name = first.to_owned();
+        }
+    }
+    let key = lower(&shown);
+    Labels { shown, name, key }
+}
+
+/// What Get looks up for what was typed: a bare name in lower case (`github`,
+/// or `tax return`, which can name a file), otherwise the address's host
+/// ([`typed_host`]). `None` when it is neither.
+pub fn query(typed: &str) -> Option<String> {
+    let t = trim(typed);
+    if !t.is_empty() && !t.contains(['.', ':', '/', '@', '?', '#']) {
+        return Some(t.to_lowercase());
+    }
+    typed_host(typed)
+}
+
+/// The web address in text shared to Vulti (some apps share a title and then
+/// the address): the first `https` or `http` address that names a host.
+pub fn from_text(text: &str) -> Option<&str> {
+    let web = |w: &&str| {
+        ["https://", "http://"].iter().any(|s| {
+            w.get(..s.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(s))
+        })
+    };
+    text.split([' ', '\t', '\n', '\u{B}', '\u{C}', '\r'])
+        .find(|w| web(w) && typed_host(w).is_some())
+}

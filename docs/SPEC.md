@@ -787,6 +787,21 @@ Internationalised names must already be punycode. Ports are not accepted, so
 callers pass the hostname only. Every platform must use this function, because
 a blind lookup cannot fuzzy-match.
 
+**Addresses.** What is typed, imported or handed over by a browser is cut to
+its host first (`sites::clean`), as a browser reads it: the scheme is what
+stands before a `://` that comes before the first `/`, `?` or `#`; the host
+ends there; a user name before an `@` goes, unless there is a backslash,
+which a browser takes for a slash; a port is digits only; then lower case,
+without white space at the ends. `sites::lookup` is the site of an address,
+`sites::typed_host` its whole host.
+
+A login's own host is read by `sites::site_of_login`, never by
+`normalize_host` alone: versions up to 26.6 took `bank.com..` for `bank.com`
+and could store it so, and it still is `bank.com`'s login. A page there is
+another host, and is refused. A new login is stored without `www.` when it
+is the same site without it (`sites::to_store`): `www.gov.uk` and
+`www.acme.okta.com` stay whole. Tests: `tests/sites.rs`.
+
 **Slot derivation** (one device-key operation per site name):
 
 1. `H = HashToCurve(input)` with hash-to-curve

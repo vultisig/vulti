@@ -191,7 +191,7 @@ pub const MAX_ALT_HOSTS: usize = 12;
 /// login's own site, none twice, at most [`MAX_ALT_HOSTS`] (the first
 /// kept), in the order given. What is not a host is dropped.
 pub fn clean_alt_hosts(host: &str, alt: &[String]) -> Vec<String> {
-    let own = crate::sites::normalize_host(host).unwrap_or_default();
+    let own = crate::sites::site_of_login(host).unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
     for a in alt {
         let Ok(h) = crate::sites::normalize_host(a) else {

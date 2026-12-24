@@ -344,7 +344,7 @@ pub struct Fold {
 /// one whose host is the rpId itself, then the oldest, then the lowest id.
 /// A passkey with no user name, or with no such login, stays its own entry.
 pub fn folds(entries: &[Entry]) -> Vec<Fold> {
-    use crate::sites::normalize_host;
+    use crate::sites::{normalize_host, site_of_login};
     let logins: Vec<(&Entry, String)> = entries
         .iter()
         .filter(|e| {
@@ -355,7 +355,7 @@ pub fn folds(entries: &[Entry]) -> Vec<Fold> {
                 && !e.password.is_empty()
                 && !e.username.is_empty()
         })
-        .filter_map(|e| normalize_host(&e.host).ok().map(|site| (e, site)))
+        .filter_map(|e| site_of_login(&e.host).map(|site| (e, site)))
         .collect();
     let mut out: Vec<Fold> = entries
         .iter()

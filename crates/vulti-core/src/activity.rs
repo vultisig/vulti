@@ -29,7 +29,7 @@
 
 use crate::error::{Error, Result};
 use crate::seal3::{self, HybridPublic, HybridSecret};
-use crate::sites::{normalize_host, site_name};
+use crate::sites::{site_name, site_of_login};
 use crate::sync::VaultLog;
 use crate::vault::{Entry, UnlockedVault, VaultPublic};
 use hmac::{Hmac, KeyInit, Mac};
@@ -330,7 +330,7 @@ fn box_plain(e: &Event) -> Vec<u8> {
 }
 
 fn site_key(site: &str) -> String {
-    normalize_host(site).unwrap_or_else(|_| site.trim().to_lowercase())
+    site_of_login(site).unwrap_or_else(|| site.trim().to_lowercase())
 }
 
 fn mark(salt: &[u8], site: &str, username: &str, password: &str) -> [u8; 32] {
@@ -809,10 +809,7 @@ pub fn keep_decoy_with(
         .iter()
         .filter(|e| !e.deleted && e.file.is_none())
         .collect();
-    let hosts: BTreeSet<String> = live
-        .iter()
-        .filter_map(|e| normalize_host(&e.host).ok())
-        .collect();
+    let hosts: BTreeSet<String> = live.iter().filter_map(|e| site_of_login(&e.host)).collect();
     let names: BTreeSet<String> = hosts.iter().filter_map(|h| site_name(h)).collect();
     let copies = r_all
         .iter()

@@ -1092,7 +1092,7 @@ struct Site {
 
 impl Site {
     fn of(host: &str) -> Self {
-        let Ok(root) = crate::sites::normalize_host(host) else {
+        let Some(root) = crate::sites::site_of_login(host) else {
             return Self {
                 root: None,
                 names: Vec::new(),

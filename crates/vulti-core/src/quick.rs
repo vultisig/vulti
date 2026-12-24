@@ -23,7 +23,7 @@ use crate::blob::FileRef;
 use crate::error::{Error, Result};
 use crate::group::pk;
 use crate::passkey::Passkey;
-use crate::sites::site_name;
+use crate::sites::{site_name, site_of_login};
 use crate::totp::Totp;
 use crate::vault::{Credential, Entry};
 use chacha20poly1305::aead::{Aead, KeyInit};
@@ -181,8 +181,8 @@ fn group(entries: &[Entry], recent: &[String]) -> Slots {
         let site = e
             .passkey
             .as_ref()
-            .map_or(e.host.as_str(), |p| p.rp_id.as_str());
-        if let Ok(host) = normalize_host(site) {
+            .map_or_else(|| site_of_login(&e.host), |p| normalize_host(&p.rp_id).ok());
+        if let Some(host) = site {
             by_host.entry(host).or_default().0.push(Credential {
                 username: e.username.clone(),
                 password: e.password.clone(),
@@ -200,7 +200,7 @@ fn group(entries: &[Entry], recent: &[String]) -> Slots {
         .iter()
         .filter(|e| e.quick && e.is_live() && in_quick(e) && !e.alt_hosts.is_empty())
     {
-        let Ok(home) = normalize_host(&e.host) else {
+        let Some(home) = site_of_login(&e.host) else {
             continue;
         };
         let c = Creds(vec![Credential {

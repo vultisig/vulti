@@ -11,7 +11,7 @@
 //! 22 characters in the path, or a UUID there.
 
 use crate::health::change_password_url;
-use crate::sites::{ends_in_number, ipv4, normalize_host};
+use crate::sites::{ends_in_number, ipv4, normalize_host, site_of_login};
 use crate::vault::Entry;
 use std::net::{IpAddr, Ipv6Addr};
 
@@ -400,7 +400,7 @@ fn site_url(host: &str) -> Option<String> {
 /// a login at another site.
 pub(crate) fn of_proposal(entry: &Entry) -> Option<String> {
     let p = parse(entry.login_url.as_deref()?, Source::Given)?;
-    let site = normalize_host(&entry.host).ok()?;
+    let site = site_of_login(&entry.host)?;
     if normalize_host(&p.host).ok()? != site {
         return None;
     }
