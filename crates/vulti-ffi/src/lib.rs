@@ -2686,7 +2686,8 @@ impl HiddenPicture {
     /// gallery.
     pub fn hide(&self, rgba: Vec<u8>, width: u32, height: u32) -> Result<MarkedPicture> {
         let (w, h) = (width as usize, height as usize);
-        if rgba.len() != w * h * 4 {
+        // Checked: two u32 sides and 4 bytes a pixel can pass 2^64.
+        if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
             return Err(VultiError::Malformed {
                 reason: "RGBA size".into(),
             });
@@ -2771,7 +2772,8 @@ impl EmergencyKey {
     #[uniffi::constructor]
     pub fn from_picture(rgba: Vec<u8>, width: u32, height: u32) -> Result<Arc<Self>> {
         let (w, h) = (width as usize, height as usize);
-        if rgba.len() != w * h * 4 {
+        // Checked: two u32 sides and 4 bytes a pixel can pass 2^64.
+        if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
             return Err(VultiError::Malformed {
                 reason: "RGBA size".into(),
             });

@@ -1,15 +1,51 @@
 //! Reading the hidden key from any image: the saved picture, a
 //! screenshot, a shrunk copy, or a photo of a print.
 
-use super::{conv, fft, image::Gray, key_of, scramble_mask, Layout, Params, CODED, KEY, SCRAMBLES};
+use super::{
+    can_show, conv, fft, image::Gray, is_whole, key_of, scaled, scramble_mask, Layout, Marked,
+    Params, CODED, KEY, SCRAMBLES,
+};
+use zeroize::{Zeroize, Zeroizing};
+
+/// What the reader saw on its way, on standard error when `VULTI_DEBUG` is
+/// set: in this crate's own tests only. A shipped app must not say where in
+/// a picture a key is.
+macro_rules! trace {
+    ($($what:tt)*) => {
+        #[cfg(test)]
+        if std::env::var_os("VULTI_DEBUG").is_some() {
+            eprintln!($($what)*);
+        }
+    };
+}
 
 /// Images are read at most this size (long side).
 const WORK: usize = 2048;
 /// The tile's repetition is first looked for at this size.
 const COARSE: usize = 1024;
 
-/// A key read from a picture.
-#[derive(Debug)]
+/// The most work one read does, in cell samples (a cell of the tile looked
+/// up in the picture once; other work is counted as the samples that take
+/// as long). A count and not a clock, so every device stops at the same
+/// point and gives the same answer.
+const WORK_LIMIT: u64 = 1 << 30;
+
+/// A lattice with more cells than this on the picture is tried after the
+/// others.
+const MANY: u64 = 1 << 18;
+
+/// What is left of [`WORK_LIMIT`].
+struct Budget(u64);
+
+impl Budget {
+    /// Take `n` samples' work; `None` if there is not that much left.
+    fn take(&mut self, n: u64) -> Option<()> {
+        self.0 = self.0.checked_sub(n)?;
+        Some(())
+    }
+}
+
+/// A key read from a picture, wiped when it is dropped.
 pub struct Reading {
     pub key: [u8; KEY],
     /// Soft-bit SNR (mean / standard deviation of the coded bits' values
@@ -19,32 +55,79 @@ pub struct Reading {
     pub cell_px: f32,
 }
 
+/// Without the key: whoever prints one means its strength.
+impl std::fmt::Debug for Reading {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reading")
+            .field("snr", &self.snr)
+            .field("cell_px", &self.cell_px)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.key.zeroize();
+    }
+}
+
 pub fn read(rgba: &[u8], w: usize, h: usize, p: &Params) -> Option<Reading> {
-    read_gray(&Gray::from_rgba(rgba, w, h), p)
+    if !can_show(w, h, p.cells) || !is_whole(rgba, w, h) {
+        return None;
+    }
+    read_gray(&Marked(Gray::from_rgba(rgba, w, h)), p)
 }
 
 pub fn read_gray(g: &Gray, p: &Params) -> Option<Reading> {
+    if !can_show(g.w, g.h, p.cells) || g.px.len() != g.w * g.h {
+        return None;
+    }
     let long = g.w.max(g.h);
     let y = if long > WORK {
         let f = WORK as f32 / long as f32;
-        g.resize(
-            ((g.w as f32 * f).round() as usize).max(1),
-            ((g.h as f32 * f).round() as usize).max(1),
-        )
+        g.resize(scaled(g.w, f), scaled(g.h, f))
     } else {
         g.clone()
     };
+    let y = Marked(y);
     let layout = Layout::new(p.cells);
-    lattices(&y, p.cells)
-        .into_iter()
-        .find_map(|lat| try_lattice(&y, &layout, lat))
+    search(&y, &layout, lattices(&y, p.cells))
+}
+
+/// The first of `lats` that gives a key. Those where the pilot stands out
+/// are tried as they come; then the rest, those of small cells last, until
+/// the budget is spent. A page of text around the picture makes many false
+/// lattices of small cells, each up to a hundred times the work of the
+/// true one.
+fn search(y: &Gray, layout: &Layout, lats: Vec<Lattice>) -> Option<Reading> {
+    let mut left = Budget(WORK_LIMIT);
+    let mut later: Vec<(f32, Vec<Way>)> = vec![];
+    for lat in lats {
+        let Some(cp) = cell_of(&lat, y, layout.n) else {
+            continue;
+        };
+        let res = residue(y, cp, &mut left)?;
+        let ways = orientations(&res, layout, &lat, &mut left)?;
+        if ways.first().is_some_and(|w| w.z > Z) {
+            if let Some(found) = try_ways(&res, layout, cp, &ways, &mut left)? {
+                return Some(found);
+            }
+        } else if !ways.is_empty() {
+            later.push((cp, ways));
+        }
+    }
+    // In the order found, but for those of many cells.
+    later.sort_by_key(|(_, ways)| ways[0].cells > MANY);
+    for (cp, ways) in later {
+        let res = residue(y, cp, &mut left)?;
+        if let Some(found) = try_ways(&res, layout, cp, &ways, &mut left)? {
+            return Some(found);
+        }
+    }
+    None
 }
 
 type V = [f32; 2];
-
-fn debug() -> bool {
-    std::env::var("VULTI_DEBUG").is_ok()
-}
 
 fn len(a: V) -> f32 {
     (a[0] * a[0] + a[1] * a[1]).sqrt()
@@ -78,10 +161,7 @@ fn lattices(y: &Gray, n: usize) -> Vec<Lattice> {
     let long = y.w.max(y.h);
     if long > COARSE {
         let f = COARSE as f32 / long as f32;
-        let small = y.resize(
-            ((y.w as f32 * f).round() as usize).max(1),
-            ((y.h as f32 * f).round() as usize).max(1),
-        );
+        let small = Marked(y.resize(scaled(y.w, f), scaled(y.h, f)));
         let (fx, fy) = (y.w as f32 / small.w as f32, y.h as f32 / small.h as f32);
         for l in find_lattice(&small, n) {
             out.push(Lattice {
@@ -91,7 +171,7 @@ fn lattices(y: &Gray, n: usize) -> Vec<Lattice> {
         }
         let (cw, ch) = (y.w.min(COARSE), y.h.min(COARSE));
         out.extend(find_lattice(
-            &y.crop((y.w - cw) / 2, (y.h - ch) / 2, cw, ch),
+            &Marked(y.crop((y.w - cw) / 2, (y.h - ch) / 2, cw, ch)),
             n,
         ));
     } else {
@@ -108,7 +188,7 @@ fn find_lattice(g: &Gray, n: usize) -> Vec<Lattice> {
         return vec![];
     }
     let l = rmax.ceil() as i64 + 3;
-    let r = g.whiten(1.5, 0.0);
+    let r = Marked(g.whiten(1.5, 0.0));
     let mean = r.px.iter().sum::<f32>() / r.px.len() as f32;
     let pw = (2 * g.w).next_power_of_two();
     let ph = (2 * g.h).next_power_of_two();
@@ -261,19 +341,17 @@ fn find_lattice(g: &Gray, n: usize) -> Vec<Lattice> {
             b: [-p[1], p[0]],
         });
     }
-    if debug() {
-        eprintln!(
-            "lattice {}x{}: rmin {rmin} rmax {rmax} tau {tau:.4} peaks {:?} found {:?}",
-            g.w,
-            g.h,
-            peaks
-                .iter()
-                .take(8)
-                .map(|p| (p.1, (p.0 * 1e4).round() / 1e4))
-                .collect::<Vec<_>>(),
-            out
-        );
-    }
+    trace!(
+        "lattice {}x{}: rmin {rmin} rmax {rmax} tau {tau:.4} peaks {:?} found {:?}",
+        g.w,
+        g.h,
+        peaks
+            .iter()
+            .take(8)
+            .map(|p| (p.1, (p.0 * 1e4).round() / 1e4))
+            .collect::<Vec<_>>(),
+        out
+    );
     out
 }
 
@@ -381,6 +459,17 @@ struct Range {
     v1: i64,
 }
 
+impl Range {
+    /// How many cells: what one fold of it costs.
+    fn cells(&self) -> u64 {
+        let side = |a: i64, b: i64| b.saturating_sub(a).saturating_add(1).max(0) as u64;
+        side(self.u0, self.u1).saturating_mul(side(self.v0, self.v1))
+    }
+}
+
+/// The corners of a `w x h` picture in cells of the map `o + u a + v b`,
+/// and `pad` cells more. A map with no area reaches any cell: the range
+/// stops at an i64's ends, and has no use but to be refused.
 fn range_of(o: V, a: V, b: V, w: usize, h: usize, pad: i64) -> Range {
     let det = a[0] * b[1] - a[1] * b[0];
     let (mut u0, mut u1, mut v0, mut v1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
@@ -399,21 +488,28 @@ fn range_of(o: V, a: V, b: V, w: usize, h: usize, pad: i64) -> Range {
         v1 = v1.max(v);
     }
     Range {
-        u0: u0.floor() as i64 - pad,
-        u1: u1.ceil() as i64 + pad,
-        v0: v0.floor() as i64 - pad,
-        v1: v1.ceil() as i64 + pad,
+        u0: (u0.floor() as i64).saturating_sub(pad),
+        u1: (u1.ceil() as i64).saturating_add(pad),
+        v0: (v0.floor() as i64).saturating_sub(pad),
+        v1: (v1.ceil() as i64).saturating_add(pad),
     }
 }
 
 /// Every copy of the tile averaged into one `n x n` grid.
-fn fold(res: &Gray, m: &Map, r: Range, n: usize) -> Vec<f32> {
+fn fold(res: &Gray, m: &Map, r: Range, n: usize) -> Zeroizing<Vec<f32>> {
     fold_at(res, m, r, n, [0.0, 0.0], None)
 }
 
 /// [`fold`] with the map shifted by `off` cells.
-fn fold_at(res: &Gray, m: &Map, r: Range, n: usize, off: V, w: Option<&Weights>) -> Vec<f32> {
-    let mut acc = vec![0f32; n * n];
+fn fold_at(
+    res: &Gray,
+    m: &Map,
+    r: Range,
+    n: usize,
+    off: V,
+    w: Option<&Weights>,
+) -> Zeroizing<Vec<f32>> {
+    let mut acc = Zeroizing::new(vec![0f32; n * n]);
     let mut cnt = vec![0f32; n * n];
     let ni = n as i64;
     for v in r.v0..=r.v1 {
@@ -427,17 +523,17 @@ fn fold_at(res: &Gray, m: &Map, r: Range, n: usize, off: V, w: Option<&Weights>)
             }
         }
     }
-    acc.iter()
-        .zip(&cnt)
-        .map(|(a, &c)| if c > 0.0 { a / c } else { 0.0 })
-        .collect()
+    for (a, c) in acc.iter_mut().zip(cnt) {
+        *a = if c > 0.0 { *a / c } else { 0.0 };
+    }
+    acc
 }
 
 /// Where the pilot sits in `f`: the shift `d` (cells, sub-cell) with
 /// `f[i + d] ~ pilot[i]`, and how far the peak stands out (z-score).
 /// `window` limits the search to small shifts.
 fn locate(f: &[f32], pilot: &[f32], n: usize, window: Option<i64>) -> Option<(V, f32)> {
-    let c = fft::xcorr(f, pilot, n);
+    let c = Zeroizing::new(fft::xcorr(f, pilot, n));
     let mean = c.iter().sum::<f32>() / c.len() as f32;
     let sd = (c.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / c.len() as f32).sqrt();
     if sd <= 0.0 {
@@ -477,16 +573,42 @@ fn locate(f: &[f32], pilot: &[f32], n: usize, window: Option<i64>) -> Option<(V,
     ))
 }
 
-fn try_lattice(y: &Gray, layout: &Layout, lat: Lattice) -> Option<Reading> {
-    let n = layout.n;
-    let det = (lat.a[0] * lat.b[1] - lat.a[1] * lat.b[0]).abs();
-    let cp = det.sqrt() / n as f32;
-    if cp < 1.0 {
+/// The cell size `lat` says, in pixels; `None` for one that cannot be the
+/// tile's: cells under a pixel, or a tile longer than the picture (the
+/// least-squares fit of a few peaks can say so, or say what is not a
+/// number).
+fn cell_of(lat: &Lattice, y: &Gray, n: usize) -> Option<f32> {
+    let long = y.w.max(y.h) as f32;
+    if !(len(lat.a) <= long && len(lat.b) <= long) {
         return None;
     }
-    // Remove the picture at 1.5 cells, smooth noise at 0.2 of a cell.
-    let res = y.whiten(1.5 * cp, if cp >= 2.0 { 0.2 * cp } else { 0.0 });
-    let o = [y.w as f32 / 2.0, y.h as f32 / 2.0];
+    let cp = (lat.a[0] * lat.b[1] - lat.a[1] * lat.b[0]).abs().sqrt() / n as f32;
+    (cp >= 1.0).then_some(cp)
+}
+
+/// The picture removed at 1.5 cells, noise smoothed at 0.2 of a cell.
+fn residue(y: &Gray, cp: f32, left: &mut Budget) -> Option<Marked> {
+    left.take(y.px.len() as u64 * (cp.ceil() as u64 + 1))?;
+    let smooth = if cp >= 2.0 { 0.2 * cp } else { 0.0 };
+    Some(Marked(y.whiten(1.5 * cp, smooth)))
+}
+
+/// One way round the tile may lie, and where its pilot was found then.
+struct Way {
+    /// How many cells cover the picture.
+    cells: u64,
+    z: f32,
+    u: V,
+    v: V,
+    d: V,
+}
+
+/// Orientation and offset: fold only the centre (2 x 2 tiles, little
+/// perspective there) and the whole image. The best 3 ways round where the
+/// pilot shows at all, the best first.
+fn orientations(res: &Gray, layout: &Layout, lat: &Lattice, left: &mut Budget) -> Option<Vec<Way>> {
+    let n = layout.n;
+    let o = [res.w as f32 / 2.0, res.h as f32 / 2.0];
     let nf = n as f32;
     let (a, b) = (
         [lat.a[0] / nf, lat.a[1] / nf],
@@ -503,59 +625,79 @@ fn try_lattice(y: &Gray, layout: &Layout, lat: Lattice) -> Option<Reading> {
         (b, neg(a)),
         (neg(b), neg(a)),
     ];
-    // Orientation and offset: fold only the centre (2 x 2 tiles, little
-    // perspective there) and the whole image; take the better.
     let centre = Range {
         u0: -(n as i64),
         u1: n as i64,
         v0: -(n as i64),
         v1: n as i64,
     };
-    let mut cands = vec![];
+    let mut cands: Vec<Way> = vec![];
     for (u, v) in bases {
         let m = Map::Affine { o, u, v };
-        for r in [centre, range_of(o, u, v, y.w, y.h, 2)] {
-            if let Some((d, z)) = locate(&fold(&res, &m, r, n), &layout.pilot, n, None) {
-                cands.push((z, u, v, d));
+        let whole = range_of(o, u, v, res.w, res.h, 2);
+        for r in [centre, whole] {
+            left.take(r.cells())?;
+            if let Some((d, z)) = locate(&fold(res, &m, r, n), &layout.pilot, n, None) {
+                cands.push(Way {
+                    cells: whole.cells(),
+                    z,
+                    u,
+                    v,
+                    d,
+                });
             }
         }
     }
-    cands.sort_by(|p, q| q.0.total_cmp(&p.0));
-    if debug() {
-        eprintln!(
-            "  cp {cp:.2} orientations z: {:?}",
-            cands.iter().take(6).map(|c| c.0).collect::<Vec<_>>()
-        );
-    }
-    let mut tried: Vec<(V, V)> = vec![];
-    for &(z, u, v, d) in cands.iter() {
-        if z < 3.0 || tried.len() == 3 {
+    cands.sort_by(|p, q| q.z.total_cmp(&p.z));
+    trace!(
+        "  orientations z: {:?}",
+        cands.iter().take(6).map(|c| c.z).collect::<Vec<_>>()
+    );
+    let mut best: Vec<Way> = vec![];
+    for c in cands {
+        if !(c.z >= 3.0) || best.len() == 3 {
             break;
         }
-        if tried.contains(&(u, v)) {
-            continue;
+        if !best.iter().any(|w| (w.u, w.v) == (c.u, c.v)) {
+            best.push(c);
         }
-        tried.push((u, v));
+    }
+    Some(best)
+}
+
+/// The key as the tile lies in one of `ways`: `Some(None)` if in none,
+/// `None` when the budget is spent.
+fn try_ways(
+    res: &Gray,
+    layout: &Layout,
+    cp: f32,
+    ways: &[Way],
+    left: &mut Budget,
+) -> Option<Option<Reading>> {
+    for &Way { u, v, d, .. } in ways {
         let o2 = [
-            o[0] + d[0] * u[0] + d[1] * v[0],
-            o[1] + d[0] * u[1] + d[1] * v[1],
+            res.w as f32 / 2.0 + d[0] * u[0] + d[1] * v[0],
+            res.h as f32 / 2.0 + d[0] * u[1] + d[1] * v[1],
         ];
-        let r = range_of(o2, u, v, y.w, y.h, 2);
+        let r = range_of(o2, u, v, res.w, res.h, 2);
         // Single-tile patches follow perspective best; 2 x 2-tile patches
         // see a weak mark better; the plain affine map is the fallback.
         let start = Map::Affine { o: o2, u, v };
-        let maps = [1, 2]
-            .into_iter()
-            .filter_map(|t| grow(&res, &start, r, layout, cp, t))
-            .flat_map(|(m, w)| [(m.clone(), Some(w)), (m, None)])
-            .chain(std::iter::once((start.clone(), None)));
-        for (m, w) in maps {
-            if let Some(found) = decode(&res, &m, r, layout, cp, w.as_ref()) {
-                return Some(found);
+        for t in [1, 2] {
+            let Some((m, w)) = grow(res, &start, r, layout, cp, t, left)? else {
+                continue;
+            };
+            for w in [Some(&w), None] {
+                if let Some(found) = decode(res, &m, r, layout, cp, w, left)? {
+                    return Some(Some(found));
+                }
             }
         }
+        if let Some(found) = decode(res, &start, r, layout, cp, None, left)? {
+            return Some(Some(found));
+        }
     }
-    None
+    Some(None)
 }
 
 /// The pilot's local offset in the one-tile patch centred on `(pu, pv)`,
@@ -573,7 +715,7 @@ fn patch_offset(
     let n = layout.n;
     let ni = n as i64;
     let half = ni / 2 * t;
-    let mut g = vec![0f32; n * n];
+    let mut g = Zeroizing::new(vec![0f32; n * n]);
     let mut cnt = vec![0u32; n * n];
     let mut filled = 0;
     for j in -half..half {
@@ -600,10 +742,14 @@ fn patch_offset(
     Some(([d0[0] + d[0], d0[1] + d[1]], z))
 }
 
+/// A pilot that stands out more than this (z-score) is there, not chance.
+const Z: f32 = 5.5;
+
 /// A perspective map grown from the centre: patches are visited nearest
 /// first, each searched near the offset of its nearest found neighbour,
 /// so the map follows a lean or a curl; then a homography is fitted to
-/// all of them and checked once more.
+/// all of them and checked once more. `Some(None)`: too few patches found;
+/// `None`: the budget is spent.
 fn grow(
     res: &Gray,
     start: &Map,
@@ -611,9 +757,15 @@ fn grow(
     layout: &Layout,
     cp: f32,
     t: i64,
-) -> Option<(Map, Weights)> {
-    const Z: f32 = 5.5;
+    left: &mut Budget,
+) -> Option<Option<(Map, Weights)>> {
     let half = layout.n as i64 / 2 * t;
+    // A patch is a fold of its cells and a search for the pilot (about two
+    // more folds of a tile), and a look at each patch found before it.
+    let cells = (layout.n * layout.n) as u64;
+    let patches = r.cells() / (half * half) as u64 + 1;
+    let pass = patches.saturating_mul(cells * (t * t) as u64 + 2 * cells);
+    left.take(pass.saturating_add(patches.saturating_mul(patches.min(1 << 15)) / 8))?;
     let mut centres = vec![];
     let mut pv = r.v0 + half;
     while pv <= r.v1 - half {
@@ -637,12 +789,11 @@ fn grow(
             }
         }
     }
-    if debug() {
-        eprintln!("  grow x{t}: {} of {} patches", found.len(), centres.len());
-    }
+    trace!("  grow x{t}: {} of {} patches", found.len(), centres.len());
     if found.len() < 6 {
-        return None;
+        return Some(None);
     }
+    left.take(2 * pass)?;
     let pts: Vec<(V, V, f32)> = found
         .iter()
         .map(|&(pu, pv, d, z)| {
@@ -653,7 +804,9 @@ fn grow(
             )
         })
         .collect();
-    let h = Homog::fit(&pts, 1.5 * cp)?;
+    let Some(h) = Homog::fit(&pts, 1.5 * cp) else {
+        return Some(None);
+    };
     let m = Map::Homog(h);
     // once more on the fitted map, to tighten it
     let pts: Vec<(V, V, f32)> = centres
@@ -675,7 +828,7 @@ fn grow(
         Homog::fit(&pts, 1.5 * cp).map_or(m, Map::Homog)
     };
     let w = Weights::measure(res, &m, r, layout, t);
-    Some((m, w))
+    Some(Some((m, w)))
 }
 
 /// How strongly the mark shows in each patch (the pilot's z-score there),
@@ -736,9 +889,9 @@ impl Weights {
 /// Undo the mixing of neighbouring cells (the reader's own filter, print
 /// and camera blur): the pilot, which is known, shows how one cell spreads
 /// over its 5 x 5 neighbours; then a regularised inverse filter.
-fn equalize(f: &[f32], pilot: &[f32], n: usize) -> Vec<f32> {
+fn equalize(f: &[f32], pilot: &[f32], n: usize) -> Zeroizing<Vec<f32>> {
     use fft::C;
-    let c = fft::xcorr(f, pilot, n);
+    let c = Zeroizing::new(fft::xcorr(f, pilot, n));
     let ni = n as i64;
     let mut k = vec![C::default(); n * n];
     for dv in -2i64..=2 {
@@ -752,7 +905,7 @@ fn equalize(f: &[f32], pilot: &[f32], n: usize) -> Vec<f32> {
     fft::fft2(&mut ff, n, n, false);
     let peak = k.iter().map(|v| v.norm2()).fold(0.0, f32::max);
     if peak <= 0.0 {
-        return f.to_vec();
+        return Zeroizing::new(f.to_vec());
     }
     let lambda = 0.05 * peak;
     for (a, kk) in ff.iter_mut().zip(&k) {
@@ -761,9 +914,16 @@ fn equalize(f: &[f32], pilot: &[f32], n: usize) -> Vec<f32> {
         *a = *a * C::new(g.re / d, g.im / d);
     }
     fft::fft2(&mut ff, n, n, true);
-    ff.iter().map(|v| v.re).collect()
+    let out = ff.iter().map(|v| v.re).collect();
+    for v in &mut ff {
+        v.re.zeroize();
+        v.im.zeroize();
+    }
+    Zeroizing::new(out)
 }
 
+/// The key under map `m`: `Some(None)` if its check fails, `None` when the
+/// budget is spent.
 fn decode(
     res: &Gray,
     m: &Map,
@@ -771,8 +931,11 @@ fn decode(
     layout: &Layout,
     cp: f32,
     w: Option<&Weights>,
-) -> Option<Reading> {
+    left: &mut Budget,
+) -> Option<Option<Reading>> {
     let n = layout.n;
+    // The folds below, and the Viterbi decodings (nothing beside them).
+    left.take(r.cells().saturating_mul(1 + 3 * 25 + 1))?;
     // fine alignment: the sub-cell shift where the pilot is strongest
     let score = |off: V| {
         let f = fold_at(res, m, r, n, off, w);
@@ -792,19 +955,18 @@ fn decode(
             }
         }
     }
-    if debug() {
-        eprintln!("  fine offset {:?}", best.0);
-    }
+    trace!("  fine offset {:?}", best.0);
     let mut f = equalize(&fold_at(res, m, r, n, best.0, w), &layout.pilot, n);
     let beta = f.iter().zip(&layout.pilot).map(|(a, b)| a * b).sum::<f32>() / (n * n) as f32;
     for (v, p) in f.iter_mut().zip(&layout.pilot) {
         *v -= beta * p;
     }
-    let mut l = vec![0f32; CODED];
+    let mut l = Zeroizing::new(vec![0f32; CODED]);
     for i in 0..n * n {
         l[layout.bit[i] as usize] += layout.sign[i] * f[i];
     }
-    if debug() {
+    #[cfg(test)]
+    if std::env::var_os("VULTI_DEBUG").is_some() {
         let bits = conv::decode(&l);
         let rms = (l.iter().map(|v| v * v).sum::<f32>() / l.len() as f32).sqrt();
         let coded = conv::encode(&bits);
@@ -832,28 +994,34 @@ fn decode(
         );
     }
     // Each scramble in turn: its flipped bits change sign back.
-    let (key, bits, l) = (0..SCRAMBLES).find_map(|s| {
-        let l: Vec<f32> = l
-            .iter()
-            .zip(scramble_mask(s))
-            .map(|(v, m)| if m == 1 { -*v } else { *v })
-            .collect();
-        let bits = conv::decode(&l);
-        key_of(&bits).map(|k| (k, bits, l))
-    })?;
-    let coded = conv::encode(&bits);
-    let ys: Vec<f32> = l
-        .iter()
-        .zip(&coded)
-        .map(|(v, &c)| if c == 1 { *v } else { -*v })
-        .collect();
-    let mean = ys.iter().sum::<f32>() / ys.len() as f32;
-    let sd = (ys.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / ys.len() as f32).sqrt();
-    Some(Reading {
-        key,
-        snr: mean / sd.max(1e-9),
-        cell_px: cp,
-    })
+    for s in 0..SCRAMBLES {
+        let mut l = l.clone();
+        for (v, m) in l.iter_mut().zip(scramble_mask(s)) {
+            if m == 1 {
+                *v = -*v;
+            }
+        }
+        let bits = Zeroizing::new(conv::decode(&l));
+        let Some(key) = key_of(&bits) else {
+            continue;
+        };
+        let coded = Zeroizing::new(conv::encode(&bits));
+        // Each soft value on its bit's side.
+        for (v, &c) in l.iter_mut().zip(coded.iter()) {
+            if c != 1 {
+                *v = -*v;
+            }
+        }
+        let ys = l;
+        let mean = ys.iter().sum::<f32>() / ys.len() as f32;
+        let var = ys.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / ys.len() as f32;
+        return Some(Some(Reading {
+            key: *key,
+            snr: mean / var.sqrt().max(1e-9),
+            cell_px: cp,
+        }));
+    }
+    Some(None)
 }
 
 /// A plane-to-plane perspective map, in normalised coordinates.
@@ -974,4 +1142,44 @@ fn solve(mut a: [[f64; 8]; 8], mut b: [f64; 8]) -> Option<[f64; 8]> {
         x[c] = (b[c] - s) / a[c][c];
     }
     Some(x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A lattice with no area, or an edge that is not a number, gives
+    /// ranges past any integer: they used to overflow (a panic in debug, a
+    /// range the wrong way round in release).
+    #[test]
+    fn a_map_with_no_area_has_a_range_that_does_not_wrap() {
+        for a in [
+            [1e-30f32, 0.0],
+            [0.0, 0.0],
+            [f32::NAN, 1.0],
+            [f32::INFINITY, 1.0],
+        ] {
+            for b in [[1e-30f32, 0.0], [0.0, 1e-30], [1.0, 1.0], [-1e30, 1.0]] {
+                for o in [[1024.0, 768.0], [-1e30, 5.0], [f32::NAN, 0.0]] {
+                    let r = range_of(o, a, b, 2048, 1536, 2);
+                    for (x, y) in [(r.u0, r.u1), (r.v0, r.v1)] {
+                        assert!(x <= y || (x > 1 << 40 && y < -(1 << 40)), "{r:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_lattice_that_cannot_be_the_tile_is_not_tried() {
+        let y = Gray::new(256, 256, 0.5);
+        for (a, b) in [
+            ([1e6f32, 0.0], [0.0f32, 1.0]),
+            ([f32::NAN, 0.0], [0.0, 100.0]),
+            ([f32::INFINITY, 0.0], [0.0, 100.0]),
+            ([10.0, 0.0], [0.0, 10.0]),
+        ] {
+            assert!(cell_of(&Lattice { a, b }, &y, 32).is_none());
+        }
+    }
 }

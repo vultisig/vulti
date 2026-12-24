@@ -470,3 +470,210 @@ fn every_gallery_picture_holds_a_key() {
         );
     }
 }
+
+/// A plain grey `w x h` picture.
+fn grey(w: usize, h: usize) -> Vec<u8> {
+    [128u8, 128, 128, 255].repeat(w * h)
+}
+
+/// Shapes no key can be in or read from: a thin one scaled to a side of 1
+/// used to be a crash, and a long one took minutes to say no.
+#[test]
+fn thin_long_and_tiny_pictures_are_refused_at_once() {
+    let t = std::time::Instant::now();
+    for (w, h) in [
+        (0, 0),
+        (1, 1),
+        (16, 16),
+        (102, 102),
+        (2048, 102),
+        (4096, 16),
+        (4096, 204),
+        (16, 21_846),
+        (16, 1 << 18),
+    ] {
+        for (w, h) in [(w, h), (h, w)] {
+            let pic = grey(w, h);
+            assert!(!can_read(w, h), "{w} x {h}");
+            assert_eq!(find(&pic, w, h), None, "{w} x {h}");
+            let g = Gray::from_rgba(&pic, w, h);
+            assert!(read_gray(&g, &DEFAULT).is_none(), "{w} x {h}");
+            if w != h || w < 16 {
+                assert!(hide(&pic, w, h, &key(1)).is_none(), "{w} x {h}");
+            }
+        }
+    }
+    // More pixels than any device takes; not one of them is looked at.
+    assert!(!can_read(8193, 8192) && !can_hold(8193, 8192));
+    assert!(can_read(8192, 8192) && can_hold(8192, 8192));
+    assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
+}
+
+/// The apps shrink a picture to 4096 on its long side, so a strip like this
+/// one reaches `hide`: it took 25 s to be refused.
+#[test]
+fn a_strip_an_app_can_send_is_refused_at_once() {
+    let pic = grey(4096, 16);
+    let t = std::time::Instant::now();
+    assert!(hide(&pic, 4096, 16, &key(1)).is_none());
+    assert!(t.elapsed().as_millis() < 500, "{:?}", t.elapsed());
+}
+
+/// Every shape taken gets an answer, the thinnest and the smallest too, and
+/// what is given back reads.
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn the_thinnest_pictures_taken_are_answered() {
+    assert!(can_hold(2048, 264) && !can_hold(2048, 262));
+    assert!(can_read(2048, 103) && can_read(103, 103));
+    let k = key(12);
+    for (w, h) in [(2048, 264), (264, 2048), (124, 16), (16, 16)] {
+        let pic = gallery::gallery(1, w, h);
+        let held = hide(&pic, w, h, &k);
+        if let Some(m) = &held {
+            assert_eq!(find(&m.rgba, m.width, m.height), Some(k), "{w} x {h}");
+        }
+        println!("{w} x {h}: {:?}", held.map(|m| m.step));
+    }
+    let one = grey(103, 103);
+    assert_eq!(find(&one, 103, 103), None);
+}
+
+/// Sides whose product wraps to the length given, and pictures whose bytes
+/// are not all there: nothing is hidden in, or read from, pixels that were
+/// not supplied.
+#[test]
+fn only_the_whole_of_a_picture_is_used() {
+    let k = key(21);
+    let half = 1usize << (usize::BITS / 2);
+    for (w, h) in [
+        (half, half),
+        (half / 2, half * 2),
+        (half / 2, half / 2),
+        (usize::MAX, usize::MAX),
+        (usize::MAX / 4 + 1, 1),
+        (usize::MAX / 4 + 1, 16),
+    ] {
+        for (w, h) in [(w, h), (h, w)] {
+            assert!(hide(&[], w, h, &k).is_none(), "{w} x {h}");
+            assert_eq!(find(&[], w, h), None, "{w} x {h}");
+            assert!(read(&[], w, h, &DEFAULT).is_none(), "{w} x {h}");
+            assert!(embed_scrambled(&[], w, h, &k, &DEFAULT, &BOOST[4], 0).is_empty());
+            assert!(embed_checked(&[], w, h, &k, &DEFAULT, MARGIN).is_none());
+        }
+    }
+    let (w, h) = (640, 512);
+    let img = embed(&photo(w, h, 9), w, h, &k, &SMALL, &BOOST[2]);
+    assert_eq!(read(&img, w, h, &SMALL).map(|r| r.key), Some(k));
+    // A row short, a byte short, a byte long: none of them is this picture.
+    let mut long = img.clone();
+    long.push(0);
+    for part in [&img[..4 * w * (h - 1)], &img[..img.len() - 1], &long, &[]] {
+        assert!(read(part, w, h, &SMALL).is_none(), "{} bytes", part.len());
+        assert_eq!(find(part, w, h), None);
+        assert!(hide(part, w, h, &k).is_none());
+        assert!(embed(part, w, h, &k, &SMALL, &BOOST[2]).is_empty());
+    }
+    let mut g = Gray::from_rgba(&img, w, h);
+    g.px.truncate(w * (h - 1));
+    assert!(read_gray(&g, &SMALL).is_none());
+    // A scramble the reader would not try.
+    assert!(embed_scrambled(&img, w, h, &k, &SMALL, &BOOST[2], SCRAMBLES).is_empty());
+}
+
+/// What `hide` returns always reads back as the key: blank, black, white
+/// and see-through pictures too.
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn hide_returns_only_pictures_the_key_reads_from() {
+    let k = key(22);
+    let (w, h) = (300, 200);
+    for px in [
+        [0u8; 4],
+        [255; 4],
+        [0, 0, 0, 255],
+        [128, 128, 128, 255],
+        [255, 0, 0, 255],
+    ] {
+        if let Some(m) = hide(&px.repeat(w * h), w, h, &k) {
+            assert_eq!(find(&m.rgba, m.width, m.height), Some(k), "{px:?}");
+        }
+    }
+}
+
+/// `coded` drawn all over a grey picture at `cell` pixels a cell.
+fn drawn(w: usize, h: usize, cell: f32, coded: &[u8]) -> Gray {
+    let n = 32usize;
+    let t = Layout::new(n).tile(coded, 0.3);
+    let mut g = Gray::new(w, h, 0.0);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = (x as f32 / cell, y as f32 / cell);
+            let (i, j, fu, fv) = (u as usize % n, v as usize % n, u.fract(), v.fract());
+            let at = |i: usize, j: usize| t[(j % n) * n + i % n];
+            let a = at(i, j) * (1.0 - fu) + at(i + 1, j) * fu;
+            let b = at(i, j + 1) * (1.0 - fu) + at(i + 1, j + 1) * fu;
+            g.px[y * w + x] = 0.5 + 0.1 * (a * (1.0 - fv) + b * fv);
+        }
+    }
+    g
+}
+
+/// A made picture with a perfect pilot and no key under it: every lattice,
+/// way and map was tried to the end, 15 s at 1.25 px a cell on a Mac.
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn a_picture_made_to_be_slow_is_given_up_on() {
+    let mut rng = Rng::new(8);
+    let coded: Vec<u8> = (0..CODED).map(|_| (rng.next() & 1) as u8).collect();
+    for cell in [1.25f32, 1.6, 2.5, 5.0, 10.0] {
+        let g = drawn(2048, 2048, cell, &coded);
+        let t = std::time::Instant::now();
+        assert!(read_gray(&g, &DEFAULT).is_none());
+        println!("cell {cell} px: {:.2} s", t.elapsed().as_secs_f32());
+        assert!(t.elapsed().as_secs() < 8, "{cell}: {:?}", t.elapsed());
+    }
+}
+
+/// The picture key on a page of text: the lines repeat too, and make false
+/// lattices of tiny cells. The true one is tried first and not last.
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn a_picture_on_a_page_of_text_reads() {
+    let (w, h) = (2048, 1536);
+    let k = key(31);
+    let pic = gallery::gallery(1, w, h);
+    let g = Gray::from_rgba(&embed(&pic, w, h, &k, &DEFAULT, &BOOST[2]), w, h);
+    let q = g.resize(w * 3 / 5, h * 3 / 5);
+    let mut page = Gray::new(w, h, 0.85);
+    for y in 0..h {
+        for x in 0..w {
+            if (y / 14) % 2 == 0 && (x * 7919 + y / 14 * 104_729) % 97 < 30 {
+                page.px[y * w + x] = 0.2;
+            }
+        }
+    }
+    let (a, b) = ((w - q.w) / 3, (h - q.h) / 2);
+    for y in 0..q.h {
+        for x in 0..q.w {
+            page.px[(y + b) * w + x + a] = q.get(x, y);
+        }
+    }
+    let r = read_gray(&page, &DEFAULT).expect("reads on a page");
+    assert_eq!(r.key, k);
+}
+
+/// Printing a reading, in a log or a failed test, does not print the key.
+#[test]
+fn a_reading_prints_without_its_key() {
+    let r = Reading {
+        key: [0xc5; KEY],
+        snr: 2.5,
+        cell_px: 10.0,
+    };
+    let said = format!("{r:?} {r:#?}");
+    assert!(said.contains("snr: 2.5"), "{said}");
+    for part in ["197", "c5", "C5", "key"] {
+        assert!(!said.contains(part), "the key is printed");
+    }
+}

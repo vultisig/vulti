@@ -2117,6 +2117,15 @@ share. A one-device vault's two keys represent different shares.
   (1 to 3) flips the coded bits where a fixed public stream (`Rng` seeded
   from SHA-256(`"vulti/emergency/key/scramble/v1"` || `s`)) has a 1. The
   reader tries each in turn; the check says which one the picture uses.
+  **The check finds errors; it proves nothing.** It is 32 bits and has no
+  key of its own: anyone can make a picture that holds any `K`, and one
+  picture with no key in some millions may read as a random one. So a `K`
+  read from a picture is a candidate until something with a secret agrees:
+  the sealed share it opens (an AEAD tag) and that share against the
+  vault's verification shares (`share_for`), or the pair rebuilt with a
+  one-device code (`restore_pair`); the check after an export, and the
+  decoy's, compare it with the `K` in memory. No app may store it, call it
+  the vault's key or act on it before that.
 - **The code in a one-device vault** (6.27) is version 6 of "Format"
   above: the encrypted body is share 4 (116 bytes, as in version 5)
   followed by the sealed share for 5 (145 bytes), 307 bytes in all and
@@ -2173,10 +2182,16 @@ share. A one-device vault's two keys represent different shares.
   picture's own structure in a photo of a print taken from far away
   (about 1 key in 25 for some busy pictures),
   where another tile does not. If still none does, the picture is refused
-  (the gallery is offered). Seconds on a Mac; run off the main thread.
+  (the gallery is offered), and so, at once, is a picture under 16 px on a
+  side, over 2^26 pixels, or longer than about 7.7 times its height, which
+  could not be read once shrunk (`hidden::can_hold`). Seconds on a Mac; run
+  off the main thread.
 - **Reading (upload, not scan).** There is no camera reader for the key.
   The user chooses an image: the saved picture, a screenshot of it, or a
-  photo of a print. With time to spend on one image the reader whitens it
+  photo of a print. An image that is under 103 px on its short side when
+  scaled to at most 2048 on its long one shows the tile too few times: it
+  holds no key, and is not searched (`hidden::can_read`). With time to
+  spend on one image the reader whitens it
   (removes the picture, keeps the fine texture), finds the tile's
   repetition in the image's autocorrelation (its size, rotation and
   stretch; in a tilted photo that repetition spreads into a run of peaks
@@ -2190,7 +2205,11 @@ share. A one-device vault's two keys represent different shares.
   how strongly the pilot shows in each patch (so a shadow the print
   filled in does not drown the rest), undoes the blur between
   neighbouring cells (measured from the pilot), and decodes the soft bits
-  with Viterbi; the check decides. Then, per vault on the device, it tries to open that
+  with Viterbi; the check decides. Tile sizes at which the pilot stands
+  out are tried first, those of very small cells last (lines of text
+  around the picture repeat too), and the search ends after a fixed count
+  of work (`read::WORK_LIMIT`, not a clock), so that a picture made to be
+  slow is given up on, at the same point on every device. Then, per vault on the device, it tries to open that
   vault's sealed share with `K`; one that opens gives the share, and
   `share_for` and the rest are as for the QR code.
 - **Decoy.** The decoy vault shows a picture with a random `K` and seals

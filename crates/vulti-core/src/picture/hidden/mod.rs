@@ -30,6 +30,7 @@ mod read;
 mod tests;
 
 use sha2::{Digest, Sha256};
+use zeroize::{Zeroize, Zeroizing};
 
 pub use embed::{embed, embed_checked, embed_scrambled, Strength, BOOST};
 pub use read::{read, read_gray, Reading};
@@ -66,21 +67,45 @@ fn check(key: &[u8; KEY]) -> [u8; CHECK] {
     h[..CHECK].try_into().expect("4 bytes")
 }
 
-fn message_bits(key: &[u8; KEY]) -> Vec<u8> {
-    key.iter()
-        .chain(check(key).iter())
-        .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1))
-        .collect()
+/// The key's bits and its check's, a byte each: the key itself.
+fn message_bits(key: &[u8; KEY]) -> Zeroizing<Vec<u8>> {
+    // Room for all of it: a vector that grows leaves its old bytes behind.
+    let mut out = Zeroizing::new(Vec::with_capacity(MSG_BITS));
+    for b in key.iter().chain(check(key).iter()) {
+        out.extend((0..8).rev().map(|i| (b >> i) & 1));
+    }
+    out
 }
 
 /// The key in decoded message bits, if the check holds.
-fn key_of(bits: &[u8]) -> Option<[u8; KEY]> {
-    let bytes: Vec<u8> = bits
-        .chunks_exact(8)
-        .map(|c| c.iter().fold(0u8, |a, &b| (a << 1) | b))
-        .collect();
-    let key: [u8; KEY] = bytes[..KEY].try_into().ok()?;
+fn key_of(bits: &[u8]) -> Option<Zeroizing<[u8; KEY]>> {
+    if bits.len() != MSG_BITS {
+        return None;
+    }
+    let mut bytes = Zeroizing::new([0u8; KEY + CHECK]);
+    for (o, c) in bytes.iter_mut().zip(bits.chunks_exact(8)) {
+        *o = c.iter().fold(0u8, |a, &b| (a << 1) | b);
+    }
+    let mut key = Zeroizing::new([0u8; KEY]);
+    key.copy_from_slice(&bytes[..KEY]);
     (bytes[KEY..] == check(&key)).then_some(key)
+}
+
+/// A picture with a key in it, or a plane made from one, wiped when it is
+/// dropped.
+struct Marked(image::Gray);
+
+impl std::ops::Deref for Marked {
+    type Target = image::Gray;
+    fn deref(&self) -> &image::Gray {
+        &self.0
+    }
+}
+
+impl Drop for Marked {
+    fn drop(&mut self) {
+        self.0.px.zeroize();
+    }
 }
 
 /// Where every coded bit and the pilot sit in the tile. Fixed and public.
@@ -114,10 +139,10 @@ impl Layout {
         }
     }
 
-    /// The tile's cell values for `coded`, unit power.
-    pub fn tile(&self, coded: &[u8], pilot: f32) -> Vec<f32> {
+    /// The tile's cell values for `coded`, unit power. They are the key.
+    pub fn tile(&self, coded: &[u8], pilot: f32) -> Zeroizing<Vec<f32>> {
         let (a, p) = ((1.0 - pilot).sqrt(), pilot.sqrt());
-        (0..self.n * self.n)
+        let cells = (0..self.n * self.n)
             .map(|i| {
                 let d = if coded[self.bit[i] as usize] == 1 {
                     1.0
@@ -126,7 +151,8 @@ impl Layout {
                 };
                 a * self.sign[i] * d + p * self.pilot[i]
             })
-            .collect()
+            .collect();
+        Zeroizing::new(cells)
     }
 }
 
@@ -149,8 +175,8 @@ fn scramble_mask(s: usize) -> Vec<u8> {
     (0..CODED).map(|_| (rng.next() & 1) as u8).collect()
 }
 
-fn coded_of(key: &[u8; KEY], scramble: usize) -> Vec<u8> {
-    let mut coded = conv::encode(&message_bits(key));
+fn coded_of(key: &[u8; KEY], scramble: usize) -> Zeroizing<Vec<u8>> {
+    let mut coded = Zeroizing::new(conv::encode(&message_bits(key)));
     for (c, m) in coded.iter_mut().zip(scramble_mask(scramble)) {
         *c ^= m;
     }
@@ -167,7 +193,74 @@ pub const MARGIN: f32 = 2.0;
 /// The first boost step [`hide`] retries with the other scrambles.
 const STRONG: usize = 5;
 
-/// A picture with a key hidden in it, `width x height` RGBA.
+/// The most pixels a picture to read or to hide a key in may have, 2^26
+/// (8192 x 8192): what the smallest device can hold ([`image::MAX_PIXELS`]
+/// of a 32-bit one), so that every device takes the same pictures. The apps
+/// shrink a picture to 4096 on its long side first.
+pub const MAX_PIXELS: usize = 1 << 26;
+
+/// Whether a picture whose short side is `short` as read can show a tile of
+/// `cells` repeating: `read::find_lattice` looks for repeats from 1.2 tiles
+/// (at least 12 px) to 0.45 of the short side apart, and wants 1.2 between
+/// the two. For the default tile, 103 px.
+fn shows(short: usize, cells: usize) -> bool {
+    0.45 * short as f32 >= (1.2 * cells as f32).max(12.0) * 1.2
+}
+
+/// The size [`attack::suite`] shrinks a picture to: the smallest a hidden
+/// key must survive.
+const SHRUNK: usize = 800;
+
+/// The short side of a `w x h` picture scaled to `side` on its long one.
+fn short_at(w: usize, h: usize, side: usize) -> usize {
+    scaled(w.min(h), side as f32 / w.max(h) as f32)
+}
+
+/// Whether a `w x h` picture is one [`find`] looks in: at least 103 px on
+/// its short side as read (at most [`SIDE`] on the long one, so no longer
+/// than about 20 times its height), at most [`MAX_PIXELS`]. No key can be
+/// read from any other, and saying so takes no time.
+pub fn can_read(w: usize, h: usize) -> bool {
+    can_show(w, h, DEFAULT.cells)
+}
+
+/// [`can_read`] for a tile of `cells`.
+fn can_show(w: usize, h: usize, cells: usize) -> bool {
+    fits(w, h) && shows(w.min(h), cells) && (w.max(h) <= SIDE || shows(short_at(w, h, SIDE), cells))
+}
+
+/// Whether a `w x h` picture is one [`hide`] tries: from 16 x 16 (it is
+/// scaled up) to [`MAX_PIXELS`], and no longer than about 7.7 times its
+/// height, past which the picture shrunk to 800 px cannot be read.
+pub fn can_hold(w: usize, h: usize) -> bool {
+    fits(w, h)
+        && w.min(h) >= 16
+        && shows(
+            scaled(short_at(w, h, SIDE), SHRUNK as f32 / SIDE as f32),
+            DEFAULT.cells,
+        )
+}
+
+fn fits(w: usize, h: usize) -> bool {
+    image::fits(w, h) && w * h <= MAX_PIXELS
+}
+
+/// Whether `rgba` is the whole of a `w x h` picture: four bytes for every
+/// pixel, no fewer and no more. A length worked out without [`fits`] wraps
+/// around for sides a caller made up, and then no bytes at all are "a
+/// picture" that reads as black.
+fn is_whole(rgba: &[u8], w: usize, h: usize) -> bool {
+    fits(w, h) && rgba.len() == w * h * 4
+}
+
+/// `x * f` to the nearest whole number, at least 1.
+fn scaled(x: usize, f: f32) -> usize {
+    ((x as f32 * f).round() as usize).max(1)
+}
+
+/// A picture with a key hidden in it, `width x height` RGBA. The picture
+/// is the key: the caller wipes `rgba`, and every copy it makes, when the
+/// user has it.
 pub struct Hidden {
     pub rgba: Vec<u8>,
     pub width: usize,
@@ -179,10 +272,7 @@ pub struct Hidden {
 /// `rgba` scaled so its long side is [`SIDE`].
 fn to_side(rgba: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
     let f = SIDE as f32 / w.max(h) as f32;
-    let (nw, nh) = (
-        ((w as f32 * f).round() as usize).max(1),
-        ((h as f32 * f).round() as usize).max(1),
-    );
+    let (nw, nh) = (scaled(w, f), scaled(h, f));
     if (nw, nh) == (w, h) {
         return (rgba.to_vec(), w, h);
     }
@@ -211,9 +301,10 @@ fn to_side(rgba: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
 /// other scramble ([`SCRAMBLES`]): a key's tile can clash with a picture
 /// (about 1 key in 25 for some gallery pictures) where another tile
 /// doesn't. `None`: nothing survives (a dark picture of fine repeating
-/// lines, say); offer the gallery.
+/// lines, say), or its shape is not one a key fits in ([`can_hold`]); offer
+/// the gallery.
 pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> {
-    if w < 16 || h < 16 || rgba.len() != w * h * 4 {
+    if !can_hold(w, h) || !is_whole(rgba, w, h) {
         return None;
     }
     let (src, w, h) = to_side(rgba, w, h);
@@ -233,14 +324,15 @@ pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> 
                 .map(move |(step, s)| (step, s, sc))
         }));
     for (step, s, scramble) in tries {
-        let out = embed_scrambled(&src, w, h, key, &p, s, scramble);
-        let g = image::Gray::from_rgba(&out, w, h);
+        let mut out = Zeroizing::new(embed_scrambled(&src, w, h, key, &p, s, scramble));
+        let g = Marked(image::Gray::from_rgba(&out, w, h));
         let ok = suite
             .iter()
-            .all(|(_, f)| read_gray(&f(&g), &p).is_some_and(|r| &r.key == key && r.snr >= MARGIN));
+            .map(|(_, f)| Marked(f(&g)))
+            .all(|d| read_gray(&d, &p).is_some_and(|r| &r.key == key && r.snr >= MARGIN));
         if ok {
             return Some(Hidden {
-                rgba: out,
+                rgba: std::mem::take(&mut *out),
                 width: w,
                 height: h,
                 step,
@@ -250,9 +342,13 @@ pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> 
     None
 }
 
-/// The key hidden in `rgba` (`w x h`), if any.
+/// The key hidden in `rgba` (`w x h`), if any: a candidate, which only the
+/// vault's sealed share can confirm ([`key_of`]). `None` at once for a shape
+/// no key can be read from ([`can_read`]). The caller wipes the key and
+/// `rgba`; what this makes of either is wiped (but for the working copies
+/// inside [`image`]'s blur and [`fft`]).
 pub fn find(rgba: &[u8], w: usize, h: usize) -> Option<[u8; KEY]> {
-    if rgba.len() != w * h * 4 || w < 16 || h < 16 {
+    if !can_read(w, h) || !is_whole(rgba, w, h) {
         return None;
     }
     read(rgba, w, h, &DEFAULT).map(|r| r.key)

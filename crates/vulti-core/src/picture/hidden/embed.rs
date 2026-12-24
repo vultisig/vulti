@@ -1,7 +1,12 @@
 //! Hiding the key in a picture, and the boost ladder that adds what a
 //! flat picture lacks.
 
-use super::{attack, coded_of, image::Gray, read::read_gray, Layout, Params, KEY};
+use super::{
+    attack, can_show, coded_of, image::Gray, is_whole, read::read_gray, short_at, shows, Layout,
+    Marked, Params, KEY, SCRAMBLES, SHRUNK,
+};
+
+use zeroize::Zeroizing;
 
 /// How strongly the mark is drawn, in luminance (0..1).
 #[derive(Clone, Copy, Debug)]
@@ -140,8 +145,9 @@ pub fn embed(
     embed_scrambled(rgba, w, h, key, p, s, 0)
 }
 
-/// [`embed`] with the coded bits under scramble `scramble`
-/// (below [`super::SCRAMBLES`]).
+/// [`embed`] with the coded bits under scramble `scramble`. Empty, never a
+/// picture without its key, when `rgba` is not a whole `w x h` picture or
+/// `scramble` is not below [`SCRAMBLES`].
 pub fn embed_scrambled(
     rgba: &[u8],
     w: usize,
@@ -151,6 +157,9 @@ pub fn embed_scrambled(
     s: &Strength,
     scramble: usize,
 ) -> Vec<u8> {
+    if !is_whole(rgba, w, h) || scramble >= SCRAMBLES {
+        return vec![];
+    }
     let layout = Layout::new(p.cells);
     let tile = layout.tile(&coded_of(key, scramble), p.pilot);
     let y = Gray::from_rgba(rgba, w, h);
@@ -186,7 +195,8 @@ pub fn embed_scrambled(
 
 /// The weakest boost step whose picture reads after every damage in
 /// [`attack::suite`] with at least `margin` soft-bit SNR. The picture,
-/// the step, and the worst SNR seen; `None` if even the strongest fails.
+/// the step, and the worst SNR seen; `None` if even the strongest fails, or
+/// for a shape no key could be read from, shrunk to 800 px.
 pub fn embed_checked(
     rgba: &[u8],
     w: usize,
@@ -195,19 +205,26 @@ pub fn embed_checked(
     p: &Params,
     margin: f32,
 ) -> Option<(Vec<u8>, usize, f32)> {
+    if w.min(h) < 64
+        || !is_whole(rgba, w, h)
+        || !can_show(w, h, p.cells)
+        || !shows(short_at(w, h, SHRUNK), p.cells)
+    {
+        return None;
+    }
     for (step, s) in BOOST.iter().enumerate() {
-        let out = embed(rgba, w, h, key, p, s);
-        let g = Gray::from_rgba(&out, w, h);
+        let mut out = Zeroizing::new(embed(rgba, w, h, key, p, s));
+        let g = Marked(Gray::from_rgba(&out, w, h));
         let worst = attack::suite()
             .iter()
             .map(|(_, f)| {
-                read_gray(&f(&g), p)
+                read_gray(&Marked(f(&g)), p)
                     .filter(|r| &r.key == key)
                     .map_or(0.0, |r| r.snr)
             })
             .fold(f32::INFINITY, f32::min);
         if worst >= margin {
-            return Some((out, step, worst));
+            return Some((std::mem::take(&mut *out), step, worst));
         }
     }
     None
