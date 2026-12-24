@@ -86,12 +86,21 @@ pub fn name_of(index: usize) -> &'static str {
     }
 }
 
-/// Gallery picture `index` (0..[`GALLERY`]) as `w x h` RGBA.
+/// The longest side a gallery picture is drawn at.
+pub const MAX_SIDE: usize = 8192;
+
+/// The most pixels one is drawn at: 4096 x 4096, the largest the bindings
+/// ask for. The scenes hold several times the picture while they draw it.
+pub const MAX_PIXELS: usize = 1 << 24;
+
+/// Gallery picture `index` (0..[`GALLERY`]; past it, the same scenes again
+/// from other seeds) as `w x h` RGBA. Empty when a side is 0 or the size is
+/// over [`MAX_SIDE`] or [`MAX_PIXELS`].
 pub fn gallery(index: usize, w: usize, h: usize) -> Vec<u8> {
     render(
         style_of(index),
         variant_of(index),
-        0x5eed_1000 + index as u64,
+        0x5eed_1000u64.wrapping_add(index as u64),
         w,
         h,
     )
@@ -337,7 +346,12 @@ impl Canvas {
     }
 }
 
+/// Variant `variant` (taken modulo [`VARIANTS`]) of a scene, drawn from
+/// `seed`, sized as [`gallery`] says.
 pub fn render(style: Style, variant: usize, seed: u64, w: usize, h: usize) -> Vec<u8> {
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PIXELS {
+        return vec![];
+    }
     let mut rng = Rng::new(seed);
     let s = w.max(h) as f32 / 2048.0;
     let v = variant % VARIANTS;
@@ -1823,6 +1837,36 @@ impl Canvas {
                 let col = shade(c, 1.1 - 0.25 * t);
                 let i = y * self.w + x;
                 self.px[i] = mix(self.px[i], col, alpha * (inside + 0.5).clamp(0.0, 1.0));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_index_and_size_has_a_picture_or_none() {
+        for i in [0, 9, 47, 48, usize::MAX] {
+            assert_eq!(gallery(i, 5, 3).len(), 60);
+            for (w, h) in [
+                (0, 0),
+                (0, 4),
+                (4, 0),
+                (0, usize::MAX),
+                (MAX_SIDE + 1, 1),
+                (1, MAX_SIDE + 1),
+                (MAX_SIDE, 2049),
+                (usize::MAX, usize::MAX),
+                (1 << 32, 1 << 32),
+            ] {
+                assert!(gallery(i, w, h).is_empty(), "{i}, {w} x {h}");
+            }
+        }
+        for i in 0..GALLERY {
+            for (w, h) in [(1, 1), (1, 9), (9, 1), (2, 3)] {
+                assert_eq!(gallery(i, w, h).len(), 4 * w * h, "{i}, {w} x {h}");
             }
         }
     }
