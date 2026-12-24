@@ -1804,7 +1804,10 @@ title is its first line with words, without the marks. A note from before
     another password manager, never a spreadsheet: a username, password or
     note that starts with `=`, `+`, `-` or `@` is written as it is and runs
     as a formula there. The question before the export must say so ("Do not
-    open it in a spreadsheet."); no app does yet. Then "CSV
+    open it in a spreadsheet."); no app does yet. A one-time code that makes
+    no code on its own (the owner of a shared login has it) is left out;
+    how many should be said with "CSV saved", once the apps get the count.
+    Then "CSV
     saved" / "It holds every password in plain text. Delete it as soon as
     the other app has imported it." with **Move CSV to Trash** (Mac, Windows, Linux),
     **Delete CSV** (iPhone, Android) or Keep, as after a CSV import.

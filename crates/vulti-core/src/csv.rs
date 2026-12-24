@@ -20,16 +20,66 @@ use crate::vault::Entry;
 /// The header row.
 const HEADER: [&str; 6] = ["Title", "URL", "Username", "Password", "Notes", "OTPAuth"];
 
+/// What the export makes: the file's text, and what it could not carry, for
+/// the app to say beside it.
+pub struct LoginsCsv {
+    /// The CSV. It holds every password: wipe it once it is written.
+    pub text: String,
+    /// The logins in it.
+    pub logins: usize,
+    /// One-time codes left out because they make no code on their own (see
+    /// [`works_alone`]). Their logins are in the text without a code, or not
+    /// at all when there is nothing else to sign in with.
+    pub codes_left_out: usize,
+}
+
+/// Never the text.
+impl core::fmt::Debug for LoginsCsv {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LoginsCsv")
+            .field("text", &"<redacted>")
+            .field("logins", &self.logins)
+            .field("codes_left_out", &self.codes_left_out)
+            .finish()
+    }
+}
+
+/// A character of a setup key as people paste it that is not part of the key.
+fn is_filler(c: char) -> bool {
+    c.is_whitespace() || c == '='
+}
+
+/// Whether another app makes this code from its URI alone. Not one device's
+/// piece of a secret (it would make wrong codes), not a fixed value (a card's
+/// CVV: not time-based), and not a secret that is no base32 key, as the empty
+/// one that says a shared login's owner has the code.
+fn works_alone(t: &Totp) -> bool {
+    let mut n = 0;
+    for c in t.secret.chars().filter(|c| !is_filler(*c)) {
+        if !matches!(c, 'A'..='Z' | 'a'..='z' | '2'..='7') {
+            return false;
+        }
+        n += 1;
+    }
+    // Two characters hold the first byte.
+    t.piece == 0 && !t.fixed && n >= 2
+}
+
+/// The entry's one-time code, if it can be exported.
+fn code(e: &Entry) -> Option<&Totp> {
+    e.totp.as_ref().filter(|t| works_alone(t))
+}
+
 /// True for what the export calls a login: not a file, not deleted, with
 /// a site, a password or a one-time code. A note alone is left out.
 fn is_login(e: &Entry) -> bool {
     // Not an item (a card, a key, ...) and not a passkey alone: a CSV cannot carry either.
-    let passkey_only = e.passkey.is_some() && e.password.is_empty() && e.totp.is_none();
+    let passkey_only = e.passkey.is_some() && e.password.is_empty() && code(e).is_none();
     !e.deleted
         && e.file.is_none()
         && e.item.is_none()
         && !passkey_only
-        && (!e.host.is_empty() || !e.password.is_empty() || e.totp.is_some())
+        && (!e.host.is_empty() || !e.password.is_empty() || code(e).is_some())
 }
 
 /// One field, quoted whenever it has text: what needs quotes differs from
@@ -63,7 +113,7 @@ fn otpauth_uri(t: &Totp) -> String {
     let secret: String = t
         .secret
         .chars()
-        .filter(|c| !c.is_whitespace() && *c != '=')
+        .filter(|c| !is_filler(*c))
         .collect::<String>()
         .to_ascii_uppercase();
     let label = if t.issuer.is_empty() {
@@ -88,7 +138,19 @@ fn otpauth_uri(t: &Totp) -> String {
 }
 
 /// Every login in `entries` as CSV text, header first, in the order given.
+/// The caller wipes it. [`export_logins`] also says what was left out.
 pub fn logins_csv(entries: &[Entry]) -> String {
+    export_logins(entries).text
+}
+
+/// [`logins_csv`] with what the CSV could not carry.
+pub fn export_logins(entries: &[Entry]) -> LoginsCsv {
+    let mut logins = 0;
+    let codes_left_out = entries
+        .iter()
+        .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none())
+        .filter(|e| e.totp.is_some() && code(e).is_none())
+        .count();
     let mut out = String::new();
     out.push_str(&HEADER.join(","));
     out.push_str("\r\n");
@@ -99,7 +161,7 @@ pub fn logins_csv(entries: &[Entry]) -> String {
             None if e.host.is_empty() => String::new(),
             None => format!("https://{}", e.host),
         };
-        let otp = e.totp.as_ref().map(otpauth_uri).unwrap_or_default();
+        let otp = code(e).map(otpauth_uri).unwrap_or_default();
         for (i, f) in [&e.host, &url, &e.username, &e.password, &e.notes, &otp]
             .into_iter()
             .enumerate()
@@ -110,8 +172,13 @@ pub fn logins_csv(entries: &[Entry]) -> String {
             field(&mut out, f);
         }
         out.push_str("\r\n");
+        logins += 1;
     }
-    out
+    LoginsCsv {
+        text: out,
+        logins,
+        codes_left_out,
+    }
 }
 
 #[cfg(test)]
@@ -283,5 +350,89 @@ mod tests {
         }
         // An empty field stays empty.
         assert!(logins_csv(&[login("a.com", "", "p", "")]).ends_with(",,\"p\",,\r\n"));
+    }
+
+    /// A code with everything a stored one can hold.
+    fn coded(secret: &str) -> Totp {
+        Totp {
+            secret: secret.into(),
+            ..Totp::from_secret("JBSWY3DPEHPK3PXP", "Acme", "me").unwrap()
+        }
+    }
+
+    #[test]
+    fn only_a_code_that_works_on_its_own_is_exported() {
+        let with = |t: Totp| Entry {
+            totp: Some(t),
+            ..login("a.com", "u", "p", "")
+        };
+        let mut piece = coded("JBSWY3DPEHPK3PXP");
+        piece.piece = 2;
+        let fixed = Totp::fixed_value("123").unwrap();
+        // A co-owner's marker, one device's piece, a card's CVV, no setup key.
+        for t in [
+            Totp::owner_marker(),
+            piece,
+            fixed,
+            coded("not a key!"),
+            coded("A"),
+            coded("\u{e9}A"),
+        ] {
+            let e = with(t);
+            let rows = parse(&logins_csv(std::slice::from_ref(&e)));
+            assert_eq!(rows[1][..4], ["a.com", "https://a.com", "u", "p"]);
+            assert_eq!(rows[1][5], "", "{:?}", e.totp);
+        }
+        let rows = parse(&logins_csv(&[with(coded(" jbsw\u{a0}y3dp= "))]));
+        assert!(rows[1][5].contains("?secret=JBSWY3DP&"));
+        // Nothing else to sign in with: like a note alone.
+        let alone = Entry {
+            totp: Some(Totp::owner_marker()),
+            ..login("", "u", "", "n")
+        };
+        assert_eq!(parse(&logins_csv(&[alone])).len(), 1);
+    }
+
+    #[test]
+    fn the_export_says_how_many_codes_it_left_out() {
+        let with = |host: &str, t: Totp| Entry {
+            totp: Some(t),
+            ..login(host, "u", "", "")
+        };
+        let mut gone = with("a.com", Totp::owner_marker());
+        gone.deleted = true;
+        let x = export_logins(&[
+            with("a.com", coded("JBSWY3DP")),
+            with("b.com", Totp::owner_marker()),
+            with("", Totp::owner_marker()),
+            gone,
+            login("c.com", "u", "secret-pw", ""),
+        ]);
+        assert_eq!((x.logins, x.codes_left_out), (3, 2));
+        let shown = format!("{x:?}");
+        assert!(shown.contains("redacted") && !shown.contains("secret-pw"));
+    }
+
+    #[test]
+    fn works_alone_is_what_makes_a_code() {
+        for s in [
+            "",
+            "=",
+            " ",
+            "A",
+            "AB",
+            "a b",
+            "A=B",
+            "ABC1",
+            "ABC8",
+            "AB\u{e9}",
+            "\u{17f}A",
+            "AB\0",
+            "A\u{2003}B=",
+            "JBSWY3DPEHPK3PXP",
+            "jbsw y3dp",
+        ] {
+            assert_eq!(works_alone(&coded(s)), coded(s).code_at(0).is_ok(), "{s:?}");
+        }
     }
 }
