@@ -1316,10 +1316,12 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
 
     // ---- a grant runs out ----
     val ask3 = bot.auto.askLogins(listOf(mail.id), "use", "Once more", "Auto Bot")!!
-    check(eventually { a.auto.loginAsks().any { it.id == ask3 } } && a.auto.allowLoginsUntil(ask3, listOf(mail.id), nowSeconds() + 2, 1_440) != null,
-        "ask first: A allows a grant that ends in 2 seconds")
+    // The owner saves the grant before it sends it, over a second on a busy machine: one of 2 seconds could be over when it came.
+    var ends = 0L
+    check(eventually { a.auto.loginAsks().any { it.id == ask3 } } && run { ends = nowSeconds() + 6; a.auto.allowLoginsUntil(ask3, listOf(mail.id), ends, 1_440) } != null,
+        "ask first: A allows a grant that ends in 6 seconds")
     check(eventually { bot.auto.grantedLogin(mail.id)?.password == "b4nk" }, "ask first: the bot holds it")
-    Thread.sleep(3_100)
+    Thread.sleep(maxOf(0, ends * 1_000 - System.currentTimeMillis()) + 1_100)
     check(bot.auto.grantedLogin(mail.id) == null && a.auto.loginGrants().none { it.id == ask3 } && eventually { b.auto.loginGrants().none { it.id == ask3 } },
         "ask first: at its end the bot no longer has it, and no owner phone shows it running")
 
