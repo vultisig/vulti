@@ -318,21 +318,19 @@ pub fn clean_label(text: &str) -> Option<String> {
 /// "other", then the custom labels in `in_use` (A to Z, each once whatever
 /// its case), then "other".
 pub fn label_menu<'a>(in_use: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    let mut custom: Vec<String> = Vec::new();
+    // By their lower case, which is the order too; the first of each kept.
+    let mut custom = std::collections::BTreeMap::new();
     for l in in_use {
         if l.is_empty() || LABELS.contains(&l) {
             continue;
         }
-        if !custom.iter().any(|c| c.to_lowercase() == l.to_lowercase()) {
-            custom.push(l.to_string());
-        }
+        custom.entry(l.to_lowercase()).or_insert(l);
     }
-    custom.sort_by_key(|c| c.to_lowercase());
     let mut out: Vec<String> = LABELS[..LABELS.len() - 1]
         .iter()
         .map(|s| s.to_string())
         .collect();
-    out.extend(custom);
+    out.extend(custom.into_values().map(str::to_string));
     out.push("other".into());
     out
 }
@@ -1149,5 +1147,19 @@ mod tests {
             "{good} of {}",
             cases.len()
         );
+    }
+
+    /// Labels come from every device of the vault: many must not stall a menu.
+    #[test]
+    fn a_label_menu_of_many_labels_is_quick() {
+        let labels: Vec<String> = (0..40_000)
+            .flat_map(|i| [format!("Label {i}"), format!("lABEL {i}")])
+            .collect();
+        let start = std::time::Instant::now();
+        let menu = label_menu(labels.iter().map(String::as_str));
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+        assert_eq!(menu.len(), LABELS.len() + 40_000);
+        assert_eq!(menu[LABELS.len() - 1], "Label 0");
+        assert_eq!(menu.last().unwrap(), "other");
     }
 }
