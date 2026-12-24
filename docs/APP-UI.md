@@ -1698,8 +1698,9 @@ title is its first line with words, without the marks. A note from before
   skipped**, then lists the new ones. A row without a password is the same
   only if its notes and code match too, so different notes are all kept. Nothing is saved before **Import**.
 - Each row becomes a login: Site from the URL (or the title if it is a
-  bare host), the password unchanged (spaces kept), Notes from Notes plus
-  the OTPAuth URI, and the title when there is no site. A row without a site
+  bare host), the password unchanged and Notes from Notes plus the OTPAuth
+  URI, spaces at their ends kept in every layout (Keeper's other fields
+  too), and the title when there is no site. A row without a site
   gets `quick = false`. All are saved in one batch (one reconcile, one
   quick-store rebuild) and sync like any other edit.
 - After Import, the sheet offers **Move CSV to Trash** (iPhone, Android:
