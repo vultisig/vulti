@@ -114,7 +114,7 @@ fn is_false(b: &bool) -> bool {
 impl Totp {
     /// Stands for "this shared login has a one-time code; its owner has it"
     /// on a member's device (SPEC.md 6.11): no secret, so it can never make
-    /// a code (`code_at` fails), and kept on one device so a quick store
+    /// a code (`code_at` says whose it is), and kept on one device so a quick store
     /// holds it as it is.
     pub fn owner_marker() -> Self {
         Self {
@@ -174,6 +174,8 @@ impl Totp {
 
     /// The code for the step containing `unix_seconds`, zero-padded to
     /// `digits`, and the whole seconds left before it rolls over (1..=period).
+    /// [`Error::CodeNeedsTwoDevices`] for a piece, [`Error::CodeWithOwner`] for
+    /// [`Totp::owner_marker`], [`Error::BadOtpauth`] for a secret that is damaged.
     pub fn code_at(&self, unix_seconds: u64) -> Result<(String, u32)> {
         let period = if self.period == 0 {
             DEFAULT_PERIOD
@@ -183,6 +185,9 @@ impl Totp {
         let digits = (self.digits.clamp(6, 8)) as u32;
         if self.piece != 0 {
             return Err(Error::CodeNeedsTwoDevices);
+        }
+        if self.is_owner_marker() {
+            return Err(Error::CodeWithOwner);
         }
         let mut key = decode_secret(&self.secret)?;
         if self.fixed {
@@ -835,5 +840,16 @@ mod tests {
                 assert!(shown.contains("[hidden]") && shown.contains("Shop"));
             }
         }
+    }
+
+    #[test]
+    fn a_code_that_is_with_its_owner_says_so() {
+        let marker = Totp::owner_marker();
+        assert_eq!(marker.code_at(59), Err(Error::CodeWithOwner));
+        let damaged = Totp {
+            secret: "GEZD1".into(),
+            ..marker
+        };
+        assert_eq!(damaged.code_at(59), Err(Error::BadOtpauth));
     }
 }
