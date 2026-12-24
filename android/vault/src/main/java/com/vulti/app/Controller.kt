@@ -5246,7 +5246,7 @@ class Controller private constructor(context: Context) {
 
     // ------------------------------------------------- devices that fell behind
 
-    /** The devices unseen for a month (SPEC.md 6.37), id to name, as of the last reconcile of [lostOf]. */
+    /** The devices unseen for a month (SPEC.md 6.36), id to name, as of the last reconcile of [lostOf]. */
     @Volatile private var lostAsks: List<Pair<Int, String>> = emptyList()
     @Volatile private var lostOf: VaultSession? = null
 

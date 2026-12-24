@@ -1,4 +1,4 @@
-// A device that falls behind (docs/SPEC.md 6.37), with no devices: its sync
+// A device that falls behind (docs/SPEC.md 6.36), with no devices: its sync
 // record's watermark, the devices the lost-device card asks about, and what
 // Replace device starts.
 import Foundation

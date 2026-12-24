@@ -638,6 +638,9 @@ pub enum Resolution {
 pub struct Reconciled {
     /// Every live entry, newest version, sorted by host then username.
     pub entries: Vec<Entry>,
+    /// When each deleted entry was deleted (its marker's `updated_at`), by
+    /// entry id: a deletion is a change a device can be missing too.
+    pub deleted: BTreeMap<String, u64>,
     /// Locked saves waiting for the user to accept or reject.
     pub pending: Vec<PendingSave>,
     /// Locked saves for a new site and username that became entries now.
@@ -1268,6 +1271,7 @@ impl UnlockedVault {
         vault: &VaultPublic,
         log: &mut VaultLog,
         live: &mut Vec<Entry>,
+        deleted: &mut BTreeMap<String, u64>,
         now: u64,
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
@@ -1330,6 +1334,7 @@ impl UnlockedVault {
                 ..copy.clone()
             };
             self.write(vault, log, &tombstone, rng)?;
+            deleted.insert(tombstone.id, tombstone.updated_at);
             gone.push(early);
         }
         gone.sort_unstable();
@@ -1443,6 +1448,7 @@ impl UnlockedVault {
             .into_values()
             .map(|v| v.entry)
             .partition(|e| e.deleted);
+        out.deleted = dead.iter().map(|e| (e.id.clone(), e.updated_at)).collect();
 
         // Group proposals by the login they are for. Proposals that are not
         // for a website can't match anything and each stand alone.
@@ -1598,7 +1604,7 @@ impl UnlockedVault {
                 *e = self.write(vault, log, &entry, rng)?;
             }
         }
-        self.fold_early_logins(vault, log, &mut live, now, rng)?;
+        self.fold_early_logins(vault, log, &mut live, &mut out.deleted, now, rng)?;
 
         // The same login added apart on two devices (an import on each
         // before they synced): one entry, the oldest, with the newest change
@@ -1643,6 +1649,7 @@ impl UnlockedVault {
                     },
                     rng,
                 )?;
+                out.deleted.insert(e.id.clone(), newest + 1);
                 gone.insert(e.id.clone());
             }
             gone.insert(one.id.clone());
@@ -1680,6 +1687,10 @@ impl UnlockedVault {
         // the version this session read (`UnlockedVault::seal_entry`).
         for e in &mut live {
             e.stamps.clear();
+        }
+        // One that a locked save brought back in this call is live again.
+        for e in &live {
+            out.deleted.remove(&e.id);
         }
         out.entries = live;
         Ok(out)

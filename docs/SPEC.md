@@ -3835,12 +3835,31 @@ notifications, and a device behind catches up at its next sync.
 **What each device has.** A device's sync record (`device_entry`,
 `vulti-device-<id>`) carries, besides its name and last sync, a
 **watermark**: the newest change in the vault when it synced
-(`VaultContents.watermark`, the newest `updated_at` of any entry version,
-bookkeeping records `vulti-…` left out). A device writes its own after a
+(`VaultContents.watermark`, the newest `updated_at` of any entry, a
+deletion marker's included, bookkeeping records `vulti-…` left out). It
+never goes down: deleting the newest entry is itself the newest change. A device writes its own after a
 link sync; a host writes a locked guest's on `device_done`, with its own
 watermark, since the guest then holds its package (6.26). Written at most
 every 5 minutes, or after 60 s when the watermark grew. A record from
-before watermarks counts its last sync as its watermark.
+before watermarks (no notes) counts its last sync as its watermark. One
+whose notes do not read is damaged: what the device has is not known, so
+every change counts as missing and `DeviceBehind.unknown` says so, until
+the device writes its next record.
+
+**A wrong clock.** A record says when its device synced by that device's
+clock (or its host's, for a locked guest). Reading it, a time more than a
+day ahead of the reader's clock, or more than a day before the change its
+own watermark names, is not believed: the watermark stands in, the latest
+the device is known to have synced since, or 0 (not known) without one. A
+watermark more than a day ahead that is newer than every change of the
+vault is damaged. When two or more records are ahead and none is from the
+last 30 days, the reader's own clock is taken to be behind and every
+record is believed. The newest `updated_at` wins a merge on every device,
+so a record dated years ahead would stay for years: the next one written
+goes one second past it and carries the time of the sync in its notes, as
+`s` beside the watermark `w`. A device from before this ignores `s` and
+goes on reading the `updated_at`: to it the device was just seen, until
+that time has come and 30 days more; what is stored is the same on both.
 
 **What it misses.** At reconcile every device counts, for every device with
 a record, the changes newer than its watermark (`VaultContents.behind`).
@@ -3853,6 +3872,13 @@ device that has not synced for 30 days gets, on every other device of the
 vault, a card: "Pixel hasn't synced in a month. Still have it?" with
 **Replace device** and **I still have it** (hides it for 30 days). Once it
 syncs with any device, its record moves and the card goes.
+
+A device that joined and never synced has no record, so nothing says when
+it was last seen, and the roster does not say when it joined. The core
+names such devices (`unrecorded_devices`); a record dated when an app
+finds one starts its 30 days, and its own first sync replaces it. The
+apps do not write that record yet. Only the owner's devices (1 to 3) are
+ever asked about, never an emergency key or a co-signer (6.35).
 
 A device unseen for a month is as likely lost as late, and it still holds
 a key share: the card asks on the devices the user has, and Replace device

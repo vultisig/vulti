@@ -827,7 +827,7 @@ extension AppModel {
         checkError = nil
     }
 
-    // MARK: two-device vaults: replace a lost device (docs/SPEC.md 6.37)
+    // MARK: two-device vaults: replace a lost device (docs/SPEC.md 6.36)
 
     /// Replace device on a lost device's card. A two-device vault opened as
     /// usual reads the emergency key first; any other vault runs Add device.
