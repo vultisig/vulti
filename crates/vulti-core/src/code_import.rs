@@ -90,7 +90,12 @@ impl Codes {
         }
     }
 
-    fn add(&mut self, t: Totp) {
+    /// The same code twice in one export is one code.
+    fn add(&mut self, mut t: Totp) {
+        if self.codes.contains(&t) {
+            t.secret.zeroize();
+            return;
+        }
         self.codes.push(t);
     }
 

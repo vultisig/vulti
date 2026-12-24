@@ -708,3 +708,13 @@ fn an_encrypted_export_is_never_an_empty_one() {
     let empty = link(r#"{"services":[],"servicesEncrypted":null,"reference":null}"#);
     assert_eq!((empty.codes.len(), empty.skipped.len()), (0, 0));
 }
+
+#[test]
+fn a_code_twice_in_an_export_is_one_code() {
+    let one = format!("otpauth://totp/Shop:bob?secret={KEY}");
+    let c = link(&format!(
+        "{one}\n{one}&digits=8\n{one}&issuer=Shop\n{one}2\n{one}"
+    ));
+    let digits: Vec<_> = c.codes.iter().map(|t| t.digits).collect();
+    assert_eq!((digits, c.skipped.len()), (vec![6, 8], 1));
+}
