@@ -11,6 +11,7 @@ import uniffi.vulti_ffi.PasswordHealth
 import uniffi.vulti_ffi.UsageRecord
 import uniffi.vulti_ffi.breachPrefixes
 import uniffi.vulti_ffi.passwordHealth
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -32,22 +33,48 @@ object BreachCheck {
         return out
     }
 
+    /** The longest reply read: a real one is some 40 KB, and the core reads no more than this. */
+    const val MAX_REPLY = 1 shl 20
+    /** Milliseconds without a byte, and for the whole reply. */
+    private const val QUIET_MS = 15_000
+    private const val WHOLE_MS = 60_000L
+
     /**
      * The real fetch: `GET https://api.pwnedpasswords.com/range/<prefix>` with
      * `Add-Padding: true`, so every reply has a similar size. No cookies, no cache.
      */
     fun hibp(prefix: String): String {
         require(isPrefix(prefix))
-        val c = URL("https://api.pwnedpasswords.com/range/$prefix").openConnection() as HttpURLConnection
+        return get(URL("https://api.pwnedpasswords.com/range/$prefix"))
+    }
+
+    /**
+     * The body at [url]. Fails for anything but a whole 200 reply of at most
+     * [MAX_REPLY] bytes, and reads no further than that. No redirect is
+     * followed: the prefix goes to the one host it was meant for.
+     */
+    fun get(url: URL): String {
+        val c = url.openConnection() as HttpURLConnection
         try {
-            c.connectTimeout = 15_000
-            c.readTimeout = 15_000
+            c.connectTimeout = QUIET_MS
+            c.readTimeout = QUIET_MS
             c.useCaches = false
             c.instanceFollowRedirects = false
             c.setRequestProperty("Add-Padding", "true")
             c.setRequestProperty("User-Agent", "Vulti")
-            if (c.responseCode != 200) throw java.io.IOException("HTTP ${c.responseCode}")
-            return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            val until = System.nanoTime() + WHOLE_MS * 1_000_000
+            if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
+            val body = java.io.ByteArrayOutputStream()
+            val part = ByteArray(16 * 1024)
+            val input = c.inputStream
+            while (true) {
+                val n = input.read(part)
+                if (n < 0) break
+                if (body.size() + n > MAX_REPLY) throw IOException("reply too long")
+                if (System.nanoTime() > until) throw IOException("reply too slow")
+                body.write(part, 0, n)
+            }
+            return body.toByteArray().toString(Charsets.UTF_8)
         } finally {
             c.disconnect()
         }

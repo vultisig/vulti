@@ -93,7 +93,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -766,7 +765,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
         return
     }
     val asked = s.found?.site ?: s.notFound ?: ""
-    var site by rememberSaveable(s) { mutableStateOf(asked) }
+    var site by remember(s) { mutableStateOf(asked) }
     val focus = LocalFocusManager.current
     val get = {
         if (site.isNotBlank() && !getting) { focus.clearFocus(); a.get(site) }
@@ -1321,7 +1320,7 @@ private fun FoundCard(logins: List<FoundLogin>, shown: List<Int>, sites: Boolean
                     }
                     if (item != null) Text(com.vulti.engine.Items.kind(item.kind)?.name?.let(::say) ?: tr("Item"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else if (card != null) Text(tr("Card ending {0}", card.number.filter { it.isDigit() }.takeLast(4)),
+                    else if (card != null) Text(com.vulti.engine.Items.cardLine(card.number),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else if (sites) Text(c.site, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // A 2FA code is never shown in the list; one held in pieces is on the other device (APP-UI.md "Locked home").

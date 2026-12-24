@@ -13,8 +13,9 @@ enum BreachCheck {
     static let parallel = 4
 
     /// The replies for `prefixes`. A prefix whose fetch fails
-    /// is left out quietly (it counts as not breached and is asked again
-    /// next time); so is anything that is not five hex characters.
+    /// is left out (nothing is known of it: Health says the check is
+    /// incomplete, and it is asked for again); so is anything that is not
+    /// five hex characters.
     static func ranges(_ prefixes: [String], fetch: @escaping Fetch) async -> [String: String] {
         let wanted = Array(Set(prefixes.filter(isPrefix))).sorted()
         return await withTaskGroup(of: (String, String?).self) { group in
@@ -38,8 +39,13 @@ enum BreachCheck {
     }
 
     static func isPrefix(_ p: String) -> Bool {
-        p.count == 5 && p.allSatisfy { $0.isHexDigit }
+        p.count == 5 && p.allSatisfy { $0.isASCII && $0.isHexDigit }
     }
+
+    /// The longest reply read: a real one is some 40 KB, and the core reads no more than this.
+    static let maxReply = 1 << 20
+    /// Seconds without a byte, and seconds for the whole reply.
+    static let quiet: TimeInterval = 15, whole: TimeInterval = 60
 
     /// The real fetch: `GET https://api.pwnedpasswords.com/range/<prefix>`
     /// with `Add-Padding: true` (every reply is padded to a similar size, so
@@ -48,14 +54,36 @@ enum BreachCheck {
         guard isPrefix(prefix), let url = URL(string: "https://api.pwnedpasswords.com/range/\(prefix)") else {
             throw URLError(.badURL)
         }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
+        return try await get(url)
+    }
+
+    /// The body at `url`. Fails for anything but a whole 200 reply of at most
+    /// `maxReply` bytes, and reads no further than that. No redirect is
+    /// followed: the prefix goes to the one host it was meant for.
+    static func get(_ url: URL) async throws -> String {
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: quiet)
         req.setValue("true", forHTTPHeaderField: "Add-Padding")
         req.setValue("Vulti", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: req)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, let body = String(data: data, encoding: .utf8) else {
+        let (bytes, response) = try await session.bytes(for: req, delegate: NoRedirect())
+        // Whatever is left unread is not waited for.
+        defer { bytes.task.cancel() }
+        guard (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength <= Int64(maxReply) else {
             throw URLError(.badServerResponse)
         }
+        var data = Data()
+        for try await b in bytes {
+            guard data.count < maxReply else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(b)
+        }
+        guard let body = String(data: data, encoding: .utf8) else { throw URLError(.badServerResponse) }
         return body
+    }
+
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
     }
 
     private static let session: URLSession = {
@@ -63,6 +91,7 @@ enum BreachCheck {
         c.urlCache = nil
         c.httpCookieStorage = nil
         c.httpShouldSetCookies = false
+        c.timeoutIntervalForResource = whole
         return URLSession(configuration: c)
     }()
 }

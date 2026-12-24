@@ -163,6 +163,7 @@ class AgentRotationTest : LoopbackHarness() {
         d.now.addAndGet(31 * 60_000)
         d.model.idleCheckNow()
         assertNull(d.await("banner gone") { it.agentGrant == null }.agentGrant)
+        assertTrue(eventually(20_000) { !d.model.syncingNow() }, "the sync went quiet")
         d.model.touch()
         d.now.addAndGet(AUTO_LOCK_MS + 1_000)
         d.model.idleCheckNow()

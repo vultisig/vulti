@@ -69,6 +69,8 @@ import com.vulti.engine.readScan
 import com.vulti.engine.siteToHost
 import com.vulti.engine.tooManyTries
 import com.vulti.engine.visibleEntries
+import com.vulti.engine.kindCount
+import com.vulti.engine.passwordsSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -484,6 +486,7 @@ class DesktopModel(
     override fun close() {
         if (closed) return
         closed = true
+        copiedSecret?.let { clearCopied(it) }
         val done = CompletableFuture<Unit>()
         main.execute { try { closeVault(); stopFlow() } finally { done.complete(Unit) } }
         try { done.get(5, TimeUnit.SECONDS) } catch (_: Exception) {}
@@ -546,10 +549,9 @@ class DesktopModel(
         val passkeys = if (v == null) com.vulti.engine.PasskeyFolds.NONE else passkeysMemo?.takeIf { it.first === contents }?.second
             ?: (try { com.vulti.engine.PasskeyFolds.of(entries) } catch (e: Exception) { com.vulti.engine.PasskeyFolds.plain(entries) }).also { passkeysMemo = contents to it }
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> sharedIds; Pill.DECOY -> decoyIds }
-        // Files and notes live in the explorer (the Files side); the Passwords
-        // side holds everything else. A search there still finds notes.
-        val logins = (if (v == null) entries else passkeys.listed).filter { it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
-        val inPill = if (only == null) logins else logins.filter { it.id in only }
+        val logins = passwordsSide(if (v == null) entries else passkeys.listed, query, shared = pill == Pill.SHARED)
+        // The filter shows only while there is something to filter: else its last choice would hide everything.
+        val filtered = hasFiles(logins)
         val folders = if (v != null) FileTree.folders(entries, emptyFolders) else emptySet()
         // The open folder went away (renamed or deleted elsewhere): back to the top.
         if (fileFolder.isNotEmpty() && fileFolder !in folders) fileFolder = ""
@@ -561,7 +563,7 @@ class DesktopModel(
             news = news,
             unlocked = v != null,
             entries = entries,
-            visible = visibleEntries(logins, query, sort, if (kind == Kind.FILES || kind == Kind.NOTES) Kind.ALL else kind, only),
+            visible = visibleEntries(logins, query, sort, if (!filtered || kind == Kind.FILES || kind == Kind.NOTES) Kind.ALL else kind, only),
             pending = contents.pending,
             ready = v?.ready ?: true,
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
@@ -574,8 +576,8 @@ class DesktopModel(
             query = query,
             sort = sort,
             kind = kind,
-            kindCounts = Kind.values().associateWith { k -> inPill.count(k::matches) },
-            hasFiles = hasFiles(logins),
+            kindCounts = Kind.values().associateWith { k -> kindCount(logins, k, only) },
+            hasFiles = filtered,
             filesMode = filesMode,
             fileFolder = fileFolder,
             fileFolders = folders,
@@ -3318,7 +3320,25 @@ class DesktopModel(
             if (config.clock() < g.until) return
             io.execute { agent.end() }
         }
-        if (vault != null && config.clock() - lastActivity > AUTO_LOCK_MS) lockNow()
+        // Idle time counts from when a sync went quiet.
+        if (syncing()) lastActivity = config.clock()
+        if (vault != null && com.vulti.engine.AutoLock.due(config.clock() - lastActivity, inFlow(), askWaiting())) lockNow()
+    }
+
+    /** Records or files are going over a link, either way (`Link.moving`). */
+    private fun syncing(): Boolean = (listOfNotNull(link) + autoLinks).any { it.moving }
+
+    /** Another device, a member or a bot waits for an answer here: auto-lock waits, for a time ([com.vulti.engine.AutoLock]). */
+    private fun askWaiting(): Boolean = codeAsk != null || memberAsk != null || loginAsk != null
+
+    /** In the middle of a pair (a code to scan, Add device, a second device), a share or a sync moving data: auto-lock waits until it is over. */
+    private fun inFlow(): Boolean {
+        if (syncing()) return true
+        return when (val s = screen) {
+            is Screen.ShowCode, is Screen.ShareAsk, is Screen.Busy, Screen.SecondDevice -> true
+            is Screen.Sharing -> s.end == null
+            else -> false
+        }
     }
 
     /**
@@ -3337,6 +3357,8 @@ class DesktopModel(
 
     /** Tests: as if the idle time had run out now. */
     internal fun idleCheckNow() = onMain { checkIdle() }
+    /** Tests: whether a link's data is still moving. */
+    internal fun syncingNow(): Boolean = syncing()
     /** Tests: until what the io thread has queued (a rebuild, a noted use) is done. */
     internal fun awaitIo() { io.submit {}.get(30, TimeUnit.SECONDS) }
 
@@ -4727,10 +4749,17 @@ class DesktopModel(
 
     override fun copy(text: String, secret: Boolean) {
         try { platform.copyToClipboard(text, secret) } catch (e: Exception) { warn("copy", e); return }
-        if (secret) timers.schedule({
-            // Only what Vulti put there: something copied since stays.
-            try { if (platform.clipboardText() == text) platform.clearClipboard() } catch (e: Exception) { warn("clipboard", e) }
-        }, config.clipboardClearMs, TimeUnit.MILLISECONDS)
+        copiedSecret = text.takeIf { secret }
+        if (secret) timers.schedule({ clearCopied(text) }, config.clipboardClearMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** The last secret copied, until it is cleared: Vulti quitting takes it along (its timer goes too). */
+    @Volatile private var copiedSecret: String? = null
+
+    /** Takes [text] off the clipboard. Only what Vulti put there: something copied since stays. */
+    private fun clearCopied(text: String) {
+        if (copiedSecret == text) copiedSecret = null
+        try { if (platform.clipboardText() == text) platform.clearClipboard() } catch (e: Exception) { warn("clipboard", e) }
     }
 
     /** Join: one at a time; the line under the buttons says how it went. */

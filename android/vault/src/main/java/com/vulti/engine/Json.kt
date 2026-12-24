@@ -205,8 +205,19 @@ object Json {
                             'b' -> out.append('\b'); 'f' -> out.append('\u000C'); 'n' -> out.append('\n')
                             'r' -> out.append('\r'); 't' -> out.append('\t')
                             'u' -> {
+                                // Four hex digits and nothing else: toInt(16) alone takes a sign too.
                                 if (i + 4 > s.length) fail("bad \\u")
-                                out.append(s.substring(i, i + 4).toIntOrNull(16)?.toChar() ?: fail("bad \\u"))
+                                var u = 0
+                                for (k in i until i + 4) {
+                                    val d = when (val h = s[k]) {
+                                        in '0'..'9' -> h - '0'
+                                        in 'a'..'f' -> h - 'a' + 10
+                                        in 'A'..'F' -> h - 'A' + 10
+                                        else -> fail("bad \\u")
+                                    }
+                                    u = u * 16 + d
+                                }
+                                out.append(u.toChar())
                                 i += 4
                             }
                             else -> fail("bad escape '$e'")
@@ -220,10 +231,23 @@ object Json {
 
         fun number(): Any {
             val start = i
+            // RFC 8259: no leading zero, a digit on both sides of the point, ASCII digits only.
+            fun digits() {
+                val from = i
+                while (i < s.length && s[i] in '0'..'9') i++
+                if (i == from) fail("bad number")
+            }
             if (s[i] == '-') i++
-            while (i < s.length && (s[i].isDigit() || s[i] in ".eE+-")) i++
+            if (i < s.length && s[i] == '0') i++ else digits()
+            var whole = true
+            if (i < s.length && s[i] == '.') { i++; digits(); whole = false }
+            if (i < s.length && (s[i] == 'e' || s[i] == 'E')) {
+                i++
+                if (i < s.length && (s[i] == '+' || s[i] == '-')) i++
+                digits(); whole = false
+            }
             val t = s.substring(start, i)
-            return t.toLongOrNull() ?: t.toDoubleOrNull() ?: fail("bad number")
+            return (if (whole) t.toLongOrNull() else null) ?: t.toDouble().takeIf { it.isFinite() } ?: fail("bad number")
         }
     }
 }

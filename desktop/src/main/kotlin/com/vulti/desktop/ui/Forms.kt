@@ -121,7 +121,7 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
     val lockedForm = key as? Screen.AddLocked
     val editForm = key as? Screen.Edit
     // Site is where the login is: the full login address when there is one.
-    val site0 = old?.let { it.loginUrl ?: it.host } ?: lockedForm?.site ?: editForm?.site ?: ""
+    val site0 = old?.let { com.vulti.engine.shownPage(it) ?: it.host } ?: lockedForm?.site ?: editForm?.site ?: ""
     val user0 = old?.username ?: lockedForm?.username ?: editForm?.username ?: ""
     val pass0 = old?.password ?: lockedForm?.password ?: editForm?.password ?: ""
     val notes0 = old?.notes ?: lockedForm?.notes ?: ""

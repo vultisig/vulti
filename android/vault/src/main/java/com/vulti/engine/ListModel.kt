@@ -56,12 +56,12 @@ enum class Kind(private val en: String, val item: String? = null) {
 
     val label: String get() = say(en)
 
-    /** A login with a password (a code alone is 2FA only), a file, anything with a one-time code, or an item of one kind. A retired login is none of them: only sort Retired lists it. */
+    /** A login with a password (a code alone is 2FA only), a file, anything with a 2FA (a one-time code, or a second factor that goes elsewhere), or an item of one kind. A retired login is none of them: only sort Retired lists it. */
     fun matches(e: Entry): Boolean = e.retiredAt == 0uL && when (this) {
         ALL -> true
         PASSWORDS -> e.file == null && e.item == null && !(e.password.isEmpty() && e.username.isEmpty() && e.totp != null)
         FILES -> e.file != null
-        CODES -> e.totp != null
+        CODES -> e.totp != null || (e.secondFactor != null && e.file == null && e.item == null)
         else -> e.item?.let { Items.kind(it.kind)?.group ?: it.kind } == item
     }
 }
@@ -69,6 +69,21 @@ enum class Kind(private val en: String, val item: String? = null) {
 /** The options the filter lists: the login kinds always, an item kind only while the vault holds one (or it is chosen). */
 fun shownKinds(entries: List<Entry>, current: Kind): List<Kind> =
     Kind.entries.filter { k -> k.item == null || k == current || entries.any(k::matches) }
+
+/**
+ * What the Passwords side lists of [entries], before its search, sort and filter: files and notes are on the
+ * Files side, and a search here still finds notes; the shared segment ([shared]) lists what other people get
+ * of every kind, files and notes too.
+ */
+fun passwordsSide(entries: List<Entry>, query: String, shared: Boolean): List<Entry> =
+    entries.filter { shared || it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
+
+/** How many of [entries] the filter [kind] shows, in a pill's own set [only] ([visibleEntries]). */
+fun kindCount(entries: List<Entry>, kind: Kind, only: Set<String>?): Int =
+    if (only == null) entries.count(kind::matches) else entries.count { it.id in only && kind.matches(unretired(it)) }
+
+/** [e] as if not retired: in a pill's own set (the decoy's) a retired login is listed by its kind like any other. */
+private fun unretired(e: Entry): Entry = if (e.retiredAt > 0uL) e.copy(retiredAt = 0uL) else e
 
 /** What a row is called: a file's label, an item's title, a login's site. */
 fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: shownSite(e.host)
@@ -106,51 +121,81 @@ fun shownSite(host: String): String {
  * matches the start of the registrable domain ("foreflight.com").
  */
 fun rootName(host: String): String {
-    val r = shownSite(host).lowercase()
+    val r = Sites.fold(shownSite(host))
     if (r.contains(':') || r.split('.').all { p -> p.all { it.isDigit() } }) return r
     return r.substringBefore('.')
 }
 
 /** The key site rows group logins by, and an import tells duplicates by: one registrable domain. */
-fun rootSiteKey(host: String): String = shownSite(host).lowercase()
+fun rootSiteKey(host: String): String = Sites.lower(shownSite(host))
 
 /** What Name order goes by: a file's label, an item's title, a login's site. */
-private fun nameOf(e: Entry): String = titleOf(e).lowercase()
+private fun nameOf(e: Entry): String = Sites.fold(titleOf(e))
 
-private val byName = compareBy<Entry>({ nameOf(it) }, { it.username.lowercase() }, { it.id })
+/** An entry with what Name order compares, made once: an item's title comes from the core each time it is asked for. */
+private class Named(val e: Entry) {
+    val name = nameOf(e)
+    val username = Sites.fold(e.username)
+}
+
+private val byName = compareBy<Named>({ it.name }, { it.username }, { it.e.id })
+
+/** In Name order; with [newest], the latest of that time first and Name order within one time. */
+private fun List<Entry>.ordered(newest: ((Entry) -> ULong)? = null): List<Entry> =
+    map(::Named).sortedWith(if (newest == null) byName else compareByDescending<Named> { newest(it.e) }.then(byName)).map { it.e }
 
 /**
  * Entries of [kind] matching [query], in [sort] order. A login matches on its
- * site's root name ([rootName]) or username, a file on its label or file name, an item on its title,
- * kind, fields that are not secret and notes; case-insensitive.
+ * site's root name ([rootName]), username or the address or number its 2FA goes to (a number with any spacing),
+ * never its notes; a file on its label or file name; an item on its title, kind, fields that are not secret
+ * and notes; case-insensitive.
  * [only]: the "decoy" segment of the filter pill, the ids that are in the
  * decoy; null shows everything. Search, sort and kind apply within either.
  * Retired logins only with [Sort.RETIRED], and then nothing else, whatever [kind];
  * and in [only] (the decoy shows them with "Use retired logins as decoy").
  */
 fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind = Kind.ALL, only: Set<String>? = null): List<Entry> {
-    val q = query.trim().lowercase()
+    val q = Sites.fold(Sites.trim(query))
     val shown = if (only == null) entries else entries.filter { it.id in only }
     // In a pill's own set (the decoy's, with "Use retired logins as decoy") a retired login
     // is listed by its kind like any other: that is what the decoy shows.
     val ofKind = if (sort == Sort.RETIRED) shown.filter { it.retiredAt > 0uL }
-        else if (only != null) shown.filter { kind.matches(if (it.retiredAt > 0uL) it.copy(retiredAt = 0uL) else it) }
+        else if (only != null) shown.filter { kind.matches(unretired(it)) }
         else shown.filter(kind::matches)
+    // A number searched for matches a 2FA number however it is spaced.
+    val qDigits = q.filter { it.isDigit() }
+    val byNumber = qDigits.length >= 4 && q.all { it.isDigit() || it in " +-()." }
     val matching = if (q.isEmpty()) ofKind else ofKind.filter { e ->
         val f = e.file
         val item = e.item
-        if (f != null) f.label.lowercase().contains(q) || f.name.lowercase().contains(q)
-        else if (item != null) itemSearchText(item).contains(q) || e.notes.lowercase().contains(q)
-        else rootName(e.host).contains(q) || (q.contains('.') && shownSite(e.host).lowercase().startsWith(q)) || e.username.lowercase().contains(q)
+        if (f != null) Sites.fold(f.label).contains(q) || Sites.fold(f.name).contains(q)
+        else if (item != null) Sites.fold(itemSearchText(item)).contains(q) || Sites.fold(e.notes).contains(q)
+        else rootName(e.host).contains(q) || (q.contains('.') && Sites.fold(shownSite(e.host)).startsWith(q)) || Sites.fold(e.username).contains(q) ||
+            e.secondFactor?.detail.orEmpty().let { d ->
+                Sites.fold(d).contains(q) || (byNumber && d.filter { it.isDigit() }.contains(qDigits)) }
     }
     return when (sort) {
-        Sort.NAME -> matching.sortedWith(byName)
-        Sort.NEWEST -> matching.sortedWith(compareByDescending<Entry> { it.createdAt }.then(byName))
-        Sort.RECENT -> matching.sortedWith(compareByDescending<Entry> { it.updatedAt }.then(byName))
+        Sort.NAME -> matching.ordered()
+        Sort.NEWEST -> matching.ordered { it.createdAt }
+        Sort.RECENT -> matching.ordered { it.updatedAt }
         Sort.LABEL -> labelGroups(matching).flatMap { it.entries }
         Sort.USERNAME -> usernameGroups(matching).flatMap { it.entries }
-        Sort.RETIRED -> matching.sortedWith(compareByDescending<Entry> { it.retiredAt }.then(byName))
+        Sort.RETIRED -> matching.ordered { it.retiredAt }
     }
+}
+
+// ------------------------------------------------------------- login page
+
+/**
+ * [e]'s login page as it is shown and edited: what the core would store today for it, so the address a browser would
+ * open. One stored by an earlier version may carry a session's id or token; that is never put on screen. Null without one.
+ */
+fun shownPage(e: Entry): String? = e.loginUrl?.let { try { uniffi.vulti_ffi.normalizeLoginUrl(it, Sites.clean(e.host)) } catch (x: Exception) { null } }
+
+/** Where an AI agent is told to start for [e]: [shownPage] when it is on the login's own site, else the site's root; never the stored text. */
+fun agentPage(e: Entry): String? {
+    fun site(s: String): String? = try { normalizeHost(Sites.clean(s)) } catch (x: Exception) { null }
+    return shownPage(e)?.takeIf { p -> site(e.host).let { it != null && it == site(p) } } ?: uniffi.vulti_ffi.changePasswordUrl(e.host)
 }
 
 // ----------------------------------------------------------------- labels
@@ -196,21 +241,34 @@ val NO_USERNAME: String get() = tr("No username")
  * item too); Name order inside; no empty group.
  */
 fun usernameGroups(entries: List<Entry>): List<LabelGroup> {
-    val key = { e: Entry -> if (e.file == null && e.item == null) e.username.trim().lowercase() else "" }
+    val key = { e: Entry -> if (e.file == null && e.item == null) Sites.fold(Sites.trim(e.username)) else "" }
     val by = entries.groupBy(key)
     val named = by.keys.filter { it.isNotEmpty() }.sorted().map { k ->
-        val rows = by.getValue(k).sortedWith(byName)
-        LabelGroup("user:$k", rows, rows.first().username.trim())
+        val rows = by.getValue(k).ordered()
+        LabelGroup("user:$k", rows, Sites.trim(rows.first().username))
     }
-    return named + listOfNotNull(by[""]?.let { LabelGroup("user:", it.sortedWith(byName), NO_USERNAME) })
+    return named + listOfNotNull(by[""]?.let { LabelGroup("user:", it.ordered(), NO_USERNAME) })
 }
 
 /** [entries] grouped by [labelOf]: the labels in menu order, No label last, Name order inside; no empty group. */
 fun labelGroups(entries: List<Entry>): List<LabelGroup> {
     // The user's own labels group whatever their case ("Kids" and "kids" are one).
     val menu = labelMenu(entries.map(::labelOf))
-    val by = entries.groupBy { e -> labelOf(e).let { l -> if (l.isEmpty()) "" else menu.firstOrNull { it.equals(l, ignoreCase = true) } ?: l } }
-    return (menu + "").mapNotNull { l -> by[l]?.let { LabelGroup(l, it.sortedWith(byName)) } }
+    val places = HashMap<String, Int>()
+    val by = entries.groupBy { e -> labelOf(e).let { l -> places.getOrPut(l) { labelPlace(l, menu) } } }
+    return (menu + "").mapIndexedNotNull { i, l -> by[i]?.let { LabelGroup(l, it.ordered()) } }
+}
+
+/**
+ * [label]'s place in [menu], a menu made with it: itself, or the one the menu kept for it. Which of two labels
+ * are one is the core's to say (`labelMenu` keeps one of them), never this platform's idea of upper and lower
+ * case: a login under a label the menu does not have would be in no group at all. No label, the last place,
+ * for none, and for a label the core gives no place.
+ */
+private fun labelPlace(label: String, menu: List<String>): Int {
+    if (label.isEmpty()) return menu.size
+    menu.indexOf(label).let { if (it >= 0) return it }
+    return menu.indexOfFirst { it !in LOGIN_LABELS && labelMenu(listOf(it, label)).size == LOGIN_LABELS.size + 1 }.let { if (it >= 0) it else menu.size }
 }
 
 /** The filter is offered only when there is more than one kind to choose from. */
@@ -288,7 +346,7 @@ fun letterOf(title: String): String {
 /** A login (not a file or an item) with a site: what site rows group. */
 fun groupable(e: Entry): Boolean = e.file == null && e.item == null && e.host.isNotEmpty()
 
-private val byUsername = compareBy<Entry>({ it.username.lowercase() }, { it.id })
+private val byUsername = compareBy<Entry>({ Sites.fold(it.username) }, { it.id })
 
 /** A row of the long list: one entry, or the logins of one site (two or more), by username. */
 sealed class ListRow {
@@ -382,11 +440,11 @@ fun defaultLabel(fileName: String): String {
 /** The file name's extension in capitals, "FILE" if it has none. */
 fun fileType(fileName: String): String = extension(fileName).uppercase().ifEmpty { tr("FILE") }
 
-/** "512 B", "340 KB", "1.2 MB": decimal units, as the system (and the Apple apps) show file sizes. */
+/** "512 B", "340 KB", "1.2 MB" ("1,2 MB" in German): decimal units, halves up; the same on every platform. */
 fun fileSize(bytes: Long): String = when {
     bytes < 1000 -> "$bytes B"
     bytes < 999_500 -> "${(bytes + 500) / 1000} KB"
-    else -> String.format(Locale.US, "%.1f MB", bytes / 1_000_000.0)
+    else -> ((bytes / 50_000 + 1) / 2).let { tenths -> "${tenths / 10}${Words.decimalPoint}${tenths % 10} MB" }
 }
 
 /** A file's second line in the list: "PDF · 1.2 MB". */
@@ -418,6 +476,17 @@ fun previewOf(f: FileRef): Preview {
 
 object FileTree {
     private val byLabel = compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { label(it) }.thenBy { it.id }
+
+    /**
+     * Folder names whatever their case; of two alike but for case, the one
+     * with a small letter first ("taxes", "Taxes"), as on Apple. Never a tie:
+     * the names come from a set, whose own order means nothing.
+     */
+    private val byName: Comparator<String> = String.CASE_INSENSITIVE_ORDER.then { a, b ->
+        val i = a.indices.firstOrNull { it >= b.length || a[it] != b[it] }
+        if (i == null || i >= b.length) a.length - b.length
+        else compareValuesBy(a[i], b[i], { if (it.isLowerCase()) 0 else if (it.isTitleCase()) 1 else 2 }, { it })
+    }
 
     /** True for a secure note: notes sit in folders beside the files. */
     fun isNote(e: Entry): Boolean = e.file == null && e.item?.kind == "note"
@@ -459,7 +528,7 @@ object FileTree {
 
     /** The folders right inside [folder], by name. */
     fun subfolders(folder: String, folders: Set<String>): List<String> =
-        folders.filter { it.isNotEmpty() && parent(it) == folder }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, ::name))
+        folders.filter { it.isNotEmpty() && parent(it) == folder }.sortedWith(compareBy(byName, ::name))
 
     /** The files and notes right inside [folder], by label. */
     fun filesIn(folder: String, entries: List<Entry>): List<Entry> =
@@ -487,10 +556,10 @@ object FileTree {
 
     /** Files whose label, name or folder matches [query], and notes whose title, text or folder does, by label. */
     fun search(entries: List<Entry>, query: String): List<Entry> {
-        val q = query.trim().lowercase()
+        val q = Sites.fold(Sites.trim(query))
         return files(entries).filter {
-            q.isEmpty() || label(it).lowercase().contains(q) || (it.file?.name ?: it.notes).lowercase().contains(q) ||
-                folder(it)!!.lowercase().contains(q)
+            q.isEmpty() || Sites.fold(label(it)).contains(q) || Sites.fold(it.file?.name ?: it.notes).contains(q) ||
+                Sites.fold(folder(it)!!).contains(q)
         }.sortedWith(byLabel)
     }
 
@@ -506,7 +575,7 @@ object FileTree {
     }
 
     /** The folders a file may move to: the top, then every folder by path. */
-    fun moveTargets(folders: Set<String>): List<String> = listOf("") + folders.sortedWith(String.CASE_INSENSITIVE_ORDER)
+    fun moveTargets(folders: Set<String>): List<String> = listOf("") + folders.sortedWith(byName)
 
     /** Delete's title. */
     fun deleteTitle(path: String): String = tr("Delete folder “{0}”?", name(path))

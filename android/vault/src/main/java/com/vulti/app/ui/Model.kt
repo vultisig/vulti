@@ -197,7 +197,7 @@ data class UiState(
     val mainOneDevice: Boolean = false,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
-)
+) { override fun toString() = "UiState" }
 
 /** The locked home's main vault is on this device alone (SPEC.md 6.27). */
 /** The locked home's one-device main vault has a watch: Unlock asks it. */
@@ -625,9 +625,11 @@ class ImportView(
     val discarded: Boolean = false,
     val error: String? = null,
     val busy: Boolean = false,
+    /** Not one row of the file has a password: a line says so. */
+    val noPasswords: Boolean = false,
 ) {
     fun copy(imported: Int? = this.imported, discarded: Boolean = this.discarded, error: String? = this.error, busy: Boolean = false) =
-        ImportView(source, new, duplicates, repeated, unusable, rows, imported, discarded, error, busy)
+        ImportView(source, new, duplicates, repeated, unusable, rows, imported, discarded, error, busy, noPasswords)
     override fun toString() = "ImportView"
 }
 

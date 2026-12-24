@@ -466,3 +466,40 @@ enum Log {
         #endif
     }
 }
+
+/// A type that holds a password, a code's secret or a key: printed, dumped or
+/// put in a message it says its name and nothing it holds, so no log line can
+/// carry one by accident.
+public protocol Redacted: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {}
+
+extension Redacted {
+    public var description: String { "\(Self.self)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+
+// The core's own records. Every one an app holds is listed here: the
+// generated file (bindings/swift) is not edited.
+extension Entry: Redacted {}
+extension Credential: Redacted {}
+extension FoundLogin: Redacted {}
+extension FoundItem: Redacted {}
+extension FoundCard: Redacted {}
+extension Item: Redacted {}
+extension ItemField: Redacted {}
+extension Totp: Redacted {}
+extension TotpCode: Redacted {}
+extension Passkey: Redacted {}
+extension PastPassword: Redacted {}
+extension PendingSave: Redacted {}
+extension PendingPassword: Redacted {}
+extension SshKey: Redacted {}
+extension CosignerPiece: Redacted {}
+extension ImportedCodes: Redacted {}
+extension VaultContents: Redacted {}
+extension FileRef: Redacted {}
+extension SealedFile: Redacted {}
+extension ScannedQr: Redacted {}
+extension MarkedPicture: Redacted {}
+extension SharePackage: Redacted {}
+extension DevicePackage: Redacted {}

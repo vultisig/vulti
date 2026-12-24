@@ -28,6 +28,14 @@ enum ImportTest {
                                             existing: [EntryList.new(site: "dup.com", username: "me", password: "pw")], now: 1000)
         check(roots.duplicates == 1 && roots.repeated == 1 && roots.entries.map(\.host) == ["sub.com", "other.com"],
               "a subdomain is its root domain: login.dup.com is already in Vulti, www.sub.com and app.sub.com are one login")
+        let marked = try PasswordImport.plan(Data("url,username,password\nhttps://www.\u{301}a.b,me,pw\nhttps://\u{301}a.b,me,pw\n".utf8), existing: [])
+        check(marked.entries.count == 1 && marked.repeated == 1, "import: www. is no part of a site, whatever follows it")
+        // Two sites that only look the same are two sites, whichever was asked for first.
+        for (a, b) in [("J\u{30C}.example", "\u{1F0}.example"), ("\u{1F0}.test", "J\u{30C}.test")] {
+            let alike = try PasswordImport.plan(Data("url,username,password\nhttps://\(a),me,pw\nhttps://\(b),me,pw\n".utf8), existing: [])
+            check(alike.entries.count == 2 && alike.repeated == 0 && Array(Sites.shown(Sites.site(a)).utf8) != Array(Sites.shown(Sites.site(b)).utf8),
+                  "import: two sites that only look the same are two logins (\(alike.entries.count))")
+        }
         check(PasswordImport.oneTimeCode("otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQ", title: "", username: "") == nil
               && PasswordImport.oneTimeCode("gezd gnbv gy3t qojq", title: "Bank", username: "me")?.issuer == "Bank"
               && PasswordImport.oneTimeCode("not a key!", title: "", username: "") == nil,
@@ -65,6 +73,50 @@ enum ImportTest {
               "Keeper: headerless columns, the code from TFC:Keeper, a custom field kept in notes (\(keeper.entries.first?.notes ?? "-"))")
         check(PasswordImport.keeperShaped(PasswordImport.parseCSV("a,b,c\n1,2,3\n")) == false,
               "a short headerless CSV is not taken for Keeper")
+
+        // Spaces at the ends of a password, a note or a custom field's value are part of it, in every layout.
+        let spaced = try PasswordImport.plan(Data((
+            "Personal,Bank, alice ,  s3 cret\t ,https://bank.example,\"  my note\n\",,Door PIN,  12 34 \r\n"
+            + "Social,Example,bob,\" \",https://example.com,,\r\n").utf8), existing: [])
+        check(spaced.entries.map(\.password) == ["  s3 cret\t ", " "] && spaced.entries[0].username == "alice"
+              && spaced.entries[0].notes == "  my note\n\nDoor PIN:   12 34 ", "Keeper: a password, a note and a custom field keep their spaces")
+        for header in ["Title,URL,Username,Password,Notes,OTPAuth", "name,url,username,password,note,x", "Name,Url,Login,Pwd,Note,Folder",
+                       "name,login_uri,login_username,login_password,notes,x", "title,website,username,password,notes,x"] {
+            let p = try PasswordImport.plan(Data("\(header)\nBank,https://bank.example, me ,  pw ,\"  a note \",\n".utf8), existing: [])
+            check(p.entries.map { [$0.username, $0.password, $0.notes] } == [["me", "  pw ", "  a note "]],
+                  "a password and a note keep their spaces (\(header))")
+        }
+        let trimmedNote = EntryList.new(site: "", username: "", password: "", notes: "keep this", quick: false)
+        let again = try PasswordImport.plan(Data("url,username,password,notes\n,,,\" keep this\n\"\n".utf8), existing: [trimmedNote])
+        check(again.duplicates == 1 && again.entries.isEmpty, "a note imported before without its outer spaces is the same note")
+
+        // Text is read and compared the same on every platform: the same
+        // cases as the desktop's PasswordImportTest.textRules.
+        func made(_ rows: String, _ header: String = "url,username,password,notes,otpauth", existing: [Entry] = []) throws -> ImportPlan {
+            try PasswordImport.plan(Data("\(header)\n\(rows)".utf8), existing: existing)
+        }
+        func bytes(_ s: String?) -> [UInt8] { Array((s ?? "-").utf8) }
+        let twoPasswords = "https://a.com,me,caf\u{E9},,\nhttps://a.com,me,cafe\u{301},,\n"
+        let two = try made(twoPasswords)
+        check(two.entries.count == 2 && two.repeated == 0, "two passwords that only look the same are two passwords")
+        check(try made(twoPasswords, existing: [two.entries[0]]).entries.count == 1, "and against the vault too")
+        let sigma = try made("https://a.com,\u{39D}\u{399}\u{39A}\u{39F}\u{3A3},pw,,\nhttps://a.com,\u{3BD}\u{3B9}\u{3BA}\u{3BF}\u{3C3},pw,,\n")
+        check(sigma.entries.count == 1 && sigma.repeated == 1, "a username is the same but for capitals, a Greek final sigma too")
+        for kept in ["\u{B}", "\u{C}", "\u{85}", "\u{2028}", "\u{2029}", "\u{A0}", "\u{200B}", "\t"] {
+            check(try bytes(made("https://a.com,me,\"\(kept)pw\(kept)\",,\n").entries.first?.password) == bytes("\(kept)pw\(kept)"),
+                  "only line breaks go from a password's ends")
+        }
+        check(try made("https://a.com,me,\"pw\r\n\",,\n").entries.first?.password == "pw", "line breaks at a password's ends go")
+        for name in ["\"password\n\"", "password\u{200B}", "\u{A0}Password ", "\u{FEFF}password"] {
+            check(try made("https://a.com,me,pw\n", "url,username,\(name)").entries.first?.password == "pw", "a column's name with anything invisible round it")
+        }
+        check(try made("https://a.com,me,pw\n", "\u{FEFF}\u{FEFF}url,username,password").entries.first?.host == "a.com", "two byte-order marks")
+        check(try made("https://a.com,me,pw,,\"GEZDGNBVGY3TQOJQ\u{2028}not a key!\"\n").entries.first?.totp == nil, "code setups are split at line breaks only")
+        check(try made("https://a.com/\u{301}x,me,pw,,\n").entries.first?.host == "a.com", "a mark does not hide a slash")
+        check(try made("https://a.com:\u{BD},me,pw,,\n").entries.first?.host == "a.com:\u{BD}", "a port is digits")
+        func said(_ s: String) throws -> Bool { try PasswordImport.plan(Data(s.utf8), existing: []).noPasswords }
+        check(try said("url,username,passwort\nhttps://a.com,me,pw\n") && said("url,username,password\nhttps://a.com,me,\n")
+              && !said("url,username,password\nhttps://a.com,me,\nhttps://b.com,me,pw\n"), "no password in any row is said")
 
         // One-time codes from authenticator apps (decoding is shared Rust core).
         let ga = "otpauth-migration://offline?data=CjUKCkhlbGxvId6tvu8SF0dpdEh1YjpvY3RvQGV4YW1wbGUuY29tGgZHaXRIdWIgASgBMAI4AAopChQxMjM0NTY3ODkwMTIzNDU2Nzg5MBIHQmFuazpqbxoAIAIoAjACOAAKLQoOY291bnRlci1zZWNyZXQSCk9sZCBWUE46bWUaB09sZCBWUE4gASgBMAE4BxABGAIgACiSIQ%3D%3D"

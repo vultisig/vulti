@@ -50,8 +50,8 @@ class ShareActivity : FragmentActivity() {
     private sealed class Step {
         object Choose : Step()
         /** One line and Close: "None found", "Too many tries. …". */
-        data class Message(val text: String) : Step()
-        data class Found(val logins: List<Credential>) : Step()
+        data class Message(val text: String) : Step() { override fun toString() = "Message" }
+        data class Found(val logins: List<Credential>) : Step() { override fun toString() = "Found" }
     }
 
     private var step by mutableStateOf<Step>(Step.Choose)

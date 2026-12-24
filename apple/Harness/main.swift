@@ -7,6 +7,8 @@
 //   VultiHarness --probe    find running hosts over Bonjour
 //   VultiHarness --card-scan    the Scan card parser and the scan camera's crop only
 //   VultiHarness --join-steps   the joining screens' steps only
+//   VultiHarness --fitted       passwords for a site's length limit only
+//   VultiHarness --auto-lock    when an idle vault locks only
 //   VultiHarness --cosigner     Co-signers: added with no key change, help unlock and give a 2FA code
 //   VultiHarness --watch        a watch as a co-signer over its phone's link: joining, the number, unlock, codes, the nearby check
 //   VultiHarness --behind       a device that falls behind: its watermark, the lost-device card and Replace device only
@@ -76,6 +78,20 @@ if CommandLine.arguments.contains("--behind") {
 // `--join-steps`: the joining screens' steps alone (no devices, no network).
 if CommandLine.arguments.contains("--join-steps") {
     JoinStepsTest.run()
+    print("all checks passed")
+    exit(0)
+}
+
+// `--fitted`: passwords for a site's length limit (no devices, no network).
+if CommandLine.arguments.contains("--fitted") {
+    try AgentTest.fittedTest()
+    print("all checks passed")
+    exit(0)
+}
+
+// `--auto-lock`: when an idle vault locks (no devices, no network).
+if CommandLine.arguments.contains("--auto-lock") {
+    AutoLockTest.run()
     print("all checks passed")
     exit(0)
 }
@@ -294,6 +310,7 @@ IdScanTest.run()
 try await FilesTest.dropped()
 try await VaultsTest.switchMain()
 try await ListTest.run()
+AutoLockTest.run()
 try await LongListTest.run()
 try await UnlockTest.tailnet()
 try await UnlockTest.hangs()

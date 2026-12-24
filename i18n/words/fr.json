@@ -385,6 +385,7 @@
  "Emergency key checked": "Clé d’urgence vérifiée",
  "Emergency key made": "Clé d’urgence créée",
  "Emergency key picture": "Image de la clé d’urgence",
+ "No row of this file has a password. If it should have them, export it again.": "Aucune ligne de ce fichier n’a de mot de passe. S’il devait en contenir, exportez-le à nouveau.",
  "Empty rows skipped": "Lignes vides ignorées",
  "Empty the Trash too.": "Videz aussi la corbeille.",
  "Encrypted backup, CSV, emergency key": "Sauvegarde chiffrée, CSV, clé d’urgence",

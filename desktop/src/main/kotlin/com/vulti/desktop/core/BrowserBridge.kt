@@ -5,14 +5,27 @@
 //   {"type":"status"}                                  -> {"ok":true,"locked":B}
 //   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?}]}
 //     totp: {"code","remaining","next"?,"period"?}, the current one-time code and its seconds,
-//     and the code after it with how long each lasts
-//     left; the secret itself never leaves the app
+//     left, and the code after it with how long each lasts; the secret itself never leaves the app
 //   {"type":"find","query":Q}                          -> {"ok":true,"logins":[{site,username,password,shared?}]}
 //     the popup's search field: the locked home's Get for anything typed
 //     ("github", "bank.com"), one user check. Logins only, never codes; the
 //     popup shows them with Copy and never fills them into the page
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
+//   {"type":"edit","host":H,"username":U,"new_username":N,"password":P,"new_host"?:S} -> {"ok":true,"locked":Bool,"site"?:S}
+//     one user check; the notes and code are kept
 //   {"type":"add-code","host":H,"username":U,"images":["<b64 PNG>",...],"text":T} -> {"ok":true,"locked":Bool,"username":U}
+//     Save 2FA code: the first QR (or `text`) holding a setup code goes on
+//     H's login (U, or the only one) after one user check, like an edit;
+//     {"ok":false,"error":"no-code"} when none reads,
+//     {"ok":false,"error":"pick","usernames":[...]} when H has several and U is empty
+//   {"type":"generate","style":{words,digits,special,max}?} -> {"ok":true,"password":P,"style":{words,digits,special}}
+//     a new password in the style the forms' Generate keeps; no user check: nothing of the vault goes out
+//   {"type":"used","host":H,"username":U,"on"?:P}      -> {"ok":true,"codeId"?:I,"added"?:true}
+//     a login the extension filled, for Recent. on: the page's host when the login is saved for another
+//     site: it joins the login's alternate sites ("added"). codeId: its code needs two devices and was
+//     asked of the vault's others; code-ask-status with I tells when it comes
+//   {"type":"cards","host":H}                          -> {"ok":true,"cards":[{title,holder,number,expiry,cvv}]}
+//     Fill card (SPEC.md 6.24), after one user check; never the PIN. Locked: {"ok":false,"error":"locked"}
 //   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
 //     only while an agent rotation is armed for H's site (AgentRotations.kt, SPEC.md 6.22);
 //     the relay does not start the app for it
@@ -21,11 +34,7 @@
 //     host name: which frames of a page are the page's own site. Nothing of the vault, no user check
 //   {"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code,reason?,after_submit?:{left_form,error_shown,asks_code}}} -> {"ok":true}
 //   {"type":"code-ask","host":H,"username":U}         -> {"ok":true,"id":I}  (a member's shared login whose code the owner keeps, SPEC.md 6.30)
-//   {"type":"code-ask-status","id":I}                  -> {"ok":true,"state":"asking"|"given"|"declined"|"ended","code"?,"remaining"?}
-//     Save 2FA code: the first QR (or `text`) holding a setup code goes on
-//     H's login (U, or the only one) after one user check, like an edit;
-//     {"ok":false,"error":"no-code"} when none reads,
-//     {"ok":false,"error":"pick","usernames":[...]} when H has several and U is empty
+//   {"type":"code-ask-status","id":I}                  -> {"ok":true,"state":"asking"|"given"|"declined"|"ended","code"?,"remaining"?,"next"?,"period"?}
 //   errors                                             -> {"ok":false,"error":"..."}
 // One thread per connection; each request is answered before the next is read.
 package com.vulti.desktop.core
@@ -61,7 +70,7 @@ class BrowserFailure(message: String) : Exception(message)
 data class BrowserGenStyle(val words: Int? = null, val digits: Boolean? = null, val special: Boolean? = null, val max: Int? = null)
 
 /** A generated password and the options it was made with. */
-data class BrowserGenerated(val password: String, val words: Int, val digits: Boolean, val special: Boolean)
+data class BrowserGenerated(val password: String, val words: Int, val digits: Boolean, val special: Boolean) { override fun toString() = "BrowserGenerated" }
 
 /** What the app does for each request. Both block until there is an answer. */
 interface BrowserActions {
@@ -263,7 +272,7 @@ object BrowserRequests {
                     com.vulti.engine.MyAsk.State.ENDED -> mapOf("ok" to true, "state" to "ended")
                     com.vulti.engine.MyAsk.State.GIVEN -> a.current(now)?.let { (code, left) ->
                         mapOf("ok" to true, "state" to "given", "code" to code, "remaining" to left.toInt()) +
-                            (a.following(now)?.let { mapOf("next" to it) } ?: emptyMap())
+                            (a.following(now)?.let { mapOf("next" to it, "period" to a.period) } ?: emptyMap())
                     } ?: mapOf("ok" to true, "state" to "ended")
                 }
             }

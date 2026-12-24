@@ -765,7 +765,7 @@ enum AutoSyncTest {
         check(net3[1].giveBack(id: outs[0].id, totp: whole), "code back: Send code makes the code from the whole secret")
         check(backs.value?.count == 1 && good.contains(backs.value?.first?.code ?? "") && backs.value?.first?.declined == false,
               "code back: the code reaches the device that asked, after the acknowledgement (\(backs.value?.count ?? 0))")
-        if case .given(let code, let left, _)? = net3[3].backState(outs[0].id) {
+        if case .given(let code, let left, _, _)? = net3[3].backState(outs[0].id) {
             // In a code's last 3 seconds it is the next one that is shown, with up to 33 left.
             check(good.contains(code) && left > 0 && left <= 33, "code back: given, with the seconds it has left")
         } else {
@@ -786,6 +786,16 @@ enum AutoSyncTest {
         net3[1].denyBack(id: kept2[0].id)
         check(net3[3].backState(kept2[0].id) == .declined && backs.value?.last?.declined == true,
               "code back: Deny there tells the device that asked")
+        // A site whose codes last 60 s: the next one is good for all of them.
+        var slow = whole
+        slow.period = 60
+        let kept3 = box.addedCodesOut([logins[1]], back: true, notify: nil)
+        net3[3].send(box.takeCodesOut())
+        net3[1].giveBack(id: kept3[0].id, totp: slow)
+        if let b = backs.value?.last, let next = b.next {
+            check(net3[3].backState(kept3[0].id, now: b.until.addingTimeInterval(40)) == .given(code: next, remaining: 20, next: nil, period: 60),
+                  "code back: a 60 s code's next one lasts its 60 s")
+        } else { check(false, "code back: a 60 s code came back") }
         let good2: (Totp) -> [String] = { w in
             let n = Date().timeIntervalSince1970
             return [n - 30, n, n + 30].compactMap { try? totpCode(totp: w, unixSeconds: UInt64($0)).code }

@@ -1319,7 +1319,7 @@ struct FoundLogins: View {
                             if let item = c.item {
                                 Text(Items.kind(item.kind)?.name ?? tr("Item")).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
                             } else if let k = c.card {
-                                Text(tr("Card ending {0}", String(k.number.filter(\.isNumber).suffix(4)))).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                                Text(Items.cardLine(k.number)).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
                             } else if sites { Text(c.site).font(.caption).foregroundStyle(Palette.onSurfaceVariant) }
                             // A 2FA code is never shown in the list; one held in pieces is on the other device
                             // (one device: the other piece is the key, as on the login's page).
@@ -1369,7 +1369,7 @@ struct PaymentCardView: View {
                 row(tr("Cardholder"), card.holder) { copy(card.holder, secret: false, label: tr("Copy cardholder")) }
                 divider
             }
-            row(tr("Number"), reveal ? spacedCardNumber(card.number) : "•••• " + String(card.number.filter(\.isNumber).suffix(4)), mono: !reveal) {
+            row(tr("Number"), reveal ? spacedCardNumber(card.number) : "•••• " + Items.lastFour(card.number), mono: !reveal) {
                 Button { reveal.toggle() } label: { icon(reveal ? "eye.slash" : "eye") }
                     .buttonStyle(.press)
                     .accessibilityLabel(reveal ? tr("Hide") : tr("Reveal"))

@@ -59,7 +59,7 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
 
     /// The filter is offered once there is more than one kind to choose from.
     static func offered(_ entries: [Entry]) -> Bool {
-        entries.contains { $0.retiredAt == 0 && ($0.file != nil || $0.totp != nil || $0.item != nil || $0.secondFactor != nil) }
+        entries.contains { $0.retiredAt == 0 && ($0.file != nil || $0.totp != nil || $0.item != nil) }
     }
 
     /// The options the menu lists: the login kinds always, an item kind
@@ -156,7 +156,7 @@ enum EntryList {
 
     /// The key site rows group logins by, and an import tells duplicates by:
     /// one registrable domain.
-    static func rootKey(_ host: String) -> String { Sites.shown(host).lowercased() }
+    static func rootKey(_ host: String) -> String { Sites.lower(Sites.shown(host)) }
 
     /// "PDF · 1.2 MB": the file name's extension in capitals ("FILE" if it
     /// has none) and the size.
@@ -167,17 +167,20 @@ enum EntryList {
         return ext.isEmpty ? tr("FILE") : ext.uppercased()
     }
 
+    /// "512 B", "340 KB", "1.2 MB" ("1,2 MB" in German): decimal units,
+    /// halves up; the same on every platform.
     static func fileSize(_ bytes: UInt64) -> String {
-        let f = ByteCountFormatter()
-        f.countStyle = .file
-        f.allowedUnits = [.useBytes, .useKB, .useMB]
-        return f.string(fromByteCount: Int64(bytes))
+        if bytes < 1000 { return "\(bytes) B" }
+        if bytes < 999_500 { return "\((bytes + 500) / 1000) KB" }
+        let tenths = (bytes / 50_000 + 1) / 2
+        return "\(tenths / 10)\(Words.decimalPoint)\(tenths % 10) MB"
     }
 
     /// Entries of the chosen kind matching `query` (a login's root name,
-    /// not a subdomain or ".com" (`Sites.rootName`), username or
-    /// notes; for a file its label and file name; for an item its title,
-    /// kind and fields that are not secret; case-insensitive), in `sort`
+    /// not a subdomain or ".com" (`Sites.rootName`), username or the address
+    /// or number its 2FA goes to, never its notes; for a file its label and file name;
+    /// for an item its title, kind, fields that are not secret and notes;
+    /// case-insensitive), in `sort`
     /// order. Ties fall back to name order; a file's name is its label, an
     /// item's its title. Retired logins only with sort Retired, and then
     /// nothing else, whatever the filter.
@@ -186,7 +189,7 @@ enum EntryList {
     /// `factor`: with the 2FA filter, only logins whose second factor goes that way.
     static func visible(_ entries: [Entry], query: String, sort: EntrySort, filter: EntryFilter = .all,
                         factor: TwoFactor? = nil, only: Set<String>? = nil) -> [Entry] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let q = Sites.fold(Sites.trim(query))
         let pool = only.map { ids in entries.filter { ids.contains($0.id) } } ?? entries
         let kind = sort == .retired ? pool.filter { $0.retiredAt != 0 }
             : only != nil ? pool.filter { shows(EntryList.unretired($0), filter, factor) }
@@ -195,15 +198,16 @@ enum EntryList {
         let qDigits = TwoFactor.digits(q)
         let byNumber = qDigits.count >= 4 && q.allSatisfy { $0.isNumber || " +-().".contains($0) }
         let matching = q.isEmpty ? kind : kind.filter {
-            Sites.rootName($0.host).contains(q) || (q.contains(".") && Sites.shown($0.host).lowercased().hasPrefix(q)) || $0.username.lowercased().contains(q) || $0.notes.lowercased().contains(q)
-                || ($0.file.map { $0.label.lowercased().contains(q) || $0.name.lowercased().contains(q) } ?? false)
-                || ($0.item.map { itemSearchText(item: $0).contains(q) } ?? false)
-                || ($0.secondFactor.map { sf in sf.detail.lowercased().contains(q)
+            Sites.rootName($0.host).contains(q) || (Sites.has(q, ".") && Sites.fold(Sites.shown($0.host)).unicodeScalars.starts(with: q.unicodeScalars)) || Sites.fold($0.username).contains(q)
+                || ($0.item != nil && Sites.fold($0.notes).contains(q))
+                || ($0.file.map { Sites.fold($0.label).contains(q) || Sites.fold($0.name).contains(q) } ?? false)
+                || ($0.item.map { Sites.fold(itemSearchText(item: $0)).contains(q) } ?? false)
+                || ($0.secondFactor.map { sf in Sites.fold(sf.detail).contains(q)
                     || (byNumber && TwoFactor.digits(sf.detail).contains(qDigits)) } ?? false)
         }
         // Each entry's lowercased title and user name once, not at every comparison.
         typealias Keyed = (e: Entry, t: String, u: String)
-        let keyed: [Keyed] = matching.map { ($0, title($0).lowercased(), $0.username.lowercased()) }
+        let keyed: [Keyed] = matching.map { ($0, Sites.fold(title($0)), Sites.fold($0.username)) }
         let byName: (Keyed, Keyed) -> Bool = { a, b in
             if a.t != b.t { return a.t < b.t }
             if a.u != b.u { return a.u < b.u }
@@ -220,9 +224,8 @@ enum EntryList {
         case .username:
             return usernameGroups(keyed.sorted(by: byName).map(\.e)).flatMap(\.entries)
         case .label:
-            let order = labelOrder(matching)
-            let rank: (Entry) -> Int = { order[labelOf($0).lowercased()] ?? order.count }
-            return keyed.map { ($0, rank($0.e)) }
+            let place = labelPlaces(matching, menu: labelChoices(matching))
+            return keyed.map { ($0, place($0.e)) }
                 .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : byName($0.0, $1.0) }.map(\.0.e)
         }
     }
@@ -238,12 +241,23 @@ enum EntryList {
         labelMenu(inUse: entries.map(labelOf).filter { !$0.isEmpty })
     }
 
-    /// Each label's place in `rows`' menu, by its lowercased text: an own
-    /// label typed in another case groups with it.
-    private static func labelOrder(_ rows: [Entry]) -> [String: Int] {
-        var order: [String: Int] = [:]
-        for (i, l) in labelChoices(rows).enumerated() where order[l.lowercased()] == nil { order[l.lowercased()] = i }
-        return order
+    /// Each of `rows`' place in `menu`, their menu: its own label, or the one
+    /// the menu kept for it. Which of two labels are one is the core's to say
+    /// (`labelMenu` keeps one of them), never this platform's idea of upper
+    /// and lower case or of equal text: a login under a label the menu does
+    /// not have would be under No label. That, the last place, is for none.
+    private static func labelPlaces(_ rows: [Entry], menu: [String]) -> (Entry) -> Int {
+        // By bytes: two Swift strings are equal when they only look the same.
+        let exact = Dictionary(menu.enumerated().map { (Data($0.element.utf8), $0.offset) }, uniquingKeysWith: { a, _ in a })
+        var places: [Data: Int] = [Data(): menu.count]
+        for e in rows {
+            let l = labelOf(e), k = Data(l.utf8)
+            if places[k] != nil { continue }
+            places[k] = exact[k] ?? menu.firstIndex {
+                !labels.contains($0) && labelMenu(inUse: [$0, l]).count == labels.count + 1
+            } ?? menu.count
+        }
+        return { places[Data(labelOf($0).utf8)] ?? menu.count }
     }
 
     /// A label's words on screen: a built-in's in the device's language, the user's own as typed.
@@ -263,12 +277,8 @@ enum EntryList {
     /// in (the order inside each kept).
     static func labelGroups(_ rows: [Entry]) -> [(label: String, entries: [Entry])] {
         let menu = labelChoices(rows)
-        let order = labelOrder(rows)
-        let by = Dictionary(grouping: rows) { e -> String in
-            let l = labelOf(e)
-            return l.isEmpty ? "" : order[l.lowercased()].map { menu[$0] } ?? ""
-        }
-        return (menu + [""]).compactMap { l in by[l].map { (l, $0) } }
+        let by = Dictionary(grouping: rows, by: labelPlaces(rows, menu: menu))
+        return (menu + [""]).enumerated().compactMap { i, l in by[i].map { (l, $0) } }
     }
 
     // MARK: usernames
@@ -278,7 +288,7 @@ enum EntryList {
     /// The username `e` is grouped under, lowercased and trimmed; "" (No
     /// username) for a file or an item.
     static func usernameKey(_ e: Entry) -> String {
-        e.file == nil && e.item == nil ? e.username.trimmingCharacters(in: .whitespaces).lowercased() : ""
+        e.file == nil && e.item == nil ? Sites.fold(Sites.trim(e.username)) : ""
     }
 
     /// `rows` grouped by username, so the logins on one email, number or
@@ -288,7 +298,7 @@ enum EntryList {
     static func usernameGroups(_ rows: [Entry]) -> [(key: String, name: String, entries: [Entry])] {
         let by = Dictionary(grouping: rows, by: usernameKey)
         let named = by.keys.filter { !$0.isEmpty }.sorted().map { k in
-            ("user:" + k, by[k]![0].username.trimmingCharacters(in: .whitespaces), by[k]!)
+            ("user:" + k, Sites.trim(by[k]![0].username), by[k]!)
         }
         return named + (by[""].map { [("user:", noUsername, $0)] } ?? [])
     }
@@ -342,7 +352,7 @@ enum EntryList {
     /// What Edit's "Alternate sites" shows, and what it saves from what was typed (commas or spaces between).
     static func altSitesText(_ e: Entry) -> String { e.altHosts.joined(separator: ", ") }
     static func altSites(typed: String, host: String) -> [String] {
-        cleanAltHosts(host: host, alt: typed.split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\n" })
+        cleanAltHosts(host: host, alt: typed.unicodeScalars.split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\n" })
             .compactMap { Sites.lookupHost(String($0)) })
     }
     /// The letter tiles show from this many rows in the sections.
@@ -382,7 +392,7 @@ enum EntryList {
                 let site = rootKey(e.host)
                 guard placed.insert(site).inserted else { continue }
                 let logins = same.sorted { a, b in
-                    let u = a.username.lowercased(), v = b.username.lowercased()
+                    let u = Sites.fold(a.username), v = Sites.fold(b.username)
                     return u != v ? u < v : a.id < b.id
                 }
                 rows[key, default: []].append(.site(Sites.shown(e.host), logins))
@@ -417,9 +427,15 @@ enum EntryList {
     static func byRecent(_ entries: [Entry], used: [String: UInt64]) -> [Entry] {
         guard !used.isEmpty else { return entries }
         return entries.enumerated().sorted { a, b in
-            let x = used[a.element.id].map(Int64.init) ?? -1, y = used[b.element.id].map(Int64.init) ?? -1
-            return x != y ? x > y : a.offset < b.offset
+            let x = used[a.element.id], y = used[b.element.id]
+            return x != y ? later(x, y) : a.offset < b.offset
         }.map(\.element)
+    }
+
+    /// Whether a last use at `x` comes before one at `y`: the later first, never used last.
+    private static func later(_ x: UInt64?, _ y: UInt64?) -> Bool {
+        guard let x else { return false }
+        return y.map { x > $0 } ?? true
     }
 
     /// A site page: the logins of `site` (a `rootKey`) among `entries`,
@@ -427,9 +443,9 @@ enum EntryList {
     /// A retired login is not one of them (it is under sort Retired).
     static func siteLogins(_ entries: [Entry], site: String, used: [String: UInt64] = [:]) -> [Entry] {
         entries.filter { groupable($0) && $0.retiredAt == 0 && rootKey($0.host) == site }.sorted { a, b in
-            let x = used[a.id].map(Int64.init) ?? -1, y = used[b.id].map(Int64.init) ?? -1
-            if x != y { return x > y }
-            let u = a.username.lowercased(), v = b.username.lowercased()
+            let x = used[a.id], y = used[b.id]
+            if x != y { return later(x, y) }
+            let u = Sites.fold(a.username), v = Sites.fold(b.username)
             return u != v ? u < v : a.id < b.id
         }
     }
@@ -456,7 +472,7 @@ enum EntryList {
                     quick: Bool = true, totp: Totp? = nil, loginPage: String = "", label: String = "",
                     now: UInt64 = VaultOps.now()) -> Entry {
         let host = Sites.site(site)
-        return Entry(id: VaultOps.newId(), host: host, username: username.trimmingCharacters(in: .whitespaces),
+        return Entry(id: VaultOps.newId(), host: host, username: Sites.trim(username),
                      password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp,
                      loginUrl: Self.loginPage(loginPage, site: host), label: label)
     }
@@ -465,6 +481,20 @@ enum EntryList {
     /// (the core's `normalizeLoginUrl`). nil: nothing to store.
     static func loginPage(_ address: String, site: String) -> String? {
         normalizeLoginUrl(address: address, site: Sites.clean(site))
+    }
+
+    /// `e`'s login page as it is shown and edited: what the core would store
+    /// today for it, so the address a browser would open. One stored by an
+    /// earlier version may carry a session's id or token; that is never put
+    /// on screen. nil without one.
+    static func shownPage(_ e: Entry) -> String? { e.loginUrl.flatMap { loginPage($0, site: e.host) } }
+
+    /// Where an AI agent is told to start for `e`: `shownPage` when it is on
+    /// the login's own site, else the site's root; never the stored text.
+    static func agentPage(_ e: Entry) -> String? {
+        if let p = shownPage(e), let site = try? normalizeHost(host: Sites.clean(e.host)),
+           site == (try? normalizeHost(host: Sites.clean(p))) { return p }
+        return changePasswordUrl(host: e.host)
     }
 
     /// An edit keeps `id` and `createdAt`. A changed password goes into
@@ -629,12 +659,12 @@ enum FileTree {
     /// Files whose label, name or folder matches `query`, and notes whose
     /// title, text or folder does, by label.
     static func search(_ entries: [Entry], _ query: String) -> [Entry] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let q = Sites.fold(Sites.trim(query))
         return files(entries).filter { e in
             guard !q.isEmpty else { return true }
             let other = e.file?.name ?? e.notes
-            return label(e).lowercased().contains(q) || other.lowercased().contains(q)
-                || folder(e)!.lowercased().contains(q)
+            return Sites.fold(label(e)).contains(q) || Sites.fold(other).contains(q)
+                || Sites.fold(folder(e)!).contains(q)
         }
         .sorted(by: byLabel)
     }

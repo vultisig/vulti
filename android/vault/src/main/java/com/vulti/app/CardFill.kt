@@ -121,11 +121,13 @@ object CardForm {
         }
     }
 
-    /** The card's name: its own ("ANZ Visa •• 1234"), or an older given title and the last four digits. */
+    /** The card's name: its own ("ANZ Visa •• 1234"), or an older given title and the last four digits,
+     *  of a number of eight or more: of a shorter one that would be most of it, or all. */
     fun label(e: Entry): String {
         val i = e.item!!
-        val last = digits(i.fields["number"]).takeLast(4)
-        return if (i.title.isBlank()) itemTitle(i) else tr("{0} ending {1}", i.title.trim(), last)
+        if (i.title.isBlank()) return itemTitle(i)
+        val last = com.vulti.engine.Items.lastFour(i.fields["number"].orEmpty())
+        return if (last.isEmpty()) i.title.trim() else tr("{0} ending {1}", i.title.trim(), last)
     }
 
     /** One dataset per card: number, expiry (whole, month, year), CVV and cardholder. */

@@ -117,21 +117,20 @@ struct AgentPasswordStyle: Sendable, Equatable {
         }
     }
 
-    /// A password in `style` no longer than `max` (a site's limit): as
-    /// asked, then with fewer words, then random characters of that length.
+    /// The longest word of the core's list (genpass.rs).
+    private static let longestWord = 8
+
+    /// A password in `style` no longer than `max` (a site's limit): in that
+    /// style when every password it can make fits, else that many random
+    /// characters. Never "make another until one is short enough": that
+    /// would pick the short words more often, and the password would be
+    /// weaker than its style says.
     static func fitted(_ style: PasswordStyle, max: Int?) throws -> String {
         guard let max else { return try generatePassword(style: style) }
         let limit = Swift.min(Swift.max(max, 8), 64)
-        var s = style
-        while true {
-            for _ in 0..<200 {
-                let p = try generatePassword(style: s)
-                if p.count <= limit { return p }
-            }
-            if s.words <= 2 { break }
-            s.words -= 1
-        }
-        return try characters(limit, symbols: style.special)
+        let longest = Int(style.words) * longestWord + (style.digits ? 3 : 0) + (style.special ? 1 : 0)
+        return longest <= limit ? try generatePassword(style: style)
+            : try characters(limit, symbols: style.special, digits: style.digits)
     }
 
     static let lower = Array("abcdefghijkmnopqrstuvwxyz")
@@ -140,8 +139,13 @@ struct AgentPasswordStyle: Sendable, Equatable {
     static let special = Array("!@#$%^&*-_=+?")
 
     /// Random characters, at least one of each kind asked for.
-    static func characters(_ n: Int, symbols: Bool) throws -> String {
-        let sets = symbols ? [lower, upper, digits, special] : [lower, upper, digits]
+    static func characters(_ n: Int, symbols: Bool, digits: Bool = true) throws -> String {
+        try drawn(n, [lower, upper] + (digits ? [Self.digits] : []) + (symbols ? [special] : []))
+    }
+
+    /// `n` characters of `sets`, at least one of each: every such string
+    /// equally likely.
+    static func drawn(_ n: Int, _ sets: [[Character]]) throws -> String {
         let all = sets.flatMap { $0 }
         while true {
             let chars = try (0..<n).map { _ in all[try uniform(all.count)] }
@@ -161,7 +165,7 @@ struct AgentPasswordStyle: Sendable, Equatable {
 }
 
 /// What the extension gets for a page on the login's site.
-struct AgentFill: Sendable, Equatable {
+struct AgentFill: Sendable, Equatable, Redacted {
     let rotation: String
     /// "login" or "change".
     let form: String
@@ -216,7 +220,7 @@ struct AgentAfterSubmit: Sendable, Equatable {
 actor AgentRotations {
     enum State: String, Sendable { case started, armed, filled, committed, aborted, done }
 
-    struct Rotation: Sendable {
+    struct Rotation: Sendable, Redacted {
         let id: String
         let entryId: String
         let host: String
@@ -413,7 +417,7 @@ actor AgentRotations {
             return AgentLogin(id: e.id, site: e.host, username: e.username,
                               ageDays: Int((t > e.updatedAt ? t - e.updatedAt : 0) / 86_400),
                               weak: h?.weak != nil, reused: (h?.reused ?? 0) > 1, old: h?.old ?? false,
-                              changeUrl: e.loginUrl ?? changePasswordUrl(host: e.host), secondFactor: e.secondFactor, label: e.label,
+                              changeUrl: EntryList.agentPage(e), secondFactor: e.secondFactor, label: e.label,
                               notes: e.notes)
         }.sorted { ($0.site, $0.username, $0.id) < ($1.site, $1.username, $1.id) }
     }
@@ -655,10 +659,10 @@ actor AgentRotations {
         let (s, e0) = try await allowedLogin(loginId)
         var e = e0
         let host = Sites.site(url)
-        guard !host.isEmpty, !host.contains(" "), host.contains(".") || host == "localhost" else {
+        guard !host.isEmpty, !Sites.has(host, " "), Sites.has(host, ".") || host == "localhost" else {
             throw AgentFailure("url is not a site: give an address like https://login.example.com/ or example.com.")
         }
-        let old = e.loginUrl ?? "https://\(e.host)/"
+        let old = EntryList.agentPage(e) ?? "https://\(e.host)/"
         e.host = host
         e.loginUrl = normalizeLoginUrl(address: url, site: host)
         e.altHosts.removeAll { $0 == host }

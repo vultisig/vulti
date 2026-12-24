@@ -10,6 +10,7 @@ struct VultiPhoneApp: App {
         WindowGroup {
             RootView(model: model)
                 .background(ActivityWatcher { model.activity() })
+                .onAppear { AppCover.shared.start() }
         }
         .onChange(of: phase) { _, p in
             // Phones lock when the app goes to the background, unless mid pair, share or sync (`AppModel.midFlow`).
@@ -71,6 +72,46 @@ enum PhonePlatform {
         guard id != .invalid else { return }
         UIApplication.shared.endBackgroundTask(id)
         id = .invalid
+    }
+}
+
+/// The picture iOS keeps for the app switcher is taken as the app goes to the
+/// background: a plain window lies over everything then, sheets too, so no
+/// password, code or key is in it (a pair or a share does not lock there).
+@MainActor private final class AppCover {
+    static let shared = AppCover()
+    private var windows: [ObjectIdentifier: UIWindow] = [:]
+    private var observers: [NSObjectProtocol] = []
+
+    func start() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIScene.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] n in
+                let scene = n.object as? UIWindowScene
+                MainActor.assumeIsolated { if let scene { self?.show(on: scene) } }
+            },
+            center.addObserver(forName: UIScene.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] n in
+                let scene = n.object as? UIWindowScene
+                MainActor.assumeIsolated { if let scene { self?.hide(on: scene) } }
+            },
+        ]
+    }
+
+    private func show(on scene: UIWindowScene) {
+        guard windows[ObjectIdentifier(scene)] == nil else { return }
+        let w = UIWindow(windowScene: scene)
+        w.windowLevel = .alert + 1
+        let page = UIViewController()
+        page.view.backgroundColor = .systemBackground
+        w.rootViewController = page
+        w.isHidden = false
+        w.layoutIfNeeded()
+        windows[ObjectIdentifier(scene)] = w
+    }
+
+    private func hide(on scene: UIWindowScene) {
+        windows.removeValue(forKey: ObjectIdentifier(scene))?.isHidden = true
     }
 }
 

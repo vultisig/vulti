@@ -106,6 +106,9 @@ enum Words {
         return out + rest
     }
 
+    /// What stands before a number's decimals in the app's language: "." or ",".
+    static var decimalPoint: String { (language == "en" ? Locale.current : Locale(identifier: language)).decimalSeparator ?? "." }
+
     static func number(_ n: Int, _ language: String) -> String {
         n.formatted(.number.locale(language == "en" ? .current : Locale(identifier: language)))
     }

@@ -15,7 +15,7 @@ import java.nio.file.Path
 
 /** How the model reaches the network and how long things last. The app uses the defaults; tests shorten and localise them. */
 /** Idle this long, an unlocked vault locks: the same on every device, with no setting. */
-const val AUTO_LOCK_MS = 15 * 60_000L
+const val AUTO_LOCK_MS = com.vulti.engine.AutoLock.AFTER_MS
 
 class ModelConfig(
     /** Finds the device that showed a scanned code. */

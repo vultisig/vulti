@@ -155,6 +155,7 @@ internal fun ImportScreen(sheet: ImportView?, a: Actions) {
                 if (sheet.duplicates > 0) ImportCount(tr("Already in Vulti"), "${sheet.duplicates}")
                 if (sheet.repeated > 0) ImportCount(tr("Repeated in the file"), "${sheet.repeated}")
                 if (sheet.unusable > 0) ImportCount(tr("Empty rows skipped"), "${sheet.unusable}")
+                if (sheet.noPasswords) ImportError(tr("No row of this file has a password. If it should have them, export it again."))
                 sheet.error?.let { ImportError(it) }
                 Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                     Primary(if (sheet.busy) tr("Importing…") else tr("Import"), { a.confirmImport() }, enabled = sheet.new > 0 && !sheet.busy)

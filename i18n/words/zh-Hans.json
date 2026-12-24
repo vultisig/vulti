@@ -376,6 +376,7 @@
  "Emergency key checked": "已检查应急密钥",
  "Emergency key made": "已创建应急密钥",
  "Emergency key picture": "应急密钥图片",
+ "No row of this file has a password. If it should have them, export it again.": "此文件中没有任何一行包含密码。如果应该有，请重新导出。",
  "Empty rows skipped": "已跳过空行",
  "Empty the Trash too.": "同时清倒废纸篓。",
  "Encrypted backup, CSV, emergency key": "加密备份、CSV、应急密钥",

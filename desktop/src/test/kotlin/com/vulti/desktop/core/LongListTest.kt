@@ -127,6 +127,16 @@ class LongListTest {
         assertEquals("Its 1 item moves to Taxes. Nothing is deleted.", FileTree.deleteMessage("Taxes/2025", all))
         assertEquals("It is empty.", FileTree.deleteMessage("Photos", all))
         assertEquals(listOf("", "Photos", "Photos/Trips", "Taxes", "Taxes/2025", "Taxes2"), FileTree.moveTargets(folders))
+        // Folders alike but for case: a small letter first, as on Apple, never in the order of a hash set.
+        val alike = listOf("aB", "AB", "Ab", "ab", "Taxes", "taxes", "TAXES", "\u00C9t\u00E9", "\u00E9t\u00E9", "\u0178", "\u00FF")
+        val sorted = listOf("ab", "aB", "Ab", "AB", "taxes", "Taxes", "TAXES", "\u00E9t\u00E9", "\u00C9t\u00E9", "\u00FF", "\u0178")
+        for (seed in 0..50) {
+            val given = LinkedHashSet(alike.shuffled(kotlin.random.Random(seed)))
+            assertEquals(sorted, FileTree.subfolders("", FileTree.folders(emptyList(), given)))
+            assertEquals(sorted, FileTree.subfolders("", given))
+            assertEquals(sorted.map { "x/$it" }, FileTree.subfolders("x", given.map { "x/$it" }.toSet()))
+            assertEquals(listOf("") + sorted, FileTree.moveTargets(given))
+        }
     }
 
     @Test fun notesSitInFoldersBesideFiles() {

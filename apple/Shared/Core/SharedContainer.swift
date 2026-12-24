@@ -332,7 +332,7 @@ struct SharedContainer: Sendable {
 
 /// A piece of a login's code left by a fill in the AutoFill extension, for
 /// the app to send to the vault's other devices (`CodePieces.send(_:)`).
-struct CodeOut: Sendable, Equatable {
+struct CodeOut: Sendable, Equatable, Redacted {
     let id: String
     let host: String
     let username: String
@@ -347,7 +347,7 @@ struct CodeOut: Sendable, Equatable {
 /// sheet takes it and fills it. Never a secret; spent within a minute.
 ///
 ///   codes-in.json  {"v":1,"codes":[{"id","code","next"?,"until":<Unix seconds>}]}
-struct CodeIn: Sendable, Equatable {
+struct CodeIn: Sendable, Equatable, Redacted {
     let id: String
     let code: String
     let next: String?

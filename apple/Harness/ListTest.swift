@@ -2,10 +2,14 @@
 // site cleaning; and the framing limit.
 import Foundation
 import CoreImage
+#if os(macOS)
+import AppKit
+#endif
 
 enum ListTest {
     static func run() async throws {
         print("-- list")
+        secrecy()
         let e1 = Entry(id: "1", host: "b.com", username: "zed", password: "x", notes: "", quick: true, createdAt: 10, updatedAt: 50, deleted: false)
         let e2 = Entry(id: "2", host: "A.com", username: "amy", password: "x", notes: "gym", quick: true, createdAt: 30, updatedAt: 20, deleted: false)
         let e3 = Entry(id: "3", host: "c.org", username: "bob", password: "x", notes: "", quick: true, createdAt: 20, updatedAt: 40, deleted: false)
@@ -22,7 +26,47 @@ enum ListTest {
         check(Dates.addedAndUsed(0, t - 86_400, now: now).hasPrefix("Last used yesterday"), "used, no added date")
         check(EntryList.visible([e1, e2, e3], query: "", sort: .newest).map(\.id) == ["2", "3", "1"], "sort Newest")
         check(EntryList.visible([e1, e2, e3], query: "", sort: .changed).map(\.id) == ["1", "3", "2"], "sort Recently changed")
-        check(EntryList.visible([e1, e2, e3], query: " GYM", sort: .name).map(\.id) == ["2"], "search matches notes, case-insensitive")
+        check(EntryList.visible([e1, e2, e3], query: "gym", sort: .name).isEmpty, "search leaves a login's notes out")
+        // The same cases as the desktop's CoreUnitTest.
+        for (typed, site) in [("::1", "::1"), ("http://[::1]:8080/x", "[::1]"), ("[2001:db8::10]", "[2001:db8::10]"), ("2001:DB8::10", "2001:db8::10"),
+                              ("https://me@[fe80::1]:443", "[fe80::1]"), ("10.0.0.1:8080", "10.0.0.1"), ("a.com:80", "a.com"), ("localhost:3000", "localhost")] {
+            check(Sites.clean(typed) == site && Sites.clean(site) == site, "a site's address, IPv6 too (\(typed): \(Sites.clean(typed)))")
+        }
+        func paged(_ page: String?) -> Entry {
+            Entry(id: "p", host: "bank.example", username: "me", password: "pw", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false, loginUrl: page)
+        }
+        let token = paged("https://login.bank.example/signin?session=S3CR3T&action=login#S3CR3T")
+        check(EntryList.shownPage(token) == "https://login.bank.example/signin?action=login" && EntryList.agentPage(token) == EntryList.shownPage(token),
+              "a session's token in a stored login page is not shown, nor given to an agent")
+        for page in ["https://evil.example/S3CR3T", "javascript:S3CR3T", nil] {
+            check(AgentRotations.logins([paged(page)], now: Date(timeIntervalSince1970: 1_000)).first?.changeUrl == "https://bank.example/",
+                  "an agent starts on the login's own site (\(page ?? "no page"))")
+        }
+        check(Items.lastFour("4111 1111 1111 1111") == "1111" && Items.lastFour("4321") == "" && Items.lastFour("12345678") == "5678",
+              "a card is told by its last four digits, never by a whole number")
+        // Which labels are one is the core's to say: the same cases as the
+        // Android engine test's (Units.kt).
+        func groups(_ labels: String...) -> [[String]] {
+            let rows = labels.enumerated().map { i, l in
+                Entry(id: "\(i)", host: "s\(i).com", username: "me", password: "p", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false, label: l)
+            }
+            check(EntryList.visible(rows, query: "", sort: .label).count == rows.count, "sort Label: every login is in the list")
+            return EntryList.labelGroups(rows).map { g in [g.label] + g.entries.map(\.id) }
+        }
+        check(groups("\u{130}x", "i\u{307}x") == [["\u{130}x", "0", "1"]], "labels: one the core joins")
+        check(groups("\u{3BF}\u{3B4}\u{3BF}\u{3C2}", "\u{39F}\u{394}\u{39F}\u{3A3}") == [["\u{3BF}\u{3B4}\u{3BF}\u{3C2}", "0", "1"]], "labels: Greek capitals are the same label")
+        check(groups("\u{131}", "i").count == 2, "labels: a dotless i is another label")
+        check(groups("caf\u{E9}", "cafe\u{301}").count == 2, "labels: two that only look the same are two, as in the core")
+        // A Greek word in capitals is found in small letters and the other
+        // way round, by its last letter too.
+        let odos = Items.new(kind: "note", title: "\u{39F}\u{394}\u{39F}\u{3A3}", fields: [:], notes: "")
+        check(["\u{39F}\u{394}\u{39F}\u{3A3}", "\u{3BF}\u{3B4}\u{3BF}\u{3C2}", "\u{3BF}\u{3B4}\u{3BF}\u{3C3}"].allSatisfy { EntryList.visible([odos], query: $0, sort: .name).count == 1 },
+              "search: Greek capitals, final sigma or not")
+        check(EntryList.visible([e1, e2, e3], query: " \n", sort: .name).count == 3, "search: only white space is no search")
+        check([0, 999, 1000, 999_499, 999_500, 1_250_000, 1_249_999, 9_960_000].map(EntryList.fileSize)
+              == ["0 B", "999 B", "1 KB", "999 KB", "1.0 MB", "1.3 MB", "1.2 MB", "10.0 MB"], "file sizes, halves up")
+        check(EntryList.byRecent([e1, e2], used: ["2": .max]).map(\.id) == ["2", "1"]
+              && EntryList.siteLogins([e1, e3], site: "b.com", used: ["1": 1 << 63]).map(\.id) == ["1"], "a last use of any size is only a time")
         check(EntryList.visible([e1, e2, e3], query: "bo", sort: .name).map(\.id) == ["3"], "search matches username")
         // 2FA by kind (docs/APP-UI.md "The list"): Vulti code, each address, each number, Other, None.
         var tf1 = e1; tf1.totp = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "b.com", account: "zed")
@@ -42,6 +86,10 @@ enum ListTest {
               "2FA: a code or another second factor")
         check(EntryList.visible(twoFA, query: "555-0100", sort: .name).map(\.id).sorted() == ["2", "3"]
               && EntryList.visible(twoFA, query: "me@mail", sort: .name).map(\.id) == ["4"], "search finds a 2FA number or address")
+        let paper = Entry(id: "f", host: "", username: "", password: "", notes: "renew in May", quick: false, createdAt: 1, updatedAt: 1, deleted: false,
+                          file: FileRef(label: "Passport", name: "scan.pdf", mime: "", size: 1, blob: String(repeating: "0", count: 64), key: "k"))
+        check(EntryList.visible([paper], query: "renew", sort: .name).isEmpty && EntryList.visible([paper], query: "scan", sort: .name).count == 1,
+              "search matches a file by its label and name, not its notes")
         // Retired (SPEC.md 6.28): out of every sort and filter but sort Retired, which lists only them, newest retired first.
         var r1 = e1; r1.retiredAt = 100
         var r3 = e3; r3.retiredAt = 200
@@ -112,6 +160,24 @@ enum ListTest {
         check(EntryList.new(site: "https://WWW.Bank.com/login", username: "u", password: "p").host == "bank.com"
               && Sites.site("www.com") == "www.com" && Sites.site("wwwbank.com") == "wwwbank.com",
               "a new login is kept without a leading www.")
+        // By code point, as Kotlin (the same cases as the desktop's CoreUnitTest): a mark after a dot does not hide it.
+        for (typed, site) in [("www.\u{301}a.b", "\u{301}a.b"), ("https://WWW.\u{200D}.example/x", "\u{200D}.example"),
+                              ("www.a.\u{301}b", "a.\u{301}b"), ("www.\u{301}com", "www.\u{301}com")] {
+            check(Array(Sites.site(typed).utf8) == Array(site.utf8), "a leading www. goes whatever follows it (\(site.debugDescription))")
+        }
+        check(Sites.siteName("bank.\u{301}x.com") == "bank" && Sites.rootName("bank.\u{301}x.\u{301}y") == "bank"
+              && !Sites.isBareName("bank.\u{301}com") && Sites.siteName("10.0.0.1") == nil && Sites.siteName("") == nil,
+              "a site's parts end at its dots, whatever follows them")
+        // Two usernames that only look the same are two logins: neither hides the other.
+        let composed = "caf\u{E9}", decomposed = "cafe\u{301}"
+        let codes = [composed, decomposed].map {
+            EntryList.new(site: "bank.com", username: $0, password: "p", totp: Totp(secret: "GEZDGNBVGY3TQOJQ", issuer: "", account: "", digits: 6, period: 30, algorithm: .sha1))
+        }
+        check(PasskeyList.codeLogins(codes).count == 2 && PasskeyList.codeLogins(codes + codes).count == 2,
+              "code suggestions: two usernames that only look the same are two logins (\(PasskeyList.codeLogins(codes).count))")
+        check(NewsList.login("bank.com", composed) != NewsList.login("bank.com", decomposed)
+              && NewsList.login("www.bank.com", composed) == NewsList.login("bank.com", composed),
+              "news: a login used elsewhere is not taken for one that only looks the same")
         let w1 = Entry(id: "w1", host: "www.bank.com", username: "amy", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
         let w2 = Entry(id: "w2", host: "bank.com", username: "bob", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
         let wSecs = EntryList.sections(EntryList.visible([w1, w2, e1], query: "", sort: .name))
@@ -305,5 +371,31 @@ enum ListTest {
         let used = await quick.takeUses(entries: all, session: SessionGrant())
         check(used == ["c": 300, "a": 200], "uses map to the vault's logins of that site and username, the latest of each")
         check(auth.count == before + 1 && !FileManager.default.fileExists(atPath: main.usesURL.path), "one approval; the uses are emptied")
+    }
+
+    /// Nothing that holds a secret prints it; a copied secret is marked for clipboard managers.
+    static func secrecy() {
+        let p = "hunter2-secret"
+        let e = Entry(id: "1", host: "b.com", username: "zed", password: p, notes: p, quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        let t = Totp(secret: p, issuer: "", account: "", digits: 6, period: 30, algorithm: .sha1)
+        let held: [(String, Any)] = [
+            ("Entry", e), ("Totp", t), ("ListRow", ListRow.entry(e)), ("ImportRow", ImportRow(password: p)),
+            ("EmergencyForm", EmergencyForm.qr(passphrase: p)), ("array", [e]), ("optional", Optional(e) as Any),
+            ("AgentFill", AgentFill(rotation: "r", form: "f", username: "u", current: p, new: p, code: p)),
+        ]
+        for (name, v) in held {
+            var dumped = ""
+            dump(v, to: &dumped)
+            check(!"\(v)".contains(p) && !String(reflecting: v).contains(p) && !dumped.contains(p), "secrets: \(name) prints none")
+        }
+        #if os(macOS)
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        Clipboard.put(p, secret: true, on: pb)
+        check(pb.string(forType: .string) == p && pb.types?.contains(Clipboard.concealed) == true && pb.types?.contains(Clipboard.transient) == true,
+              "clipboard: a secret is there, marked concealed")
+        Clipboard.put("zed", secret: false, on: pb)
+        check(pb.string(forType: .string) == "zed" && pb.types?.contains(Clipboard.concealed) == false, "clipboard: a username is not marked")
+        #endif
     }
 }

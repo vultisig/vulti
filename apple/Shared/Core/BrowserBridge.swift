@@ -6,8 +6,7 @@
 //   {"type":"status"}                                  -> {"ok":true}
 //   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?,recent?,codeElsewhere?,ownerCode?}]}
 //     totp: {"code","remaining","next"?,"period"?}, the current one-time code and its seconds,
-//     and the code after it with how long each lasts
-//     left; the secret itself never leaves the app
+//     left, and the code after it with how long each lasts; the secret itself never leaves the app
 //     codeElsewhere: true when the code needs two devices (its piece goes on at `used`)
 //     ownerCode: true for a member's shared login whose code the owner keeps (see code-ask)
 //     recent: true for a login in Recent; those come first
@@ -25,7 +24,7 @@
 //     another site H: P joins its alternate sites (SPEC.md 6.32), "added".
 //     A query's credential carries "site" when H is one of its alternate sites
 //     codeId: the login's code needs two devices and was asked of the
-//     vault's other devices (Send code there); code-ask-status with I tells
+//     vault's other devices (Send code there); code-ask-status with I tells when it comes
 //     a login the extension got and filled: noted for Recent, as a Copy
 //     from a locked Get is (docs/APP-UI.md "Locked home")
 //   {"type":"edit","host":H,"username":U,"new_username":N,"password":P}
@@ -57,7 +56,7 @@
 //   {"type":"code-ask","host":H,"username":U}          -> {"ok":true,"id":I}
 //     a member asks the owner's devices for the code of a login the last
 //     query gave with ownerCode (SPEC.md 6.30); {"ok":false,"error"} otherwise
-//   {"type":"code-ask-status","id":I}                  -> {"ok":true,"state":"asking"|"given"|"declined"|"ended","code"?,"remaining"?,"next"?}
+//   {"type":"code-ask-status","id":I}                  -> {"ok":true,"state":"asking"|"given"|"declined"|"ended","code"?,"remaining"?,"next"?,"period"?}
 //     code and its whole seconds left once given, while it lasts; ended:
 //     no answer in 2 minutes, or the code ran out. The helper does not start the app for it
 //   errors                                             -> {"ok":false,"error":"..."}
@@ -87,7 +86,7 @@ struct BrowserGenStyle: Sendable, Equatable {
 }
 
 /// A generated password and the options it was made with.
-struct BrowserGenerated: Sendable, Equatable {
+struct BrowserGenerated: Sendable, Equatable, Redacted {
     let password: String
     let words: Int
     let digits: Bool
@@ -236,7 +235,7 @@ enum BrowserRequests {
             out["state"] = "given"
             if let c = st.code { out["code"] = c }
             if let r = st.remaining { out["remaining"] = r }
-            if let n = st.next { out["next"] = n }
+            if let n = st.next { out["next"] = n; out["period"] = st.period }
         case .declined: out["state"] = "declined"
         case .noAnswer, .expired: out["state"] = "ended"
         }
@@ -347,9 +346,9 @@ enum BrowserRequests {
             var out: JSON = ["ok": true]
             switch own {
             case .asking: out["state"] = "asking"
-            case .given(let code, let remaining, let next):
+            case .given(let code, let remaining, let next, let period):
                 out["state"] = "given"; out["code"] = code; out["remaining"] = remaining
-                if let next { out["next"] = next }
+                if let next { out["next"] = next; out["period"] = period }
             case .declined: out["state"] = "declined"
             case .ended: out["state"] = "ended"
             }

@@ -127,7 +127,7 @@ const val ASK_MS = 120_000L
  * member (or its agent) picks the one still good when it is typed in.
  * [left]: the seconds the current code had left when sent.
  */
-data class GivenCode(val code: String, val next: String, val untilSec: Long, val period: Long, val left: Long)
+data class GivenCode(val code: String, val next: String, val untilSec: Long, val period: Long, val left: Long) { override fun toString() = "GivenCode" }
 
 /** [GivenCode] for [t] at [nowSec]; null: no code (a bad secret). */
 fun codeToSend(t: Totp, nowSec: Long): GivenCode? = try {
@@ -164,6 +164,7 @@ data class MyAsk(
     /** The code, once given; with [next], the following period's. */
     val code: String = "", val untilSec: Long = 0, val next: String = "", val period: Long = 30,
 ) {
+    override fun toString() = "MyAsk" // never what it holds in a log
     enum class State { ASKING, GIVEN, DECLINED, ENDED }
 
     /** The code good now and its whole seconds left, or null (none, or run out). */
@@ -181,7 +182,7 @@ data class MyAsk(
 }
 
 /** A code shown on another device, for the Get here: [left] seconds (null: a CVV, which does not run out) of its [period]. */
-data class ShownThere(val code: String, val left: Long?, val period: Long)
+data class ShownThere(val code: String, val left: Long?, val period: Long) { override fun toString() = "ShownThere" }
 
 /** The six-to-eight-digit code of a `code_give`, else null. */
 internal fun askCode(v: Any?): String? = (v as? String)?.takeIf { it.length in 6..8 && it.all(Char::isDigit) }

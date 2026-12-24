@@ -17,7 +17,7 @@ final class ListCache {
         let mode: ListMode
         let used: [String: UInt64]
     }
-    struct Rows {
+    struct Rows: Redacted {
         let visible: [Entry]
         let recent: [Entry]
         /// A flat list's rows: `recent` first, then the rest of `visible`.
@@ -118,7 +118,7 @@ struct VaultList: View {
             // Files and notes live in the explorer; this side holds
             // everything else. A search here still finds notes, and `shared`
             // lists what other people get of every kind, files and notes too.
-            let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+            let searching = !Sites.trim(query).isEmpty
             let entries = model.listed.filter {
                 pill == .shared || ($0.file == nil && (searching || !FileTree.isNote($0)))
             }
@@ -540,7 +540,7 @@ struct VaultList: View {
     /// Long lists (docs/APP-UI.md): Recent, letter sections, site rows and
     /// the index, with sort Name, no search and the whole vault.
     private var sectioned: Bool {
-        sort == .name && query.trimmingCharacters(in: .whitespaces).isEmpty && pill == .all
+        sort == .name && Sites.trim(query).isEmpty && pill == .all
     }
 
     /// The rows. The Mac shows them as a grouped form so they sit inset with
@@ -837,7 +837,7 @@ struct FileExplorer<Row: View>: View {
 
     var body: some View {
         let entries = model.contents.entries
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+        if !Sites.trim(query).isEmpty {
             let found = FileTree.search(entries, query)
             Section {
                 if found.isEmpty { Text(tr("None found")).foregroundStyle(.secondary) }
@@ -1261,9 +1261,9 @@ struct OpenSiteSection: View {
     let entry: Entry
 
     var body: some View {
-        if entry.loginUrl != nil || !entry.altHosts.isEmpty {
+        if EntryList.shownPage(entry) != nil || !entry.altHosts.isEmpty {
             Section {
-                if let page = entry.loginUrl {
+                if let page = EntryList.shownPage(entry) {
                     LabeledContent(tr("Login page")) {
                         Text(page).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     }
@@ -1520,7 +1520,7 @@ struct EntryForm: View {
         if let f = editing?.secondFactor { factorMethod = f.method; factorDetail = f.detail }
         if let e = editing {
             // The full login address when there is one: Site is where the login is.
-            site = e.loginUrl ?? e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
+            site = EntryList.shownPage(e) ?? e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
             label = e.label
             altSites = EntryList.altSitesText(e)
         } else if let d = draft {

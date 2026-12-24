@@ -275,6 +275,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val (d, a, b) = newVault()
         d.lock()
         unlockHosted(d, a)
+        // The unlock's own sync counts as use until it goes quiet.
+        assertTrue(eventually(20_000) { !d.model.syncingNow() }, "the sync went quiet")
         d.model.touch()
         d.now.addAndGet(AUTO_LOCK_MS - 1_000)
         d.model.idleCheckNow()
@@ -291,6 +293,22 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.screen<Screen.Home>("locked by the session")
         assertFalse(d.state.unlocked)
         a.lock()
+
+        // With a share code up, waiting for the other phone, idle time does not lock; once it is closed it does.
+        unlockHosted(d, a)
+        a.lock()
+        assertTrue(eventually(20_000) { !d.model.syncingNow() }, "the sync went quiet")
+        d.model.touch()
+        d.model.showShareCode()
+        d.screen<Screen.ShowCode>("share code")
+        d.now.addAndGet(AUTO_LOCK_MS + 1_000)
+        d.model.idleCheckNow()
+        Thread.sleep(200)
+        assertTrue(d.state.unlocked && d.state.screen is Screen.ShowCode, "a share keeps the vault open")
+        d.model.back()
+        d.await("code closed") { it.screen !is Screen.ShowCode }
+        d.model.idleCheckNow()
+        d.screen<Screen.Home>("auto-locked once the share is over")
 
         // A flow on screen goes too: the code carries the vault name.
         d.model.startUnlock(); d.model.unlock("home")

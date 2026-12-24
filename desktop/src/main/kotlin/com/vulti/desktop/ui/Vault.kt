@@ -927,8 +927,9 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
             if (e.password.isNotEmpty()) HealthCard(e, health, a)
             UsageCard(e.id, a, addedAndUsed(e, state.usedBefore[e.id] ?: 0L))
             // The login page and alternate sites, if the login has them (Open site is at the top).
-            if (e.loginUrl != null || e.altHosts.isNotEmpty()) VCard {
-                e.loginUrl?.let { InfoRow(tr("Login page"), it) }
+            val page = com.vulti.engine.shownPage(e)
+            if (page != null || e.altHosts.isNotEmpty()) VCard {
+                page?.let { InfoRow(tr("Login page"), it) }
                 if (e.altHosts.isNotEmpty()) InfoRow(tr("Alternate sites"), e.altHosts.joinToString(", "))
             }
             if (e.notes.isNotEmpty()) VCard {

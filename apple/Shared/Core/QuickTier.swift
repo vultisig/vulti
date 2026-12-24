@@ -410,7 +410,7 @@ actor QuickTier {
         let stores = loadAll()
         let k = key.provider(grant)
         // A bare host ("intranet") is already a name lookup: nothing is exact.
-        let exact = host.contains(".") || host.contains(":") ? try lockedFirst(Self.recentFirst(stores.flatMap { try $0.find(key: k, query: host) }, \.recent)) : []
+        let exact = Sites.has(host, ".") || Sites.has(host, ":") ? try lockedFirst(Self.recentFirst(stores.flatMap { try $0.find(key: k, query: host) }, \.recent)) : []
         guard exact.isEmpty, let name = Sites.siteName(host) else {
             throttle?.record(found: !exact.isEmpty)
             note("fill", host, exact)
@@ -468,7 +468,7 @@ actor QuickTier {
     private func news(main: SharedContainer, key k: DeviceKeyProvider, own: Data) -> NewsList {
         let listed = main.newsNotes().compactMap { try? openUnsyncedNote(key: k, ownKey: own, sealed: $0) }
         // With what the other devices used while locked, told by them: each login once, at its newest use.
-        var told: [String: UnsyncedNote] = [:]
+        var told: [Data: UnsyncedNote] = [:]
         // A change is listed once, as the change.
         let changed = Set(listed.filter { $0.kind != "used" }.map { NewsList.login($0.site, $0.username) })
         for sealed in main.newsUses() {
@@ -480,7 +480,7 @@ actor QuickTier {
         let kept = Set(notes.filter { $0.kind == "used" }.map { NewsList.login($0.site, $0.username) })
         notes += told.filter { !kept.contains($0.key) }.values
         notes = notes.filter { $0.kind != "used" } + notes.filter { $0.kind == "used" }.sorted { $0.at > $1.at }.prefix(NewsNotes.maxUsed)
-        var usedHere = Set<String>()
+        var usedHere = Set<Data>()
         if notes.contains(where: { $0.kind == "used" }) {
             for sealed in main.useNotes() {
                 guard let n = try? openUnsyncedNote(key: k, ownKey: own, sealed: sealed) else { continue }
@@ -731,12 +731,12 @@ actor QuickTier {
         // browser has checked that the page may use that site's passkeys.
         var hosts: [String] = []
         for h in [Sites.lookupHost(site), Sites.lookupHost(rpId)].compactMap({ $0 })
-        where (h.contains(".") || h.contains(":")) && !hosts.contains(h) { hosts.append(h) }
+        where (Sites.has(h, ".") || Sites.has(h, ":")) && !hosts.contains(h) { hosts.append(h) }
         if !hosts.isEmpty {
             let stores = loadAll()
-            var seen = Set<String>()
+            var seen = Set<Data>()
             let all = try hosts.flatMap { h in try stores.flatMap { try $0.find(key: k, query: h) } }
-                .filter { $0.file == nil && seen.insert($0.site + "\n" + $0.username).inserted }
+                .filter { $0.file == nil && seen.insert(Sites.loginKey($0.site, $0.username)).inserted }
             logins = try lockedFirst(Self.recentFirst(all, \.recent))
             if !logins.isEmpty { note("fill", hosts[0], logins) }
         }
@@ -789,7 +789,7 @@ actor QuickTier {
     func used(site: String, username: String) {
         guard let activity, activity.vault() != nil, let host = Sites.lookupHost(site) else { return }
         // The next Get, still locked, lists it first and marks it (this process only: nothing on disk names it).
-        lockedUses[EntryList.rootKey(host) + "\u{0}" + username] = VaultOps.now()
+        lockedUses[Sites.loginKey(EntryList.rootKey(host), username)] = VaultOps.now()
         // Into the box too, sealed to the vault (the AutoFill extensions' too):
         // any device's next unlock, or one this device meets while locked, puts
         // it in Recent (docs/APP-PROTOCOL.md "Activity while locked").
@@ -898,13 +898,13 @@ actor QuickTier {
 
     /// Logins used from a locked Get since this process started (site key
     /// and username to when): in memory only.
-    private var lockedUses: [String: UInt64] = [:]
+    private var lockedUses: [Data: UInt64] = [:]
 
     /// `found` (already Recent first) with those used from a locked Get
     /// since on top, newest first, and marked.
     private func lockedFirst<T>(_ found: [T], site: (T) -> String, user: (T) -> String, mark: (inout T) -> Void) -> [T] {
         guard !lockedUses.isEmpty else { return found }
-        let at = found.map { lockedUses[EntryList.rootKey(site($0)) + "\u{0}" + user($0)] }
+        let at = found.map { lockedUses[Sites.loginKey(EntryList.rootKey(site($0)), user($0))] }
         return found.indices.sorted { (at[$0] ?? 0, -$0) > (at[$1] ?? 0, -$1) }.map { i in
             var x = found[i]
             if at[i] != nil { mark(&x) }
@@ -1057,14 +1057,14 @@ struct NewsList: Identifiable, Equatable, Sendable {
     let more: Int
 
     /// One login, for telling this device's own uses from the others'.
-    static func login(_ site: String, _ username: String) -> String {
-        ((try? normalizeHost(host: site)) ?? site.lowercased()) + "\u{0}" + username
+    static func login(_ site: String, _ username: String) -> Data {
+        Sites.loginKey((try? normalizeHost(host: site)) ?? site.lowercased(), username)
     }
 }
 
 /// New contents for the quick store, found under a Get's check: written
 /// first, then `commit` records that they were taken.
-struct QuickRefresh: @unchecked Sendable {
+struct QuickRefresh: @unchecked Sendable, Redacted {
     let entries: [Entry]
     let commit: () throws -> Void
     /// Those of `entries` in Recent, by id (a device package's `recent`).
@@ -1099,7 +1099,7 @@ struct FillMatches: Sendable {
 }
 
 /// What "Vulti…" offers on a sign-in that takes a passkey or a password.
-struct SignInChoices: Sendable {
+struct SignInChoices: Sendable, Redacted {
     var passkeys: [Passkey]
     var logins: [FoundLogin]
     /// The one saved login where there is no passkey: filled at once, as
@@ -1138,22 +1138,101 @@ enum Sites {
     /// "northbank.com.au" -> "northbank", "northbank" -> "northbank". nil for an IP
     /// address.
     static func siteName(_ host: String) -> String? {
-        if host.contains(":") || host.split(separator: ".").allSatisfy({ $0.allSatisfy(\.isNumber) }) { return nil }
-        return host.split(separator: ".").first.map(String.init)
+        isAddress(host) ? nil : firstPart(host)
+    }
+
+    // A site is read by code point, never by visible character, in which a
+    // dot and a mark after it are one: Kotlin (`withoutWww`, `rootName` in
+    // engine/ListModel.kt) and the core read it so.
+
+    /// Whether `c` is in `host`.
+    static func has(_ host: String, _ c: Unicode.Scalar) -> Bool { host.unicodeScalars.contains(c) }
+
+    /// An IP address: a colon, or nothing but digits and dots.
+    static func isAddress(_ host: String) -> Bool {
+        has(host, ":") || host.unicodeScalars.allSatisfy { $0 == "." || ($0.value <= 0xFFFF && $0.properties.generalCategory == .decimalNumber) }
+    }
+
+    /// What stands before the first dot, dots at the start aside.
+    private static func firstPart(_ host: String) -> String? {
+        host.unicodeScalars.split(separator: ".").first.map(String.init)
     }
 
     /// "https://www.Bank.com:443/login" -> "www.bank.com". Keeps the
     /// hostname only; the quick tier reduces it to the registrable domain.
     static func clean(_ input: String) -> String {
-        var s = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if let r = s.range(of: "://") { s = String(s[r.upperBound...]) }
-        if let i = s.firstIndex(where: { "/?#".contains($0) }) { s = String(s[..<i]) }
-        if let at = s.lastIndex(of: "@") { s = String(s[s.index(after: at)...]) }
-        if !s.hasPrefix("["), let colon = s.lastIndex(of: ":"), s[s.index(after: colon)...].allSatisfy(\.isNumber) {
-            s = String(s[..<colon])
+        // By scalar, not by character: a mark after a "/" or an "@" does not hide it.
+        var s = Array(lower(trim(input)).unicodeScalars)[...]
+        if let i = s.indices.first(where: { s[$0...].starts(with: "://".unicodeScalars) }) { s = s[(i + 3)...] }
+        if let i = s.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) { s = s[..<i] }
+        if let at = s.lastIndex(of: "@") { s = s[(at + 1)...] }
+        func digits(_ p: ArraySlice<Unicode.Scalar>) -> Bool { p.allSatisfy { ("0"..."9").contains($0) } }
+        if s.first == "[" {
+            // An IPv6 address with a port: the brackets hold the address.
+            if let end = s.firstIndex(of: "]"), s[(end + 1)...].first == ":", digits(s[(end + 2)...]) { s = s[...end] }
+        } else if s.filter({ $0 == ":" }).count > 1,
+                  s.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) || $0 == ":" || $0 == "." }) {
+            // A bare IPv6 address: its last part is no port.
+        } else if let colon = s.lastIndex(of: ":"), digits(s[(colon + 1)...]) {
+            s = s[..<colon]
         }
-        return s
+        return string(s)
     }
+
+    /// `s` as the list compares, groups and searches text: in lower case, a
+    /// Greek final sigma as any other.
+    static func fold(_ s: String) -> String {
+        let l = s.lowercased()
+        return l.utf8.contains(0xCF) ? l.replacingOccurrences(of: "ς", with: "σ") : l
+    }
+
+    // What an import reads and compares text by. White space, lower case and
+    // equality are spelled out here, not left to the language, so that Swift
+    // and Kotlin (`Sites` in engine/PasswordImport.kt) answer the same for
+    // every text.
+
+    /// Unicode's spaces and line ends, the ASCII separators, and the
+    /// invisible U+200B and U+FEFF that spreadsheets and web pages leave
+    /// behind.
+    static func isSpace(_ c: Unicode.Scalar) -> Bool {
+        switch c.value {
+        case 0x09...0x0D, 0x1C...0x20, 0x85, 0xA0, 0x1680, 0x2000...0x200B, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: return true
+        default: return false
+        }
+    }
+
+    static func string<S: Sequence>(_ scalars: S) -> String where S.Element == Unicode.Scalar {
+        var v = String.UnicodeScalarView()
+        v.append(contentsOf: scalars)
+        return String(v)
+    }
+
+    /// `s` without the white space at its ends.
+    static func trim(_ s: String) -> String {
+        let u = s.unicodeScalars
+        guard let a = u.firstIndex(where: { !isSpace($0) }), let b = u.lastIndex(where: { !isSpace($0) }) else { return "" }
+        return String(u[a...b])
+    }
+
+    /// `s` in lower case, letter by letter: Latin, Greek, Cyrillic and
+    /// Armenian, whose letters no longer change between Unicode versions. A
+    /// Greek capital sigma is always σ, as in a site's address.
+    static func lower(_ s: String) -> String {
+        if s.utf8.allSatisfy({ $0 < 0x80 }) { return s.lowercased() }
+        var v = String.UnicodeScalarView()
+        for c in s.unicodeScalars {
+            switch c.value {
+            case 0..<0x590, 0x1E00...0x1FFF, 0xFF21...0xFF3A: v.append(contentsOf: c.properties.lowercaseMapping.unicodeScalars)
+            default: v.append(c)
+            }
+        }
+        return String(v)
+    }
+
+    /// One login, by site and username, for a Set or a Dictionary: as bytes,
+    /// since two Swift strings are equal when they only look the same, and a
+    /// site takes a composed é and an e with an accent as two usernames.
+    static func loginKey(_ site: String, _ username: String) -> Data { Data((site + "\u{0}" + username).utf8) }
 
     /// What a login's site is stored as: `clean`, without a leading
     /// "www." ("https://www.bank.com/login" -> "bank.com").
@@ -1162,9 +1241,9 @@ enum Sites {
     /// A site without a leading "www." (what a new login is stored as, and
     /// what an import tells duplicates by). "www.com" stays as it is.
     static func withoutWww(_ host: String) -> String {
-        let h = host.lowercased()
-        guard h.hasPrefix("www."), h.dropFirst(4).contains(".") else { return host }
-        return String(host.dropFirst(4))
+        let u = host.unicodeScalars, rest = u.dropFirst(4)
+        guard u.count > 4, u.prefix(3).allSatisfy({ $0 == "w" || $0 == "W" }), u.dropFirst(3).first == ".", rest.contains(".") else { return host }
+        return String(rest)
     }
 
     private static let roots = RootCache()
@@ -1187,16 +1266,14 @@ enum Sites {
     /// -> "foreflight", "login.bbc.co.uk" -> "bbc"), so neither a subdomain
     /// nor ".com" finds it. An address or "localhost" is matched whole.
     static func rootName(_ host: String) -> String {
-        let r = shown(host).lowercased()
-        guard !r.contains(":"), !r.split(separator: ".").allSatisfy({ $0.allSatisfy(\.isNumber) }),
-              let first = r.split(separator: ".").first else { return r }
-        return String(first)
+        let r = fold(shown(host))
+        return isAddress(r) ? r : firstPart(r) ?? r
     }
 
     /// True for a bare site name ("github"), false for a host or address.
     static func isBareName(_ asked: String) -> Bool {
         let c = clean(asked)
-        return !c.isEmpty && !c.contains(".") && !c.contains(":")
+        return !c.isEmpty && !has(c, ".") && !has(c, ":")
     }
 
     /// What Add is prefilled with after "None found": a bare name gets
@@ -1214,11 +1291,14 @@ enum Sites {
 }
 
 /// `Sites.shown` answers, so sorting a long list asks the core once per site.
+/// By bytes: two Swift strings are equal when they only look the same, and
+/// one site would get the other's answer.
 private final class RootCache: @unchecked Sendable {
     private let lock = NSLock()
-    private var map: [String: String] = [:]
-    func get(_ k: String) -> String? { lock.withLock { map[k] } }
+    private var map: [Data: String] = [:]
+    func get(_ k: String) -> String? { let k = Data(k.utf8); return lock.withLock { map[k] } }
     func set(_ k: String, _ v: String) {
+        let k = Data(k.utf8)
         lock.withLock {
             if map.count > 50_000 { map.removeAll() }
             map[k] = v

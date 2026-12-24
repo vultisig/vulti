@@ -84,6 +84,8 @@ fun listTests() {
     check(visibleEntries(e, "", Sort.RECENT).map { it.id } == listOf("2", "1", "4", "3"), "Recently changed sort: updatedAt descending")
     check(visibleEntries(e, "B", Sort.NAME).map { it.id } == listOf("4", "1", "3"), "search matches site or username (b.com x2, bob)")
     check(visibleEntries(e, "  zz ", Sort.NAME).isEmpty(), "search with no match is empty")
+    check(FileTree.subfolders("", setOf("TAXES", "Taxes", "taxes", "Ab", "aB")) == listOf("aB", "Ab", "taxes", "Taxes", "TAXES"),
+        "folders alike but for case: a small letter first")
     check(siteToHost("https://Login.Bank.com:443/x?y") == "login.bank.com" && siteToHost("bank.com") == "bank.com" &&
         siteToHost("not a site") == null && siteToHost("") == null && siteToHost("user@shop.example") == "shop.example",
         "site field parsing (scheme, port, path, userinfo, invalid)")
@@ -112,6 +114,14 @@ fun listTests() {
     check(AutofillPolicy.userField("login email") && AutofillPolicy.userField("j_username") && AutofillPolicy.userField("tel phone") &&
         !AutofillPolicy.userField("search q") && !AutofillPolicy.userField("hotel city"), "autofill: a username-first step's box by its words")
     appFillUnits()
+    run {
+        // Auto-lock (docs/APP-UI.md "Lock"): the same answers as apple/Harness/AutoLockTest.swift.
+        val m = 60_000L
+        fun due(idle: Long, flow: Boolean = false, ask: Boolean = false) = AutoLock.due(idle, flow, ask)
+        check(!due(15 * m) && due(15 * m + 1), "auto-lock: after 15 idle minutes")
+        check(!due(60 * m, flow = true) && !due(60 * m, flow = true, ask = true), "auto-lock waits for a pair, a share or a sync until it is over")
+        check(!due(25 * m, ask = true) && due(25 * m + 1, ask = true), "auto-lock waits for an ask, at most 10 minutes more")
+    }
     check(pendingTitle(1) == "1 saved login to review" && pendingTitle(2) == "2 saved logins to review", "pending banner text")
 
     // Files in the list.
@@ -137,6 +147,37 @@ fun listTests() {
             "c2" !in visibleEntries(n, "", Sort.NAME, Kind.PASSWORDS).map { it.id } &&
             hasFiles(listOf(codeOnly)),
             "filter 2FA: every entry with a code; a code alone is not under Passwords; a code alone offers the filter")
+        // The same vault and the same answers as the Apple harness (apple/Harness/ListTest.swift, "2FA by kind").
+        fun login(id: String, host: String, sf: uniffi.vulti_ffi.SecondFactor? = null, notes: String = "") =
+            Entry(id, host, "zed", "p", notes, true, 1u, 1u, false, secondFactor = sf)
+        val sms = login("t2", "a.net", uniffi.vulti_ffi.SecondFactor("sms", "+1 555 0100"), notes = "Gym locker")
+        val sms2 = login("t3", "c.net", uniffi.vulti_ffi.SecondFactor("sms", "+15550100"))
+        val mail = login("t4", "d.net", uniffi.vulti_ffi.SecondFactor("email", " Me@Mail.example"))
+        val app = login("t5", "e.net", uniffi.vulti_ffi.SecondFactor("app", "Authy"))
+        val none = login("t6", "f.net")
+        val ways = listOf(withCode, sms, sms2, mail, app, none)
+        fun ids(q: String, kind: Kind = Kind.ALL) = visibleEntries(ways, q, Sort.NAME, kind).map { it.id }.sorted()
+        check(ids("", Kind.CODES) == listOf("c1", "t2", "t3", "t4", "t5"), "filter 2FA: a code, or another second factor (${ids("", Kind.CODES)})")
+        check(!hasFiles(listOf(app, none)) && hasFiles(listOf(app, withCode)) && !hasFiles(listOf(withCode.copy(retiredAt = 5u))),
+            "the filter is offered for a file, a code or an item; a retired login's code does not")
+        check(ids("555-0100") == listOf("t2", "t3") && ids("me@mail") == listOf("t4") && ids("authy") == listOf("t5") && ids("501") == listOf("t3"),
+            "search finds a 2FA address, or a number however it is spaced")
+        check(ids("gym").isEmpty(), "search leaves a login's notes out")
+        val noted = pass.copy(notes = "renew in May")
+        check(visibleEntries(listOf(noted), "renew", Sort.NAME).isEmpty(), "search matches a file by its label and name, not its notes")
+    }
+    run {
+        // Which entries the Passwords side lists: files and notes only in the shared segment, and notes in a search.
+        val note = Entry("n1", "", "", "", "text", false, 1u, 1u, false, item = Item("note", "Plan", emptyMap(), ""))
+        val some = e + pass + note
+        check(passwordsSide(some, "", shared = false).map { it.id } == listOf("1", "2", "3", "4") &&
+            passwordsSide(some, "plan", shared = false).map { it.id } == listOf("1", "2", "3", "4", "n1") &&
+            passwordsSide(some, "", shared = true) == some,
+            "the shared segment lists files and notes too; elsewhere they are on the Files side, and a search finds notes")
+        val gone = e[0].copy(retiredAt = 9u)
+        check(kindCount(listOf(gone, e[1]), Kind.PASSWORDS, setOf("1")) == 1 && kindCount(listOf(gone, e[1]), Kind.PASSWORDS, null) == 1 &&
+            visibleEntries(listOf(gone, e[1]), "", Sort.NAME, Kind.PASSWORDS, setOf("1")).size == 1,
+            "a filter's count is the number of rows it shows, in the decoy segment too")
     }
     check(visibleEntries(m, "scan", Sort.NAME).map { it.id } == listOf("f1") && visibleEntries(m, "PASS", Sort.NAME).map { it.id } == listOf("f1") &&
         visibleEntries(m, "a.com", Sort.NAME).map { it.id } == listOf("2") && visibleEntries(m, "tax", Sort.NAME, Kind.PASSWORDS).isEmpty(),
@@ -186,6 +227,30 @@ fun listTests() {
         check(visibleEntries(listOf(bank, jira, shop, amex), "", Sort.LABEL).map { it.id } == listOf("x", "b", "j", "s") &&
             visibleEntries(listOf(bank, jira, amex), "jira", Sort.LABEL).map { it.id } == listOf("j") && labelGroups(emptyList()).isEmpty(),
             "sort Label: the list in group order; search applies first")
+        // Which labels are one is the core's to say: the same cases as apple/Harness/ListTest.swift.
+        fun groups(vararg labels: String): List<List<String>> {
+            val rows = labels.mapIndexed { i, s -> l("$i", "s$i.com", "me", s) }
+            check(visibleEntries(rows, "", Sort.LABEL).size == rows.size, "sort Label: every login is in the list (${labels.joinToString()})")
+            return labelGroups(rows).map { g -> listOf(g.label) + g.entries.map { it.id } }
+        }
+        check(groups("\u0130x", "i\u0307x") == listOf(listOf("\u0130x", "0", "1")), "labels: one the core joins and this platform would not")
+        check(groups("\u03BF\u03B4\u03BF\u03C2", "\u039F\u0394\u039F\u03A3") == listOf(listOf("\u03BF\u03B4\u03BF\u03C2", "0", "1")), "labels: Greek capitals are the same label")
+        check(groups("\u0131", "i").size == 2, "labels: a dotless i is another label")
+        check(groups("caf\u00E9", "cafe\u0301").size == 2, "labels: two that only look the same are two, as in the core")
+    }
+    run {
+        // A Greek word in capitals is found in small letters and the other way round, by its last letter too.
+        val note = Entry("n", "", "", "", "", false, 1u, 1u, false, item = Item("note", "\u039F\u0394\u039F\u03A3", emptyMap(), ""))
+        check(listOf("\u039F\u0394\u039F\u03A3", "\u03BF\u03B4\u03BF\u03C2", "\u03BF\u03B4\u03BF\u03C3").all { visibleEntries(listOf(note), it, Sort.NAME).size == 1 },
+            "search: Greek capitals, final sigma or not")
+        check(visibleEntries(e, " \n", Sort.NAME).size == e.size, "search: only white space is no search")
+        // Sort Name asks for each title once: 5,000 items in well under the 135 ms and more it took before.
+        val many = (0 until 5_000).map { i -> Entry("i$i", "", "", "", "", false, 1u, 1u, false, item = Item("wifi", "", mapOf("ssid" to "net ${i * 7919 % 5000}"), "")) }
+        repeat(3) { visibleEntries(many, "", Sort.NAME) }
+        val ms = (0 until 5).minOf { val t = System.nanoTime(); visibleEntries(many, "", Sort.NAME); (System.nanoTime() - t) / 1_000_000 }
+        println("      sort Name of 5,000 items: $ms ms")
+        check(listOf(0L, 999L, 1000L, 999_499L, 999_500L, 1_250_000L, 1_249_999L, 9_960_000L).map(::fileSize) ==
+            listOf("0 B", "999 B", "1 KB", "999 KB", "1.0 MB", "1.3 MB", "1.2 MB", "10.0 MB"), "file sizes, halves up")
     }
 }
 

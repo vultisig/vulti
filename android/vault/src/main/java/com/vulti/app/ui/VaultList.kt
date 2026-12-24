@@ -85,12 +85,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vulti.engine.shownSite
-import com.vulti.engine.FileTree
 import com.vulti.engine.Items
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import com.vulti.engine.fileLine
 import com.vulti.engine.hasFiles
+import com.vulti.engine.kindCount
+import com.vulti.engine.passwordsSide
 import com.vulti.engine.isLongList
 import com.vulti.engine.LabelGroup
 import com.vulti.engine.groupsFor
@@ -129,8 +130,8 @@ internal fun VaultList(state: UiState, a: Actions) {
     }
     // Filtering, sorting and grouping a large vault is done off the main thread; until the
     // first result the list shows a spinner, and after it the last result stays up while the next is made.
-    val shown by produceState<ListView?>(null, all, state.query, state.sort, state.kind, only, state.recent) {
-        value = withContext(Dispatchers.Default) { listView(all, state.query, state.sort, state.kind, only, state.recent) }
+    val shown by produceState<ListView?>(null, all, state.query, state.sort, state.kind, only, state.sharedOnly, state.recent) {
+        value = withContext(Dispatchers.Default) { listView(all, state.query, state.sort, state.kind, only, state.sharedOnly, state.recent) }
     }
     val view = shown ?: ListView.EMPTY
     val logins = view.logins
@@ -308,15 +309,14 @@ internal class ListView(
     companion object { val EMPTY = ListView(emptyList(), false, Kind.ALL, emptyList(), false, emptyList(), emptyList(), emptyList(), emptySet(), emptyMap()) }
 }
 
-internal fun listView(all: List<Entry>, query: String, sort: Sort, stateKind: Kind, only: Set<String>?, used: Map<String, Long>): ListView {
-    // Files and notes live in the explorer; a search here still finds notes.
-    val logins = all.filter { it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
+internal fun listView(all: List<Entry>, query: String, sort: Sort, stateKind: Kind, only: Set<String>?, shared: Boolean, used: Map<String, Long>): ListView {
+    val logins = passwordsSide(all, query, shared)
     val withFiles = hasFiles(logins)
     val kind = if (withFiles && stateKind != Kind.FILES && stateKind != Kind.NOTES) stateKind else Kind.ALL
     val visible = visibleEntries(logins, query, sort, kind, only)
     val long = isLongList(sort, query, wholeVault = only == null)
     val counts = if (!withFiles) emptyMap() else shownKinds(logins, kind).filter { it != Kind.FILES && it != Kind.NOTES }
-        .associateWith { k -> logins.count { k.matches(it) && (only == null || it.id in only) } }
+        .associateWith { k -> kindCount(logins, k, only) }
     // Sort Retired has no Recent group: its rows are all under Retired.
     val recent = if (sort == Sort.RETIRED) emptyList() else recentOf(visible, used)
     // Sort Label: the groups in their order, Recent not moved out of them (its rows keep the clock).
@@ -608,7 +608,7 @@ private fun SortMenu(sort: Sort, sorts: List<Sort>, openAtStart: Boolean, a: Act
 /** A pill search field under the app bar. */
 @Composable
 private fun SearchField(query: String, a: Actions) {
-    var text by rememberSaveable { mutableStateOf(query) }
+    var text by remember { mutableStateOf(query) }
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = CircleShape, color = colors.surfaceContainerHigh,

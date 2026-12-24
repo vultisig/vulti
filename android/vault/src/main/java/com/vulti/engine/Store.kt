@@ -2547,7 +2547,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * its notes for the owner's devices (`{"<key id>":"<b64>"}`, maybe none),
      * sent as `notes` beside `saves`.
      */
-    data class SharedSave(val first: String, val second: ByteArray, val notes: Map<String, String> = emptyMap())
+    data class SharedSave(val first: String, val second: ByteArray, val notes: Map<String, String> = emptyMap()) { override fun toString() = "SharedSave" }
 
     /** Remove inbox items by id (the saves a member delivered). */
     fun removeInbox(ids: List<String>) = synchronized(files) { ids.forEach { files.removeInbox(it) } }

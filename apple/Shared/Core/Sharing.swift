@@ -233,7 +233,7 @@ enum ShareOps {
 }
 
 /// One kind in the Sharing pane (docs/APP-UI.md "Settings, Sharing").
-struct ShareKindRow: Identifiable {
+struct ShareKindRow: Identifiable, Redacted {
     let kind: ShareKind
     /// The vault's entries of this kind that can be shared, A to Z.
     let entries: [Entry]
@@ -384,7 +384,7 @@ extension SharedContainer {
 
 /// A member device taking a package (docs/APP-PROTOCOL.md "The package").
 enum MemberOps {
-    struct Accepted: @unchecked Sendable {
+    struct Accepted: @unchecked Sendable, Redacted {
         let entries: [Entry]
         let membership: Membership
         let vault: Vault

@@ -84,7 +84,7 @@ enum CardScan {
     }
 
     /// MM/YY or MM/YYYY, month 01 to 12: one by "VALID THRU", "EXP" or
-    /// "GOOD THRU" (on its line or the line after), otherwise the latest
+    /// "GOOD THRU" (on its line or the line before), otherwise the latest
     /// (a "VALID FROM" date is earlier).
     static func expiry(_ lines: [String]) -> String? {
         var labelled: (Int, Int)?

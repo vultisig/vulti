@@ -21,6 +21,9 @@ enum LongListTest {
         check(all == ["Taxes", "Taxes/2025", "Taxes/2024", "Photos"], "folders: those files sit in, their parents, empty ones (\(all.sorted()))")
         check(FileTree.subfolders(of: "", in: all) == ["Photos", "Taxes"]
               && FileTree.subfolders(of: "Taxes", in: all) == ["Taxes/2024", "Taxes/2025"], "subfolders by name, one level")
+        // Alike but for case: a small letter first (the same names as the desktop's LongListTest).
+        let alike = ["ab", "aB", "Ab", "AB", "taxes", "Taxes", "TAXES"]
+        check(FileTree.subfolders(of: "", in: Set(alike)) == alike, "folders alike but for case: a small letter first")
         check(FileTree.files(in: "", fs).map(\.id) == ["1"] && FileTree.files(in: "Taxes", fs).map(\.id) == ["3"],
               "files right inside a folder only")
         check(FileTree.count(in: "Taxes", fs) == 3 && FileTree.count(in: "Photos", fs) == 0, "a folder counts files at any depth")

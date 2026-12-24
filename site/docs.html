@@ -168,7 +168,7 @@
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Each version of an entry is a record: JSON with its author tag, sealed to <code>E</code> and named by its ciphertext's SHA-256. A device's log is its records plus signed retirements.</p><p>In a conflict the newest authenticated version wins, by timestamp and then record id. A delete leaves a marker so a late, older edit can't revive the entry.</p><p>Each device counts its uses per entry per day, for two years, in its own synced record, as private as the vault.</p><p>The login page keeps only scheme, host and path. Password history never goes into the quick store, a share or the decoy.</p>
+    <p>Each version of an entry is a record: JSON with its author tag, sealed to <code>E</code> and named by its ciphertext's SHA-256. A device's log is its records plus signed retirements.</p><p>In a conflict the newest authenticated version wins, by timestamp and then record id. A delete leaves a marker so a late, older edit can't revive the entry.</p><p>Each device counts its uses per entry per day, for two years, in its own synced record, as private as the vault.</p><p>The login page keeps scheme, host, path and the few query words that only pick a page (like <code>?action=login</code>). Password history never goes into the quick store, a share or the decoy.</p>
   </div>
 </section>
 <section class="feature" id="passkeys">

@@ -34,6 +34,8 @@ struct ImportSheet: View {
                         if plan.unsupported > 0 { LabeledContent(tr("Passkeys and other items skipped"), value: "\(plan.unsupported)") }
                     } header: {
                         Text(draft.file == nil ? tr("From {0}", draft.source) : draft.source)
+                    } footer: {
+                        if plan.noPasswords { Text(tr("No row of this file has a password. If it should have them, export it again.")).foregroundStyle(.red) }
                     }
                     if !plan.entries.isEmpty {
                         Section(tr("To import")) {

@@ -71,6 +71,10 @@ object Words {
     internal fun put(text: String, values: Array<out Any?>): String = if (values.isEmpty()) text
         else HOLE.replace(text) { m -> values.getOrNull(m.groupValues[1].toInt())?.toString() ?: m.value }
 
+    /** What stands before a number's decimals in the app's language: "." or ",". */
+    internal val decimalPoint: Char get() =
+        java.text.DecimalFormatSymbols.getInstance(if (language == "en") Locale.getDefault() else Locale.forLanguageTag(language)).decimalSeparator
+
     internal fun number(n: Long): String = NumberFormat.getIntegerInstance(if (language == "en") Locale.getDefault() else Locale.forLanguageTag(language)).format(n)
 
     /** A line as a sentence: a capital, and the language's own full stop. */

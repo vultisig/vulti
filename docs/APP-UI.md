@@ -78,7 +78,7 @@ screen says which of the two is open.
   `shared` | `decoy`. On a device someone shares with, a separate `with me`
   capsule sits at the right end of the same row (gold when chosen; tap
   again for everything), apart from this vault's segments. The first shows everything; `shared` only what other people get
-  (see "Sharing"); `decoy` only what is in the decoy; `with me` what is
+  (see "Sharing"), files and notes included; `decoy` only what is in the decoy; `with me` what is
   shared with this device. Search and sort apply within each. The (?)
   beside it follows the pill: Your vault, Sharing (`shared`, `with me`) or
   The decoy vault. With `decoy` chosen, one quiet line under the pill:
@@ -832,7 +832,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
   Search matches a login's site by its root name, the registrable domain
   without its suffix (`foreflight`, `bbc`), so neither a subdomain (`beta`)
   nor a suffix (`com`) finds it; a query with a dot also matches the start
-  of the registrable domain (`foreflight.com`). What is stored is unchanged (the whole
+  of the registrable domain (`foreflight.com`). It also matches a login's
+  username, and the address or number its 2FA goes to (below); not its
+  notes.
+  What is stored is unchanged (the whole
   site, so the detail still shows `beta.foreflight.com`); an import tells
   duplicates by the root domain too. An address or a name
   that is not a domain (`localhost`) is shown as it is.
@@ -1067,10 +1070,14 @@ Unlock: Add vault takes its place (Apple devices and Android).
   locks, it sleeps, or another account is switched to. One exception on
   phones: in the middle of a pair, a share or a sync (unlock or setup
   code, Add device, a second device, Share with a phone and "Share with
-  <name>?", a code ask, a sync moving data), leaving the app neither
-  locks nor cancels it, so a code can be copied and pasted in another
-  app. Auto-lock waits too, and locks only once it is over and the idle
-  time has passed. iPhone gets about 30 s in the background; after that
+  <name>?", an ask waiting here, a sync moving data), leaving the app
+  neither locks nor cancels it, so a code can be copied and pasted in
+  another app. Auto-lock waits too, on every device, and locks only once
+  it is over and the idle time has passed. An ask waiting here (a
+  two-device code ask, a member's ask for a code, a bot's ask for logins,
+  an SSH key's ask to sign) holds auto-lock off for at most 10 minutes
+  more, however many come: a bot that keeps asking must not keep an
+  unattended vault open. iPhone gets about 30 s in the background; after that
   iOS suspends the app until it comes back.
 - An empty vault shows "Nothing here yet" on the Passwords side, and the
   floating **+**.
@@ -1253,7 +1260,8 @@ dropping one onto the locked app (below, "Files from other apps").
     made it, in memory, until a file goes in; it is gone at lock (so no
     folder name is written outside the vault or seen from the decoy).
   - **Rows**: the top row says "Files", or inside a folder "‹" (up one
-    level) and the folder's name; then its folders by name (a folder icon, the
+    level) and the folder's name; then its folders by name (of two alike
+    but for case, the one with a small letter first; a folder icon, the
     name, "N items" at any depth, files and notes), then its files and
     notes by label (a note: its title, "Note"). Empty: "No
     files yet" at the top, "This folder is empty" inside one.
@@ -1537,7 +1545,11 @@ device can only add an item, never change or delete one.
     masked under "Other fields" and kept on Edit. An item of a kind this
     version does not know shows its title and notes, with no Edit.
 - **Edit**: the same form, filled in. **Delete** removes it everywhere.
-- Copied secrets leave the clipboard after 60 s where the platform allows.
+- Copied secrets leave the clipboard after 60 s where the platform allows,
+  and when Vulti quits on a computer. They are marked for the system and for
+  clipboard managers to leave out of history and sync: this device only on
+  iPhone and Mac, sensitive on Android, out of clipboard history on Windows,
+  and the mark clipboard managers read on Mac and Linux.
 
 ## Notes
 
@@ -1599,7 +1611,8 @@ title is its first line with words, without the marks. A note from before
 - **+**, **Import Passwords…**, then the system file picker for a CSV
   export: Apple Passwords (**File → Export All Passwords to File…**),
   Safari, Chrome, or any CSV with URL / Username / Password columns
-  (matched by name, case-insensitive; also Title, Notes, OTPAuth).
+  (matched by name, whatever the capitals and the spaces round it; also
+  Title, Notes, OTPAuth).
 - Column names from other managers are matched too: Dashlane's
   `otpSecret` or `otpUrl` becomes the login's code and its `username2` /
   `username3` go to the notes; RoboForm's `Name` / `Url` / `Login` /
@@ -1612,10 +1625,18 @@ title is its first line with words, without the marks. A note from before
   `login.example.com` matches `example.com`), **Repeated in the
   file** (the same as an earlier row, imported once) and **Empty rows
   skipped**, then lists the new ones. A row without a password is the same
-  only if its notes and code match too, so different notes are all kept. Nothing is saved before **Import**.
+  only if its notes and code match too, so different notes are all kept.
+  Passwords are the same only character for character, usernames but for
+  capitals. When not one row has a password (no such column, or a name
+  Vulti does not know), the sheet says "No row of this file has a password. If it should have them, export it again." Nothing is saved before **Import**.
 - Each row becomes a login: Site from the URL (or the title if it is a
-  bare host), the password unchanged (spaces kept), Notes from Notes plus
-  the OTPAuth URI, and the title when there is no site. A row without a site
+  bare host), the URL's page as its login page (SPEC.md 6.20), the username
+  without spaces at its ends, the password and the notes unchanged (spaces
+  at their ends kept, in every layout; Keeper's other fields too; only line
+  breaks at a password's ends go), and the
+  title in the notes when there is no site. The first one-time code setup
+  that reads (an `otpauth://` URI or a bare secret) becomes the login's code;
+  a second one, or one that does not read, goes to the notes. A row without a site
   gets `quick = false`. All are saved in one batch (one reconcile, one
   quick-store rebuild) and sync like any other edit.
 - After Import, the sheet offers **Move CSV to Trash** (iPhone, Android:
@@ -1631,8 +1652,8 @@ title is its first line with words, without the marks. A note from before
   Vulti with a one-time token. Locked: the token waits (never the
   passwords) and the home says "Unlock to finish the import"; at unlock the
   accounts are fetched and the same sheet opens, headed "From <app>". A
-  login becomes an entry; its one-time-code setup (as an `otpauth://` URI)
-  and note go to Notes; a note alone becomes a note; items with only
+  login becomes an entry; its first one-time-code setup becomes the login's
+  code and its note goes to Notes (a second setup too); a note alone becomes a note; items with only
   passkeys, cards, IDs and the like are counted as skipped. No file is
   written, so there is no Trash step.
 
@@ -2295,7 +2316,7 @@ phone is set. Kept on:
   and picture, "Picture key made on <device>", Check your emergency key
   (camera and passphrase).
 - Another device waiting on this one: a two-device code ask, a member's
-  ask for a code.
+  ask for a code, a bot's ask for logins.
 - A sync moving data, on any screen of an unlocked vault: records or files
   going over a link either way, such as a new device's first download
   ("Getting your vault from <name>") and the phone serving it. It counts
@@ -2410,8 +2431,10 @@ answers "No vault".
   **Longest**, a number of characters (8 to 64, empty for any) for a site
   that limits the length. Each change makes a new password and fills it
   again. With a longest length the password is made in the same style
-  when one fits, else with fewer words, else as that many random
-  characters; it stays set while the popup is open and is not kept. Once
+  when every password of that style fits (8 letters a word, 3 digits, one
+  special character), else as exactly that many random characters, with
+  digits and special characters only if the style has them; none is thrown
+  away for being too long, which would favour short words. The length stays set while the popup is open and is not kept. Once
   Vulti has saved a new password, the extension also fills it into the
   page's new-password fields (new and confirm) and the old one into a
   current-password field, and adds "New password filled on this page.";

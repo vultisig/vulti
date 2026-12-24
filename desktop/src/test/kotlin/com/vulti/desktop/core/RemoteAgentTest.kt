@@ -247,6 +247,15 @@ class RemoteAgentTest : LoopbackHarness() {
         assertTrue(eventually(20_000) { d.model.auto.loginAsks().isNotEmpty() }, "the owner's device has the ask")
         val ask = d.model.auto.loginAsks().single()
         assertEquals("Grok bot wants 1 secret key", com.vulti.engine.LoginAskWords.title(ask))
+        // The ask on screen holds auto-lock off, but not for ever (com.vulti.engine.AutoLock).
+        d.await("the ask is shown") { it.loginAsk != null }
+        assertTrue(eventually(20_000) { !d.model.syncingNow() }, "the sync went quiet")
+        d.model.touch()
+        d.now.addAndGet(AUTO_LOCK_MS + 1_000)
+        d.model.idleCheckNow()
+        Thread.sleep(200)
+        assertTrue(d.state.unlocked && d.state.loginAsk != null, "a bot's ask keeps the vault open")
+        d.model.touch()
         assertEquals("OpenAI", com.vulti.engine.LoginAskWords.rowTitle(ask.logins.single()))
         assertEquals("API key", com.vulti.engine.LoginAskWords.rowDetail(ask.logins.single()))
         val g = d.model.auto.allowLogins(ask.id, listOf(key.id), 1_440)

@@ -243,6 +243,95 @@ class PasswordImportTest {
         // A short headerless CSV is not mistaken for Keeper.
         assertFailsWith<ImportException> { PasswordImport.plan("a,b,c\n1,2,3\n".toByteArray(), emptyList()) }
     }
+
+    /** Spaces at the ends of a password, a note or a custom field's value are part of it, in every layout. */
+    @Test fun spacesAreKept() {
+        val keeper = PasswordImport.plan(("Personal,Bank, alice ,  s3 cret\t ,https://bank.example,\"  my note\n\",,Door PIN,  12 34 \n" +
+            "Social,Example,bob,\" \",https://example.com,,\n").toByteArray(), emptyList())
+        assertEquals(listOf("  s3 cret\t ", " "), keeper.entries.map { it.password }, "Keeper")
+        assertEquals("alice", keeper.entries[0].username, "a username is trimmed, as the form does")
+        assertEquals("  my note\n\nDoor PIN:   12 34 ", keeper.entries[0].notes)
+        for (header in listOf("Title,URL,Username,Password,Notes,OTPAuth", "name,url,username,password,note,x", "Name,Url,Login,Pwd,Note,Folder",
+            "name,login_uri,login_username,login_password,notes,x", "title,website,username,password,notes,x")) {
+            val p = PasswordImport.plan("$header\nBank,https://bank.example, me ,  pw ,\"  a note \",\n".toByteArray(), emptyList())
+            assertEquals(listOf("me", "  pw ", "  a note "), p.entries.single().let { listOf(it.username, it.password, it.notes) }, header)
+        }
+        // A code's setup may have spaces round it: they are not part of the secret.
+        val code = PasswordImport.plan("url,username,password,totp\nhttps://a.example,me,pw,  gezd gnbv gy3t qojq  \n".toByteArray(), emptyList())
+        assertEquals("gezd gnbv gy3t qojq", code.entries.single().totp?.secret)
+        // A note an earlier version imported without its outer spaces is the same note.
+        val before = PasswordImport.newEntry("", "", "", "keep this")
+        val again = PasswordImport.plan("url,username,password,notes\n,,,\" keep this\n\"\n".toByteArray(), listOf(before))
+        assertEquals(1, again.duplicates)
+        assertEquals(emptyList(), again.entries.map { it.notes })
+    }
+
+    /** Text is read and compared the same on every platform: the same cases as apple/Harness/ImportTest.swift. */
+    @Test fun textRules() {
+        fun plan(rows: String, header: String = "url,username,password,notes,otpauth", existing: List<uniffi.vulti_ffi.Entry> = emptyList()) =
+            PasswordImport.plan("$header\n$rows".toByteArray(), existing)
+        fun counts(p: com.vulti.engine.ImportPlan) = listOf(p.entries.size, p.duplicates, p.repeated, p.unusable)
+        // Two passwords that only look the same are two passwords.
+        val twoPasswords = "https://a.com,me,caf\u00E9,,\nhttps://a.com,me,cafe\u0301,,\n"
+        assertEquals(listOf(2, 0, 0, 0), counts(plan(twoPasswords)))
+        assertEquals(1, plan(twoPasswords, existing = listOf(plan(twoPasswords).entries[0])).entries.size)
+        // A username but for capitals, a Greek final sigma too.
+        assertEquals(listOf(1, 0, 1, 0), counts(plan("https://a.com,\u039D\u0399\u039A\u039F\u03A3,pw,,\nhttps://a.com,\u03BD\u03B9\u03BA\u03BF\u03C3,pw,,\n")))
+        // Only line breaks go from a password's ends.
+        for (kept in listOf("\u000B", "\u000C", "\u0085", "\u2028", "\u2029", "\u00A0", "\u200B", "\t"))
+            assertEquals("${kept}pw$kept", plan("https://a.com,me,\"${kept}pw$kept\",,\n").entries.single().password)
+        assertEquals("pw", plan("https://a.com,me,\"pw\r\n\",,\n").entries.single().password)
+        // A column's name with anything invisible round it.
+        for (name in listOf("\"password\n\"", "password\u200B", "\u00A0Password ", "\uFEFFpassword"))
+            assertEquals("pw", plan("https://a.com,me,pw\n", "url,username,$name").entries.single().password, name)
+        assertEquals("a.com", plan("https://a.com,me,pw\n", "\uFEFF\uFEFFurl,username,password").entries.single().host)
+        // Lines of code setups end at line breaks only; a mark does not hide a "/".
+        assertEquals(null, plan("https://a.com,me,pw,,\"GEZDGNBVGY3TQOJQ\u2028not a key!\"\n").entries.single().totp)
+        assertEquals("a.com", plan("https://a.com/\u0301x,me,pw,,\n").entries.single().host)
+        assertEquals("a.com:\u00BD", plan("https://a.com:\u00BD,me,pw,,\n").entries.single().host)
+        // A leading "www." goes whatever follows it (the same cases as apple/Harness/ListTest.swift).
+        for ((typed, site) in listOf("www.\u0301a.b" to "\u0301a.b", "https://WWW.\u200D.example/x" to "\u200D.example",
+            "www.a.\u0301b" to "a.\u0301b", "www.\u0301com" to "www.\u0301com"))
+            assertEquals(site, plan("$typed,me,pw,,\n").entries.single().host)
+    }
+
+    /** A site's address, IPv6 too: the port goes, the address stays (the same cases as apple/Harness/ListTest.swift). */
+    @Test fun cleanKeepsAnIpv6Address() {
+        for ((typed, site) in listOf("::1" to "::1", "http://[::1]:8080/x" to "[::1]", "[2001:db8::10]" to "[2001:db8::10]", "2001:DB8::10" to "2001:db8::10",
+            "https://me@[fe80::1]:443" to "[fe80::1]", "10.0.0.1:8080" to "10.0.0.1", "a.com:80" to "a.com", "localhost:3000" to "localhost")) {
+            assertEquals(site, com.vulti.engine.Sites.clean(typed), typed)
+            assertEquals(site, com.vulti.engine.Sites.clean(site), "clean twice")
+        }
+        // The core reads both forms as one address.
+        assertEquals(uniffi.vulti_ffi.normalizeHost("::1"), uniffi.vulti_ffi.normalizeHost("[::1]"))
+    }
+
+    /** A page stored by an earlier version may carry a session's token: not shown, and never an agent's. */
+    @Test fun aStoredTokenStaysOut() {
+        fun login(page: String?) = uniffi.vulti_ffi.Entry("p", "bank.example", "me", "pw", "", true, 1u, 1u, false, loginUrl = page)
+        val token = login("https://login.bank.example/signin?session=S3CR3T&action=login#S3CR3T")
+        assertEquals("https://login.bank.example/signin?action=login", com.vulti.engine.shownPage(token))
+        assertEquals("https://login.bank.example/signin?action=login", AgentRotations.logins(listOf(token), 1_000).single().changeUrl)
+        // Another site's page, or one that is no address: the login's own site.
+        for (page in listOf("https://evil.example/S3CR3T", "javascript:S3CR3T", null))
+            assertEquals("https://bank.example/", AgentRotations.logins(listOf(login(page)), 1_000).single().changeUrl, "$page")
+    }
+
+    /** No password in any row, for want of the column or of values: the plan says so. */
+    @Test fun noPasswordsIsSaid() {
+        fun said(s: String) = PasswordImport.plan(s.toByteArray(), emptyList()).noPasswords
+        assertTrue(said("url,username,passwort\nhttps://a.com,me,pw\n"))
+        assertTrue(said("url,username,password\nhttps://a.com,me,\nhttps://b.com,me,\n"))
+        assertFalse(said("url,username,password\nhttps://a.com,me,\nhttps://b.com,me,pw\n"))
+    }
+
+    /** A row's own address is its login page (SPEC.md 6.20), the core's to clean; a site from the title has none. */
+    @Test fun loginPage() {
+        val p = PasswordImport.plan(("title,url,username,password\nBank,https://www.bank.example/login?next=1#top,me,pw\n" +
+            "Mail,https://mail.example/,me,pw2\nshop.example,,me,pw3\nFtp,ftp://files.example/x,me,pw4\n").toByteArray(), emptyList())
+        assertEquals(listOf("bank.example", "mail.example", "shop.example", "files.example"), p.entries.map { it.host })
+        assertEquals(listOf("https://www.bank.example/login", null, null, null), p.entries.map { it.loginUrl })
+    }
 }
 
 /** Codes from authenticator apps (decoding is shared Rust core, reached through the FFI). */

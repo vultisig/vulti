@@ -109,22 +109,27 @@ data class AgentPasswordStyle(val kind: Kind = Kind.WORDS, val length: Int? = nu
         private const val SPECIAL = "!@#$%^&*-_=+?"
         private val random = SecureRandom()
 
-        /** Random characters, at least one of each kind asked for. */
-        /** A password in [style] no longer than [max] (a site's limit): as asked, then with fewer words, then random characters of that length. */
+        /** The longest word of the core's list (genpass.rs). */
+        private const val LONGEST_WORD = 8
+
+        /**
+         * A password in [style] no longer than [max] (a site's limit): in that style when every password it can make
+         * fits, else that many random characters. Never "make another until one is short enough": that would pick
+         * the short words more often, and the password would be weaker than its style says.
+         */
         fun fitted(style: uniffi.vulti_ffi.PasswordStyle, max: Int?): String {
             if (max == null) return uniffi.vulti_ffi.generatePassword(style)
             val limit = max.coerceIn(8, 64)
-            var s = style
-            while (true) {
-                repeat(200) { uniffi.vulti_ffi.generatePassword(s).let { p -> if (p.length <= limit) return p } }
-                if (s.words.toInt() <= 2) break
-                s = s.copy(words = (s.words.toInt() - 1).toUByte())
-            }
-            return characters(limit, style.special)
+            val longest = style.words.toInt() * LONGEST_WORD + (if (style.digits) 3 else 0) + (if (style.special) 1 else 0)
+            return if (longest <= limit) uniffi.vulti_ffi.generatePassword(style) else characters(limit, style.special, style.digits)
         }
 
-        fun characters(n: Int, symbols: Boolean): String {
-            val sets = if (symbols) listOf(LOWER, UPPER, DIGITS, SPECIAL) else listOf(LOWER, UPPER, DIGITS)
+        /** Random characters, at least one of each kind asked for. */
+        fun characters(n: Int, symbols: Boolean, digits: Boolean = true): String =
+            drawn(n, listOfNotNull(LOWER, UPPER, DIGITS.takeIf { digits }, SPECIAL.takeIf { symbols }))
+
+        /** [n] characters of [sets], at least one of each: every such string equally likely. */
+        internal fun drawn(n: Int, sets: List<String>): String {
             val all = sets.joinToString("")
             while (true) {
                 val chars = String(CharArray(n) { all[random.nextInt(all.length)] })
@@ -136,6 +141,7 @@ data class AgentPasswordStyle(val kind: Kind = Kind.WORDS, val length: Int? = nu
 
 /** What the extension gets for a page on the login's site. */
 data class AgentFill(val rotation: String, val form: String, val username: String, val current: String, val new: String, val code: String?) {
+    override fun toString() = "AgentFill" // never what it holds in a log
     val json: JsonObject get() = buildMap {
         put("rotation", rotation); put("form", form); put("username", username); put("current", current); put("new", new)
         code?.let { put("code", it) }
@@ -205,6 +211,7 @@ class AgentRotations(
         /** A sign-in check (vulti_check_signin): one login fill with a password Vulti holds, nothing to commit. */
         val check: Boolean = false,
     ) {
+        override fun toString() = "Rotation" // never what it holds in a log
         val open: Boolean get() = state == State.STARTED || state == State.ARMED || state == State.FILLED
         /** Holds the login: no other change to it while open. */
         val holds: Boolean get() = open && !check
@@ -247,7 +254,7 @@ class AgentRotations(
                 val h = health[e.id]
                 AgentLogin(e.id, e.host, e.username, ((if (t > e.updatedAt) t - e.updatedAt else 0uL) / 86_400uL).toInt(),
                     weak = h?.weak != null, reused = (h?.reused ?: 0u) > 1u, old = h?.old ?: false,
-                    changeUrl = e.loginUrl ?: uniffi.vulti_ffi.changePasswordUrl(e.host), secondFactor = e.secondFactor,
+                    changeUrl = com.vulti.engine.agentPage(e), secondFactor = e.secondFactor,
                     label = e.label, notes = e.notes)
             }.sortedWith(compareBy<AgentLogin> { it.site }.thenBy { it.username }.thenBy { it.id })
         }
@@ -339,7 +346,7 @@ class AgentRotations(
             ?.takeIf { !it.contains(' ') && (it.contains('.') || it == "localhost") }
             ?: throw AgentFailure("url is not a site: give an address like https://login.example.com/ or example.com.")
         val page = try { uniffi.vulti_ffi.normalizeLoginUrl(url, host) } catch (x: Exception) { null }
-        val old = e.loginUrl ?: "https://${e.host}/"
+        val old = com.vulti.engine.agentPage(e) ?: "https://${e.host}/"
         if (host != e.host || page != e.loginUrl) {
             s.edit(e, host, e.username, e.password, e.notes, e.quick, e.totp, loginUrl = page, altHosts = e.altHosts - host)
         }
