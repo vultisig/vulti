@@ -159,13 +159,16 @@ impl Passkey {
         let key = SigningKey::generate_from_rng(rng);
         let mut credential_id = vec![0u8; CREDENTIAL_ID_LEN];
         rng.fill_bytes(&mut credential_id);
+        let mut scalar = key.to_bytes();
+        let private_key = scalar.to_vec();
+        scalar.as_mut_slice().zeroize();
         Ok(Self {
             rp_id,
             credential_id,
             user_handle: user_handle.to_vec(),
             user_name: user_name.trim().to_owned(),
             user_display_name: user_display_name.trim().to_owned(),
-            private_key: key.to_bytes().to_vec(),
+            private_key,
             created_at: now,
         })
     }
@@ -456,13 +459,19 @@ mod cbor {
     }
 }
 
+/// Bytes as hex. One of them is the private key: no copy is left behind.
 mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
+    use zeroize::Zeroizing;
     pub fn serialize<S: Serializer>(b: &[u8], s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&hex::encode(b))
+        s.serialize_str(&Zeroizing::new(hex::encode(b)))
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
-        hex::decode(String::deserialize(d)?).map_err(serde::de::Error::custom)
+        let text = Zeroizing::new(String::deserialize(d)?);
+        // Its full room first: a list that grows leaves its old copy.
+        let mut out = Zeroizing::new(vec![0u8; text.len() / 2]);
+        hex::decode_to_slice(text.as_bytes(), &mut out).map_err(serde::de::Error::custom)?;
+        Ok(std::mem::take(&mut *out))
     }
 }
 
