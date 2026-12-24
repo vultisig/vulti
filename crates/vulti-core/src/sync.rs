@@ -1435,6 +1435,31 @@ fn filled_in(mut one: Entry, logins: &[Entry]) -> Entry {
     one
 }
 
+/// `login` with the earlier passwords of `copy` it does not know, as far as
+/// there is room: its own never make place for them. `None` if there are
+/// none, or no later version can be.
+fn with_past_of(login: &Entry, copy: &Entry) -> Option<Entry> {
+    let mut one = login.clone();
+    for p in &copy.password_history {
+        let known = p.password == login.password
+            || p.password == copy.password
+            || one
+                .password_history
+                .iter()
+                .any(|q| q.password == p.password);
+        if !known && one.password_history.len() < PASSWORD_HISTORY {
+            one.password_history.push(p.clone());
+        }
+    }
+    if one.password_history.len() == login.password_history.len() || login.updated_at == u64::MAX {
+        return None;
+    }
+    one.password_history
+        .sort_by(|a, b| b.replaced_at.cmp(&a.replaced_at));
+    one.updated_at += 1;
+    Some(one)
+}
+
 /// Whether `logins` have no more than one 2FA code between them.
 fn one_code<'a>(logins: impl Iterator<Item = &'a Entry>) -> bool {
     let codes: BTreeSet<&str> = logins
@@ -1652,6 +1677,12 @@ impl UnlockedVault {
                 updated_at: copy.updated_at + 1,
                 ..marker(copy)
             };
+            // Its earlier passwords go to the login, where there is room:
+            // the change that waits for review names only the last.
+            if let Some(entry) = with_past_of(to, copy) {
+                self.seal_exact(vault, &entry, rng).map(|s| log.add(&s))?;
+                live[login] = entry;
+            }
             self.write(vault, log, &tombstone, rng)?;
             gone.push(early);
         }

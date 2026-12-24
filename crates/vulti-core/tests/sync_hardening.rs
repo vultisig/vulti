@@ -7,7 +7,7 @@ use common::{locked_save, login, save, setup, sync};
 use std::time::{Duration, Instant};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::{Merge, Reconciled, Resolution, VaultLog};
-use vulti_core::vault::{Entry, UnlockedVault, VaultPublic};
+use vulti_core::vault::{Entry, PastPassword, UnlockedVault, VaultPublic};
 
 const NOW: u64 = 1_800_000_000;
 
@@ -807,5 +807,40 @@ fn an_edit_of_an_early_copy_outlives_its_folding() {
         assert_eq!(got.entries.len(), 1);
         assert_eq!(got.entries[0].password, "real");
         assert!(got.pending.iter().any(|p| p.password == "edited"));
+    }
+}
+
+/// The early copy had passwords before its last: the login keeps them in its
+/// history, as far as there is room, and none of its own makes place.
+#[test]
+fn a_folded_copy_leaves_its_earlier_passwords() {
+    for own in [0, 10] {
+        let (v, u) = setup();
+        let mut log = VaultLog::default();
+        let copy = early_and_real(&v, &u, &mut log);
+        let mut edited = copy.clone();
+        edited.password = "edited".into();
+        edited.updated_at = NOW + 5;
+        edited.carry_password_history(&copy, NOW + 5);
+        save(&v, &u, &mut log, &edited);
+        let mut real = login("real", "bank.com", "al", "real", 10);
+        for i in 0..own {
+            let past = PastPassword {
+                password: format!("own {i}"),
+                replaced_at: 10 - i,
+            };
+            real.password_history.push(past);
+        }
+        save(&v, &u, &mut log, &real);
+        read(&v, &u, &mut log, NOW + 6);
+        let got = read(&v, &u, &mut log, NOW + 7);
+        assert_eq!((got.entries.len(), got.pending.len()), (1, 1));
+        let past = &got.entries[0].password_history;
+        if own == 0 {
+            assert_eq!(past.len(), 1);
+            assert_eq!(past[0].password, "early");
+        } else {
+            assert_eq!(*past, real.password_history);
+        }
     }
 }
