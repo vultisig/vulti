@@ -3527,20 +3527,26 @@ edit wrote its whole older copy, and the notes were gone.
   marker and an activity record carry none. A version without `stamps` (from
   an older build) counts every field as changed at its `updated_at`.
 - **Merge.** In reconcile, when an entry has more than one version, each
-  field takes the value of the version that changed it last (ties: the newer
-  version, then its content, the same on every device). If that differs from
-  the winner, the merge is written as a new version dated `winner + 1`, so
-  every device merging the same versions writes the same entry. So it is
-  when the winner has every newest value but not all of the rest: a later
-  change time of a value both have (else a change made between the two times
-  could win when it arrives), a password another version had, or an earlier
-  `created_at` (0 is none). The passwords of the merged versions that lose,
-  and their histories, go into the history (at most 10, newest first). A
-  record the app keeps for itself (its id begins `vulti-`; it is written anew
-  each time, `created_at` too) is merged only when a value differs. A deleted
-  winner wins whole. (Up to 26.6 these were lost: a merge was written only
-  when a value differed. An app from then that merges first still drops
-  them; one that syncs with a newer app keeps what that wrote.)
+  field takes the value of the version that changed it last. Two changes in
+  one second are settled by the values alone, the same on every device and
+  whatever was merged before: the longer text (then the greater), something
+  over nothing, `quick` off over on. A change time past its version's own
+  date is damage and counts as that date.
+- **When it is written.** As a new version dated `winner + 2`, when the
+  winner lacks any of it: a value, a later change time of a value both have
+  (else a change made between the two times could win when it arrives), a
+  password another version had, or an earlier `created_at` (0 is none). The
+  passwords of the merged versions that lose, and their histories, go into
+  the history (6.15; at most 10, newest first). A record the app keeps for
+  itself (its id begins `vulti-`; it is written anew each time, `created_at`
+  too) is merged only when a value differs. Every device merging the same
+  versions writes the same entry, and what is merged first does not matter.
+- **Deletions.** A deleted winner wins whole, and one older than the winner
+  counts for nothing. Here alone the order can matter: a marker keeps
+  nothing of what it deleted, so of an edit before a deletion and one after
+  it (made by a device that had not seen it) the earlier is in the result
+  when the two met first, and not when the deletion met it first. The
+  devices still end with one vault.
 - **A login taken in early.** See 6.6 step 3: it folds back into the login
   as a locked Edit waiting for review, so a change made while locked is
   never applied unreviewed and never lost.
@@ -3552,6 +3558,12 @@ edit wrote its whole older copy, and the notes were gone.
 - **Mixed builds.** An older build reads `stamps` as an unknown field and
   drops it when it writes the entry: its edit then wins whole, as before.
   It syncs and reads every merge as an ordinary newer version.
+  Apps up to 26.6 date a merge `winner + 1`, settle a tie by the newer
+  version, then its content, and write one only when a value differs. This
+  merge, one second later, wins over theirs of the same versions, so all
+  settle on it. What an app from then drops when it merges first (a losing
+  password, a later change time, an earlier `created_at`) it still drops:
+  it retires the version before a newer app sees it.
 
 ### 6.35 Co-signers
 

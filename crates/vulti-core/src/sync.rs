@@ -1426,7 +1426,7 @@ impl UnlockedVault {
                 // Dated by the versions, not by when it is read: every
                 // device that merges them writes the same entry.
                 let entry = Entry {
-                    updated_at: newest.entry.updated_at + 1,
+                    updated_at: newest.entry.updated_at + crate::merge::LATER,
                     ..merged
                 };
                 let sealed = self.seal_exact(vault, &entry, rng)?;
@@ -1623,7 +1623,7 @@ impl UnlockedVault {
             let logins: Vec<Entry> = at.iter().map(|&i| live[i].clone()).collect();
             let newest = logins.iter().map(|e| e.updated_at).max().unwrap_or(0);
             let one = Entry {
-                updated_at: newest + 1,
+                updated_at: newest + crate::merge::LATER,
                 ..crate::merge::combine(&logins)
             };
             self.seal_exact(vault, &one, rng).map(|s| log.add(&s))?;

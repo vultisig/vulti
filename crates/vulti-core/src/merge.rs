@@ -13,7 +13,12 @@
 //!
 //! [`UnlockedVault::reconcile`]: crate::vault::UnlockedVault::reconcile
 
-use crate::vault::{Entry, PastPassword, PASSWORD_HISTORY};
+use crate::blob::FileRef;
+use crate::item::Item;
+use crate::passkey::Passkey;
+use crate::totp::Totp;
+use crate::vault::{Entry, PastPassword, SecondFactor, PASSWORD_HISTORY};
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 /// The fields that merge on their own, by the names [`Entry::stamps`] uses.
@@ -80,9 +85,11 @@ fn take(to: &mut Entry, from: &Entry, field: &str) {
 /// the version's own `updated_at`. A version from an older build has no
 /// stamps, so every field changed then; a new entry, or a field changed by
 /// the version itself, needs none (records stay small: an import of 1,500
-/// logins carries no stamps at all).
+/// logins carries no stamps at all). A stamp past the version's own date is
+/// damage, and counts as that date.
 pub fn stamp(e: &Entry, field: &str) -> u64 {
-    e.stamps.get(field).copied().unwrap_or(e.updated_at)
+    let at = e.stamps.get(field).copied().unwrap_or(e.updated_at);
+    at.min(e.updated_at)
 }
 
 /// `e` with only the stamps that say something: older than its
@@ -119,10 +126,110 @@ pub fn stamped(entry: &Entry, previous: Option<&Entry>) -> Entry {
     out
 }
 
-/// A total order on versions, the same on every device, for a field whose
-/// stamps tie: the newer version, then its content.
-fn tiebreak(e: &Entry) -> (u64, String) {
-    (e.updated_at, serde_json::to_string(e).unwrap_or_default())
+/// How much later than its newest version a merge is dated.
+///
+/// Apps up to 26.6 date theirs one second later, and can settle a tie or a
+/// past password otherwise. Of two versions with one date the record id
+/// decides, by chance, and what the other held is gone. Two seconds later
+/// this merge wins over theirs of the same versions, always.
+pub const LATER: u64 = 2;
+
+fn longer(a: &str, b: &str) -> Ordering {
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+fn code(t: &Totp) -> impl Ord + '_ {
+    let how = (t.digits, t.period, t.algorithm as u8);
+    let kind = (t.piece, t.alone, t.fixed);
+    (&t.secret, &t.issuer, &t.account, how, kind)
+}
+
+fn passkey(p: &Passkey) -> impl Ord + '_ {
+    let ids = (&p.rp_id, &p.credential_id, &p.user_handle);
+    let names = (&p.user_name, &p.user_display_name);
+    (ids, names, &p.private_key, p.created_at)
+}
+
+fn item(i: &Item) -> impl Ord + '_ {
+    (&i.kind, &i.title, &i.fields, &i.folder)
+}
+
+fn file(f: &FileRef) -> impl Ord + '_ {
+    let names = (&f.label, &f.name, &f.mime);
+    (names, f.size, &f.blob, &f.key, &f.folder)
+}
+
+fn factor(s: &SecondFactor) -> impl Ord + '_ {
+    (&s.method, &s.detail)
+}
+
+/// The order of two values of `field` that changed in the same second: the
+/// greater one stays. It is told by the values alone, never by the versions
+/// they are in: a merge is a version too, and what is merged first must not
+/// decide. Longer text is greater, so notes put together from two stay
+/// together; something is greater than nothing; `quick` is greater off, so
+/// that no tie copies a login into a device's quick tier.
+fn order(a: &Entry, b: &Entry, field: &str) -> Ordering {
+    match field {
+        "host" => longer(&a.host, &b.host),
+        "username" => longer(&a.username, &b.username),
+        "password" => longer(&a.password, &b.password),
+        "notes" => longer(&a.notes, &b.notes),
+        "quick" => b.quick.cmp(&a.quick),
+        "totp" => a.totp.as_ref().map(code).cmp(&b.totp.as_ref().map(code)),
+        "passkey" => {
+            let (a, b) = (a.passkey.as_ref(), b.passkey.as_ref());
+            a.map(passkey).cmp(&b.map(passkey))
+        }
+        "item" => a.item.as_ref().map(item).cmp(&b.item.as_ref().map(item)),
+        "file" => a.file.as_ref().map(file).cmp(&b.file.as_ref().map(file)),
+        "login_url" => a.login_url.cmp(&b.login_url),
+        "retired_at" => a.retired_at.cmp(&b.retired_at),
+        "second_factor" => {
+            let (a, b) = (a.second_factor.as_ref(), b.second_factor.as_ref());
+            a.map(factor).cmp(&b.map(factor))
+        }
+        "label" => longer(&a.label, &b.label),
+        "alt_hosts" => {
+            let n = a.alt_hosts.len().cmp(&b.alt_hosts.len());
+            n.then_with(|| a.alt_hosts.cmp(&b.alt_hosts))
+        }
+        _ => Ordering::Equal,
+    }
+}
+
+/// `to` with each field as the version that changed it last has it, the
+/// change times with them, and nothing of a locked save's own.
+fn take_newest(to: &mut Entry, versions: &[&Entry]) {
+    let mut stamps = BTreeMap::new();
+    for f in FIELDS {
+        let best = versions
+            .iter()
+            .max_by(|a, b| stamp(a, f).cmp(&stamp(b, f)).then_with(|| order(a, b, f)))
+            .expect("there is a version");
+        take(to, best, f);
+        stamps.insert(f.to_string(), stamp(best, f));
+    }
+    to.stamps = stamps;
+    // A saved login has none of these.
+    to.edit_of = None;
+    to.keeps_password = false;
+    to.changes.clear();
+    to.note_line.clear();
+    to.agent_change = false;
+}
+
+/// `e` as the merge reads it: what [`merge_versions`] gives for versions
+/// that say no more than `e`. Two versions with one normal form are the
+/// same to every merge.
+pub fn normal(e: &Entry) -> Entry {
+    if e.deleted {
+        return e.clone();
+    }
+    let mut out = e.clone();
+    take_newest(&mut out, &[e]);
+    out.password_history = merged_history(&e.password, &[e]);
+    compact(out)
 }
 
 /// Whether `id` is a record the app keeps for itself in the vault (a
@@ -163,10 +270,11 @@ fn merged_history(password: &str, versions: &[&Entry]) -> Vec<PastPassword> {
 }
 
 /// The merge of `newest` (the version that wins by date) with the other
-/// versions of the entry, field by field: `None` when `newest` already
-/// holds all of it. A deleted `newest` wins whole; deleted others are older
-/// than it and lose. Every device merging the same versions gets the same
-/// entry, whatever order they arrived in.
+/// versions of the entry, field by field, dated [`LATER`] by the caller:
+/// `None` when `newest` already holds all of it. A deleted `newest` wins
+/// whole; deleted others are older than it and lose. Every device merging
+/// the same versions gets the same entry, whatever order they arrived in
+/// and whichever were merged before (deletions apart: SPEC.md 6.34).
 pub fn merge_versions(newest: &Entry, others: &[Entry]) -> Option<Entry> {
     if newest.deleted {
         return None;
@@ -178,20 +286,7 @@ pub fn merge_versions(newest: &Entry, others: &[Entry]) -> Option<Entry> {
         return None;
     }
     let mut merged = newest.clone();
-    let mut stamps = BTreeMap::new();
-    for f in FIELDS {
-        let best = versions
-            .iter()
-            .max_by(|a, b| {
-                stamp(a, f)
-                    .cmp(&stamp(b, f))
-                    .then_with(|| tiebreak(a).cmp(&tiebreak(b)))
-            })
-            .expect("versions is never empty");
-        take(&mut merged, best, f);
-        stamps.insert(f.to_string(), stamp(best, f));
-    }
-    merged.stamps = stamps;
+    take_newest(&mut merged, &versions);
     merged.created_at = versions
         .iter()
         .map(|v| v.created_at)
@@ -231,19 +326,7 @@ pub fn combine(logins: &[Entry]) -> Entry {
     sorted.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
     let keep = sorted[0];
     let mut merged = keep.clone();
-    let mut stamps = BTreeMap::new();
-    for f in FIELDS {
-        let best = sorted
-            .iter()
-            .max_by(|a, b| {
-                stamp(a, f)
-                    .cmp(&stamp(b, f))
-                    .then_with(|| tiebreak(a).cmp(&tiebreak(b)))
-            })
-            .expect("logins is never empty");
-        take(&mut merged, best, f);
-        stamps.insert(f.to_string(), stamp(best, f));
-    }
+    take_newest(&mut merged, &sorted);
     let mut notes = String::new();
     for e in &sorted {
         if !e.notes.is_empty() {
@@ -264,7 +347,6 @@ pub fn combine(logins: &[Entry]) -> Entry {
     );
     merged.id = keep.id.clone();
     merged.created_at = keep.created_at;
-    merged.stamps = stamps;
     merged.password_history = merged_history(&merged.password, &sorted);
     merged
 }

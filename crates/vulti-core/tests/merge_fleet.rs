@@ -113,7 +113,7 @@ impl Device {
             let others: Vec<Entry> = of.iter().map(|(_, e)| e.clone()).collect();
             drop.extend(of.into_iter().map(|(r, _)| r));
             let merged = match self.app {
-                New => merge::merge_versions(&newest, &others).map(|e| (e, 1)),
+                New => merge::merge_versions(&newest, &others).map(|e| (e, merge::LATER)),
                 Old => old::merge_versions(&newest, &others).map(|e| (e, 1)),
                 Before => None,
             };
@@ -131,7 +131,7 @@ impl Device {
         if live.len() > 1 && live.iter().all(|e| e.password == live[0].password) {
             let newest = live.iter().map(|e| e.updated_at).max().unwrap();
             let (one, later) = match self.app {
-                New => (merge::combine(&live), 1),
+                New => (merge::combine(&live), merge::LATER),
                 Old => (old::combine(&live), 1),
                 Before => return,
             };
@@ -252,7 +252,8 @@ fn passwords(e: &Entry) -> BTreeSet<String> {
 }
 
 /// Each device edits one login apart; then they sync in every order of four
-/// meetings. Every fleet settles on one state.
+/// meetings. Every fleet settles on one state, and it is the same state whatever the
+/// order where every device has this merge.
 #[test]
 fn every_fleet_settles_whatever_the_order() {
     let mut most = 0;
@@ -269,6 +270,7 @@ fn every_fleet_settles_whatever_the_order() {
                     d.edit(&mut rng, "a", at, |e| change(&mut r, e));
                 }
             }
+            let mut ends: BTreeSet<String> = BTreeSet::new();
             for order in 0..81usize {
                 let mut devs = devs.clone();
                 for k in 0..4 {
@@ -277,6 +279,12 @@ fn every_fleet_settles_whatever_the_order() {
                 }
                 let what = format!("seed {seed}, {fleet:?}, order {order}");
                 most = most.max(settle(&mut rng, &mut devs, &what));
+                let mut e = merge::normal(devs[0].log.values().next().unwrap());
+                e.updated_at = 0;
+                ends.insert(serde_json::to_string(&e).unwrap());
+            }
+            if fleet == [New; 3] {
+                assert_eq!(ends.len(), 1, "seed {seed}: the order decides");
             }
         }
     }
@@ -309,7 +317,7 @@ fn an_older_app_undoes_nothing_this_merge_kept() {
             devs[0].seal(&mut rng, login("a", 10));
             settle(&mut rng, &mut devs, "at first");
             for d in &mut devs {
-                let at = 20 + rng.below(12) as u64;
+                let at = 20 + rng.below(3) as u64;
                 let mut r = Rng(rng.next());
                 d.edit(&mut rng, "a", at, |e| change(&mut r, e));
             }
@@ -325,7 +333,7 @@ fn an_older_app_undoes_nothing_this_merge_kept() {
             let mut one = devs[new].clone();
             one.reconcile(&mut rng);
             let want = kept(one.log.values().next().unwrap());
-            for order in 0..108usize {
+            for order in 0..216usize {
                 let mut devs = devs.clone();
                 devs[new].reconcile(&mut rng);
                 // The others unlock before they hear of it, or after.
@@ -336,6 +344,16 @@ fn an_older_app_undoes_nothing_this_merge_kept() {
                 }
                 for k in 0..3 {
                     let (a, b) = PAIRS[order / 3usize.pow(k) % 3];
+                    if order >= 108 {
+                        // The older app unlocks first, and what it retired
+                        // is here before this device looks.
+                        exchange(&mut devs, a, b);
+                        for d in [a, b] {
+                            if devs[d].app != New {
+                                devs[d].reconcile(&mut rng);
+                            }
+                        }
+                    }
                     sync(&mut rng, &mut devs, a, b);
                 }
                 let what = format!("seed {seed}, {fleet:?}, order {order}");
@@ -344,6 +362,38 @@ fn an_older_app_undoes_nothing_this_merge_kept() {
                 assert_eq!(got, want, "{what}");
             }
         }
+    }
+}
+
+/// Both merge the same two versions, and settle a tie differently. The
+/// older app then hears of this merge, and what it retired is gone here
+/// before this app looks: this merge's result must be the one it kept.
+#[test]
+fn a_tie_ends_as_this_merge_settles_it() {
+    for seed in 0..200 {
+        let mut rng = Rng(seed);
+        let mut devs = [Old, New].map(Device::new);
+        devs[0].seal(&mut rng, login("a", 10));
+        settle(&mut rng, &mut devs, "at first");
+        // The notes in the same second; the older app keeps the newer
+        // version's. The username from one and the label from the other, so
+        // that both write a merge.
+        devs[0].edit(&mut rng, "a", 20, |e| e.notes = "zz".into());
+        devs[0].edit(&mut rng, "a", 31, |e| e.label = "bank".into());
+        devs[1].edit(&mut rng, "a", 20, |e| e.notes = "longer".into());
+        devs[1].edit(&mut rng, "a", 30, |e| e.username = "kim".into());
+        exchange(&mut devs, 0, 1);
+        devs[1].reconcile(&mut rng);
+        devs[0].reconcile(&mut rng);
+        let there = devs[1].clone();
+        devs[0].take(&there);
+        devs[0].reconcile(&mut rng);
+        let there = devs[0].clone();
+        devs[1].take(&there);
+        settle(&mut rng, &mut devs, "after");
+        let e = devs[1].newest("a").unwrap();
+        let got = (&*e.notes, &*e.label, &*e.username);
+        assert_eq!(got, ("longer", "bank", "kim"), "seed {seed}");
     }
 }
 
