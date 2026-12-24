@@ -670,3 +670,31 @@ fn the_number_of_slots_tells_only_how_many_sixteens() {
     }
     assert_eq!(slots(5, 0), 10, "none asked for, none added");
 }
+
+/// A note or a card can have the title a login has as its site.
+#[test]
+fn a_locked_save_never_goes_into_an_items_row() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let note = Entry {
+        id: "n1".into(),
+        notes: "by the stairs".into(),
+        item: Some(vulti_core::item::Item {
+            kind: vulti_core::item::NOTE.into(),
+            title: "router".into(),
+            ..Default::default()
+        }),
+        ..Entry::default()
+    };
+    let mut store = QuickStore::rebuild(&device, &[note], 0, &mut OsRng).unwrap();
+    store
+        .upsert(&device, "router", cred("", "new password"), &mut OsRng)
+        .unwrap();
+    assert_eq!(
+        store.find(&device, "router").unwrap(),
+        vec![found("router", "", "new password")]
+    );
+    let all = store.find_with_files(&device, "router").unwrap();
+    assert_eq!(all.len(), 2);
+    let note = all.iter().find(|f| f.item.is_some()).unwrap();
+    assert!(note.password.is_empty(), "the note is as it was");
+}

@@ -578,6 +578,11 @@ pub struct QuickCard {
 }
 
 impl NamedCred {
+    /// A login, not a file, card or other item with that title.
+    fn is_login(&self) -> bool {
+        self.file.is_none() && self.card.is_none() && self.item.is_none()
+    }
+
     fn login(host: String, c: &Credential) -> Self {
         Self {
             host,
@@ -1112,7 +1117,7 @@ impl QuickStore {
         let mut named: Vec<NamedCred> = self.read(&slot)?.unwrap_or_default();
         match named
             .iter_mut()
-            .find(|c| c.file.is_none() && c.host == host && c.username == replacing)
+            .find(|c| c.is_login() && c.host == host && c.username == replacing)
         {
             Some(existing) => {
                 existing.username = if whole {
