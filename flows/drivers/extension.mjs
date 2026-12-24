@@ -75,7 +75,7 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {}, fra
       if (!args.length) return { frameId, result: host };
       if (!mine) return { frameId, result: { moved: true } };
       if (func.name === "cardInPage") return args[1] ? got({ filled: ["number"] }) : { frameId, result: { cardForm: true, host } };
-      return frameId === 0 ? { frameId, result: { found: false, frames: w.frames } } : got({ filledUser: true, filledPassword: true, current: true, newFields: 1 });
+      return frameId === 0 && func.name === "fillInPage" ? { frameId, result: { found: false, frames: w.frames } } : got({ filledUser: true, filledPassword: true, current: true, newFields: 1 });
     });
   const chrome = {
     runtime: {
@@ -138,7 +138,9 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {}, fra
     const keep = onMessage(msg, sender, resolve);
     if (keep !== true) resolve(undefined);
   });
-  w.popup = (msg) => send(msg, { url: POPUP });
+  // The popup names the site it opened on with what it sends (popup.js: send).
+  const openedOn = new URL(tabUrl).protocol === "https:" ? new URL(tabUrl).hostname : null;
+  w.popup = (msg) => send({ on: openedOn, ...msg }, { url: POPUP });
   w.page_ = (msg) => send(msg, { tab: { ...tab }, frameId: 0, url: tab.url });
   // A message from the content script of a frame.
   w.frame_ = (msg, i) => send(msg, { tab: { ...tab }, frameId: i + 1, url: `https://${w.frames[i]}/` });
@@ -219,6 +221,31 @@ const CASES = {
     w.navigateDuringAsk = "https://evil.example/login";
     const r = await w.popup({ type: "fill" });
     check(!r.ok && /page changed/.test(r.error), "the tab went elsewhere during approval: nothing filled");
+  },
+  // The page goes to another site by itself while the popup is open on the first.
+  async tab_moved_under_popup() {
+    const evil = "https://evil.example/";
+    const card = { number: "4111111111111111", expiry: "12/30", cvv: "123" };
+    const spy = async (msg, first) => {
+      const w = world({ app: one });
+      if (first) await w.popup(first);
+      w.tab.url = evil;
+      w.frames.push("evil.example"); // counts what goes into the page now there
+      const r = await w.popup(msg);
+      return { w, r };
+    };
+    const a = await spy({ type: "fill-card", card }, { type: "cards" });
+    check(!a.w.filled.length && !a.r.ok, "a card approved for the shop is not filled into the page that took its place");
+    const b = await spy({ type: "fill-found", username: "ana", password: "other-site-pw", site: "other.example" });
+    check(!b.w.filled.length && !b.r.ok && !b.w.native.some((m) => m.type === "used"), "Fill on shop.example does not fill, or remember, another site");
+    const c = await spy({ type: "generate", current: "pw-1", username: "ana" });
+    check(!c.w.filled.length && c.r.password, "Generate gives a password and puts neither it nor the current one into another site's page");
+    const d = await spy({ type: "save", username: "ana", password: "typed-1", fillPage: true });
+    check(!d.w.filled.length && d.w.native.find((m) => m.type === "save")?.host === "shop.example", "Add saves for the site the popup shows and fills no other");
+    const e = await spy({ type: "edit", username: "ana", newUsername: "ana", password: "pw-2", current: "pw-1", fillPage: true });
+    check(!e.w.filled.length && e.w.native.find((m) => m.type === "edit")?.host === "shop.example", "Edit changes the login of the site the popup shows and fills no other");
+    const f = await spy({ type: "cards" });
+    check(!f.r.ok && !f.w.native.some((m) => m.type === "cards"), "the app is not asked for cards for a site the popup does not show");
   },
   async page_cannot_ask() {
     const w = world({ app: one });

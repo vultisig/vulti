@@ -33,7 +33,7 @@ const NATIVE_HOST = "com.vulti.host";
 // other. Brave and Chrome read an unpacked popup from disk on every open but
 // keep this worker until the extension reloads; the popup reloads it when
 // the numbers differ (popup.js API).
-const API = 12;
+const API = 13;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
 const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 // English text the popup translates and shows (popup.js: say; scripts/i18n.py finds it here).
@@ -1204,6 +1204,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // Everything below is only accepted from the extension's own popup.
     if (sender.tab || sender.url !== chrome.runtime.getURL("popup.html")) return;
     const tab = await activeTab();
+    // The site the popup shows ("on", the host `state` gave it). A page can
+    // move to another site by itself while the popup is open: what the user
+    // presses then is still meant for the site shown, and the page now there
+    // gets nothing of it.
+    const on = String(msg.on || "");
+    const still = !!on && on === tabHost(tab);
+    if (!still && ["cards", "fill-card", "fill-found"].includes(msg.type)) return tabHost(tab) ? { ok: false, error: MOVED } : noHost(tab);
     if (msg.type === "state") {
       const host = tabHost(tab);
       const pending = host ? await getPending(tab.id, host) : null;
@@ -1372,7 +1379,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // app's, from its find reply). It may be another site's than the
       // page's, so nothing of it is filled into the page.
       const site = String(msg.site || "");
-      const host = site || tabHost(tab);
+      const host = site || on;
       if (!host) return noHost(tab);
       const password = String(msg.password || "");
       const request = { type: "edit", host, username: String(msg.username || ""),
@@ -1436,7 +1443,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const reply = await native({ type: "generate", ...style });
       const host = tabHost(tab);
       // `fill` false: for a login the search found, never onto this page.
-      if (reply?.ok && host && msg.fill !== false && typeof reply.password === "string") {
+      if (reply?.ok && host && still && msg.fill !== false && typeof reply.password === "string") {
         reply.filledNew = await fillNew(tab, host, String(msg.current || ""), reply.password, false, String(msg.username || "")).catch(() => 0);
       }
       return reply;
@@ -1479,9 +1486,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === "save") {
       const password = String(msg.password || "");
-      const reply = await save(tab, String(msg.username || ""), password);
+      const reply = await save(tab, String(msg.username || ""), password, undefined, on);
       // A generated password for a new login: onto the page's sign-up form too.
-      if (reply.ok && msg.fillPage) reply.filledNew = await fillNew(tab, tabHost(tab), "", password, true, String(msg.username || ""));
+      if (reply.ok && msg.fillPage) reply.filledNew = await fillNew(tab, on, "", password, true, String(msg.username || ""));
       return reply;
     }
   })().then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));

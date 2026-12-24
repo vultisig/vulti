@@ -318,7 +318,7 @@ python3 flows/vflows.py report                # flows/out/report.html (serve flo
 python3 flows/vflows.py parity DIR [DIR ...]  # canonical screens across platforms
 python3 -m unittest discover -s flows/tests -v
 python3 flows/agent_mcp.py                    # fake stdio; --live talks to vulti-agent
-node flows/drivers/extension.mjs              # the 26 extension cases alone
+node flows/drivers/extension.mjs              # the 27 extension cases alone
 node flows/drivers/frames.mjs                 # what frames an attacker controls get, in a real browser (needs cargo build -p vulti-host)
 node flows/drivers/sites.mjs --jobs 6         # every fake site, the extension loaded (about 8 minutes)
 node flows/drivers/sites.mjs --kind device    # one kind: login 2fa device signup change reset otp-setup checkout rules

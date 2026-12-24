@@ -3925,6 +3925,10 @@ Trust rules as coded in `background.js`:
   frame or by the response) gets no login, no card and no agent's fill: its
   address is the site's, and its origin is not. Nor does a frame with no
   address of its own (`srcdoc`, `about:blank`).
+- What the user presses in the popup is meant for the site it shows. When the
+  tab has moved to another site by itself meanwhile, a card and a login found
+  by the search are refused, Generate fills nothing, and Add and Edit save
+  for the site shown and fill nothing.
 - A regular fill starts with the popup or Cmd/Ctrl+Shift+L shortcut.
   For agent-assisted fills, the extension also checks for an approved
   pending fill when it detects a password field (6.22).

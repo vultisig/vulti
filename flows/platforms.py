@@ -170,7 +170,7 @@ CHECKS = {
         "save_after_fill_suppressed", "dismiss_save", "save_expires", "search",
         "generate_and_save_new", "change_password", "fill_card", "shortcut_single",
         "shortcut_many_opens_popup", "agent_fill", "code_ask_owner",
-        "frame_sites", "frame_cards", "frame_sites_old_app", "agent_frame_sites", "save_across_hosts")},
+        "tab_moved_under_popup", "frame_sites", "frame_cards", "frame_sites_old_app", "agent_frame_sites", "save_across_hosts")},
 
     # flows/drivers/sites.mjs: the extension loaded in a real Chromium (worker,
     # popup pressed like a user, chrome.scripting, content.js in every frame)
