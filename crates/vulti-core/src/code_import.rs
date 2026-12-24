@@ -32,6 +32,20 @@ use zeroize::{Zeroize, Zeroizing};
 const DEFAULT_DIGITS: u8 = 6;
 const DEFAULT_PERIOD: u32 = 30;
 
+// Far above any real export, and what keeps a hostile file from taking the
+// device's memory or time.
+
+/// Bytes of a file (or of a link).
+const MAX_EXPORT: usize = crate::blob::MAX_FILE;
+/// Codes of one file or link, the skipped ones too.
+const MAX_CODES: usize = 5_000;
+/// Values in a JSON file, about: each `[`, `{` and `,` counts.
+const MAX_VALUES: usize = 500_000;
+/// Base32 letters of one secret (640 bytes; SHA-512 takes in 128 at a time).
+const MAX_SECRET: usize = 1024;
+/// Bytes of an issuer or an account.
+const MAX_NAME: usize = 1024;
+
 /// A code the import leaves out, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Skipped {
@@ -90,21 +104,37 @@ impl Codes {
         }
     }
 
-    /// The same code twice in one export is one code.
-    fn add(&mut self, mut t: Totp) {
-        if self.codes.contains(&t) {
-            t.secret.zeroize();
-            return;
+    /// One code more, taken or skipped, if there is room for it.
+    fn counted(&self) -> Result<()> {
+        if self.codes.len() + self.skipped.len() < MAX_CODES {
+            Ok(())
+        } else {
+            Err(Error::NotCodeExport)
         }
-        self.codes.push(t);
     }
 
-    fn skip(&mut self, issuer: String, account: String, reason: SkipReason) {
+    /// The same code twice in one export is one code.
+    fn add(&mut self, mut t: Totp) -> Result<()> {
+        if self.codes.contains(&t) {
+            t.secret.zeroize();
+            return Ok(());
+        }
+        if let Err(e) = self.counted() {
+            t.secret.zeroize();
+            return Err(e);
+        }
+        self.codes.push(t);
+        Ok(())
+    }
+
+    fn skip(&mut self, issuer: String, account: String, reason: SkipReason) -> Result<()> {
+        self.counted()?;
         self.skipped.push(Skipped {
             issuer,
             account,
             reason,
         });
+        Ok(())
     }
 }
 
@@ -175,7 +205,7 @@ struct Said<'a> {
 
 impl Said<'_> {
     /// The code, onto the codes; or its names, onto the skipped ones.
-    fn read(self, out: &mut Codes) {
+    fn read(self, out: &mut Codes) -> Result<()> {
         let reason = match self.kind {
             Setting::Absent => SkipReason::Unreadable,
             Setting::Text(k) if k.eq_ignore_ascii_case("totp") => SkipReason::Unreadable,
@@ -199,7 +229,11 @@ impl Said<'_> {
         let Setting::Text(secret) = self.secret else {
             return None;
         };
-        if !(6..=8).contains(&digits) || period == 0 {
+        if !(6..=8).contains(&digits)
+            || period == 0
+            || issuer.len() > MAX_NAME
+            || account.len() > MAX_NAME
+        {
             return None;
         }
         Some(Totp {
@@ -215,7 +249,7 @@ impl Said<'_> {
         })
     }
 
-    fn skip(&self, reason: SkipReason, out: &mut Codes) {
+    fn skip(&self, reason: SkipReason, out: &mut Codes) -> Result<()> {
         out.skip(
             self.issuer.trim().to_string(),
             self.account.trim().to_string(),
@@ -234,7 +268,7 @@ fn label(name: &str) -> (&str, &str) {
 /// has, or bits left over in the last letter, means that letters are missing
 /// or wrong.
 fn whole_secret(text: &str) -> Option<String> {
-    let mut out = Zeroizing::new(String::with_capacity(text.len()));
+    let mut out = Zeroizing::new(String::with_capacity(text.len().min(MAX_SECRET)));
     let mut padded = false;
     let mut last = 0;
     for c in text.chars().filter(|c| !c.is_whitespace()) {
@@ -248,7 +282,7 @@ fn whole_secret(text: &str) -> Option<String> {
             '2'..='7' => c as u32 - '2' as u32 + 26,
             _ => return None,
         };
-        if padded {
+        if padded || out.len() == MAX_SECRET {
             return None;
         }
         out.push(c);
@@ -313,6 +347,9 @@ pub fn parse_migration(uri: &str) -> Result<Codes> {
 
 /// The link's codes onto `out`, which takes its place in its export too.
 fn read_migration(uri: &str, out: &mut Codes) -> Result<()> {
+    if uri.len() > MAX_EXPORT {
+        return Err(Error::NotCodeExport);
+    }
     let rest = after(uri, MIGRATION).ok_or(Error::NotCodeExport)?;
     let query = rest.split_once('?').map_or("", |(_, q)| q);
     let mut data = query.split('&').filter_map(|p| p.strip_prefix("data="));
@@ -330,7 +367,7 @@ fn decode_payload(bytes: &[u8], out: &mut Codes) -> Result<()> {
     let mut r = Reader(bytes);
     while let Some((field, value)) = r.field()? {
         match (field, value) {
-            (1, Wire::Bytes(b)) => decode_parameters(b, out),
+            (1, Wire::Bytes(b)) => decode_parameters(b, out)?,
             (3, Wire::Varint(n)) => size = n,
             (4, Wire::Varint(n)) => index = n,
             (5, Wire::Varint(n)) => id = n,
@@ -352,13 +389,13 @@ fn decode_payload(bytes: &[u8], out: &mut Codes) -> Result<()> {
 
 /// One OtpParameters of a payload. The payload around a damaged one is whole,
 /// so it is skipped by itself, under the names it has.
-fn decode_parameters(bytes: &[u8], out: &mut Codes) {
+fn decode_parameters(bytes: &[u8], out: &mut Codes) -> Result<()> {
     let mut p = Parameters::default();
     let whole = p.read(bytes).is_ok();
     let name = String::from_utf8_lossy(p.name);
     let given = String::from_utf8_lossy(p.issuer);
     let (label_issuer, account) = label(&name);
-    let secret = encode_base32(p.secret);
+    let secret = encode_base32(&p.secret[..p.secret.len().min(MAX_SECRET)]);
     Said {
         kind: match p.kind {
             _ if !whole => Setting::Other,
@@ -389,7 +426,7 @@ fn decode_parameters(bytes: &[u8], out: &mut Codes) {
         },
         period: Setting::Absent,
     }
-    .read(out);
+    .read(out)
 }
 
 /// OtpParameters: bytes secret = 1; string name = 2; string issuer = 3;
@@ -443,6 +480,10 @@ impl<'a> Reader<'a> {
         for shift in (0..64).step_by(7) {
             let (&b, rest) = self.0.split_first().ok_or(Error::NotCodeExport)?;
             self.0 = rest;
+            // The tenth byte has room for one bit.
+            if shift == 63 && b > 1 {
+                break;
+            }
             n |= u64::from(b & 0x7f) << shift;
             if b & 0x80 == 0 {
                 return Ok(n);
@@ -465,6 +506,10 @@ impl<'a> Reader<'a> {
             return Ok(None);
         }
         let key = self.varint()?;
+        // Fields are numbered 1 to 2^29 - 1.
+        if key >> 3 == 0 || key > u64::from(u32::MAX) {
+            return Err(Error::NotCodeExport);
+        }
         let value = match key & 7 {
             0 => Wire::Varint(self.varint()?),
             1 => {
@@ -549,13 +594,17 @@ fn percent_decode(s: &str) -> Zeroizing<String> {
 /// Read an authenticator app's export: Aegis plain JSON, a 2FAS `.2fas`
 /// backup, or text with one `otpauth://` (or `otpauth-migration://`) link
 /// per line. Fails with [`Error::EncryptedCodeExport`] for an encrypted
-/// Aegis, 2FAS or Ente Auth file and [`Error::NotCodeExport`] for anything else.
+/// Aegis, 2FAS or Ente Auth file, [`Error::FileTooLarge`] for one no app
+/// writes and [`Error::NotCodeExport`] for anything else.
 pub fn parse_export(data: &[u8]) -> Result<Codes> {
+    if data.len() > MAX_EXPORT {
+        return Err(Error::FileTooLarge);
+    }
     let text = std::str::from_utf8(data).map_err(|_| Error::NotCodeExport)?;
     let text = text.trim_start_matches('\u{feff}').trim();
     let mut out = Zeroizing::new(Codes::single());
     if text.starts_with('{') {
-        let plain = plain_json(text);
+        let plain = plain_json(text).ok_or(Error::NotCodeExport)?;
         let json: Json = serde_json::from_str(&plain).map_err(|_| Error::NotCodeExport)?;
         read_json(&json, &mut out)?;
     } else {
@@ -566,15 +615,16 @@ pub fn parse_export(data: &[u8]) -> Result<Codes> {
 
 /// `text` with the escapes of characters that need none written out ("\u003d"
 /// is "=" to some apps), so that a secret has none and the JSON reader makes
-/// no copy of it.
-fn plain_json(text: &str) -> Zeroizing<String> {
+/// no copy of it. None if there are too many values.
+fn plain_json(text: &str) -> Option<Zeroizing<String>> {
     let mut out = Zeroizing::new(String::with_capacity(text.len()));
     let b = text.as_bytes();
     let (mut from, mut i) = (0, 0);
-    let mut quoted = false;
+    let (mut quoted, mut values) = (false, 0);
     while i < b.len() {
         match b[i] {
             b'"' => quoted = !quoted,
+            b'[' | b'{' | b',' if !quoted => values += 1,
             b'\\' if quoted => {
                 let (c, len) = match (b.get(i + 1), b.get(i + 2..i + 6)) {
                     (Some(b'/'), _) => (Some('/'), 2),
@@ -605,7 +655,7 @@ fn plain_json(text: &str) -> Zeroizing<String> {
         i += 1;
     }
     out.push_str(&text[from..]);
-    out
+    (values <= MAX_VALUES).then_some(out)
 }
 
 /// A JSON file's text, where the reader could not leave it in place.
@@ -790,7 +840,7 @@ fn read_aegis(db: &Json, header: &Json, out: &mut Codes) -> Result<()> {
             digits: info.setting("digits"),
             period: info.setting("period"),
         }
-        .read(out);
+        .read(out)?;
     }
     Ok(())
 }
@@ -831,7 +881,7 @@ fn read_two_fas(json: &Json, out: &mut Codes) -> Result<()> {
             digits: otp.setting("digits"),
             period: otp.setting("period"),
         }
-        .read(out);
+        .read(out)?;
     }
     Ok(())
 }
@@ -853,7 +903,7 @@ fn read_lines(text: &str, out: &mut Codes) -> Result<()> {
                     "Google Authenticator".into(),
                     String::new(),
                     SkipReason::Unreadable,
-                );
+                )?;
                 continue;
             }
             parts.push((part.batch_id, part.batch_size, part.batch_index));
@@ -862,14 +912,14 @@ fn read_lines(text: &str, out: &mut Codes) -> Result<()> {
                 out.add(Totp {
                     secret,
                     ..t.clone()
-                });
+                })?;
             }
             for s in part.skipped.drain(..) {
-                out.skip(s.issuer, s.account, s.reason);
+                out.skip(s.issuer, s.account, s.reason)?;
             }
         } else if let Some(link) = after(line, LINK) {
             any = true;
-            read_link(link, out);
+            read_link(link, out)?;
         }
     }
     if !any {
@@ -895,7 +945,7 @@ fn missing(mut parts: Vec<(u32, u32, u32)>) -> u32 {
 /// the type in any case. The LABEL is `Issuer:Account` or just `Account`; an
 /// `issuer=` parameter wins over the label's. A setting given twice does not
 /// read: another app may take the other one.
-fn read_link(link: &str, out: &mut Codes) {
+fn read_link(link: &str, out: &mut Codes) -> Result<()> {
     let (path, query) = link.split_once('?').unwrap_or((link, ""));
     let (kind, name) = path.split_once('/').unwrap_or((path, ""));
     let name = percent_decode(name);
@@ -936,7 +986,7 @@ fn read_link(link: &str, out: &mut Codes) {
         digits: setting(2),
         period: setting(3),
     }
-    .read(out);
+    .read(out)
 }
 
 // ---------------------------------------------------------------------------

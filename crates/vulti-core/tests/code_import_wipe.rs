@@ -88,8 +88,9 @@ fn nothing_freed_still_holds_a_secret() {
         assert_eq!(left, 0, "{file}");
     }
     let refused = [
-        // Damaged after the secret.
+        // Damaged after the secret, and one with more codes than are read.
         aegis(TEXT, ",[}"),
+        format!("{}\n{}", one(TEXT), "otpauth://\n".repeat(5_001)),
     ];
     for file in &refused {
         let left = left_behind(|| {

@@ -764,3 +764,42 @@ fn the_same_secret_with_other_settings_is_another_code() {
         vec![Placement::Place(vec!["mail".into()]); 3]
     );
 }
+
+#[test]
+fn a_file_no_app_writes_is_refused_at_once() {
+    let big = vec![b' '; 16 * 1024 * 1024 + 1];
+    assert_eq!(parse_export(&big), Err(Error::FileTooLarge));
+    let refused = |s: String| assert_eq!(parse_export(s.as_bytes()), Err(Error::NotCodeExport));
+    refused("otpauth://\n".repeat(5_001));
+    let lines = |n: usize| {
+        (0..n)
+            .map(|i| format!("otpauth://totp/{i}?secret={KEY}\n"))
+            .collect::<String>()
+    };
+    assert_eq!(link(&lines(5_000)).codes.len(), 5_000);
+    refused(lines(5_001));
+    let many = transfer(&vec![vec![]; 5_001], &[]);
+    assert_eq!(parse_migration(&many), Err(Error::NotCodeExport));
+    refused(format!("{{\"services\":[{}0]}}", "0,".repeat(500_000)));
+    refused(format!("{{\"services\":{}", "[".repeat(100_000)));
+    // Letters in a secret, and bytes in a name.
+    let of = |secret: usize, name: usize| {
+        read(link(&format!(
+            "otpauth://totp/{}?secret={}",
+            "n".repeat(name),
+            "A".repeat(secret)
+        )))
+    };
+    assert!(of(1024, 1024).is_ok());
+    assert_eq!(of(1032, 1), Err(SkipReason::Unreadable));
+    assert_eq!(of(8, 1025), Err(SkipReason::Unreadable));
+    // A number of eleven bytes, or past 64 bits; a field numbered 0.
+    for bad in [
+        &b"\x10\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x00"[..],
+        b"\x10\xff\xff\xff\xff\xff\xff\xff\xff\xff\x02",
+        b"\x00\x00",
+    ] {
+        let uri = format!("otpauth-migration://offline?data={}", base64(bad));
+        assert_eq!(parse_migration(&uri), Err(Error::NotCodeExport));
+    }
+}
