@@ -3289,19 +3289,18 @@ impl UnlockedVault {
             .position(|e| e.id == DECOY_ENTRY_ID)
             .map(|i| got.entries.remove(i));
         // Device records too: which device last synced when, never logins.
-        let mut devices: Vec<DeviceSeen> = got
+        let records: Vec<behind::SeenRecord> = got
             .entries
             .iter()
             .filter_map(|e| {
-                device_of(&e.id).map(|id| DeviceSeen {
+                device_of(&e.id).map(|id| behind::SeenRecord {
                     id,
                     name: e.username.clone(),
-                    synced_at: e.updated_at,
-                    watermark: serde_json::from_str::<SeenNote>(&e.notes).map_or(0, |n| n.w),
+                    updated_at: e.updated_at,
+                    notes: e.notes.clone(),
                 })
             })
             .collect();
-        devices.sort_by_key(|d| d.id);
         got.entries.retain(|e| device_of(&e.id).is_none());
         // Recent records: every device's latest opens, merged (the newest open
         // of each entry), of live entries only.
@@ -3458,7 +3457,9 @@ impl UnlockedVault {
             .map(|(_, at)| at)
             .collect();
         let watermark = changes.iter().copied().max().unwrap_or(0);
-        let behind = behind::of_devices(&devices, &changes);
+        let seen = behind::read_records(&records);
+        let behind = behind::of_devices(&seen, &changes);
+        let devices = seen.into_iter().map(|s| s.device).collect();
         Ok(VaultContents {
             activity,
             recent,
@@ -3826,11 +3827,6 @@ pub struct DeviceSeen {
     pub watermark: u64,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct SeenNote {
-    w: u64,
-}
-
 /// The record that stores `seen` in the vault. Each device writes its own
 /// after a sync: `synced_at` must be newer than its last one. Save it like
 /// any edited entry (seal, add, reconcile).
@@ -3839,11 +3835,7 @@ pub fn device_entry(seen: DeviceSeen) -> Entry {
     Entry {
         id: format!("{DEVICE_ENTRY_PREFIX}{}", seen.id),
         username: seen.name.chars().take(64).collect(),
-        notes: if seen.watermark > 0 {
-            serde_json::json!({ "w": seen.watermark }).to_string()
-        } else {
-            String::new()
-        },
+        notes: behind::seen_note(seen.watermark),
         created_at: seen.synced_at,
         updated_at: seen.synced_at,
         ..Entry::default()

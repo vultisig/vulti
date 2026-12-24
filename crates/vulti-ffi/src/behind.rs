@@ -27,6 +27,73 @@ pub struct DeviceBehind {
     pub missing: u32,
     /// When the oldest of them was made (Unix seconds); 0 when none.
     pub oldest_missing: u64,
+    /// Its watermark cannot be read, so what it has is not known: `missing`
+    /// counts every change of the vault, the most it can be.
+    #[uniffi(default = false)]
+    pub unknown: bool,
+}
+
+/// The notes of a sync record.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SeenNote {
+    w: u64,
+}
+
+/// The notes that hold `watermark`; none for 0.
+pub(crate) fn seen_note(watermark: u64) -> String {
+    if watermark == 0 {
+        return String::new();
+    }
+    serde_json::to_string(&SeenNote { w: watermark }).unwrap_or_default()
+}
+
+/// A device's sync record as the vault holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SeenRecord {
+    pub id: u8,
+    pub name: String,
+    pub updated_at: u64,
+    pub notes: String,
+}
+
+/// A sync record, read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Seen {
+    pub device: DeviceSeen,
+    /// Its watermark is damaged (`device.watermark` is 0 then).
+    pub unknown: bool,
+}
+
+/// The vault's sync records, read, by device id: each device once, its
+/// newest record, whatever order they come in.
+pub(crate) fn read_records(records: &[SeenRecord]) -> Vec<Seen> {
+    let mut seen: Vec<Seen> = records
+        .iter()
+        .map(|r| {
+            // No notes: a record from before watermarks. Any others hold one.
+            let note = serde_json::from_str::<SeenNote>(&r.notes);
+            let unknown = note.is_err() && !r.notes.is_empty();
+            Seen {
+                device: DeviceSeen {
+                    id: r.id,
+                    name: r.name.clone(),
+                    synced_at: r.updated_at,
+                    watermark: note.map_or(0, |n| n.w),
+                },
+                unknown,
+            }
+        })
+        .collect();
+    seen.sort_by(|a, b| {
+        let (x, y) = (&a.device, &b.device);
+        (x.id.cmp(&y.id))
+            .then(y.synced_at.cmp(&x.synced_at))
+            .then(y.watermark.cmp(&x.watermark))
+            .then_with(|| x.name.cmp(&y.name))
+            .then(a.unknown.cmp(&b.unknown))
+    });
+    seen.dedup_by_key(|s| s.device.id);
+    seen
 }
 
 /// A count as the record holds it: past `u32::MAX` it stays there.
@@ -36,11 +103,16 @@ fn capped(count: usize) -> u32 {
 
 /// `changes`: the `updated_at` of every entry the vault holds, a deleted
 /// one's being when it was deleted (bookkeeping records left out).
-pub(crate) fn of_devices(devices: &[DeviceSeen], changes: &[u64]) -> Vec<DeviceBehind> {
+pub(crate) fn of_devices(devices: &[Seen], changes: &[u64]) -> Vec<DeviceBehind> {
     devices
         .iter()
-        .map(|d| {
-            let has = if d.watermark > 0 {
+        .map(|s| {
+            let d = &s.device;
+            let has = if s.unknown {
+                // Nothing for certain. Too many missing is a needless sync;
+                // too few hides that the device needs one.
+                0
+            } else if d.watermark > 0 {
                 d.watermark
             } else {
                 d.synced_at
@@ -52,6 +124,7 @@ pub(crate) fn of_devices(devices: &[DeviceSeen], changes: &[u64]) -> Vec<DeviceB
                 last_seen: d.synced_at,
                 missing: capped(newer.len()),
                 oldest_missing: newer.iter().copied().min().unwrap_or(0),
+                unknown: s.unknown,
             }
         })
         .collect()
@@ -105,7 +178,10 @@ mod tests {
 
     #[test]
     fn a_device_misses_the_changes_newer_than_its_watermark() {
-        let devices = [seen(1, 50, 40), seen(2, 60, 0)];
+        let devices = [seen(1, 50, 40), seen(2, 60, 0)].map(|device| Seen {
+            device,
+            unknown: false,
+        });
         let b = of_devices(&devices, &[10, 40, 45, 55, 70]);
         assert_eq!((b[0].missing, b[0].oldest_missing), (3, 45));
         // An old record without a watermark: its last sync stands in.
@@ -128,6 +204,7 @@ mod tests {
             last_seen,
             missing,
             oldest_missing,
+            unknown: false,
         }
     }
 
@@ -147,6 +224,49 @@ mod tests {
             unseen_devices(b, 3, vec![1, 2, 3], NOW).is_empty(),
             "never about itself"
         );
+    }
+
+    #[test]
+    fn a_damaged_watermark_is_unknown_not_the_last_sync() {
+        let (vault, unlocked, log) = vault();
+        let add = |e| log.add(unlocked.seal_entry(&vault, e).unwrap());
+        add(login("a", 100));
+        add(login("b", 200));
+        let record = |id: u8, notes: &str| crate::Entry {
+            notes: notes.into(),
+            ..crate::device_entry(seen(id, 300, 0))
+        };
+        // One from before watermarks: its last sync stands in, as ever.
+        add(record(1, ""));
+        add(record(2, "{\"w\":"));
+        add(record(3, "{\"w\":100}"));
+        let got = unlocked.reconcile(&vault, &log, 1_000).unwrap();
+        let said: Vec<_> = got.behind.iter().map(|b| (b.missing, b.unknown)).collect();
+        assert_eq!(said, vec![(0, false), (2, true), (1, false)]);
+        // Written again by its device, it is whole.
+        let own = got.devices[1].clone();
+        assert_eq!(own.watermark, 0);
+        add(crate::device_entry(crate::DeviceSeen {
+            synced_at: 301,
+            watermark: got.watermark,
+            ..own
+        }));
+        let got = unlocked.reconcile(&vault, &log, 1_000).unwrap();
+        assert_eq!((got.behind[1].missing, got.behind[1].unknown), (0, false));
+    }
+
+    #[test]
+    fn two_records_of_one_device_are_one_device() {
+        let record = |name: &str, updated_at, notes: &str| SeenRecord {
+            id: 2,
+            name: name.into(),
+            updated_at,
+            notes: notes.into(),
+        };
+        let (a, b) = (record("A", 9, ""), record("B", 4, "{\"w\":3}"));
+        let one = read_records(&[a.clone(), b.clone()]);
+        assert_eq!((one.len(), one[0].device.name.as_str()), (1, "A"));
+        assert_eq!(read_records(&[b, a]), one);
     }
 
     /// A new vault, its open session and an empty log.
@@ -281,7 +401,8 @@ mod tests {
                 name: "Pixel".into(),
                 last_seen: 150,
                 missing: 2,
-                oldest_missing: 200
+                oldest_missing: 200,
+                unknown: false
             }]
         );
     }

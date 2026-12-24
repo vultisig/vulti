@@ -3739,7 +3739,10 @@ never goes down: deleting the newest entry is itself the newest change. A device
 link sync; a host writes a locked guest's on `device_done`, with its own
 watermark, since the guest then holds its package (6.26). Written at most
 every 5 minutes, or after 60 s when the watermark grew. A record from
-before watermarks counts its last sync as its watermark.
+before watermarks (no notes) counts its last sync as its watermark. One
+whose notes do not read is damaged: what the device has is not known, so
+every change counts as missing and `DeviceBehind.unknown` says so, until
+the device writes its next record.
 
 **What it misses.** At reconcile every device counts, for every device with
 a record, the changes newer than its watermark (`VaultContents.behind`).
