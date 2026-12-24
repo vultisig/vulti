@@ -365,3 +365,17 @@ fn a_locked_save_puts_a_passkey_where_a_sign_in_looks() {
     );
     assert_eq!(store.get(&device, "other.example").unwrap(), None);
 }
+
+/// A retired passkey is not in the quick store, so the system must not
+/// offer it.
+#[test]
+fn a_retired_passkey_is_not_listed_with_the_system() {
+    let kept = passkey_entry("1", new_key("a.example", "jo"));
+    let retired = Entry {
+        retired_at: 5,
+        ..passkey_entry("2", new_key("b.example", "jo"))
+    };
+    let ids = identities(&[kept, retired]);
+    assert_eq!(ids.len(), 1);
+    assert_eq!(ids[0].rp_id, "a.example");
+}

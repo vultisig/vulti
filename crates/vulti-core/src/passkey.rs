@@ -299,12 +299,13 @@ pub fn pick<'a>(
         .collect()
 }
 
-/// What to list with the system after an unlock: every live passkey that is
-/// in the quick tier (only those can be used while locked).
+/// What to list with the system after an unlock: every live passkey (not
+/// deleted, not retired) that is in the quick tier (only those can be used
+/// while locked).
 pub fn identities(entries: &[Entry]) -> Vec<Identity> {
     let mut out: Vec<Identity> = entries
         .iter()
-        .filter(|e| e.quick && !e.deleted)
+        .filter(|e| e.quick && e.is_live())
         .filter_map(|e| e.passkey.as_ref().map(Passkey::identity))
         .collect();
     out.sort_by(|a, b| {
