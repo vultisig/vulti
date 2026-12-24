@@ -1516,21 +1516,34 @@ contents change and never stored or synced: which logins are **reused**
 (same password on another login), **weak**, **old** (the entry unchanged
 for over a year) or **breached**, and which have **no one-time code**. Only
 live logins with a password count (not files, notes or a code saved alone).
-It runs only on an unlocked device, in the app; the quick tier, Get, Fill,
+What it copies of a password it wipes, and no line of it, nor its printed
+form, has one. It runs only on an unlocked device, in the app; the quick tier, Get, Fill,
 Save and the AutoFill extensions never compute or see it. The decoy vault
 computes it the same way on what it holds.
 
 **Weak.** Guessing it, if a site's password list leaks, takes under seven hours
 where the site stored it properly (10^5 guesses a second, the generator's
 own measure, `genpass.rs` and docs/APP-UI.md "Generate password"). A password in the generator's shape is
-measured exactly as the generator measures it (default: about 11 years;
-three bare words: about 12 hours; neither is weak). Any other password is
+measured as the generator measures it (default: about 11 years;
+three bare words: about 12 hours; neither is weak), or as below if that is
+less: the shape does not show that the words were drawn, and one repeated
+(`AppleAppleApple`) was not. That distinct words were chosen, not drawn,
+cannot be told. Any other password is
 measured by the cheapest way to build it from what attackers try first:
-BIP-39 and common-password words (capitalised or with digits for letters),
-years, runs, sequences and keyboard rows, then single characters. The
+the login's own site and username; BIP-39 words and common passwords and
+names (`words/common.txt`), capitalised, with digits for letters, or
+backwards; years and dates; runs, sequences and walks over a US, German or
+French keyboard; what came before, again; then single characters. The site
+and username are the login's own, so one password on two sites can be weak
+on one of them. Only its
+first 256 characters are measured, so that a login someone shares cannot
+hold up the report with a very long one. The
 bar is set by the least that should pass: two capitalised words, a digit and
 a special character (`BridgeOrbit4!`, about 7.7 hours). It is low: a
 password just over it falls within a day of a leak.
+Every device must give the same answer, so the measure is made of whole
+numbers (2^-20ths of a bit) and of sums and products alone, never of a
+platform's own `log` or `pow`.
 
 **Old.** The password unchanged for 365 days: since the newest entry of its history (6.15) if it has one, else `updated_at` (so before its first change any edit counts as a
 change). Regular rotation is no longer advised (NIST SP 800-63B), so this is
@@ -1543,7 +1556,10 @@ password the device sends `GET https://api.pwnedpasswords.com/range/<P>`
 where `P` is the first 5 hex characters (20 bits) of the password's SHA-1,
 with the header `Add-Padding: true`. The reply lists every known suffix
 under that prefix (several hundred, padded with fake zero-count lines to a
-similar size); the core compares the remaining 35 characters locally. So:
+similar size); the core compares the remaining 35 characters locally, and
+wipes the hash after. It relies on nothing in a reply: it reads the first
+MiB, skips a line of any other form, and takes the highest count of a suffix
+listed twice. So:
 
 - Neither the password nor its full hash leaves the device. A prefix is
   shared by about a million possible SHA-1 values and, in the list, by
@@ -1567,9 +1583,11 @@ similar size); the core compares the remaining 35 characters locally. So:
 
 **Change password on site** opens the entry's login page if it has one
 (6.20), otherwise `https://<the entry's host>/`, in the browser; the user
-edits the entry afterwards as usual. Without a login page, a host that is
-not one a browser takes (a host name or an IP address, with a port or not)
-gets no button.
+edits the entry afterwards as usual. Without a login page, only a host a
+browser takes gets a button: a name or an IP address (an IPv6 one goes in
+brackets), with a port if the entry has one, and never a bare word. Vulti
+does not try `/.well-known/change-password`: a site without one would show an
+error page.
 
 ### 6.15 Password history
 
@@ -3241,7 +3259,8 @@ last use, change and creation are all more than 180 days ago. Health
 lists such logins under "Not used in 6 months" with Retire; an unused
 login is not "at risk" (it wants cleaning up, not a new password). At-risk
 logins are ordered by their uses in the last 90 days, busiest first, so
-a busy weak password comes before a forgotten one.
+a busy weak password comes before a forgotten one. Equals, and the rest
+after them, are by site, username and id, so every device shows one order.
 
 **Retired.** `Entry.retired_at` (Unix seconds; 0 or absent: not retired)
 puts a login aside, by the user's choice, confirmed: it leaves the list,
