@@ -182,3 +182,43 @@ fn sealing_an_enrollment_part_leaves_no_copy_of_it() {
         assert_eq!(n, 0, "{half}");
     }
 }
+
+/// Not fixed here: frost-core 3.0.0 (`round1.rs`,
+/// `nonce_generate_from_random_bytes`) hashes the random bytes and the
+/// signing share from a `Vec` it frees without wiping. Run with
+/// `--ignored` to see it; see reports/hardening/cproto.md in vulti-blood.
+#[test]
+#[ignore = "upstream: frost-core frees the nonce input unwiped"]
+fn a_commitment_leaves_no_copy_of_the_signing_share() {
+    use sha2::{Digest, Sha512};
+    let ids = [1u8, 2, 3];
+    let dealt = ids.map(|d| {
+        vulti_core::sharing::dkg_deal_on::<vulti_core::Ed25519>(d, 2, b"w", &mut OsRng).unwrap()
+    });
+    let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
+    let mine: std::collections::BTreeMap<u8, curve25519_dalek::Scalar> = dealt
+        .iter()
+        .map(|(s, d)| (d.dealer, s.share_for(1).unwrap()))
+        .collect();
+    let share = vulti_core::sharing::dkg_finalize(1, 2, &ids, b"w", &dealings, &mine).unwrap();
+    let key_id = [9u8; 16];
+    // The share of this key as frost-core holds it: the root share plus the
+    // key's tweak (frost.rs `tweak`, group.rs `hash_to_scalar`).
+    let mut h = Sha512::new();
+    for part in [
+        &b"vulti/ssh-key/v1"[..],
+        &share.public.group_public.to_bytes(),
+        &key_id,
+    ] {
+        h.update((part.len() as u32).to_be_bytes());
+        h.update(part);
+    }
+    let t = curve25519_dalek::Scalar::from_bytes_mod_order_wide(&h.finalize().into());
+    let blob = serde_json::to_value(&share).unwrap();
+    let root: curve25519_dalek::Scalar = serde_json::from_value(blob["secret"].clone()).unwrap();
+    let signing = (root + t).to_bytes();
+    let n = freed_with(&signing, || {
+        vulti_core::frost::commit(&share, &key_id).unwrap()
+    });
+    assert_eq!(n, 0);
+}
