@@ -29,6 +29,11 @@ pub struct DeviceBehind {
     pub oldest_missing: u64,
 }
 
+/// A count as the record holds it: past `u32::MAX` it stays there.
+fn capped(count: usize) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
 /// `changes`: the `updated_at` of every entry version the vault holds
 /// (bookkeeping records left out).
 pub(crate) fn of_devices(devices: &[DeviceSeen], changes: &[u64]) -> Vec<DeviceBehind> {
@@ -45,7 +50,7 @@ pub(crate) fn of_devices(devices: &[DeviceSeen], changes: &[u64]) -> Vec<DeviceB
                 id: d.id,
                 name: d.name.clone(),
                 last_seen: d.synced_at,
-                missing: newer.len().min(u32::MAX as usize) as u32,
+                missing: capped(newer.len()),
                 oldest_missing: newer.iter().copied().min().unwrap_or(0),
             }
         })
@@ -104,6 +109,15 @@ mod tests {
         assert_eq!((b[0].missing, b[0].oldest_missing), (3, 45));
         // An old record without a watermark: its last sync stands in.
         assert_eq!((b[1].missing, b[1].oldest_missing), (1, 70));
+    }
+
+    #[test]
+    fn the_count_stays_at_its_most() {
+        let most = u32::MAX as usize;
+        assert_eq!(
+            [0, 1, most - 1, most, most + 1, usize::MAX].map(capped),
+            [0, 1, u32::MAX - 1, u32::MAX, u32::MAX, u32::MAX]
+        );
     }
 
     fn behind(id: u8, last_seen: u64, missing: u32, oldest_missing: u64) -> DeviceBehind {
