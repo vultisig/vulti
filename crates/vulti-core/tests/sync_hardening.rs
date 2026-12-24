@@ -844,3 +844,25 @@ fn a_folded_copy_leaves_its_earlier_passwords() {
         }
     }
 }
+
+/// A save waiting for review names only logins that are still there: "Update"
+/// for one folded away in the same read was refused.
+#[test]
+fn a_waiting_save_names_no_login_that_is_gone() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let copy = early_and_real(&v, &u, &mut log);
+    save(
+        &v,
+        &u,
+        &mut log,
+        &login("real", "bank.com", "al", "real", 10),
+    );
+    locked_save(&v, &mut log, &login("y", "bank.com", "al", "third", 30));
+    let got = read(&v, &u, &mut log, NOW + 1);
+    assert_eq!(got.entries.len(), 1);
+    assert!(!got.pending.is_empty());
+    for p in &got.pending {
+        assert_eq!(p.matches, ["real"], "not {}", copy.id);
+    }
+}

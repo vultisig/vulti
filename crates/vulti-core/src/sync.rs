@@ -2107,6 +2107,11 @@ impl UnlockedVault {
         }
         live.retain(|e| !gone.contains(&e.id));
         live.extend(kept);
+        // A waiting save names only entries that are still there.
+        let there: BTreeSet<&str> = live.iter().map(|e| e.id.as_str()).collect();
+        for p in &mut out.pending {
+            p.matches.retain(|id| there.contains(id.as_str()));
+        }
 
         let drop: Vec<String> = drop.into_iter().collect();
         log.retire_all(vault, self, &drop, rng)?;
