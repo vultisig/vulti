@@ -93,7 +93,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -766,7 +765,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
         return
     }
     val asked = s.found?.site ?: s.notFound ?: ""
-    var site by rememberSaveable(s) { mutableStateOf(asked) }
+    var site by remember(s) { mutableStateOf(asked) }
     val focus = LocalFocusManager.current
     val get = {
         if (site.isNotBlank() && !getting) { focus.clearFocus(); a.get(site) }

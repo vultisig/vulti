@@ -124,6 +124,12 @@ class MainActivity : FragmentActivity(), Ui {
     // Automatic backup: the folder the backup is written to after every change.
     private val openTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> controller.folderPicked(uri) }
 
+    /** Dark mode, text size and the like change with the screen as it is, so a form being filled in keeps its text; the system bars follow. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

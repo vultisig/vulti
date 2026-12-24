@@ -149,26 +149,28 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
     // "Save to": My vault, or the logins <name> shared (their owner gets it). The last choice is kept.
     val savePrefs = LocalContext.current.getSharedPreferences("saveTo", android.content.Context.MODE_PRIVATE)
     var toShared by remember(key) { mutableStateOf(savePrefs.getBoolean("shared", false)) }
+    // What is typed or shown here stays in this process: `remember`, not `rememberSaveable`, whose saved
+    // state goes to the system, in the clear, each time the app leaves the screen, and outlives the lock.
     // Site is where the login is: the full login address when there is one (the entry's, or one shared to Vulti).
-    var site by rememberSaveable(key) {
+    var site by remember(key) {
         mutableStateOf(old?.let { com.vulti.engine.shownPage(it) ?: it.host }
             ?: ((key as? Screen.AddLocked)?.loginPage ?: (key as? Screen.Edit)?.loginPage)?.takeIf { it.isNotBlank() } ?: site0)
     }
-    var username by rememberSaveable(key) { mutableStateOf(old?.username ?: user0) }
-    var password by rememberSaveable(key) { mutableStateOf(old?.password ?: pass0) }
-    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: (key as? Screen.AddLocked)?.notes ?: "") }
+    var username by remember(key) { mutableStateOf(old?.username ?: user0) }
+    var password by remember(key) { mutableStateOf(old?.password ?: pass0) }
+    var notes by remember(key) { mutableStateOf(old?.notes ?: (key as? Screen.AddLocked)?.notes ?: "") }
     var quick by rememberSaveable(key) { mutableStateOf(old?.quick ?: true) }
     var reveal by rememberSaveable(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
     // The one-time code, if any. Held as its parsed form across recomposition.
     var totp by remember(key) { mutableStateOf(old?.totp ?: (key as? Screen.Edit)?.totp) }
     // Another second factor (SPEC.md 6.28): a text message, an email, a key. "" method: none.
-    var factorMethod by rememberSaveable(key) { mutableStateOf(old?.secondFactor?.method ?: "") }
-    var factorDetail by rememberSaveable(key) { mutableStateOf(old?.secondFactor?.detail ?: "") }
+    var factorMethod by remember(key) { mutableStateOf(old?.secondFactor?.method ?: "") }
+    var factorDetail by remember(key) { mutableStateOf(old?.secondFactor?.detail ?: "") }
     // The login's label ("" for none).
-    var label by rememberSaveable(key) { mutableStateOf(old?.label ?: "") }
+    var label by remember(key) { mutableStateOf(old?.label ?: "") }
     // Alternate sites (SPEC.md 6.32), as typed: commas between.
-    var altSites by rememberSaveable(key) { mutableStateOf(old?.let { com.vulti.engine.altSitesText(it) } ?: "") }
+    var altSites by remember(key) { mutableStateOf(old?.let { com.vulti.engine.altSitesText(it) } ?: "") }
     var addingCode by remember(key) { mutableStateOf(false) }
     var scanning by remember(key) { mutableStateOf(false) }
     // Locked Edit: username, password and notes; the site stays (another
@@ -913,10 +915,10 @@ internal fun ItemForm(key: Screen, old: Entry?, startKind: String, a: Actions, l
     var kindName by rememberSaveable(key) { mutableStateOf(startKind) }
     val kind = Items.kind(kindName)
     val isNote = kindName == "note"
-    var title by rememberSaveable(key) { mutableStateOf(old?.item?.title ?: "") }
-    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
+    var title by remember(key) { mutableStateOf(old?.item?.title ?: "") }
+    var notes by remember(key) { mutableStateOf(old?.notes ?: "") }
     // A note's Text is Markdown, styled as it is typed, with the format bar (as on its own page).
-    var noteValue by rememberSaveable(key, stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) {
+    var noteValue by remember(key) {
         mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(old?.notes ?: ""))
     }
     val values = remember(key) {
@@ -1298,8 +1300,8 @@ private fun InfoRow(label: String, value: String) {
  */
 @Composable
 internal fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boolean, a: Actions) {
-    var label by rememberSaveable(key) { mutableStateOf(old?.file?.label ?: defaultLabel(name)) }
-    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
+    var label by remember(key) { mutableStateOf(old?.file?.label ?: defaultLabel(name)) }
+    var notes by remember(key) { mutableStateOf(old?.notes ?: "") }
     var error by remember(key) { mutableStateOf<String?>(null) }
     var saving by remember(key) { mutableStateOf(false) }
     val canSave = !tooLarge && label.isNotBlank() && !saving
@@ -1542,7 +1544,7 @@ private fun PdfPage(pdf: FilePreview.Pdf, page: Int, widthPx: Int) {
  */
 @Composable
 internal fun AddCodeScreen(totp: Totp, entries: List<Entry>, a: Actions) {
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
     val logins = remember(entries) { entries.filter { it.file == null && !it.deleted }.sortedBy { it.host } }
     val suggested = remember(logins, totp) { logins.filter { codeLooksLike(it, totp) } }
     val others = remember(logins, suggested, query) {

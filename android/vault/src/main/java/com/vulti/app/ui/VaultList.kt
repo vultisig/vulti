@@ -608,7 +608,7 @@ private fun SortMenu(sort: Sort, sorts: List<Sort>, openAtStart: Boolean, a: Act
 /** A pill search field under the app bar. */
 @Composable
 private fun SearchField(query: String, a: Actions) {
-    var text by rememberSaveable { mutableStateOf(query) }
+    var text by remember { mutableStateOf(query) }
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = CircleShape, color = colors.surfaceContainerHigh,
