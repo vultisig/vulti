@@ -698,3 +698,33 @@ fn a_locked_save_never_goes_into_an_items_row() {
     let note = all.iter().find(|f| f.item.is_some()).unwrap();
     assert!(note.password.is_empty(), "the note is as it was");
 }
+
+/// `Debug` of what a Get found, for a log line or a failed assertion.
+#[test]
+fn what_a_get_finds_is_not_printed() {
+    use vulti_core::quick::{QuickCard, QuickItem};
+    let card = QuickCard {
+        holder: "HOLDER-X".into(),
+        number: "4111111111111111".into(),
+        expiry: "12/31".into(),
+    };
+    let item = QuickItem {
+        kind: "wifi".into(),
+        fields: [("password".to_owned(), "WIFI-X".to_owned())].into(),
+    };
+    let all = Found {
+        notes: "NOTES-X".into(),
+        card: Some(card.clone()),
+        item: Some(item.clone()),
+        file_ref: Some(FileRef {
+            key: "FILEKEY-X".into(),
+            ..FileRef::default()
+        }),
+        ..found("bank.com", "alice", "PASSWORD-X")
+    };
+    let text = format!("{all:?} {card:?} {item:?}");
+    for secret in ["-X", "4111", "12/31"] {
+        assert!(!text.contains(secret), "{secret} is printed");
+    }
+    assert!(text.contains("wifi"));
+}

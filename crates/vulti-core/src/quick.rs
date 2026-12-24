@@ -486,7 +486,8 @@ struct NamedCred {
 /// What a quick store keeps of an item other than a card (SPEC.md 6.25):
 /// an ID's fields, a Wi-Fi network's name, password and security, and an
 /// SSH key's public key. Never an SSH private key or its passphrase.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// `Debug` shows the kind only.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickItem {
     pub kind: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -567,7 +568,8 @@ fn item_kind_word(kind: &str) -> &'static str {
 
 /// What a quick store keeps of a card (SPEC.md 6.24): never its PIN, and
 /// its CVV only as this device's piece (the credential's `totp`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// `Debug` shows nothing of it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickCard {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub holder: String,
@@ -575,6 +577,30 @@ pub struct QuickCard {
     pub number: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub expiry: String,
+}
+
+impl core::fmt::Debug for QuickItem {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("QuickItem")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+impl core::fmt::Debug for QuickCard {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("QuickCard").finish_non_exhaustive()
+    }
+}
+
+impl core::fmt::Debug for Found {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Found")
+            .field("file", &self.file.is_some())
+            .field("card", &self.card.is_some())
+            .field("item", &self.item)
+            .finish_non_exhaustive()
+    }
 }
 
 impl NamedCred {
@@ -638,8 +664,8 @@ fn name_key(input: &str) -> String {
 /// One login returned by [`QuickStore::find`], with the site it belongs to.
 /// From [`QuickStore::find_with_files`] it can also be a file: then `site` is
 /// the file's label, `file` its file name, and username and password are
-/// empty.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// empty. `Debug` shows what kind of thing was found, and nothing of it.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Found {
     pub site: String,
     pub username: String,
