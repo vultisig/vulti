@@ -106,13 +106,12 @@ fn many_batches_merge_into_one_and_the_other_devices_follow() {
     let mut late = VaultLog::default();
     // One edit and one reconcile at a time: a batch for each.
     let edits = MERGE_BATCHES as u64 + 1;
+    let mut a = login("a", "bank.com", "alice", "pw0", 10);
     for i in 0..=edits {
-        save(
-            &vault,
-            &u,
-            &mut mine,
-            &login("a", "bank.com", "alice", &format!("pw{i}"), 10 + i),
-        );
+        if i > 0 {
+            a = common::repassword(&a, &format!("pw{i}"), 10 + i);
+        }
+        save(&vault, &u, &mut mine, &a);
         u.reconcile(&vault, &mut mine, 100 + i, &mut OsRng).unwrap();
         if i == 3 {
             // A device that was last here early on.
@@ -248,32 +247,14 @@ fn retirements_go_in_signed_batches_and_sync() {
     let (vault, u) = VaultPublic::create(&shares[0].public.group_public, &k, &mut OsRng).unwrap();
     let mut mine = VaultLog::default();
     let mut theirs = VaultLog::default();
-    save(
-        &vault,
-        &u,
-        &mut mine,
-        &login("a", "bank.com", "alice", "pw1", 10),
-    );
-    save(
-        &vault,
-        &u,
-        &mut mine,
-        &login("b", "mail.com", "bob", "pw2", 10),
-    );
+    let a = login("a", "bank.com", "alice", "pw1", 10);
+    save(&vault, &u, &mut mine, &a);
+    let b = login("b", "mail.com", "bob", "pw2", 10);
+    save(&vault, &u, &mut mine, &b);
     common::sync(&vault, &mut mine, &mut theirs);
     // Two edits: one reconcile retires both old versions in one batch.
-    save(
-        &vault,
-        &u,
-        &mut mine,
-        &login("a", "bank.com", "alice", "pw1b", 20),
-    );
-    save(
-        &vault,
-        &u,
-        &mut mine,
-        &login("b", "mail.com", "bob", "pw2b", 20),
-    );
+    save(&vault, &u, &mut mine, &common::repassword(&a, "pw1b", 20));
+    save(&vault, &u, &mut mine, &common::repassword(&b, "pw2b", 20));
     u.reconcile(&vault, &mut mine, 30, &mut OsRng).unwrap();
     let json = serde_json::to_value(&mine).unwrap();
     assert_eq!(json["batches"].as_object().unwrap().len(), 1);
@@ -309,7 +290,11 @@ fn retirements_go_in_signed_batches_and_sync() {
             &vault,
             &u,
             &mut many,
-            &login(&format!("m{i}"), "many.com", "m", "pw2", 20),
+            &common::repassword(
+                &login(&format!("m{i}"), "many.com", "m", "pw", 10),
+                "pw2",
+                20,
+            ),
         );
     }
     u.reconcile(&vault, &mut many, 30, &mut OsRng).unwrap();

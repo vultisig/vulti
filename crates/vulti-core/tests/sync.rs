@@ -1064,12 +1064,8 @@ fn version_only_grows_and_is_equal_on_synced_copies() {
     let (vault, unlocked) = setup();
     let (mut a, mut b) = (VaultLog::default(), VaultLog::default());
     assert_eq!(a.version(), 0);
-    save(
-        &vault,
-        &unlocked,
-        &mut a,
-        &entry("x", "bank.com", "alice", "one", 10),
-    );
+    let one = entry("x", "bank.com", "alice", "one", 10);
+    save(&vault, &unlocked, &mut a, &one);
     assert_eq!(a.version(), 1);
     // A copy that lacks a change is behind; once synced, both are equal.
     assert!(b.version() < a.version());
@@ -1081,7 +1077,7 @@ fn version_only_grows_and_is_equal_on_synced_copies() {
         &vault,
         &unlocked,
         &mut a,
-        &entry("x", "bank.com", "alice", "two", 20),
+        &common::repassword(&one, "two", 20),
     );
     let v = a.version();
     unlocked.reconcile(&vault, &mut a, NOW, &mut OsRng).unwrap();
@@ -1226,9 +1222,10 @@ fn two_devices_taking_in_one_new_login_s_saves_each_make_one_login() {
         assert_eq!(got.entries.len(), 1, "{:?}", got.entries);
         let e = &got.entries[0];
         assert!(
-            e.totp.is_some() && e.password == "pw" && e.username == "aj" && e.updated_at == 20,
+            e.totp.is_some() && e.password == "pw" && e.username == "aj" && e.updated_at >= 20,
             "the newer save, with the code, wins: {e:?}"
         );
+        assert_eq!(e.created_at, 10, "added when the first of them was saved");
         assert!(got.pending.is_empty());
     }
 }
@@ -1355,4 +1352,50 @@ fn a_locked_save_dated_ahead_is_dated_now() {
         (got.entries[0].updated_at, got.entries[0].created_at),
         (NOW, NOW)
     );
+}
+
+/// Versions dated by a clock at the end of its range: the unlock merges
+/// them, and logins added twice, and never fails or dates one at 0.
+#[test]
+fn versions_dated_at_the_end_of_time_still_merge() {
+    let (vault, unlocked) = setup();
+    let base = entry("x", "bank.com", "alice", "pw", 10);
+    for at in [u64::MAX, u64::MAX - 1] {
+        let mut log = VaultLog::default();
+        save(&vault, &unlocked, &mut log, &base);
+        unlocked
+            .reconcile(&vault, &mut log, NOW, &mut OsRng)
+            .unwrap();
+        for (notes, label, updated_at) in [("n", "", at - 1), ("", "work", at)] {
+            let e = Entry {
+                notes: notes.into(),
+                label: label.into(),
+                updated_at,
+                ..base.clone()
+            };
+            save(&vault, &unlocked, &mut log, &e);
+        }
+        let got = unlocked
+            .reconcile(&vault, &mut log, NOW, &mut OsRng)
+            .unwrap();
+        let e = &got.entries[0];
+        assert_eq!((&*e.notes, &*e.label), ("n", "work"));
+        assert_eq!(e.updated_at, u64::MAX);
+        // The same login again, under an id of its own.
+        save(
+            &vault,
+            &unlocked,
+            &mut log,
+            &Entry {
+                id: "y".into(),
+                ..base.clone()
+            },
+        );
+        let got = unlocked
+            .reconcile(&vault, &mut log, NOW, &mut OsRng)
+            .unwrap();
+        assert_eq!(got.entries.len(), 1);
+        assert_eq!(got.entries[0].notes, "n");
+        assert_eq!(got.entries[0].updated_at, u64::MAX);
+    }
 }

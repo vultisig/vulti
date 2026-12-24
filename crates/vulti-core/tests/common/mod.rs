@@ -143,6 +143,18 @@ pub fn login(id: &str, host: &str, user: &str, pw: &str, at: u64) -> Entry {
     }
 }
 
+/// `previous` with its password changed to `pw` at `at`, as an app edits it:
+/// the earlier password goes into the history.
+pub fn repassword(previous: &Entry, pw: &str, at: u64) -> Entry {
+    let mut e = Entry {
+        password: pw.into(),
+        updated_at: at,
+        ..previous.clone()
+    };
+    e.carry_password_history(previous, at);
+    e
+}
+
 pub fn cred(user: &str, pw: &str) -> Credential {
     Credential {
         username: user.into(),
