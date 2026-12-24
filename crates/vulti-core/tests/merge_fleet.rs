@@ -337,7 +337,7 @@ fn an_older_app_undoes_nothing_this_merge_kept() {
                 devs[new].reconcile(&mut rng);
                 // The others unlock before they hear of it, or after.
                 for (k, d) in devs.iter_mut().enumerate() {
-                    if k != new && order / 27 >> (k % 2) & 1 == 1 {
+                    if k != new && (order / 27) >> (k % 2) & 1 == 1 {
                         d.reconcile(&mut rng);
                     }
                 }

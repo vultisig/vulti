@@ -3537,7 +3537,7 @@ edit wrote its whole older copy, and the notes were gone.
   (else a change made between the two times could win when it arrives), a
   password another version had, or an earlier `created_at` (0 is none). The
   passwords of the merged versions that lose, and their histories, go into
-  the history (6.15; at most 10, newest first). A record the app keeps for
+  the history (6.15; the newest 10, or 11 while the login has no password). A record the app keeps for
   itself (its id begins `vulti-`; it is written anew each time, `created_at`
   too) is merged only when a value differs. Every device merging the same
   versions writes the same entry, and what is merged first does not matter.

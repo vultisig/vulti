@@ -155,7 +155,12 @@ fn change(r: &mut Rng, e: &mut Entry, field: &str) {
     match field {
         "host" => e.host = text,
         "username" => e.username = text,
-        "password" => e.password = format!("pw{}", r.below(14)),
+        "password" => {
+            e.password = match r.below(4) {
+                0 => String::new(),
+                _ => format!("pw{}", r.below(14)),
+            }
+        }
         "notes" => e.notes = text,
         "quick" => e.quick = !e.quick,
         "totp" => {
@@ -282,6 +287,39 @@ fn the_order_of_merging_never_matters() {
         assert_eq!(join(&[&a, &a]), normal(&a), "triple {n}");
         assert_eq!(join(&[&all, &a]), all, "triple {n}: a is in it");
     }
+}
+
+/// A login whose password was cleared, with a full history, and one of its
+/// past passwords in use again on another device: the oldest is remembered
+/// or not whichever two merge first.
+#[test]
+fn the_passwords_remembered_do_not_depend_on_the_order() {
+    let mut full = login();
+    full.password_history = (0..12u64)
+        .map(|i| PastPassword {
+            password: format!("old{i}"),
+            replaced_at: 90 - i,
+        })
+        .collect();
+    let (mut a, mut b) = (full.clone(), full.clone());
+    a.password_history.truncate(6);
+    b.password_history.drain(..6);
+    let a = Entry {
+        password: String::new(),
+        ..a
+    };
+    b.password = String::new();
+    b.updated_at = 99;
+    let c = Entry {
+        password: "old0".into(),
+        password_history: Vec::new(),
+        updated_at: 200,
+        ..login()
+    };
+    let all = join(&[&a, &b, &c]);
+    assert_eq!(all.password_history.len(), 10);
+    assert_eq!(join(&[&join(&[&a, &b]), &c]), all);
+    assert_eq!(join(&[&a, &join(&[&b, &c])]), all);
 }
 
 /// Two changes of one field in one second: the longer text stays, so notes

@@ -314,7 +314,10 @@ fn past_passwords<'a>(password: &str, versions: &[&'a Entry]) -> Vec<(&'a str, u
     let mut all: Vec<(&str, u64)> = all.into_iter().collect();
     // Newest first; the order of the passwords themselves where dates tie.
     all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    all.truncate(PASSWORD_HISTORY);
+    // One more while the login has no password: were one of these in use
+    // again elsewhere, it would leave a place, and the password to fill it
+    // would be gone or not by what merged first.
+    all.truncate(PASSWORD_HISTORY + usize::from(password.is_empty()));
     all
 }
 
