@@ -205,6 +205,26 @@ enum AutoSyncTest {
             check(stray.sent("code_declined").isEmpty && late.asks[n]!.asks().isEmpty, "passed on: another member hears nothing")
             then.close(); stray.close()
         }
+
+        // A code sent on device 2 before the member came there: only for that login, and only while it is shared with that member.
+        let both: @Sendable (String, String) -> Bool = { h, u in (h == "ask.example" || h == "twin.example") && u == "otto" }
+        let m4 = CodeAsks(pieces: CodePieces())
+        late.set(1, up: true)
+        let via1 = AskPipe(member: m4, owner: late.asks[1]!, memberId: "member-4", allowed: shared)
+        let ask4 = m4.ask(host: "ask.example", username: "otto")
+        via1.close()
+        late.set(1, up: false)
+        check(late.asks[2]!.give(ask4, totp: code), "passed on: device 2 sends the code while the member is away")
+        let unshared = AskPipe(member: m4, owner: late.asks[2]!, memberId: "member-4", allowed: { _, _ in false })
+        unshared.hello()
+        check(unshared.sent("code_give").isEmpty && m4.status(ask4)?.state == .asking, "passed on: with the share gone, the member does not get the code")
+        unshared.close()
+        let twin = AskPipe(member: m4, owner: late.asks[2]!, memberId: "member-4", allowed: both)
+        late.asks[2]!.take([["id": ask4, "host": "twin.example", "username": "otto"]], member: "member-4", name: "Mia", session: twin.ownerToken, allowed: both)
+        check(twin.sent("code_give").isEmpty, "passed on: the same id for another login does not get the code")
+        twin.hello()
+        check(twin.sent("code_give").count == 1 && m4.status(ask4)?.state == .given, "passed on: the member that asked does, while it has the share")
+        twin.close()
     }
 
     static func asks() async throws {
