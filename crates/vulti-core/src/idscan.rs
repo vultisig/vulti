@@ -207,11 +207,7 @@ fn from_aamva_fields(text: &str) -> Option<Item> {
     put(&mut fields, "number", number.to_owned());
     put(&mut fields, "issuer", issuer);
     for (key, id) in [("birth", "DBB"), ("issued", "DBD"), ("expires", "DBA")] {
-        put(
-            &mut fields,
-            key,
-            get(id).and_then(aamva_date).unwrap_or_default(),
-        );
+        put(&mut fields, key, iso(get(id).and_then(aamva_date)));
     }
     Some(Item {
         kind: IDENTITY.to_owned(),
@@ -232,35 +228,44 @@ pub fn from_printed_text<S: AsRef<str>>(front: &[S], back: &[S]) -> Option<Item>
 }
 
 fn from_printed_text_fields<S: AsRef<str>>(front: &[S], back: &[S]) -> Option<Item> {
-    let clean = |lines: &[S]| -> Vec<String> {
-        lines
-            .iter()
-            .map(|l| {
-                l.as_ref()
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .to_uppercase()
-            })
-            .filter(|l| !l.is_empty())
-            .collect()
-    };
-    let front = clean(front);
-    let all: Vec<String> = front.iter().cloned().chain(clean(back)).collect();
+    let mut all = Vec::with_capacity(front.len() + back.len());
+    all.extend(front.iter().filter_map(|l| capitals(l.as_ref())));
+    let fronts = all.len();
+    all.extend(back.iter().filter_map(|l| capitals(l.as_ref())));
+    let front = &all[..fronts];
     if all.iter().any(|l| l.contains("MEDICARE")) {
-        return medicare(&front, &all);
+        return medicare(front, &all);
     }
     if all
         .iter()
         .any(|l| l.contains("LICENCE") || l.contains("LICENSE"))
     {
-        return licence(&front, &all);
+        return licence(front, &all);
     }
-    other_card(&front, &all)
+    other_card(front, &all)
+}
+
+/// A line in capitals, one space between its words; `None` when it has none.
+fn capitals(line: &str) -> Option<String> {
+    let mut out = String::with_capacity(line.len());
+    for w in line.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(w);
+    }
+    if out.is_ascii() {
+        out.make_ascii_uppercase();
+    } else {
+        out = out.to_uppercase();
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// A driver's licence's printed text ([upper]: both sides, capitals).
 fn licence(front: &[String], upper: &[String]) -> Option<Item> {
+    let earliest = upper.iter().flat_map(|l| dates(l)).min();
+    let latest = upper.iter().flat_map(|l| dates(l)).max();
     let number = labelled(
         upper,
         &[
@@ -282,11 +287,8 @@ fn licence(front: &[String], upper: &[String]) -> Option<Item> {
     .or_else(|| {
         // No label read: the latest date printed, if it is too late to be a
         // licence holder's birth date (the birth date is the earliest).
-        let mut dates: Vec<String> = upper.iter().flat_map(|l| all_dates(l)).collect();
-        dates.sort();
-        dates
-            .pop()
-            .filter(|d| !dates.is_empty() || d.as_str() >= "2015")
+        let several = upper.iter().flat_map(|l| dates(l)).nth(1).is_some();
+        latest.filter(|d| several || d.0 >= 2015)
     });
     if number.is_none() && expires.is_none() {
         return None;
@@ -299,25 +301,16 @@ fn licence(front: &[String], upper: &[String]) -> Option<Item> {
     // The birth date: the earliest date printed, when it is more than fifteen
     // years before the latest (an issue date is not: no licence runs longer);
     // it is not the expiry found.
-    let mut dates: Vec<String> = upper.iter().flat_map(|l| all_dates(l)).collect();
-    dates.sort();
-    dates.dedup();
-    let born = dates
-        .first()
-        .filter(|d| {
-            let year: u32 = d[..4].parse().unwrap_or(0);
-            let end = format!("{:04}{}", year + 15, &d[4..]);
-            dates.last().is_some_and(|last| *last > end) && Some(*d) != expires.as_ref()
-        })
-        .cloned();
+    let born =
+        earliest.filter(|&(y, m, d)| latest > Some((y + 15, m, d)) && expires != Some((y, m, d)));
     let mut fields = BTreeMap::new();
     fields.insert("document".to_owned(), "Driver's licence".to_owned());
     put(&mut fields, "name", printed_name(front));
-    put(&mut fields, "birth", born.unwrap_or_default());
+    put(&mut fields, "birth", iso(born));
     put(&mut fields, "number", number.unwrap_or_default());
     put(&mut fields, "issuer", printed_issuer(upper));
-    put(&mut fields, "issued", issued.unwrap_or_default());
-    put(&mut fields, "expires", expires.unwrap_or_default());
+    put(&mut fields, "issued", iso(issued));
+    put(&mut fields, "expires", iso(expires));
     Some(Item {
         kind: IDENTITY.to_owned(),
         title: String::new(),
@@ -330,11 +323,19 @@ fn licence(front: &[String], upper: &[String]) -> Option<Item> {
 /// reference number ("1234 56789 0, IRN 1"), the name after that reference
 /// number, and "Valid to" (a month: its last day).
 fn medicare(front: &[String], all: &[String]) -> Option<Item> {
-    let digits_of = |l: &str| l.chars().filter(char::is_ascii_digit).collect::<String>();
     let number = all.iter().find_map(|l| {
-        let d = digits_of(l);
-        let only_number = l.chars().all(|c| c.is_ascii_digit() || c == ' ');
-        (only_number && d.len() == 10).then(|| format!("{} {} {}", &d[0..4], &d[4..9], &d[9..10]))
+        let only_number = l.bytes().all(|c| c.is_ascii_digit() || c == b' ');
+        if !only_number || digit_count(l) != 10 {
+            return None;
+        }
+        let mut out = String::with_capacity(12);
+        for c in l.chars().filter(char::is_ascii_digit) {
+            if matches!(out.len(), 4 | 10) {
+                out.push(' ');
+            }
+            out.push(c);
+        }
+        Some(out)
     });
     // "1 SAM PLE": the reference number (a text reader may give "I" or "l" for 1) and the name.
     let holder = front.iter().find_map(|l| {
@@ -348,7 +349,7 @@ fn medicare(front: &[String], all: &[String]) -> Option<Item> {
             .chars()
             .all(|c| c.is_ascii_uppercase() || " -'".contains(c))
             && name.split_whitespace().any(|w| w.len() >= 2);
-        name_ok.then(|| (irn.to_owned(), name.to_owned()))
+        name_ok.then_some((irn, name))
     });
     let expires = labelled(all, &["VALID TO", "VALID THRU", "EXPIRES"], month_end);
     if number.is_none() && expires.is_none() {
@@ -361,14 +362,11 @@ fn medicare(front: &[String], all: &[String]) -> Option<Item> {
         (Some(n), None) => n.clone(),
         _ => String::new(),
     };
+    let name = holder.map(|(_, n)| name_case(n)).unwrap_or_default();
     put(&mut fields, "number", number);
-    put(
-        &mut fields,
-        "name",
-        holder.map(|(_, n)| name_case(&n)).unwrap_or_default(),
-    );
+    put(&mut fields, "name", name);
     put(&mut fields, "issuer", "AUS".to_owned());
-    put(&mut fields, "expires", expires.unwrap_or_default());
+    put(&mut fields, "expires", iso(expires));
     Some(Item {
         kind: IDENTITY.to_owned(),
         title: String::new(),
@@ -411,7 +409,7 @@ fn other_card(front: &[String], all: &[String]) -> Option<Item> {
     put(&mut fields, "name", printed_name(front));
     put(&mut fields, "number", number.unwrap_or_default());
     put(&mut fields, "issuer", printed_issuer(all));
-    put(&mut fields, "expires", expires.unwrap_or_default());
+    put(&mut fields, "expires", iso(expires));
     Some(Item {
         kind: IDENTITY.to_owned(),
         title: String::new(),
@@ -422,27 +420,22 @@ fn other_card(front: &[String], all: &[String]) -> Option<Item> {
 
 /// 13 to 19 digits that pass the Luhn check, as a payment card's number.
 fn is_payment_number(n: &str) -> bool {
-    let d: Vec<u32> = n.chars().filter_map(|c| c.to_digit(10)).collect();
-    if !(13..=19).contains(&d.len()) || n.chars().any(|c| c.is_ascii_alphabetic()) {
+    if !(13..=19).contains(&digit_count(n)) || n.bytes().any(|c| c.is_ascii_alphabetic()) {
         return false;
     }
-    let sum: u32 = d
-        .iter()
-        .rev()
+    let digits = n.bytes().rev().filter(u8::is_ascii_digit).map(value);
+    let sum: u32 = digits
         .enumerate()
-        .map(|(i, &x)| {
-            if i % 2 == 1 {
-                if x * 2 > 9 {
-                    x * 2 - 9
-                } else {
-                    x * 2
-                }
-            } else {
-                x
-            }
+        .map(|(i, x)| match x * (1 + i as u32 % 2) {
+            x if x > 9 => x - 9,
+            x => x,
         })
         .sum();
     sum.is_multiple_of(10)
+}
+
+fn digit_count(s: &str) -> usize {
+    s.bytes().filter(u8::is_ascii_digit).count()
 }
 
 /// A card number at the start of [s]: digits (in groups, maybe a letter at
@@ -453,10 +446,10 @@ fn card_number(s: &str) -> Option<String> {
     }
     let mut out = String::new();
     for w in s.split_whitespace() {
-        let ok = w.chars().all(|c| c.is_ascii_digit())
-            || w.strip_suffix(|c: char| c.is_ascii_uppercase())
-                .is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
-        if !ok {
+        let number = w
+            .strip_suffix(|c: char| c.is_ascii_uppercase())
+            .unwrap_or(w);
+        if number.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) {
             break;
         }
         if !out.is_empty() {
@@ -464,13 +457,12 @@ fn card_number(s: &str) -> Option<String> {
         }
         out.push_str(w);
     }
-    let digits = out.chars().filter(char::is_ascii_digit).count();
-    (6..=20).contains(&digits).then_some(out)
+    (6..=20).contains(&digit_count(&out)).then_some(out)
 }
 
 /// A month at the start of [s] (`MM/YYYY` or `MM/YY`, as a card's "Valid
-/// to"), as its last day, YYYY-MM-DD.
-fn month_end(s: &str) -> Option<String> {
+/// to"), as its last day.
+fn month_end(s: &str) -> Option<Day> {
     let w = s.split_whitespace().next()?;
     let (m, y) = w.split_once(['/', '-'])?;
     let m: u32 = m.parse().ok()?;
@@ -494,15 +486,19 @@ fn last_day(y: u32, m: u32) -> u32 {
     }
 }
 
-/// A date as YYYY-MM-DD, if it is a day of the calendar in the years 1900 to 2199.
-fn ymd(y: u32, m: u32, d: u32) -> Option<String> {
-    ((1900..2200).contains(&y) && (1..=last_day(y, m)).contains(&d))
-        .then(|| format!("{y:04}-{m:02}-{d:02}"))
+/// A date, if it is a day of the calendar in the years 1900 to 2199.
+fn ymd(y: u32, m: u32, d: u32) -> Option<Day> {
+    ((1900..2200).contains(&y) && (1..=last_day(y, m)).contains(&d)).then_some((y, m, d))
+}
+
+/// A date as YYYY-MM-DD, empty for none.
+fn iso(day: Option<Day>) -> String {
+    day.map_or_else(String::new, |(y, m, d)| format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// The first value [read] finds after one of [labels]: on the label's line
 /// after it, else on the next line.
-fn labelled(lines: &[String], labels: &[&str], read: fn(&str) -> Option<String>) -> Option<String> {
+fn labelled<T>(lines: &[String], labels: &[&str], read: fn(&str) -> Option<T>) -> Option<T> {
     for label in labels {
         for (i, line) in lines.iter().enumerate() {
             let Some(end) = find_label(line, label) else {
@@ -531,41 +527,43 @@ fn find_label(line: &str, label: &str) -> Option<usize> {
     if let Some(at) = find_word(line, label) {
         return Some(at + label.len());
     }
-    let want: Vec<char> = label.chars().filter(|c| !c.is_whitespace()).collect();
-    if want.len() < 6 {
+    let letters = || label.bytes().filter(|&c| c != b' ');
+    if letters().count() < 6 {
         return None;
     }
-    // The line's letters and digits, with where each ends in the line.
-    let have: Vec<(char, usize)> = line
-        .char_indices()
-        .filter(|(_, c)| !c.is_whitespace())
-        .map(|(i, c)| (c, i + c.len_utf8()))
-        .collect();
-    (0..=have.len().checked_sub(want.len())?).find_map(|start| {
-        let window = &have[start..start + want.len()];
-        let misses = window
-            .iter()
-            .zip(&want)
-            .filter(|((h, _), w)| h != *w)
-            .count();
-        let starts_word = start == 0 || !have[start - 1].0.is_alphabetic();
-        (misses <= 1 && starts_word && window[0].0 == want[0]).then(|| window[want.len() - 1].1)
-    })
+    // From each letter that is the label's first and starts a word.
+    let mut before = ' ';
+    for (start, c) in line.char_indices().filter(|(_, c)| !c.is_whitespace()) {
+        if !before.is_alphabetic() && c == label.as_bytes()[0] as char {
+            let mut read = line[start..]
+                .char_indices()
+                .filter(|(_, c)| !c.is_whitespace());
+            let (mut misses, mut end) = (0, None);
+            for want in letters() {
+                end = read.next().map(|(i, c)| {
+                    misses += usize::from(c != want as char);
+                    start + i + c.len_utf8()
+                });
+                if end.is_none() || misses > 1 {
+                    end = None;
+                    break;
+                }
+            }
+            if end.is_some() {
+                return end;
+            }
+        }
+        before = c;
+    }
+    None
 }
 
 /// Where [word] starts in [line] as a whole word (not inside another).
 fn find_word(line: &str, word: &str) -> Option<usize> {
     let mut from = 0;
     while let Some(i) = line[from..].find(word).map(|i| i + from) {
-        let before = line[..i]
-            .chars()
-            .last()
-            .is_none_or(|c| !c.is_ascii_alphabetic());
-        let after = line[i + word.len()..]
-            .chars()
-            .next()
-            .is_none_or(|c| !c.is_ascii_alphabetic());
-        if before && after {
+        let letter = |at: usize| line.as_bytes().get(at).is_some_and(u8::is_ascii_alphabetic);
+        if !(i > 0 && letter(i - 1) || letter(i + word.len())) {
             return Some(i);
         }
         from = i + word.len();
@@ -580,9 +578,8 @@ fn licence_number(s: &str) -> Option<String> {
     }
     // The first word that looks like one: a name's initials ("AJ") may come first on the line.
     s.split_whitespace().find_map(|w| {
-        let token: String = w.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-        let digits = token.chars().filter(char::is_ascii_digit).count();
-        ((4..=15).contains(&token.len()) && digits >= 4).then_some(token)
+        let token = || w.chars().filter(char::is_ascii_alphanumeric);
+        (digit_count(w) >= 4 && token().count() <= 15).then(|| token().collect())
     })
 }
 
@@ -591,23 +588,40 @@ const MONTHS: [&str; 12] = [
 ];
 
 /// The first date in [s] (`DD MMM YYYY`, `DD-MM-YYYY`, `DD/MM/YYYY`,
-/// `DD.MM.YYYY` or `YYYY-MM-DD`), as YYYY-MM-DD.
-fn printed_date(s: &str) -> Option<String> {
-    all_dates(s).into_iter().next()
+/// `DD.MM.YYYY` or `YYYY-MM-DD`).
+fn printed_date(s: &str) -> Option<Day> {
+    dates(s).next()
 }
 
-fn all_dates(s: &str) -> Vec<String> {
-    let words: Vec<&str> = s
+/// The dates in [s] (in capitals), each of three words one after another.
+fn dates(s: &str) -> impl Iterator<Item = Day> + '_ {
+    let mut words = s
         .split(|c: char| c.is_whitespace() || matches!(c, '-' | '/' | '.' | ','))
-        .filter(|w| !w.is_empty())
-        .collect();
+        .filter(|w| !w.is_empty());
+    let mut three = [words.next(), words.next(), words.next()];
+    std::iter::from_fn(move || loop {
+        let [Some(a), b @ Some(m), c @ Some(z)] = three else {
+            return None;
+        };
+        let found = date_of(a, m, z);
+        three = match found {
+            Some(_) => [words.next(), words.next(), words.next()],
+            None => [b, c, words.next()],
+        };
+        if found.is_some() {
+            return found;
+        }
+    })
+}
+
+/// The date three words make: the year first, else last.
+fn date_of(a: &str, b: &str, c: &str) -> Option<Day> {
     // A word's digits, ignoring what is stuck to them ("2031(A)" is 2031).
     let num = |w: &str| {
-        let w = w.trim_matches(|c: char| !c.is_ascii_digit());
-        let w = w.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("");
-        (!w.is_empty() && w.len() <= 4)
-            .then(|| w.parse::<u32>().ok())
-            .flatten()
+        let from = w.bytes().position(|c| c.is_ascii_digit())?;
+        let w = &w.as_bytes()[from..];
+        let len = w.iter().take_while(|c| c.is_ascii_digit()).count();
+        (len <= 4).then(|| w[..len].iter().fold(0, |n, &c| n * 10 + value(c)))
     };
     // A year a mark has turned into 26xx: the card's own century.
     let year = |y: u32| {
@@ -618,39 +632,17 @@ fn all_dates(s: &str) -> Vec<String> {
         }
     };
     let month = |w: &str| {
-        let w = w.to_uppercase();
-        num(&w).or_else(|| {
-            MONTHS
-                .iter()
-                .position(|m| w.starts_with(m))
-                .map(|i| i as u32 + 1)
-        })
+        let named = || MONTHS.iter().position(|m| w.starts_with(m));
+        num(w).or_else(|| named().map(|i| i as u32 + 1))
     };
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i + 2 < words.len() {
-        let (a, b, c) = (words[i], words[i + 1], words[i + 2]);
-        let found = if a.len() == 4 {
-            num(a)
-                .zip(month(b))
-                .zip(num(c))
-                .and_then(|((y, m), d)| ymd(year(y), m, d))
-        } else if num(c).is_some_and(|y| y >= 1000) {
-            num(a)
-                .zip(month(b))
-                .zip(num(c))
-                .and_then(|((d, m), y)| ymd(year(y), m, d))
-        } else {
-            None
-        };
-        if let Some(d) = found {
-            out.push(d);
-            i += 3;
-        } else {
-            i += 1;
-        }
+    let last = num(c)?;
+    if a.len() == 4 {
+        ymd(year(num(a)?), month(b)?, last)
+    } else if last >= 1000 {
+        ymd(year(last), month(b)?, num(a)?)
+    } else {
+        None
     }
-    out
 }
 
 /// The state or territory (Australia), as `NSW, AUS`.
@@ -672,12 +664,14 @@ fn printed_issuer(lines: &[String]) -> String {
         }
     }
     // The name misread: the state in the address ("VIC 3116") or the roads authority.
-    let words: Vec<&str> = text.split_whitespace().collect();
+    let postcode = |w: &str| w.len() == 4 && digit_count(w) == 4;
+    let coded = |code: &str| {
+        let mut last = "";
+        text.split_whitespace()
+            .any(|w| std::mem::replace(&mut last, w) == code && postcode(w))
+    };
     for (_, code) in STATES {
-        let in_address = words
-            .windows(2)
-            .any(|w| w[0] == code && w[1].len() == 4 && w[1].chars().all(|c| c.is_ascii_digit()));
-        if in_address || (code == "VIC" && text.contains("VICROADS")) {
+        if coded(code) || (code == "VIC" && text.contains("VICROADS")) {
             return format!("{code}, AUS");
         }
     }
@@ -733,18 +727,15 @@ fn printed_name(lines: &[String]) -> String {
         "NORTHERN",
     ];
     let is_name = |l: &str| {
-        let words: Vec<&str> = l.split_whitespace().collect();
-        (1..=4).contains(&words.len())
-            && l.chars()
-                .all(|c| c.is_ascii_uppercase() || c == ' ' || c == '-' || c == '\'')
-            && l.chars().filter(char::is_ascii_alphabetic).count() >= 2
-            && !NOT_NAME
-                .iter()
-                .any(|n| words.iter().any(|w| w.starts_with(n)))
-            && !words.iter().any(|w| {
-                MONTHS.contains(w)
-                    || ["NO", "DL", "OF", "THE", "AND"].contains(w)
-                    || STREET.contains(w)
+        l.bytes()
+            .all(|c| c.is_ascii_uppercase() || matches!(c, b' ' | b'-' | b'\''))
+            && (1..=4).contains(&l.split_whitespace().count())
+            && l.bytes().filter(u8::is_ascii_uppercase).count() >= 2
+            && !l.split_whitespace().any(|w| {
+                NOT_NAME.iter().any(|n| w.starts_with(n))
+                    || MONTHS.contains(&w)
+                    || ["NO", "DL", "OF", "THE", "AND"].contains(&w)
+                    || STREET.contains(&w)
             })
     };
     // The first name line, joined with the next when that is one too; lone
@@ -800,19 +791,25 @@ fn is_element(id: &[u8]) -> bool {
 }
 
 /// An AAMVA date: `MMDDCCYY` (US) or `CCYYMMDD` (Canada), as YYYY-MM-DD.
-fn aamva_date(d: &str) -> Option<String> {
-    let d: String = d.chars().filter(char::is_ascii_digit).collect();
-    if d.len() != 8 {
+fn aamva_date(d: &str) -> Option<Day> {
+    if digit_count(d) != 8 {
         return None;
     }
-    let n = |r: std::ops::Range<usize>| d[r].parse::<u32>().ok();
-
-    ymd(n(4..8)?, n(0..2)?, n(2..4)?).or_else(|| ymd(n(0..4)?, n(4..6)?, n(6..8)?))
+    let digits = d.bytes().filter(u8::is_ascii_digit);
+    let n = digits.fold(0, |n, c| n * 10 + value(c));
+    ymd(n % 10_000, n / 1_000_000, n / 10_000 % 100)
+        .or_else(|| ymd(n / 10_000, n / 100 % 100, n % 100))
 }
 
 fn put(fields: &mut BTreeMap<String, String>, key: &str, value: String) {
-    if !value.trim().is_empty() {
-        fields.insert(key.to_owned(), value.trim().to_owned());
+    let kept = value.trim();
+    if !kept.is_empty() {
+        let value = if kept.len() == value.len() {
+            value
+        } else {
+            kept.to_owned()
+        };
+        fields.insert(key.to_owned(), value);
     }
 }
 
@@ -976,21 +973,20 @@ fn century(y: u32, m: u32, d: u32, limit: Day) -> u32 {
     }
 }
 
-/// An expiry `YYMMDD` as YYYY-MM-DD: at most 50 years ahead (documents last
+/// An expiry `YYMMDD`: at most 50 years ahead (documents last
 /// ten years, some ID cards for longer), so a later one is a document that
 /// ran out last century.
-fn expiry(field: &[u8], today: Day) -> Option<String> {
+fn expiry(field: &[u8], today: Day) -> Option<Day> {
     let (y, m, d) = two_digits(field)?;
     ymd(century(y, m, d, (today.0 + 50, 12, 31)), m, d)
 }
 
-/// A birth date `YYMMDD` as YYYY-MM-DD: a day that would be in the future is
+/// A birth date `YYMMDD`: a day that would be in the future is
 /// last century's (so someone over a hundred reads as a child: the zone does
-/// not say). Empty when a part is not known or it is not a date.
-fn birth(field: &[u8], today: Day) -> String {
-    two_digits(field)
-        .and_then(|(y, m, d)| ymd(century(y, m, d, today), m, d))
-        .unwrap_or_default()
+/// not say). `None` when a part is not known or it is not a date.
+fn birth(field: &[u8], today: Day) -> Option<Day> {
+    let (y, m, d) = two_digits(field)?;
+    ymd(century(y, m, d, today), m, d)
 }
 
 /// A day of the calendar: year, month, day.
@@ -1064,14 +1060,14 @@ fn issuer(code: &[u8]) -> String {
 }
 
 /// The item of a zone whose first line is `l1`.
-fn identity(l1: &[u8], name: &[u8], born: String, number: String, expires: String) -> Item {
+fn identity(l1: &[u8], name: &[u8], born: Option<Day>, number: String, expires: Day) -> Item {
     let mut fields = BTreeMap::new();
     fields.insert("document".to_owned(), document(l1[0]).to_owned());
     put(&mut fields, "name", mrz_name(name));
-    put(&mut fields, "birth", born);
+    put(&mut fields, "birth", iso(born));
     put(&mut fields, "number", number);
     put(&mut fields, "issuer", issuer(&l1[2..5]));
-    put(&mut fields, "expires", expires);
+    put(&mut fields, "expires", iso(Some(expires)));
     Item {
         kind: IDENTITY.to_owned(),
         title: String::new(),
