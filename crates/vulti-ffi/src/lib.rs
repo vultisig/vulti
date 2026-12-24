@@ -662,7 +662,7 @@ pub fn default_password_style() -> PasswordStyle {
     }
 }
 
-/// A new random password. `words` must be 2 to 5.
+/// A new random password. `words` must be 2 to 10.
 #[uniffi::export]
 pub fn generate_password(style: PasswordStyle) -> Result<String> {
     Ok(vulti_core::genpass::generate_password(

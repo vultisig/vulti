@@ -16,15 +16,40 @@
 
 use crate::error::{Error, Result};
 use rand_core::CryptoRng;
+use zeroize::Zeroizing;
 
 const WORDS: &str = include_str!("words/bip39-english.txt");
+const WORD_COUNT: usize = 2048;
+/// Where each word starts in `WORDS`, and where one more would. The
+/// compiler fills it in, and refuses a list of another shape.
+static STARTS: [u16; WORD_COUNT + 1] = {
+    let text = WORDS.as_bytes();
+    assert!(text.len() <= u16::MAX as usize);
+    let mut starts = [0; WORD_COUNT + 1];
+    let (mut i, mut n) = (0, 0);
+    while i < text.len() {
+        if text[i] == b'\n' {
+            assert!(i > starts[n] as usize, "an empty line in the word list");
+            n += 1;
+            starts[n] = (i + 1) as u16;
+        } else {
+            assert!(text[i].is_ascii_lowercase(), "not a-z in the word list");
+        }
+        i += 1;
+    }
+    assert!(n == WORD_COUNT && starts[n] as usize == text.len());
+    starts
+};
 /// The special character is one of these: accepted by nearly every site
 /// that asks for one, and on the first screen of a phone's symbol keyboard.
 pub const SPECIALS: &[u8] = b"!@#$%&*?";
-/// For now the form offers 2 to 5 words.
+/// The form offers 2 to 5 words; an AI agent may ask for up to 10.
 pub const MIN_WORDS: u8 = 2;
-pub const MAX_WORDS: u8 = 5;
+pub const MAX_WORDS: u8 = 10;
 pub const DEFAULT_WORDS: u8 = 3;
+
+/// The longest word of the list.
+const LONGEST_WORD: usize = 8;
 
 /// What a generated password is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,47 +72,66 @@ impl Default for PasswordStyle {
     }
 }
 
-pub(crate) fn word_list() -> Vec<&'static str> {
-    WORDS.lines().filter(|w| !w.is_empty()).collect()
+/// Word `i` of the list, `i` under `WORD_COUNT`.
+fn word(i: usize) -> &'static str {
+    &WORDS[STARTS[i] as usize..STARTS[i + 1] as usize - 1]
 }
 
-/// A uniform integer in `0..n` (rejection sampling, so no bias).
-fn below(rng: &mut impl CryptoRng, n: u32) -> u32 {
-    let zone = u32::MAX - (u32::MAX % n);
+/// The whole list, for the health check's own set of it.
+pub(crate) fn word_list() -> Vec<&'static str> {
+    (0..WORD_COUNT).map(word).collect()
+}
+
+/// Draws under this are kept and the rest drawn again: the largest
+/// multiple of `n` that is not over `u32::MAX`, so every remainder has
+/// exactly `zone(n) / n` draws. (Where `n` divides 2^32, the words and the
+/// special characters, no draw needs refusing; the last `n` are all the
+/// same, because which draws make which password does not change.)
+const fn zone(n: u32) -> u32 {
+    u32::MAX - (u32::MAX % n)
+}
+
+/// A uniform integer in `0..n` (rejection sampling, so no bias). The draw
+/// is part of the password: it is wiped when dropped.
+fn below(rng: &mut impl CryptoRng, n: u32) -> Zeroizing<u32> {
     loop {
-        let x = rng.next_u32();
-        if x < zone {
-            return x % n;
+        let x = Zeroizing::new(rng.next_u32());
+        if *x < zone(n) {
+            return Zeroizing::new(*x % n);
         }
     }
 }
 
+/// A new password. THE CALLER WIPES IT: it is a plain `String`, because
+/// that is what the apps' binding hands on. It is written once, into an
+/// allocation that has room for the longest password of its style and so
+/// never moves, and nothing else of it stays in memory.
 pub fn generate_password(style: PasswordStyle, rng: &mut impl CryptoRng) -> Result<String> {
     if !(MIN_WORDS..=MAX_WORDS).contains(&style.words) {
         return Err(Error::Malformed);
     }
-    let list = word_list();
-    let mut out = String::new();
+    let mut out = String::with_capacity(style.words as usize * LONGEST_WORD + 4);
     for _ in 0..style.words {
-        let w = list[below(rng, list.len() as u32) as usize];
-        let mut chars = w.chars();
-        if let Some(first) = chars.next() {
-            out.extend(first.to_uppercase());
-            out.push_str(chars.as_str());
-        }
+        // The list is a-z only (STARTS sees to it).
+        let w = word(*below(rng, WORD_COUNT as u32) as usize);
+        out.push(w.as_bytes()[0].to_ascii_uppercase() as char);
+        out.push_str(&w[1..]);
     }
     if style.digits {
-        out.push_str(&format!("{:03}", below(rng, 1000)));
+        let d = below(rng, 1000);
+        for place in [100, 10, 1] {
+            out.push((b'0' + (*d / place % 10) as u8) as char);
+        }
     }
     if style.special {
-        out.push(SPECIALS[below(rng, SPECIALS.len() as u32) as usize] as char);
+        out.push(SPECIALS[*below(rng, SPECIALS.len() as u32) as usize] as char);
     }
     Ok(out)
 }
 
 /// Bits of strength of a password made this way (for the form's hint).
 pub fn password_bits(style: PasswordStyle) -> u32 {
-    let n = word_list().len() as f64;
+    let n = WORD_COUNT as f64;
     let mut bits = style.words as f64 * n.log2();
     if style.digits {
         bits += 1000f64.log2();
@@ -115,7 +159,7 @@ pub struct CrackTimes {
 }
 
 pub fn crack_times(style: PasswordStyle) -> CrackTimes {
-    let n = word_list().len() as f64;
+    let n = WORD_COUNT as f64;
     let mut space = n.powi(style.words as i32);
     if style.digits {
         space *= 1000.0;
@@ -131,38 +175,39 @@ pub fn crack_times(style: PasswordStyle) -> CrackTimes {
 }
 
 /// A rough length of time, to two figures: "10 hours", "3 months",
-/// "11,000 years", "4.8 million years".
+/// "11,000 years", "4.8 million years". Rounded first, then given the unit
+/// it rounded to: 59.6 seconds are "1 minute". What is under a second, or no
+/// length of time at all (negative, NaN), is "under a second": the caller
+/// shows it as strength, so a doubt never reads as strong. From 10^12 years
+/// on, infinity included, it is "more than a trillion years"; just under,
+/// "990 billion years" is the most it says.
 pub fn human_duration(secs: f64) -> String {
     const MIN: f64 = 60.0;
     const HOUR: f64 = 3600.0;
     const DAY: f64 = 86_400.0;
     const YEAR: f64 = 365.25 * DAY;
     const MONTH: f64 = YEAR / 12.0;
-    fn unit(n: f64, one: &str) -> String {
-        let n = n.round().max(1.0) as u64;
-        if n == 1 {
-            format!("1 {one}")
-        } else {
-            format!("{n} {one}s")
-        }
-    }
-    if secs < 1.0 {
+    /// A unit, the next one, and how many of it are a whole next one.
+    const UNITS: [(f64, f64, f64, &str); 5] = [
+        (1.0, MIN, 60.0, "second"),
+        (MIN, HOUR, 60.0, "minute"),
+        (HOUR, DAY, 24.0, "hour"),
+        (DAY, MONTH, 31.0, "day"),
+        (MONTH, YEAR, 12.0, "month"),
+    ];
+    if secs.is_nan() || secs < 1.0 {
         return "under a second".into();
     }
-    if secs < MIN {
-        return unit(secs, "second");
-    }
-    if secs < HOUR {
-        return unit(secs / MIN, "minute");
-    }
-    if secs < DAY {
-        return unit(secs / HOUR, "hour");
-    }
-    if secs < MONTH {
-        return unit(secs / DAY, "day");
-    }
-    if secs < YEAR {
-        return unit(secs / MONTH, "month");
+    for (size, next, full, one) in UNITS {
+        let n = (secs / size).round();
+        if secs < next && n < full {
+            let n = n as u64;
+            return if n == 1 {
+                format!("1 {one}")
+            } else {
+                format!("{n} {one}s")
+            };
+        }
     }
     let years = secs / YEAR;
     if years >= 1e12 {
@@ -170,7 +215,7 @@ pub fn human_duration(secs: f64) -> String {
     }
     // Two significant figures.
     let mag = 10f64.powi(years.log10().floor() as i32 - 1).max(1.0);
-    let y = (years / mag).round() * mag;
+    let y = ((years / mag).round() * mag).min(990e9);
     for (size, name) in [(1e9, "billion"), (1e6, "million")] {
         if y >= size {
             let v = y / size;
@@ -222,11 +267,59 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), list.len(), "no word twice");
         assert_eq!(list.len(), 2048, "the whole BIP-39 list");
+        assert_eq!(list, WORDS.lines().collect::<Vec<_>>());
         assert_eq!(list.first(), Some(&"abandon"));
         assert_eq!(list.last(), Some(&"zoo"));
         assert!(list
             .iter()
             .all(|w| (3..=8).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase())));
+    }
+
+    /// Hands out these draws, then panics.
+    struct Draws(std::vec::IntoIter<u32>);
+    impl rand_core::TryRng for Draws {
+        type Error = core::convert::Infallible;
+        fn try_next_u32(&mut self) -> std::result::Result<u32, Self::Error> {
+            Ok(self.0.next().expect("a draw too many"))
+        }
+        fn try_next_u64(&mut self) -> std::result::Result<u64, Self::Error> {
+            unreachable!("draws are 32 bits")
+        }
+        fn try_fill_bytes(&mut self, _: &mut [u8]) -> std::result::Result<(), Self::Error> {
+            unreachable!("draws are 32 bits")
+        }
+    }
+    impl rand_core::TryCryptoRng for Draws {}
+
+    /// No bias, for each choice made, by counting and not by sampling. The
+    /// kept draws are `0..zone`. Those that give `r` are `r`, `r + n`, ...:
+    /// `(zone - 1 - r) / n + 1` of them, which must be one number for all.
+    #[test]
+    fn every_choice_has_the_same_number_of_draws() {
+        for n in [WORD_COUNT as u32, 1000, SPECIALS.len() as u32] {
+            let z = zone(n);
+            for r in 0..n {
+                assert_eq!((z - 1 - r) / n + 1, z / n, "{r} of {n}");
+            }
+            assert_eq!(z % n, 0);
+            // The refused are the few at the top: at most n in 2^32.
+            assert!(u32::MAX - z < n);
+            // `below` refuses from the zone on and keeps the draw before it.
+            let mut draws = Draws(vec![z, u32::MAX, z - 1].into_iter());
+            assert_eq!(*below(&mut draws, n), n - 1);
+        }
+    }
+
+    /// Which draws make which password: words, digits, special character,
+    /// one draw each. This does not change.
+    #[test]
+    fn the_same_draws_make_the_same_password() {
+        let mut draws = Draws(vec![2049, u32::MAX, 0, 2047, 1007, 9].into_iter());
+        assert_eq!(
+            generate_password(PasswordStyle::default(), &mut draws).unwrap(),
+            "AbilityAbandonZoo007@"
+        );
+        assert_eq!(draws.0.len(), 0);
     }
 
     #[test]
@@ -291,13 +384,26 @@ mod tests {
         .is_err());
         assert!(generate_password(
             PasswordStyle {
-                words: 6,
+                words: 11,
                 digits: true,
                 special: true
             },
             &mut OsRng
         )
         .is_err());
+        // As many as an agent may ask for (the `length` of its tools).
+        for words in MIN_WORDS..=10 {
+            let style = PasswordStyle {
+                words,
+                digits: false,
+                special: false,
+            };
+            let p = generate_password(style, &mut OsRng).unwrap();
+            assert_eq!(
+                p.bytes().filter(u8::is_ascii_uppercase).count(),
+                words as usize
+            );
+        }
         assert_eq!(password_bits(PasswordStyle::default()), 45);
         assert_eq!(
             password_bits(PasswordStyle {
@@ -324,6 +430,75 @@ mod tests {
         );
         assert_eq!(human_duration(86_400.0 * 365.25 * 23e9), "23 billion years");
         assert_eq!(human_duration(1e30), "more than a trillion years");
+    }
+
+    /// The unit is chosen after rounding, so no unit shows a full one of
+    /// the next, and what is not a length of time never looks long.
+    #[test]
+    fn crack_time_rounds_before_it_picks_the_unit() {
+        const DAY: f64 = 86_400.0;
+        const YEAR: f64 = 365.25 * DAY;
+        for (secs, want) in [
+            (59.4, "59 seconds"),
+            (59.6, "1 minute"),
+            (3_569.0, "59 minutes"),
+            (3_590.0, "1 hour"),
+            (23.4 * 3600.0, "23 hours"),
+            (23.6 * 3600.0, "1 day"),
+            (30.43 * DAY, "30 days"),
+            (30.44 * DAY, "1 month"),
+            (YEAR * 11.4 / 12.0, "11 months"),
+            (YEAR * 11.6 / 12.0, "1 year"),
+            (YEAR * 994.0, "990 years"),
+            (YEAR * 999.6, "1,000 years"),
+            (YEAR * 994_000.0, "990,000 years"),
+            (YEAR * 996_000.0, "1 million years"),
+            (YEAR * 996e6, "1 billion years"),
+            (YEAR * 994e9, "990 billion years"),
+            // Never more than it is, and never "1000 billion".
+            (YEAR * 996e9, "990 billion years"),
+            (YEAR * 1.0001e12, "more than a trillion years"),
+            (f64::INFINITY, "more than a trillion years"),
+            (f64::NAN, "under a second"),
+            (f64::NEG_INFINITY, "under a second"),
+            (-5.0, "under a second"),
+        ] {
+            assert_eq!(human_duration(secs), want, "{secs} seconds");
+        }
+    }
+
+    /// Every line the form can show.
+    #[test]
+    fn strength_lines_of_the_form() {
+        let mut lines = Vec::new();
+        for words in 2..=5 {
+            for (digits, special) in [(false, false), (false, true), (true, false), (true, true)] {
+                lines.push(strength_line(PasswordStyle {
+                    words,
+                    digits,
+                    special,
+                }));
+            }
+        }
+        let want = [
+            "21 seconds",
+            "3 minutes",
+            "6 hours",
+            "2 days",
+            "12 hours",
+            "4 days",
+            "1 year",
+            "11 years",
+            "3 years",
+            "22 years",
+            "2,800 years",
+            "22,000 years",
+            "5,700 years",
+            "46,000 years",
+            "5.7 million years",
+            "46 million years",
+        ];
+        assert_eq!(lines, want.map(|d| format!("Takes about {d} to guess.")));
     }
 
     #[test]
