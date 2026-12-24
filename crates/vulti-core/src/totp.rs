@@ -246,6 +246,7 @@ impl Totp {
             || a.digits != b.digits
             || a.period != b.period
             || a.algorithm != b.algorithm
+            || a.fixed != b.fixed
         {
             return Err(Error::BadOtpauth);
         }
@@ -866,5 +867,18 @@ mod tests {
         }
         assert!(parse_otpauth("OTPAUTH://HOTP/x?secret=GEZDGNBVGY3TQOJQ").is_err());
         assert!(parse_otpauth("otpauth://totpé?secret=GEZDGNBVGY3TQOJQ").is_err());
+    }
+
+    #[test]
+    fn a_cards_cvv_and_a_code_do_not_join() {
+        let key = [7u8; 32];
+        let code = Totp::from_secret("GEZDG", "", "").unwrap();
+        let cvv = Totp::fixed_value("123").unwrap();
+        let (a, b) = (
+            code.piece_for(1, &key).unwrap(),
+            cvv.piece_for(2, &key).unwrap(),
+        );
+        assert_eq!(Totp::join(&a, &b), Err(Error::BadOtpauth));
+        assert_eq!(Totp::join(&b, &a), Err(Error::BadOtpauth));
     }
 }
