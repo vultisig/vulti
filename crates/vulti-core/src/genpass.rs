@@ -18,6 +18,27 @@ use crate::error::{Error, Result};
 use rand_core::CryptoRng;
 
 const WORDS: &str = include_str!("words/bip39-english.txt");
+const WORD_COUNT: usize = 2048;
+/// Where each word starts in `WORDS`, and where one more would. The
+/// compiler fills it in, and refuses a list of another shape.
+static STARTS: [u16; WORD_COUNT + 1] = {
+    let text = WORDS.as_bytes();
+    assert!(text.len() <= u16::MAX as usize);
+    let mut starts = [0; WORD_COUNT + 1];
+    let (mut i, mut n) = (0, 0);
+    while i < text.len() {
+        if text[i] == b'\n' {
+            assert!(i > starts[n] as usize, "an empty line in the word list");
+            n += 1;
+            starts[n] = (i + 1) as u16;
+        } else {
+            assert!(text[i].is_ascii_lowercase(), "not a-z in the word list");
+        }
+        i += 1;
+    }
+    assert!(n == WORD_COUNT && starts[n] as usize == text.len());
+    starts
+};
 /// The special character is one of these: accepted by nearly every site
 /// that asks for one, and on the first screen of a phone's symbol keyboard.
 pub const SPECIALS: &[u8] = b"!@#$%&*?";
@@ -47,8 +68,14 @@ impl Default for PasswordStyle {
     }
 }
 
+/// Word `i` of the list, `i` under `WORD_COUNT`.
+fn word(i: usize) -> &'static str {
+    &WORDS[STARTS[i] as usize..STARTS[i + 1] as usize - 1]
+}
+
+/// The whole list, for the health check's own set of it.
 pub(crate) fn word_list() -> Vec<&'static str> {
-    WORDS.lines().filter(|w| !w.is_empty()).collect()
+    (0..WORD_COUNT).map(word).collect()
 }
 
 /// A uniform integer in `0..n` (rejection sampling, so no bias).
@@ -66,10 +93,9 @@ pub fn generate_password(style: PasswordStyle, rng: &mut impl CryptoRng) -> Resu
     if !(MIN_WORDS..=MAX_WORDS).contains(&style.words) {
         return Err(Error::Malformed);
     }
-    let list = word_list();
     let mut out = String::new();
     for _ in 0..style.words {
-        let w = list[below(rng, list.len() as u32) as usize];
+        let w = word(below(rng, WORD_COUNT as u32) as usize);
         let mut chars = w.chars();
         if let Some(first) = chars.next() {
             out.extend(first.to_uppercase());
@@ -87,7 +113,7 @@ pub fn generate_password(style: PasswordStyle, rng: &mut impl CryptoRng) -> Resu
 
 /// Bits of strength of a password made this way (for the form's hint).
 pub fn password_bits(style: PasswordStyle) -> u32 {
-    let n = word_list().len() as f64;
+    let n = WORD_COUNT as f64;
     let mut bits = style.words as f64 * n.log2();
     if style.digits {
         bits += 1000f64.log2();
@@ -115,7 +141,7 @@ pub struct CrackTimes {
 }
 
 pub fn crack_times(style: PasswordStyle) -> CrackTimes {
-    let n = word_list().len() as f64;
+    let n = WORD_COUNT as f64;
     let mut space = n.powi(style.words as i32);
     if style.digits {
         space *= 1000.0;
@@ -223,6 +249,7 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), list.len(), "no word twice");
         assert_eq!(list.len(), 2048, "the whole BIP-39 list");
+        assert_eq!(list, WORDS.lines().collect::<Vec<_>>());
         assert_eq!(list.first(), Some(&"abandon"));
         assert_eq!(list.last(), Some(&"zoo"));
         assert!(list
