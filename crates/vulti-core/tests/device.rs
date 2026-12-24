@@ -363,7 +363,8 @@ fn card(id: &str, number: &str) -> Entry {
         item: Some(vulti_core::item::Item {
             kind: "card".into(),
             title: "Travel".into(),
-            ..Default::default()
+            fields: Default::default(),
+            folder: String::new(),
         }),
         ..entry(id, "", "", "")
     };
