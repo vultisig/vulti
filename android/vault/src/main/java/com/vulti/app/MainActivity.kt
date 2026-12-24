@@ -399,15 +399,9 @@ class MainActivity : FragmentActivity(), Ui {
             s is Screen.AddWatch || s == Screen.SpareKey || s is Screen.NeedCode
         if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // Screens that show passwords, a QR secret or a vault's name are kept out of
-        // screenshots and recents. Debug builds may be captured, to check the UI on a device.
-        // The share QR and "Share with <name>?" name no vault and hold no login, so they are not secret
-        // (the lists of logins, in the vault and in Settings, are).
-        val secret = s is Screen.Home || s is Screen.Inbox || s is Screen.AddLocked || s is Screen.AddItemLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
-            s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.SharingPage || s is Screen.SharingKind || s is Screen.SharingMember || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || s == Screen.ImportPage || s == Screen.CodeImportPage || (s is Screen.Busy && s.hint != null) ||
-            s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
-            s is Screen.RemoveWatch || s == Screen.AddVault || s == Screen.RenameVault || s == Screen.SaveKey || s is Screen.CheckKey || s is Screen.CheckPassphrase
+        // Kept out of screenshots and recents, all but the screens [mayBeCaptured] names. Debug builds may be
+        // captured, to check the UI on a device.
+        val secret = !mayBeCaptured(s)
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {

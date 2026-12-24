@@ -306,6 +306,21 @@ sealed class Screen {
     class CheckPassphrase(val text: String) : Screen()
 }
 
+/**
+ * The screens that may be in a screenshot and in recents: they show no
+ * password, code, key, login or vault name. Every other screen is kept out,
+ * so a new one is until it is named here. The share QR and "Share with
+ * <name>?" name no vault and hold no login.
+ */
+fun mayBeCaptured(s: Screen): Boolean = when (s) {
+    Screen.Scan, is Screen.ShareCode, is Screen.ShareAsk, is Screen.RefreshAsk, is Screen.Sharing, is Screen.HelpPage,
+    Screen.AddDeviceChoice, is Screen.AddWatch, Screen.SpareKey, Screen.KeepBackup, is Screen.RestoreOffer,
+    Screen.SecondDevice, is Screen.PictureMadeOn, is Screen.NoPictureHere -> true
+    // A hint may name a vault.
+    is Screen.Busy -> s.hint == null
+    else -> false
+}
+
 /** What Get was asked for and what it found, each login with its own site. */
 data class Found(val site: String, val logins: List<FoundLogin>) { override fun toString() = "Found" }
 
