@@ -220,7 +220,9 @@ impl Totp {
     /// degree-one Shamir share over GF(2^8), byte by byte, with coefficients
     /// derived from [key] (the vault's code-piece key) and the secret, so
     /// every unlocked device makes the same pieces. Any two pieces give the
-    /// secret back; one alone says nothing about it.
+    /// secret back; one alone says how long it is and, as no coefficient is
+    /// zero, one value of 256 that each byte is not: a tenth of a bit of a
+    /// 160-bit secret.
     pub fn piece_for(&self, x: u8, key: &[u8; 32]) -> Result<Totp> {
         if x == 0 || self.piece != 0 {
             return Err(Error::BadOtpauth);
