@@ -822,3 +822,18 @@ fn what_is_shown_or_logged_has_no_secret() {
     let c = link(&format!("otpauth://totp/Shop:bob?secret={KEY}"));
     assert!(!format!("{c:?} {c:#?}").contains(KEY));
 }
+
+#[test]
+fn a_repeated_code_counts_towards_the_most_a_file_may_have() {
+    let one = format!("otpauth://totp/Shop:bob?secret={KEY}\n");
+    assert_eq!(link(&one.repeat(5_000)).codes.len(), 1);
+    assert!(matches!(
+        parse_export(one.repeat(5_001).as_bytes()),
+        Err(Error::NotCodeExport)
+    ));
+    // Where each was first, whatever it sorts as.
+    let of = |name: &str| format!("otpauth://totp/{name}?secret={KEY}\n");
+    let read = link(&["c", "a", "c", "b", "a"].map(of).concat());
+    let names: Vec<_> = read.codes.iter().map(|t| t.account.as_str()).collect();
+    assert_eq!(names, ["c", "a", "b"]);
+}

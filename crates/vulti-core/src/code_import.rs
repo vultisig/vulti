@@ -128,18 +128,44 @@ impl Codes {
         }
     }
 
-    /// The same code twice in one export is one code.
     fn add(&mut self, mut t: Totp) -> Result<()> {
-        if self.codes.contains(&t) {
-            t.secret.zeroize();
-            return Ok(());
-        }
         if let Err(e) = self.counted() {
             t.secret.zeroize();
             return Err(e);
         }
         self.codes.push(t);
         Ok(())
+    }
+
+    /// The same code twice in one export is one code, where it was first. By
+    /// sorting, as an export may hold thousands that differ in little.
+    fn drop_repeats(&mut self) {
+        let codes = &self.codes;
+        let key = |i: usize| {
+            let t = &codes[i];
+            let names = (t.issuer.as_str(), t.account.as_str());
+            (
+                t.secret.as_str(),
+                names,
+                t.algorithm as u8,
+                t.digits,
+                t.period,
+            )
+        };
+        let mut order: Vec<usize> = (0..codes.len()).collect();
+        order.sort_by(|a, b| key(*a).cmp(&key(*b)));
+        let mut repeats = vec![false; codes.len()];
+        for w in order.windows(2) {
+            repeats[w[1]] = key(w[0]) == key(w[1]);
+        }
+        let mut repeats = repeats.into_iter();
+        self.codes.retain_mut(|t| {
+            let repeat = repeats.next() == Some(true);
+            if repeat {
+                t.secret.zeroize();
+            }
+            !repeat
+        });
     }
 
     fn skip(&mut self, issuer: String, account: String, reason: SkipReason) -> Result<()> {
@@ -378,6 +404,7 @@ pub fn parse_migration(uri: &str) -> Result<Codes> {
     let mut out = Zeroizing::new(Codes::single());
     read_migration(uri.trim(), &mut out)?;
     out.missing_parts = out.batch_size - 1;
+    out.drop_repeats();
     Ok(std::mem::take(&mut *out))
 }
 
@@ -646,6 +673,7 @@ pub fn parse_export(data: &[u8]) -> Result<Codes> {
     } else {
         read_lines(text, &mut out)?;
     }
+    out.drop_repeats();
     Ok(std::mem::take(&mut *out))
 }
 
@@ -1108,10 +1136,13 @@ impl Site {
     }
 }
 
+/// A secret, and its algorithm, digits and period.
+type Made = (Zeroizing<String>, u8, u8, u32);
+
 /// What the numbers a code gives depend on. A stored code's odd digits or
 /// period count as `Totp::code_at` takes them. None for a device's piece of a
 /// code and for a fixed value, which are no code to compare with.
-fn makes(t: &Totp) -> Option<(Zeroizing<String>, Algorithm, u8, u32)> {
+fn makes(t: &Totp) -> Option<Made> {
     if t.piece != 0 || t.fixed {
         return None;
     }
@@ -1123,7 +1154,7 @@ fn makes(t: &Totp) -> Option<(Zeroizing<String>, Algorithm, u8, u32)> {
     } else {
         t.period
     };
-    (!secret.is_empty()).then(|| (secret, t.algorithm, t.digits.clamp(6, 8), period))
+    (!secret.is_empty()).then(|| (secret, t.algorithm as u8, t.digits.clamp(6, 8), period))
 }
 
 /// Where each of `codes` goes among the vault's `entries`:
@@ -1154,18 +1185,24 @@ pub fn plan(entries: &[Entry], codes: &[Totp]) -> Vec<Placement> {
             taken: false,
         })
         .collect();
-    let there: Vec<_> = entries
+    // Sorted, for the first of each: a vault and an import may both be large.
+    let mut there: Vec<_> = entries
         .iter()
         .filter(|e| !e.deleted)
         .filter_map(|e| Some((makes(e.totp.as_ref()?)?, &e.id)))
         .collect();
+    let by_key =
+        |a: &Made, b: &Made| (a.0.as_str(), a.1, a.2, a.3).cmp(&(b.0.as_str(), b.1, b.2, b.3));
+    there.sort_by(|(a, _), (b, _)| by_key(a, b));
     codes
         .iter()
         .map(|code| {
             // A code already in the vault, on any entry: done.
-            let made = makes(code);
-            if let Some((_, id)) = there.iter().find(|(m, _)| Some(m) == made.as_ref()) {
-                return Placement::AlreadyThere((*id).clone());
+            if let Some(made) = makes(code) {
+                let at = there.partition_point(|(m, _)| by_key(m, &made).is_lt());
+                if let Some((_, id)) = there.get(at).filter(|(m, _)| *m == made) {
+                    return Placement::AlreadyThere((*id).clone());
+                }
             }
             let (site, name) = issuer_keys(&code.issuer);
             let mut fits: Vec<(u8, usize)> = logins
