@@ -345,3 +345,23 @@ fn an_address_in_any_form_is_no_rp_id() {
     }
     assert!(Passkey::create("163.com", b"u", "jo", "", 0, &mut OsRng).is_ok());
 }
+
+/// A rebuild puts a passkey in its rpId's slot; so does a locked save.
+#[test]
+fn a_locked_save_puts_a_passkey_where_a_sign_in_looks() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let mut store = QuickStore::default();
+    let pk = new_key("example.com", "jo");
+    let with_key = Credential {
+        passkey: Some(pk.clone()),
+        ..cred("jo", "")
+    };
+    store
+        .upsert(&device, "other.example", with_key, &mut OsRng)
+        .unwrap();
+    assert_eq!(
+        store.passkeys(&device, "example.com", &[]).unwrap(),
+        vec![pk]
+    );
+    assert_eq!(store.get(&device, "other.example").unwrap(), None);
+}

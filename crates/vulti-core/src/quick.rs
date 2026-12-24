@@ -1065,6 +1065,9 @@ impl QuickStore {
             totp: quick_code(cred.totp.as_ref()),
             ..cred
         };
+        // A passkey's slot is its rpId's site, as in a rebuild (`group`).
+        let rp_id = cred.passkey.as_ref().map(|p| p.rp_id.clone());
+        let host = rp_id.as_deref().unwrap_or(host);
         let slot = self.slot_for(device, host)?;
         let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
         if let Some(pk) = &cred.passkey {
