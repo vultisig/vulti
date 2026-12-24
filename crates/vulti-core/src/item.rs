@@ -504,52 +504,78 @@ impl Item {
 
 impl Item {
     /// A Wi-Fi item from a join-network QR code's text (`WIFI:T:WPA;S:<ssid>;
-    /// P:<password>;H:true;;`, fields in any order, `\` escapes, `T` any case;
-    /// what a router's sticker, Android's and iOS's "Share Wi-Fi" show).
-    /// Titled by the network name, with its password (none for `T:nopass`);
-    /// the type itself is not kept. `None` for other text or no network
-    /// name.
+    /// P:<password>;H:true;;`; what a router's sticker, Android's and iOS's
+    /// "Share Wi-Fi" show). Titled by the network name, with its password;
+    /// `None` for other text or no network name.
+    ///
+    /// - Fields come in any order, their names in any case. Of a repeated
+    ///   field the first that is not empty counts.
+    /// - `\` takes the next character as it is. At the very end it stands
+    ///   for itself.
+    /// - A name or password in quotes that are not escaped is what is inside
+    ///   them: the format quotes one that could be read as hex (`"ABCD"`).
+    ///   One without quotes is always text, never hex.
+    /// - `T:nopass` (any case, spaces around it ignored) is an open network
+    ///   and drops the password. Anything else (WPA, WEP, SAE, WPA with the
+    ///   WPA3 `R:1`, a type left out or empty) keeps the password there is.
+    /// - The type and the other fields (hidden, the WPA2-EAP ones) are not
+    ///   kept: an item has no place for them.
     pub fn from_wifi_qr(text: &str) -> Option<Item> {
         let body = text.trim();
         let body = body
             .get(..5)
             .filter(|p| p.eq_ignore_ascii_case("WIFI:"))
             .map(|_| &body[5..])?;
-        let mut parts: BTreeMap<String, String> = BTreeMap::new();
         let (mut key, mut value, mut in_value, mut chars) =
             (String::new(), String::new(), false, body.chars());
+        // The value began with a quote, and ends with one so far, both not escaped.
+        let (mut opened, mut closed) = (false, false);
+        let (mut ssid, mut password, mut security) = (String::new(), String::new(), String::new());
+        let mut found = |key: &str, value: &str, quoted: bool| {
+            let slot = match key.trim() {
+                "S" | "s" => &mut ssid,
+                "P" | "p" => &mut password,
+                "T" | "t" => &mut security,
+                _ => return,
+            };
+            if slot.is_empty() {
+                *slot = if quoted && value.len() >= 2 {
+                    value[1..value.len() - 1].to_owned()
+                } else {
+                    value.to_owned()
+                };
+            }
+        };
         while let Some(c) = chars.next() {
             match c {
                 '\\' if in_value => {
-                    if let Some(n) = chars.next() {
-                        value.push(n);
-                    }
+                    value.push(chars.next().unwrap_or('\\'));
+                    closed = false;
                 }
                 ':' if !in_value => in_value = true,
                 ';' => {
                     if in_value && !key.is_empty() {
-                        parts
-                            .entry(key.trim().to_ascii_uppercase())
-                            .or_insert(std::mem::take(&mut value));
+                        found(&key, &value, opened && closed);
                     }
                     key.clear();
                     value.clear();
-                    in_value = false;
+                    (in_value, opened, closed) = (false, false, false);
                 }
-                c if in_value => value.push(c),
+                c if in_value => {
+                    closed = c == '"';
+                    opened |= closed && value.is_empty();
+                    value.push(c);
+                }
                 c => key.push(c),
             }
         }
         if in_value && !key.is_empty() {
-            parts
-                .entry(key.trim().to_ascii_uppercase())
-                .or_insert(value);
+            found(&key, &value, opened && closed);
         }
-        let ssid = parts.get("S").filter(|s| !s.is_empty())?.clone();
-        let password = parts.get("P").cloned().unwrap_or_default();
-        let open = parts
-            .get("T")
-            .is_some_and(|t| t.is_empty() || t.eq_ignore_ascii_case("nopass"));
+        if ssid.is_empty() {
+            return None;
+        }
+        let open = security.trim().eq_ignore_ascii_case("nopass");
         let mut fields = BTreeMap::new();
         fields.insert("ssid".to_owned(), ssid.clone());
         if !open && !password.is_empty() {
@@ -833,6 +859,80 @@ mod tests {
         let pretty = format!("{it:#?}");
         for shown in ["Holiday", "4111", "987", "number", "Taxes"] {
             assert!(!pretty.contains(shown));
+        }
+    }
+
+    #[test]
+    fn a_wifi_qr_follows_the_format() {
+        let read = |text: &str| {
+            Item::from_wifi_qr(text)
+                .map(|i| (i.field("ssid").to_owned(), i.field("password").to_owned()))
+        };
+        let net = |ssid: &str, password: &str| Some((ssid.to_owned(), password.to_owned()));
+        // An open network, however the type is spaced.
+        assert_eq!(read("WIFI:T: nopass ;S:a;P:p;;"), net("a", ""));
+        // A password is not lost to an empty or missing type.
+        assert_eq!(read("WIFI:T:;S:a;P:p;;"), net("a", "p"));
+        assert_eq!(read("WIFI:S:a;P:p;;"), net("a", "p"));
+        // The first that is not empty counts.
+        assert_eq!(read("WIFI:S:;S:b;S:c;P:;P:p;;"), net("b", "p"));
+        assert_eq!(read("WIFI:T:;T:nopass;S:a;P:p;;"), net("a", ""));
+        assert_eq!(read("WIFI:S:;;"), None);
+        // Quotes around a name that could be read as hex; escaped ones are part of it.
+        assert_eq!(read(r#"WIFI:S:"ABCD";P:"12\"34";;"#), net("ABCD", "12\"34"));
+        assert_eq!(
+            read(r#"WIFI:S:\"foo\;bar\\baz\";;"#),
+            net(r#""foo;bar\baz""#, "")
+        );
+        assert_eq!(read(r#"WIFI:S:"a\";P:";;"#), net("\"a\"", "\""));
+        assert_eq!(read(r#"WIFI:S:"";S:"b";;"#), net("b", ""));
+        assert_eq!(
+            read("WIFI:S:ABCD;P:0123456789;;"),
+            net("ABCD", "0123456789")
+        );
+        // A cut-off code.
+        assert_eq!(read(r"WIFI:S:a\"), net(r"a\", ""));
+        // WPA3 only, WPA2 and WPA3, WEP, WPA3 with the older ones turned off.
+        for t in [
+            "SAE",
+            "WPA2-WPA3",
+            "WPA2/WPA3",
+            "WPA3",
+            "WEP",
+            "wpa",
+            "WPA;R:1",
+        ] {
+            assert_eq!(read(&format!("WIFI:T:{t};S:a;P:p;H:true;;")), net("a", "p"));
+        }
+    }
+
+    #[test]
+    fn every_name_and_password_survives_its_qr() {
+        const CHARS: &[char] = &[
+            '\\', ';', ',', ':', '"', '\\', ';', '"', ' ', 'A', 'b', '0', 'S', 'P', '\n', '\t',
+            '\0', 'é', '\u{301}', '\u{a0}', '\u{202e}', '中', '😀', '%', '\'',
+        ];
+        let mut seed = 1u64;
+        let mut below = |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        let mut text = |min: usize| -> String {
+            (0..min + below(9))
+                .map(|_| CHARS[below(CHARS.len())])
+                .collect()
+        };
+        for _ in 0..20_000 {
+            let (ssid, password) = (text(1), text(0));
+            let qr = item(WIFI, "", &[("ssid", &ssid), ("password", &password)])
+                .wifi_qr()
+                .unwrap();
+            let back = Item::from_wifi_qr(&qr).unwrap();
+            assert!(back.title == ssid && back.field("ssid") == ssid);
+            assert!(back.field("password") == password);
+            assert_eq!(back.fields.contains_key("password"), !password.is_empty());
         }
     }
 
