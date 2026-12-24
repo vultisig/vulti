@@ -293,3 +293,109 @@ fn a_link_reads_in_any_case_and_its_names_are_trimmed() {
         Err(SkipReason::Unreadable)
     );
 }
+
+/// An Aegis export and a 2FAS backup of one code with these settings, given
+/// as JSON; "" leaves a setting out.
+fn in_json(kind: &str, algorithm: &str, digits: &str, period: &str) -> [Codes; 2] {
+    let object = |fields: &[(&str, &str)]| {
+        let given = fields.iter().filter(|(_, v)| !v.is_empty());
+        let all: Vec<String> = given.map(|(k, v)| format!("\"{k}\":{v}")).collect();
+        format!("{{{}}}", all.join(","))
+    };
+    let secret = &format!("\"{KEY}\"")[..];
+    let info = [
+        ("secret", secret),
+        ("algo", algorithm),
+        ("digits", digits),
+        ("period", period),
+    ];
+    let entry = [
+        ("type", kind),
+        ("name", "\"bob\""),
+        ("issuer", "\"Shop\""),
+        ("info", &object(&info)),
+    ];
+    let otp = [
+        ("account", "\"bob\""),
+        ("issuer", "\"Shop\""),
+        ("tokenType", kind),
+        ("algorithm", algorithm),
+        ("digits", digits),
+        ("period", period),
+    ];
+    let service = [
+        ("name", "\"Shop\""),
+        ("secret", secret),
+        ("otp", &object(&otp)),
+    ];
+    let aegis = format!(
+        "{{\"header\":{{}},\"db\":{{\"entries\":[{}]}}}}",
+        object(&entry)
+    );
+    let two_fas = format!("{{\"services\":[{}]}}", object(&service));
+    [aegis, two_fas].map(|f| parse_export(f.as_bytes()).unwrap())
+}
+
+#[test]
+fn a_code_of_another_length_is_skipped() {
+    for digits in ["6", "7", "8"] {
+        assert_eq!(
+            params(&format!("&digits={digits}"))
+                .unwrap()
+                .digits
+                .to_string(),
+            digits
+        );
+        for c in in_json("", "", digits, "") {
+            assert_eq!(read(c).unwrap().digits.to_string(), digits);
+        }
+    }
+    for digits in ["0", "5", "9", "10", "256", "262", "4294967302"] {
+        assert_eq!(
+            params(&format!("&digits={digits}")),
+            Err(SkipReason::Unreadable),
+            "{digits}"
+        );
+        for c in in_json("", "", digits, "") {
+            assert_eq!(read(c), Err(SkipReason::Unreadable), "{digits}");
+        }
+    }
+    // Google's 1 is six digits, 2 eight.
+    let google = |n: u8| read(parse_migration(&transfer(&[param(&[(5, n)])], &[])).unwrap());
+    assert_eq!([0, 1, 2].map(|n| google(n).unwrap().digits), [6, 6, 8]);
+}
+
+/// An OtpParameters: a secret, "Shop:bob", and small numbers in fields.
+fn param(numbers: &[(u8, u8)]) -> Vec<u8> {
+    let mut p = b"\x0a\x0a1234567890\x12\x08Shop:bob".to_vec();
+    for (field, n) in numbers {
+        p.extend([field << 3, *n]);
+    }
+    p
+}
+
+/// A transfer code of these OtpParameters, and small numbers in fields.
+fn transfer(params: &[Vec<u8>], numbers: &[(u8, u8)]) -> String {
+    let mut m = Vec::new();
+    for p in params {
+        m.extend([0x0a, p.len() as u8]);
+        m.extend(p);
+    }
+    for (field, n) in numbers {
+        m.extend([field << 3, *n]);
+    }
+    format!("otpauth-migration://offline?data={}", base64(&m))
+}
+
+/// URL-safe, unpadded.
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for c in bytes.chunks(3) {
+        let n = (0..3).fold(0, |n, i| n << 8 | u32::from(*c.get(i).unwrap_or(&0)));
+        for i in 0..=c.len() {
+            out.push(LETTERS[(n >> (18 - 6 * i)) as usize & 63] as char);
+        }
+    }
+    out
+}

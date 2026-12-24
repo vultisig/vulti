@@ -48,7 +48,7 @@ pub enum SkipReason {
     /// Steam, mOTP, Yandex or another kind Vulti cannot make codes for.
     OtherKind,
     /// Its secret or settings do not read, or ask for what Vulti has no code
-    /// for (MD5, an empty secret, ...).
+    /// for (MD5, 10 digits, an empty secret, ...).
     Unreadable,
 }
 
@@ -175,10 +175,7 @@ impl Said<'_> {
 
     fn time_based(&self) -> Option<Totp> {
         let algorithm = self.algorithm.algorithm()?;
-        let digits = self
-            .digits
-            .number()
-            .map_or(DEFAULT_DIGITS, |d| d.clamp(6, 8) as u8);
+        let digits = self.digits.number().unwrap_or(DEFAULT_DIGITS.into());
         let period = self
             .period
             .number()
@@ -189,11 +186,14 @@ impl Said<'_> {
         let Setting::Text(secret) = self.secret else {
             return None;
         };
+        if !(6..=8).contains(&digits) {
+            return None;
+        }
         Some(Totp {
             secret: whole_secret(secret)?,
             issuer: issuer.to_string(),
             account: account.to_string(),
-            digits,
+            digits: digits as u8,
             period,
             algorithm,
             piece: 0,
@@ -330,8 +330,9 @@ fn decode_parameters(bytes: &[u8], out: &mut Codes) -> Result<()> {
             _ => Setting::Other,
         },
         digits: match p.digits {
+            0 | 1 => Setting::Absent,
             2 => Setting::Number(8),
-            _ => Setting::Absent,
+            _ => Setting::Other,
         },
         period: Setting::Absent,
     }
