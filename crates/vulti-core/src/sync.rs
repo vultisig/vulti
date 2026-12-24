@@ -835,7 +835,12 @@ impl VaultLog {
     /// A record is named by its hash. One that does not match its name goes
     /// from that name, which another device then sends again whole, and is
     /// filed under its own.
-    fn mend(&mut self) {
+    ///
+    /// A retirement whose signed batch is not here, does not list it or does
+    /// not verify is no retirement: another device refuses it, and all that
+    /// comes with it. It goes, and if the record was retired after all, that
+    /// comes back with its proof.
+    fn mend(&mut self, vault: &VaultPublic) {
         if std::mem::replace(&mut self.mended.0, true) {
             return;
         }
@@ -851,6 +856,12 @@ impl VaultLog {
                 self.add(&blob);
             }
         }
+        let proven: BTreeSet<String> = self.proven_retired(vault).into_iter().collect();
+        if proven.len() < self.retired.len() {
+            self.retired.retain(|id, _| proven.contains(id));
+        }
+        self.records.retain(|id, _| !proven.contains(id));
+        self.drop_unnamed_batches();
     }
 
     /// The batches no retirement names go.
@@ -1445,7 +1456,7 @@ impl UnlockedVault {
         rng: &mut impl CryptoRng,
         merge: Option<&Merge>,
     ) -> Result<Reconciled> {
-        log.mend();
+        log.mend(vault);
         let Scan {
             mut winners,
             proposals,
@@ -1757,7 +1768,7 @@ impl UnlockedVault {
         now: u64,
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
-        log.mend();
+        log.mend(vault);
         let scan = self.scan(log);
         let proposal = scan
             .proposals

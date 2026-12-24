@@ -180,3 +180,57 @@ fn a_record_filed_under_a_wrong_name_is_filed_under_its_own() {
         assert_eq!(a, b);
     }
 }
+
+/// A retirement that is damaged in one device's file made every other device
+/// refuse all it sent, for good.
+#[test]
+fn a_damaged_retirement_does_not_end_syncing() {
+    let (v, u) = setup();
+    let batch = |j: &mut serde_json::Value| -> serde_json::Value {
+        let all = j["batches"].as_object_mut().unwrap();
+        all.values_mut().next().unwrap().take()
+    };
+    let put = |j: &mut serde_json::Value, b: serde_json::Value| {
+        let all = j["batches"].as_object_mut().unwrap();
+        *all.values_mut().next().unwrap() = b;
+    };
+    type Damage<'a> = &'a dyn Fn(&mut serde_json::Value);
+    let cases: [(&str, Damage); 5] = [
+        ("no batches", &|j| j["batches"] = serde_json::json!({})),
+        ("a signature", &|j| {
+            let mut b = batch(j);
+            flip(&mut b["ec"]);
+            put(j, b)
+        }),
+        ("the other signature", &|j| {
+            let mut b = batch(j);
+            let mut pq = b["pq"].as_str().unwrap().to_owned();
+            pq.replace_range(..1, if pq.starts_with('0') { "1" } else { "0" });
+            b["pq"] = pq.into();
+            put(j, b)
+        }),
+        ("an id in a batch", &|j| {
+            let mut b = batch(j);
+            flip(&mut b["ids"][0]);
+            put(j, b)
+        }),
+        ("a retirement no one signed", &|j| {
+            let b = j["retired"].as_object().unwrap().values().next().unwrap();
+            let b = b.clone();
+            j["retired"]["ab".repeat(32)] = b;
+        }),
+    ];
+    for (what, damage) in cases {
+        let (mut a, mut b) = (VaultLog::default(), VaultLog::default());
+        for i in 0..3 {
+            let e = login("a", "bank.com", "al", &format!("pw{i}"), 10 + i);
+            save(&v, &u, &mut a, &e);
+        }
+        read(&v, &u, &mut a, NOW);
+        let mut a = damaged(&a, damage);
+        read(&v, &u, &mut a, NOW + 1);
+        let delta = a.delta_for(&b.summary());
+        assert!(b.apply(&v, &delta).is_ok(), "{what}");
+        assert_eq!(read(&v, &u, &mut b, NOW + 2).entries[0].password, "pw2");
+    }
+}
