@@ -113,8 +113,9 @@ impl DeviceKey for SoftwareDeviceKey {
 }
 
 /// Reduce a host name to the string that is hashed. A blind lookup cannot
-/// fuzzy-match, so every platform must normalise identically: lowercase, no
-/// trailing dot, then the registrable domain per the Public Suffix List
+/// fuzzy-match, so every platform must normalise identically: lowercase,
+/// without the one trailing dot of a full name (`bank.com..` is no host),
+/// then the registrable domain per the Public Suffix List
 /// (`login.bank.co.uk` → `bank.co.uk`). Hosts with no registrable domain
 /// (`localhost`, IP addresses) are kept whole. Internationalised names must
 /// already be in punycode, which is what browsers report.
@@ -126,7 +127,8 @@ impl DeviceKey for SoftwareDeviceKey {
 /// A number alone (`163`) stays as it is: it is a name a person types, and
 /// a browser reports such a host as four numbers.
 pub fn normalize_host(host: &str) -> Result<String> {
-    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let h = host.trim();
+    let h = h.strip_suffix('.').unwrap_or(h).to_ascii_lowercase();
     // IP literals have no registrable domain and must never go through the
     // suffix list, or 10.0.1.10 and 192.168.1.10 would share a slot.
     let bare = h
@@ -621,7 +623,7 @@ fn name_key(input: &str) -> String {
     if collapsed.contains(' ') {
         return collapsed;
     }
-    normalize_host(&collapsed).unwrap_or(collapsed)
+    normalize_host(collapsed.trim_end_matches('.')).unwrap_or(collapsed)
 }
 
 /// One login returned by [`QuickStore::find`], with the site it belongs to.

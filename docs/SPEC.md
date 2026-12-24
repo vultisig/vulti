@@ -750,7 +750,7 @@ Source: `crates/vulti-core/src/quick.rs`. Tests: `tests/quick.rs`
 `find_matches_a_bare_site_name_across_domains`, `host_normalisation`),
 `tests/sync.rs` `quick_store_is_rebuilt_from_the_unlocked_vault`.
 
-**Host normalisation** (`normalize_host`): trim, drop a trailing dot,
+**Host normalisation** (`normalize_host`): trim, drop one trailing dot,
 lowercase. IP literals (with or without brackets) are kept whole. Otherwise
 every label must be non-empty ASCII letters, digits or hyphens, total length
 ≤ 253. A name of several labels that ends in a number is an IPv4 address to

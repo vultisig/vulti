@@ -623,3 +623,26 @@ fn a_site_named_by_a_number_is_found_by_it() {
         }
     }
 }
+
+/// `bank.com.` is `bank.com`'s own full name. `bank.com..` is another host
+/// to a browser, and no name at all.
+#[test]
+fn only_one_trailing_dot_is_dropped() {
+    assert_eq!(normalize_host(" Bank.com. ").unwrap(), "bank.com");
+    for bad in ["bank.com..", "1.2.3.4..", ".", ".."] {
+        assert_eq!(normalize_host(bad), Err(Error::BadHost), "{bad}");
+    }
+    // A label's own full stops are no part of the name it is found by.
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let file = Entry {
+        file: Some(FileRef {
+            label: "Receipts...".into(),
+            name: "r.pdf".into(),
+            ..FileRef::default()
+        }),
+        password: String::new(),
+        ..entry("")
+    };
+    let store = QuickStore::rebuild(&device, &[file], 0, &mut OsRng).unwrap();
+    assert_eq!(store.find_with_files(&device, "receipts").unwrap().len(), 1);
+}
