@@ -158,7 +158,10 @@ pub const CARD_NETWORKS: &[&str] = &[
 pub const CARD_DIGITS: usize = 8;
 
 /// The network a card number belongs to, from its first digits; None when
-/// they match none of [`CARD_NETWORKS`]. Spaces and dashes are ignored.
+/// they match none of [`CARD_NETWORKS`] (Maestro, RuPay and Mir are not
+/// among them). Spaces and dashes are ignored. 62 counts as UnionPay, though
+/// Discover carries some of it. The check digit is not looked at: a mistyped
+/// number is still that network's.
 pub fn card_network(number: &str) -> Option<&'static str> {
     let d: String = number.chars().filter(char::is_ascii_digit).collect();
     let n = |len: usize| d.get(..len).and_then(|p| p.parse::<u32>().ok());
@@ -171,11 +174,12 @@ pub fn card_network(number: &str) -> Option<&'static str> {
         Some("Amex")
     } else if d.starts_with("6011") || within(2, 65, 65) || within(3, 644, 649) {
         Some("Discover")
-    } else if within(2, 62, 62) {
+    } else if within(2, 62, 62) || within(4, 8100, 8171) {
         Some("UnionPay")
     } else if within(4, 3528, 3589) {
         Some("JCB")
-    } else if within(2, 36, 36) || within(3, 300, 305) || within(2, 38, 39) {
+    } else if within(2, 36, 36) || within(3, 300, 305) || within(4, 3095, 3095) || within(2, 38, 39)
+    {
         Some("Diners Club")
     } else {
         None
@@ -701,6 +705,20 @@ mod tests {
             ("6200 0000 0000 0005", Some("UnionPay")),
             ("3530 1113 3330 0000", Some("JCB")),
             ("3056 9309 0259 04", Some("Diners Club")),
+            ("3095 0000 0000 00", Some("Diners Club")),
+            ("3096 0000 0000 00", None),
+            ("8100 0000 0000 0000", Some("UnionPay")),
+            ("8171 9900 0000 0000", Some("UnionPay")),
+            ("8172 0000 0000 0000", None),
+            // Maestro is not a choice: no network rather than a wrong one.
+            ("5018 0000 0009", None),
+            ("6759 0000 0000 0001", None),
+            ("6304 0000 0000 0001", None),
+            // Mir, just under Mastercard's 2-series.
+            ("2200 0000 0000 0000", None),
+            ("2220 9900 0000 0000", None),
+            ("2720 9900 0000 0000", Some("Mastercard")),
+            ("2721 0000 0000 0000", None),
             ("9999", None),
             ("", None),
         ] {
