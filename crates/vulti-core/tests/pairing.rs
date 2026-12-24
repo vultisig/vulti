@@ -68,6 +68,13 @@ fn qr_round_trips_and_rejects_garbage() {
         .bytes()
         .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b':'));
     assert_eq!(&Offer::from_qr(&qr).unwrap(), init.offer());
+    assert_eq!(
+        qr,
+        format!("VULTI1:{}", hex::encode_upper(init.offer().to_bytes()))
+    );
+    // Lower-case digits read as before.
+    let lower = format!("VULTI1:{}", qr[7..].to_lowercase());
+    assert_eq!(&Offer::from_qr(&lower).unwrap(), init.offer());
     for bad in [
         "",
         "VULTI1:",

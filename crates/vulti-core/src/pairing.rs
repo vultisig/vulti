@@ -222,8 +222,11 @@ impl std::fmt::Debug for Offer {
 }
 
 impl Offer {
+    /// The offer as sent. It holds the secret: wipe it after use.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = vec![VERSION, self.purpose as u8];
+        // Room for all of it, so that no shorter copy is left behind.
+        let mut out = Vec::with_capacity(OFFER_LEN);
+        out.extend_from_slice(&[VERSION, self.purpose as u8]);
         out.extend_from_slice(&self.session_id);
         out.extend_from_slice(&enc(&self.identity));
         out.extend_from_slice(&enc384(&self.ephemeral));
@@ -246,15 +249,32 @@ impl Offer {
 
     /// Text for a QR code. Upper-case hex, so the QR can use its compact
     /// alphanumeric mode (239 characters).
+    /// The secret is in it: the caller wipes it once shown.
     pub fn to_qr(&self) -> String {
-        format!("{QR_PREFIX}{}", hex::encode_upper(self.to_bytes()))
+        let mut bytes = self.to_bytes();
+        let mut digits = [0u8; 2 * OFFER_LEN];
+        let written = hex::encode_to_slice(&bytes, &mut digits);
+        bytes.zeroize();
+        digits.make_ascii_uppercase();
+        let mut out = String::with_capacity(QR_PREFIX.len() + digits.len());
+        out.push_str(QR_PREFIX);
+        if written.is_ok() {
+            out.extend(digits.iter().map(|&d| d as char));
+        }
+        digits.zeroize();
+        out
     }
 
     pub fn from_qr(text: &str) -> Result<Self> {
         let body = unlink_qr(text)
             .strip_prefix(QR_PREFIX)
             .ok_or(Error::Malformed)?;
-        Self::from_bytes(&hex::decode(body).map_err(|_| Error::Malformed)?)
+        let mut bytes = [0u8; OFFER_LEN];
+        let offer = hex::decode_to_slice(body, &mut bytes)
+            .map_err(|_| Error::Malformed)
+            .and_then(|()| Self::from_bytes(&bytes));
+        bytes.zeroize();
+        offer
     }
 }
 
@@ -300,7 +320,9 @@ fn transcript(
 ) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(DST);
-    h.update(offer.to_bytes());
+    let mut bytes = offer.to_bytes();
+    h.update(&bytes);
+    bytes.zeroize();
     h.update(enc(responder_id));
     h.update(enc384(responder_eph));
     h.update(ek);
