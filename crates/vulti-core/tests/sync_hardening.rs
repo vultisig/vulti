@@ -900,3 +900,40 @@ fn a_new_password_outlives_the_joining_of_its_login_elsewhere() {
         assert_eq!(now, ["three", "two"]);
     }
 }
+
+/// What a device finds that reads a fold and a rename of the login at once:
+/// the copy's password waits as an Edit for a login of the old name, and the
+/// only thing deleted under that name is the copy. Nobody deleted the login,
+/// so the Edit is kept. If the login is deleted, it goes with it.
+#[test]
+fn a_folded_password_outlives_a_rename_but_not_a_deletion() {
+    for deleted in [false, true] {
+        let (v, u) = setup();
+        let mut one = VaultLog::default();
+        early_and_real(&v, &u, &mut one);
+        let mut two = one.clone();
+        let real = login("real", "bank.com", "al", "real", 10);
+        save(&v, &u, &mut one, &real);
+        assert_eq!(read(&v, &u, &mut one, NOW + 1).entries.len(), 1);
+        let next = Entry {
+            username: if deleted { "" } else { "al2" }.into(),
+            deleted,
+            updated_at: NOW + 5,
+            ..real.clone()
+        };
+        // The version that was "al" is still there: this device was not
+        // the one that replaced it.
+        save(&v, &u, &mut one, &next);
+        sync(&v, &mut one, &mut two);
+        let kept = |got: Reconciled| {
+            let entries = got.entries.iter().map(|e| e.password.clone());
+            let mut all = entries.chain(got.pending.iter().map(|p| p.password.clone()));
+            all.any(|p| p == "early")
+        };
+        for log in [&mut two, &mut one] {
+            for i in 6..9 {
+                assert_eq!(kept(read(&v, &u, log, NOW + i)), !deleted);
+            }
+        }
+    }
+}
