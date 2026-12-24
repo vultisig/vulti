@@ -1295,6 +1295,38 @@ fn accepted_together(id: String, saves: &[Version], now: u64) -> Entry {
     one
 }
 
+/// What `one`, made of `logins` ([`crate::merge::combine`]), lacks and one
+/// of them has: the newest that has it. They were added apart, so a login
+/// without a 2FA code has not removed the other's; it never knew of it.
+fn filled_in(mut one: Entry, logins: &[Entry]) -> Entry {
+    let mut newest: Vec<&Entry> = logins.iter().collect();
+    newest.sort_by(|a, b| (b.updated_at, &b.id).cmp(&(a.updated_at, &a.id)));
+    for e in newest {
+        if one.totp.is_none() {
+            one.totp = e.totp.clone();
+        }
+        if one.second_factor.is_none() {
+            one.second_factor = e.second_factor.clone();
+        }
+        if one.login_url.is_none() {
+            one.login_url = e.login_url.clone();
+        }
+        if one.label.is_empty() {
+            one.label = e.label.clone();
+        }
+    }
+    one
+}
+
+/// Whether `logins` have no more than one 2FA code between them.
+fn one_code<'a>(logins: impl Iterator<Item = &'a Entry>) -> bool {
+    let codes: BTreeSet<&str> = logins
+        .filter_map(|e| e.totp.as_ref())
+        .map(|t| t.secret.as_str())
+        .collect();
+    codes.len() <= 1
+}
+
 /// The id the entry will have if this locked save (a sealed proposal) is
 /// accepted as a new entry by [`UnlockedVault::reconcile`] or kept with
 /// [`Resolution::AddAsNew`]; for a new login, see [`accepted_save_id`].
@@ -1810,7 +1842,9 @@ impl UnlockedVault {
         // before they synced): one entry, the oldest, with the newest change
         // of each field and both notes. Only with the same password: two
         // entries for one site and username with different passwords may be
-        // the user's own choice ("Keep both", Resolution::AddAsNew).
+        // the user's own choice ("Keep both", Resolution::AddAsNew). Nor
+        // with two different 2FA codes: one would be lost for good, and it
+        // may be the one the site takes.
         let mut same_login: BTreeMap<(String, String, String), Vec<usize>> = BTreeMap::new();
         for (i, e) in live.iter().enumerate() {
             if e.item.is_some() || e.file.is_some() || e.retired_at != 0 || e.password.is_empty() {
@@ -1825,13 +1859,17 @@ impl UnlockedVault {
         }
         let mut gone = BTreeSet::new();
         let mut kept: Vec<Entry> = Vec::new();
-        for (_, at) in same_login.into_iter().filter(|(_, at)| at.len() > 1) {
+        for (_, at) in same_login
+            .into_iter()
+            .filter(|(_, at)| at.len() > 1 && one_code(at.iter().map(|&i| &live[i])))
+        {
             let logins: Vec<Entry> = at.iter().map(|&i| live[i].clone()).collect();
             let newest = logins.iter().map(|e| e.updated_at).max().unwrap_or(0);
             let one = Entry {
                 updated_at: newest + 1,
                 ..crate::merge::combine(&logins)
             };
+            let one = filled_in(one, &logins);
             self.seal_exact(vault, &one, rng).map(|s| log.add(&s))?;
             for e in logins.iter().filter(|e| e.id != one.id) {
                 self.write(

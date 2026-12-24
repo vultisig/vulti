@@ -3542,8 +3542,11 @@ edit wrote its whole older copy, and the notes were gone.
 - **The same login added twice.** Logins with the same site, username and
   password and different ids become one: the oldest (`created_at`, then id)
   keeps its id and takes the newest change of each field and both notes;
-  the others are deleted. Different passwords are left apart: they may be
-  the user's own choice (Keep both).
+  the others are deleted. A code, second factor, login page or label that
+  only one of them has stays: the others were added without it, they did not
+  remove it. Different passwords are left apart: they may be
+  the user's own choice (Keep both). So are two different 2FA codes: one
+  of them would be lost.
 - **Mixed builds.** An older build reads `stamps` as an unknown field and
   drops it when it writes the entry: its edit then wins whole, as before.
   It syncs and reads every merge as an ordinary newer version.

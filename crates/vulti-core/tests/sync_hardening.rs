@@ -490,3 +490,47 @@ fn an_early_copy_never_empties_the_login() {
     assert_eq!(got.pending.len(), 1);
     assert_eq!(got.pending[0].changes.names(), ["password"]);
 }
+
+/// The same login added twice becomes one, and what only one of them has
+/// stays: a login imported without its 2FA code has not removed it.
+#[test]
+fn the_same_login_added_twice_keeps_its_code() {
+    let (v, u) = setup();
+    for with_code in [20, 30] {
+        let mut log = VaultLog::default();
+        for (id, at) in [("a", 20), ("b", 30)] {
+            let mut e = login(id, "bank.com", "al", "pw", at);
+            if at == with_code {
+                e.totp = code("JBSWY3DPEHPK3PXP");
+                e.label = "work".into();
+                e.login_url = Some("https://bank.com/in".into());
+            }
+            save(&v, &u, &mut log, &e);
+        }
+        for i in 0..3 {
+            let got = read(&v, &u, &mut log, NOW + i);
+            assert_eq!(got.entries.len(), 1);
+            let e = &got.entries[0];
+            assert_eq!(e.id, "a");
+            assert!(e.totp.is_some() && e.label == "work" && e.login_url.is_some());
+        }
+    }
+}
+
+/// With two different codes only the site knows which is the one in use, and
+/// a lost one can lock the user out: both logins stay.
+#[test]
+fn the_same_login_with_two_codes_stays_two() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    for (id, at, secret) in [("a", 20, "JBSWY3DPEHPK3PXP"), ("b", 30, "GEZDGNBVGY3TQOJQ")] {
+        let mut e = login(id, "bank.com", "al", "pw", at);
+        e.totp = code(secret);
+        save(&v, &u, &mut log, &e);
+    }
+    for i in 0..3 {
+        let got = read(&v, &u, &mut log, NOW + i);
+        assert_eq!(got.entries.len(), 2);
+        assert!(got.entries.iter().all(|e| e.totp.is_some()));
+    }
+}
