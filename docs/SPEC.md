@@ -1662,7 +1662,9 @@ key (a seed phrase too) or API key, picked on the form's tab bar (`Kind::types`)
 and kept in the `type` field, which is not a row of the form), `ssh` (private key, public key, passphrase). The secret
 fields are the card number, CVV and PIN, the Wi-Fi password, a secret
 key's secret and passphrase, the private key and the passphrase: masked
-until revealed, copied as secrets, never searched (`Item::search_text`).
+until revealed, copied as secrets, never searched (`Item::search_text`). In the core an
+item is wiped from memory when it is dropped and its `Debug` shows no value;
+the app's copy (the FFI `Item`) is the app's.
 
 **Groups.** Each kind has a `group` (`ItemKind.group`): its own kind,
 except `ssh`, whose group is `secret`. The apps show a group as one:
@@ -1681,9 +1683,12 @@ device seals.
 **Names.** A note and a secret key have a title the user types
 (`Kind::titled`). Every other kind is
 named from its own fields (`Item::auto_title`), so the forms ask for no
-name: a card "<bank> <network> •• <last four>" ("ANZ Visa •• 4242"), an
+name: a card "<bank> <network> •• <last four>" ("ANZ Visa •• 4242";
+the digits, and a network read from them, only when there are eight or
+more), an
 ID its `id_name` ("AJ Passport AUS"), an SSH key its public key's comment
-("me@laptop") else its type ("ed25519 key"), a Wi-Fi network its name, a
+("me@laptop") else its type ("ed25519 key"), neither when the field holds
+something else, such as a pasted private key, a Wi-Fi network its name, a
 secret key with no title its type ("Private key").
 An older item's title still names it until it is next saved, which drops
 it.

@@ -12,9 +12,11 @@
 //!
 //! An item entry has an empty host, username and password, `quick = false`
 //! and no file. Its notes are the entry's notes; a secure note's text is
-//! the entry's notes. Items are full tier only: they never reach the quick
-//! store, cannot be saved by a locked device and are never shared with
-//! members (see `SPEC.md` 6.16).
+//! the entry's notes. A locked Get finds part of an item (`SPEC.md` 6.24,
+//! 6.25): never a card's PIN or whole CVV, an SSH key's private key, or
+//! anything of a secret key. A locked device may add an item but not change
+//! or remove one (but for a member's Edit of a shared note), and a member is given what a locked Get shows and no
+//! more, a bot a secret key only when the owner allows it (6.16, 6.33).
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -39,8 +41,8 @@ pub const SECRET_TYPES: &[&str] = &["Private key", "API key"];
 /// JSON, a QR code's text) is the caller's to wipe.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
-    /// One of [`CARD`], [`IDENTITY`], [`WIFI`], [`NOTE`], [`SSH`]; any other
-    /// value is an item of a kind this version does not know, shown by its
+    /// One of [`CARD`], [`IDENTITY`], [`WIFI`], [`NOTE`], [`SECRET`],
+    /// [`SSH`]; any other value is an item of a kind this version does not know, shown by its
     /// title and notes only.
     pub kind: String,
     /// What the user calls it ("Visa", "Passport", "Home"). May be empty;
