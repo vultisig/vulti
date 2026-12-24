@@ -44,6 +44,8 @@ pub enum Error {
     BadOtpauth,
     #[error("this code needs a second device")]
     CodeNeedsTwoDevices,
+    #[error("Vulti makes codes of 6 to 8 digits with SHA-1, SHA-256 or SHA-512, and this link asks for another kind")]
+    CodeNotSupported,
     #[error("invalid passkey request")]
     BadPasskey,
     #[error("this file is not a Vulti backup")]

@@ -20,7 +20,8 @@ const DEFAULT_DIGITS: u8 = 6;
 const DEFAULT_PERIOD: u32 = 30;
 
 /// The HMAC hash a TOTP uses. SHA-1 is near-universal and the default when a
-/// QR does not say.
+/// QR does not say. A stored code that names another does not read: it is
+/// never taken for SHA-1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Algorithm {
     #[default]
@@ -40,9 +41,11 @@ pub struct Totp {
     pub issuer: String,
     /// The specific account, e.g. an email or username. May be empty.
     pub account: String,
-    /// Digits in the code, 6 to 8. 6 is near-universal.
+    /// Digits in the code, 6 to 8. 6 is near-universal. Nothing new is made
+    /// with another number; one already stored counts as the nearest of
+    /// these, as it always has ([`Totp::code_at`]).
     pub digits: u8,
-    /// Seconds per step. 30 is near-universal.
+    /// Seconds per step. 30 is near-universal, and what a stored 0 counts as.
     pub period: u32,
     #[serde(default)]
     pub algorithm: Algorithm,
@@ -317,7 +320,10 @@ fn decode_secret(secret: &str) -> Result<Vec<u8>> {
 /// Parse an `otpauth://totp/LABEL?secret=..&issuer=..&digits=..&period=..&algorithm=..`
 /// URI, as scanned from a QR. The LABEL is `Issuer:Account` or just `Account`;
 /// an explicit `issuer=` parameter wins over the label's issuer. HOTP URIs and
-/// anything without a valid secret are rejected.
+/// anything without a valid secret are rejected, and so is a link that asks for
+/// a code Vulti does not make ([`Error::CodeNotSupported`]): with another
+/// algorithm, length or period in its place every code would be wrong, and
+/// nothing would say so. A parameter that is missing or empty is the usual one.
 pub fn parse_otpauth(uri: &str) -> Result<Totp> {
     let rest = uri
         .strip_prefix("otpauth://totp/")
@@ -343,19 +349,23 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
         match key.to_ascii_lowercase().as_str() {
             "secret" => secret = value,
             "issuer" => issuer = value,
-            "digits" => digits = value.parse().unwrap_or(DEFAULT_DIGITS),
-            "period" => period = value.parse().unwrap_or(DEFAULT_PERIOD),
+            "digits" => digits = number(&value, DEFAULT_DIGITS)?,
+            "period" => period = number(&value, DEFAULT_PERIOD)?,
             "algorithm" => {
-                algorithm = match value.to_ascii_uppercase().as_str() {
+                algorithm = match value.to_ascii_uppercase().replace('-', "").as_str() {
+                    "" | "SHA1" => Algorithm::Sha1,
                     "SHA256" => Algorithm::Sha256,
                     "SHA512" => Algorithm::Sha512,
-                    _ => Algorithm::Sha1,
+                    _ => return Err(Error::CodeNotSupported),
                 }
             }
             _ => {}
         }
     }
 
+    if !(6..=8).contains(&digits) || period == 0 {
+        return Err(Error::CodeNotSupported);
+    }
     if secret.is_empty() {
         return Err(Error::BadOtpauth);
     }
@@ -369,13 +379,21 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
             issuer
         },
         account,
-        digits: digits.clamp(6, 8),
-        period: if period == 0 { DEFAULT_PERIOD } else { period },
+        digits,
+        period,
         algorithm,
         piece: 0,
         alone: false,
         fixed: false,
     })
+}
+
+/// A link's number; `usual` when it is given empty.
+fn number<T: std::str::FromStr>(value: &str, usual: T) -> Result<T> {
+    if value.is_empty() {
+        return Ok(usual);
+    }
+    value.parse().map_err(|_| Error::CodeNotSupported)
 }
 
 /// Minimal percent-decoding for otpauth labels and parameters (`%XX`). Leaves
@@ -551,5 +569,55 @@ mod tests {
             assert_eq!(gf_mul(a, gf_inv(a)), 1);
         }
         assert_eq!(gf_mul(0x57, 0x83), 0xc1); // FIPS-197 4.2
+    }
+
+    #[test]
+    fn a_link_for_a_code_vulti_does_not_make_is_refused() {
+        let link =
+            |more: &str| parse_otpauth(&format!("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ{more}"));
+        for more in [
+            "&algorithm=SHA3",
+            "&algorithm=MD5",
+            "&algorithm=SHA224",
+            "&digits=5",
+            "&digits=9",
+            "&digits=10",
+            "&digits=0",
+            "&digits=300",
+            "&digits=six",
+            "&period=0",
+            "&period=4294967296",
+            "&period=30s",
+        ] {
+            assert_eq!(link(more), Err(Error::CodeNotSupported), "{more}");
+        }
+        // Not given, or given empty, is the usual one; SHA-256 has two spellings.
+        let usual = link("").unwrap();
+        assert_eq!(link("&algorithm=&digits=&period=").unwrap(), usual);
+        assert_eq!(link("&algorithm=sha-1").unwrap(), usual);
+        let sha256 = link("&algorithm=SHA256").unwrap();
+        assert_eq!(sha256.algorithm, Algorithm::Sha256);
+        assert_eq!(link("&algorithm=SHA-256").unwrap(), sha256);
+        for digits in 6..=8 {
+            assert_eq!(link(&format!("&digits={digits}")).unwrap().digits, digits);
+        }
+    }
+
+    #[test]
+    fn a_stored_code_reads_as_it_always_has() {
+        let stored = |digits: u32, period: u32, algorithm: &str| {
+            serde_json::from_str::<Totp>(&format!(
+                r#"{{"secret":"{RFC_SECRET}","issuer":"","account":"","digits":{digits},"period":{period},"algorithm":"{algorithm}"}}"#
+            ))
+        };
+        let code = |digits, period| {
+            let (code, left) = stored(digits, period, "Sha1").unwrap().code_at(59).unwrap();
+            (code, left)
+        };
+        assert_eq!(code(9, 30), code(8, 30));
+        assert_eq!(code(255, 30), code(8, 30));
+        assert_eq!(code(0, 30), code(6, 30));
+        assert_eq!(code(6, 0), code(6, 30));
+        assert!(stored(6, 30, "Sha3").is_err());
     }
 }
