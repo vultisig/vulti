@@ -119,7 +119,7 @@ impl Totp {
     }
 
     /// Build from a base32 setup key typed by hand, with the usual defaults.
-    /// Validates that the secret decodes.
+    /// Validates that the secret decodes, with nothing missing.
     pub fn from_secret(secret: &str, issuer: &str, account: &str) -> Result<Self> {
         let totp = Self {
             secret: secret.trim().to_string(),
@@ -132,7 +132,7 @@ impl Totp {
             alone: false,
             fixed: false,
         };
-        decode_secret(&totp.secret)?;
+        canonical_secret(&totp.secret)?;
         Ok(totp)
     }
 
@@ -301,14 +301,33 @@ fn truncate(mac: &[u8], digits: u32) -> String {
     format!("{:0width$}", bin % modulo, width = digits as usize)
 }
 
-/// Decode a base32 secret, tolerating whitespace, lowercase and padding, as
-/// people paste setup keys by hand.
-fn decode_secret(secret: &str) -> Result<Vec<u8>> {
-    let cleaned: String = secret
+/// A setup key as it comes in, typed or scanned, in the one form a new code is
+/// stored in: upper case, with no white space and no padding. Refused if it is
+/// not whole: a length no base32 has, or bits left over in the last letter,
+/// means that letters are missing or wrong.
+fn canonical_secret(entered: &str) -> Result<String> {
+    let secret = encode_secret(&decode_secret(entered)?);
+    // What is dropped in decoding does not come back.
+    if !letters(entered).eq(secret.chars()) {
+        return Err(Error::BadOtpauth);
+    }
+    Ok(secret)
+}
+
+/// The letters of a base32 secret, tolerating whitespace, lowercase and padding,
+/// as people paste setup keys by hand.
+fn letters(secret: &str) -> impl Iterator<Item = char> + '_ {
+    secret
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '=')
-        .collect::<String>()
-        .to_ascii_uppercase();
+        .map(|c| c.to_ascii_uppercase())
+}
+
+/// Decode a secret as stored, so as earlier versions took it: letters or bits
+/// that make no whole byte at the end are dropped ([`canonical_secret`] refuses
+/// them in a new one).
+fn decode_secret(secret: &str) -> Result<Vec<u8>> {
+    let cleaned: String = letters(secret).collect();
     if cleaned.is_empty() {
         return Err(Error::BadOtpauth);
     }
@@ -379,7 +398,7 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
     if secret.is_empty() {
         return Err(Error::BadOtpauth);
     }
-    decode_secret(&secret)?;
+    canonical_secret(&secret)?;
 
     Ok(Totp {
         secret,
@@ -647,5 +666,43 @@ mod tests {
         // A name given twice changes no code: the last one, as before.
         let t = parse_otpauth("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ&issuer=A&issuer=B");
         assert_eq!(t.unwrap().issuer, "B");
+    }
+
+    #[test]
+    fn a_setup_key_with_letters_missing_is_refused() {
+        let link = |s: &str| parse_otpauth(&format!("otpauth://totp/x?secret={s}"));
+        // No base32 has 1, 3 or 6 letters in its last group of 8, and the bits
+        // left over in the last letter are zero ("MY", never "MZ").
+        for bad in [
+            "G",
+            "MZX",
+            "MZXW6Y",
+            "GEZDGNBVGY3TQOJQG",
+            "MZ",
+            "GEZDGNBVG5",
+            "JBSWY3DPEHPK3PX",
+        ] {
+            assert_eq!(
+                Totp::from_secret(bad, "", ""),
+                Err(Error::BadOtpauth),
+                "{bad}"
+            );
+            assert_eq!(link(bad), Err(Error::BadOtpauth), "{bad}");
+        }
+        for good in [
+            "MY",
+            "MZXQ",
+            "MZXW6",
+            "MZXW6YQ",
+            "MZXW6YTB",
+            "mzxw 6yq=",
+            RFC_SECRET,
+        ] {
+            assert!(Totp::from_secret(good, "", "").is_ok(), "{good}");
+        }
+        // One an earlier version stored still gives its codes.
+        let stored = |s: &str| code(s, Algorithm::Sha1, 59);
+        assert_eq!(stored("GEZDGNBVGY3TQOJQG"), stored("GEZDGNBVGY3TQOJQ"));
+        assert_eq!(stored("JBSWY3DPEHPK3PZ"), stored("JBSWY3DPEHPK3PY"));
     }
 }
