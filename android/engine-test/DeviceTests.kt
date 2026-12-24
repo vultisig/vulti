@@ -470,9 +470,15 @@ fun vaultsTest(net: LocalNet, a: Device, b: Device) {
     a.biometrics()
     check(a.quick.lookup("bank.com").isEmpty() && throws<ProtocolException> { a.quick.saveLocked("x.example", "u", "p") },
         "without a main vault Get finds nothing and a locked save is refused")
-    a.biometrics()
+    // No sync is left to rebuild the store first, or to note the entries for a home that had no vault: the link's last work is done once end() lets go.
+    val linkA = a.link!!
+    linkA.bye()
+    check(eventually { !linkA.linked }, "Use for Get and Add on: the phone's link ends")
+    synchronized(linkA) {}
     a.vaults.keepVault(a.vault!!.vaultBytes); a.quick.locked()
     a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
+    // Last: its window is 2 s.
+    a.biometrics()
     check(a.quick.rebuildIfApproved(), "Use for Get and Add on: the quick store is rebuilt from this vault")
     a.biometrics()
     check(a.quick.lookup("notmain.example").map { it.password } == listOf("m") && a.vaults.isHomeVault(mainBytes), "Use for Get and Add on: Get answers from it again")
