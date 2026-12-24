@@ -6,14 +6,13 @@ package com.vulti.engine
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FileRef
 import uniffi.vulti_ffi.folderPath
-import uniffi.vulti_ffi.itemSearchText
 import uniffi.vulti_ffi.labelMenu
 import uniffi.vulti_ffi.loginLabelName
 import uniffi.vulti_ffi.loginLabels
 import uniffi.vulti_ffi.SiteLabels
+import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.siteLabels
 import uniffi.vulti_ffi.siteWithoutWww
-import java.util.Locale
 
 enum class Sort(private val en: String) {
     NAME(shown("Name")),
@@ -68,25 +67,6 @@ enum class Kind(private val en: String, val item: String? = null) {
     }
 }
 
-/** The options the filter lists: the login kinds always, an item kind only while the vault holds one (or it is chosen). */
-fun shownKinds(entries: List<Entry>, current: Kind): List<Kind> =
-    Kind.entries.filter { k -> k.item == null || k == current || entries.any(k::matches) }
-
-/**
- * What the Passwords side lists of [entries], before its search, sort and filter: files and notes are on the
- * Files side, and a search here still finds notes; the shared segment ([shared]) lists what other people get
- * of every kind, files and notes too.
- */
-fun passwordsSide(entries: List<Entry>, query: String, shared: Boolean): List<Entry> =
-    entries.filter { shared || it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
-
-/** How many of [entries] the filter [kind] shows, in a pill's own set [only] ([visibleEntries]). */
-fun kindCount(entries: List<Entry>, kind: Kind, only: Set<String>?): Int =
-    if (only == null) entries.count(kind::matches) else entries.count { it.id in only && kind.matches(unretired(it)) }
-
-/** [e] as if not retired: in a pill's own set (the decoy's) a retired login is listed by its kind like any other. */
-private fun unretired(e: Entry): Entry = if (e.retiredAt > 0uL) e.copy(retiredAt = 0uL) else e
-
 /** What a row is called: a file's label, an item's title, a login's site. */
 fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: shownSite(e.host)
 
@@ -126,21 +106,6 @@ fun rootName(host: String): String = if (RustCore.sites) labels(host).name else 
 /** The key site rows group logins by, and an import tells duplicates by: one registrable domain. */
 fun rootSiteKey(host: String): String = if (RustCore.sites) labels(host).key else SitesBefore.rootSiteKey(host)
 
-/** What Name order goes by: a file's label, an item's title, a login's site. */
-private fun nameOf(e: Entry): String = Sites.fold(titleOf(e))
-
-/** An entry with what Name order compares, made once: an item's title comes from the core each time it is asked for. */
-private class Named(val e: Entry) {
-    val name = nameOf(e)
-    val username = Sites.fold(e.username)
-}
-
-private val byName = compareBy<Named>({ it.name }, { it.username }, { it.e.id })
-
-/** In Name order; with [newest], the latest of that time first and Name order within one time. */
-private fun List<Entry>.ordered(newest: ((Entry) -> ULong)? = null): List<Entry> =
-    map(::Named).sortedWith(if (newest == null) byName else compareByDescending<Named> { newest(it.e) }.then(byName)).map { it.e }
-
 /**
  * Entries of [kind] matching [query], in [sort] order. A login matches on its
  * site's root name ([rootName]), username or the address or number its 2FA goes to (a number with any spacing),
@@ -151,35 +116,8 @@ private fun List<Entry>.ordered(newest: ((Entry) -> ULong)? = null): List<Entry>
  * Retired logins only with [Sort.RETIRED], and then nothing else, whatever [kind];
  * and in [only] (the decoy shows them with "Use retired logins as decoy").
  */
-fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind = Kind.ALL, only: Set<String>? = null): List<Entry> {
-    val q = Sites.fold(Sites.trim(query))
-    val shown = if (only == null) entries else entries.filter { it.id in only }
-    // In a pill's own set (the decoy's, with "Use retired logins as decoy") a retired login
-    // is listed by its kind like any other: that is what the decoy shows.
-    val ofKind = if (sort == Sort.RETIRED) shown.filter { it.retiredAt > 0uL }
-        else if (only != null) shown.filter { kind.matches(unretired(it)) }
-        else shown.filter(kind::matches)
-    // A number searched for matches a 2FA number however it is spaced.
-    val qDigits = q.filter { it.isDigit() }
-    val byNumber = qDigits.length >= 4 && q.all { it.isDigit() || it in " +-()." }
-    val matching = if (q.isEmpty()) ofKind else ofKind.filter { e ->
-        val f = e.file
-        val item = e.item
-        if (f != null) Sites.fold(f.label).contains(q) || Sites.fold(f.name).contains(q)
-        else if (item != null) Sites.fold(itemSearchText(item)).contains(q) || Sites.fold(e.notes).contains(q)
-        else rootName(e.host).contains(q) || (q.contains('.') && Sites.fold(shownSite(e.host)).startsWith(q)) || Sites.fold(e.username).contains(q) ||
-            e.secondFactor?.detail.orEmpty().let { d ->
-                Sites.fold(d).contains(q) || (byNumber && d.filter { it.isDigit() }.contains(qDigits)) }
-    }
-    return when (sort) {
-        Sort.NAME -> matching.ordered()
-        Sort.NEWEST -> matching.ordered { it.createdAt }
-        Sort.RECENT -> matching.ordered { it.updatedAt }
-        Sort.LABEL -> labelGroups(matching).flatMap { it.entries }
-        Sort.USERNAME -> usernameGroups(matching).flatMap { it.entries }
-        Sort.RETIRED -> matching.ordered { it.retiredAt }
-    }
-}
+fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind = Kind.ALL, only: Set<String>? = null): List<Entry> =
+    if (RustCore.list) HeldList.of(entries).visible(query, sort, kind, only) else ListBefore.visibleEntries(entries, query, sort, kind, only)
 
 // ------------------------------------------------------------- login page
 
@@ -236,39 +174,12 @@ val NO_USERNAME: String get() = tr("No username")
  * headed as its first login has it, A to Z; then No username (a file or an
  * item too); Name order inside; no empty group.
  */
-fun usernameGroups(entries: List<Entry>): List<LabelGroup> {
-    val key = { e: Entry -> if (e.file == null && e.item == null) Sites.fold(Sites.trim(e.username)) else "" }
-    val by = entries.groupBy(key)
-    val named = by.keys.filter { it.isNotEmpty() }.sorted().map { k ->
-        val rows = by.getValue(k).ordered()
-        LabelGroup("user:$k", rows, Sites.trim(rows.first().username))
-    }
-    return named + listOfNotNull(by[""]?.let { LabelGroup("user:", it.ordered(), NO_USERNAME) })
-}
+fun usernameGroups(entries: List<Entry>): List<LabelGroup> =
+    if (RustCore.list) HeldList.of(entries).groups(Sort.USERNAME) else ListBefore.usernameGroups(entries)
 
 /** [entries] grouped by [labelOf]: the labels in menu order, No label last, Name order inside; no empty group. */
-fun labelGroups(entries: List<Entry>): List<LabelGroup> {
-    // The user's own labels group whatever their case ("Kids" and "kids" are one).
-    val menu = labelMenu(entries.map(::labelOf))
-    val places = HashMap<String, Int>()
-    val by = entries.groupBy { e -> labelOf(e).let { l -> places.getOrPut(l) { labelPlace(l, menu) } } }
-    return (menu + "").mapIndexedNotNull { i, l -> by[i]?.let { LabelGroup(l, it.ordered()) } }
-}
-
-/**
- * [label]'s place in [menu], a menu made with it: itself, or the one the menu kept for it. Which of two labels
- * are one is the core's to say (`labelMenu` keeps one of them), never this platform's idea of upper and lower
- * case: a login under a label the menu does not have would be in no group at all. No label, the last place,
- * for none, and for a label the core gives no place.
- */
-private fun labelPlace(label: String, menu: List<String>): Int {
-    if (label.isEmpty()) return menu.size
-    menu.indexOf(label).let { if (it >= 0) return it }
-    return menu.indexOfFirst { it !in LOGIN_LABELS && labelMenu(listOf(it, label)).size == LOGIN_LABELS.size + 1 }.let { if (it >= 0) it else menu.size }
-}
-
-/** The filter is offered only when there is more than one kind to choose from. */
-fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.retiredAt == 0uL && (it.file != null || it.totp != null || it.item != null) }
+fun labelGroups(entries: List<Entry>): List<LabelGroup> =
+    if (RustCore.list) HeldList.of(entries).groups(Sort.LABEL) else ListBefore.labelGroups(entries)
 
 /** The pending-saves banner and page title (the same words as the iPhone). */
 fun pendingTitle(n: Int): String = trn(n, "{0} saved logins to review")
@@ -332,17 +243,7 @@ const val INDEX_FROM = 40
 fun isLongList(sort: Sort, query: String, wholeVault: Boolean): Boolean = sort == Sort.NAME && query.isBlank() && wholeVault
 
 /** The section of a row titled [title]: its first letter, folded (accents, case, width), A-Z; "#" for anything else. */
-fun letterOf(title: String): String {
-    val folded = java.text.Normalizer.normalize(title.trim(), java.text.Normalizer.Form.NFKD)
-        .replace(Regex("\\p{M}+"), "").uppercase(Locale.ROOT)
-    val c = folded.firstOrNull() ?: return "#"
-    return if (c in 'A'..'Z') c.toString() else "#"
-}
-
-/** A login (not a file or an item) with a site: what site rows group. */
-fun groupable(e: Entry): Boolean = e.file == null && e.item == null && e.host.isNotEmpty()
-
-private val byUsername = compareBy<Entry>({ Sites.fold(it.username) }, { it.id })
+fun letterOf(title: String): String = if (RustCore.list) uniffi.vulti_ffi.titleLetter(title) else ListBefore.letterOf(title)
 
 /** A row of the long list: one entry, or the logins of one site (two or more), by username. */
 sealed class ListRow {
@@ -363,21 +264,8 @@ class ListSection(val letter: String, val rows: List<ListRow>) {
 }
 
 /** [byName] (in Name order) as letter sections, "#" first, with the logins of one site (two or more) as one site row. */
-fun sections(byName: List<Entry>): List<ListSection> {
-    val bySite = byName.filter(::groupable).groupBy { rootSiteKey(it.host) }
-    val rows = LinkedHashMap<String, MutableList<ListRow>>()
-    val placed = HashSet<String>()
-    for (e in byName) {
-        val letter = letterOf(titleOf(e))
-        val same = if (groupable(e)) bySite[rootSiteKey(e.host)] else null
-        val row = if (same != null && same.size > 1) {
-            if (!placed.add(rootSiteKey(e.host))) continue
-            ListRow.Site(shownSite(e.host), same.sortedWith(byUsername))
-        } else ListRow.One(e)
-        rows.getOrPut(letter) { mutableListOf() } += row
-    }
-    return rows.keys.sortedWith(compareBy<String>({ it != "#" }, { it })).map { ListSection(it, rows.getValue(it)) }
-}
+fun sections(byName: List<Entry>): List<ListSection> =
+    if (RustCore.list) HeldList.of(byName).sections() else ListBefore.sections(byName)
 
 /** How many rows [sections] hold: the letter tiles show from [INDEX_FROM]. */
 fun rowCount(sections: List<ListSection>): Int = sections.sumOf { it.rows.size }
@@ -387,8 +275,7 @@ fun rowCount(sections: List<ListSection>): Int = sections.sumOf { it.rows.size }
  * id to when) first, newest first, then the rest by username. A retired login is not one of them.
  */
 fun siteLogins(entries: List<Entry>, host: String, used: Map<String, Long> = emptyMap()): List<Entry> =
-    entries.filter { groupable(it) && it.retiredAt == 0uL && rootSiteKey(it.host) == rootSiteKey(host) }
-        .sortedWith(compareByDescending<Entry> { used[it.id] ?: -1L }.then(byUsername))
+    if (RustCore.list) HeldList.of(entries).site(host, used) else ListBefore.siteLogins(entries, host, used)
 
 /** A site row's second line. */
 fun accountsLine(n: Int): String = trn(n, "{0} accounts")
@@ -434,14 +321,12 @@ fun defaultLabel(fileName: String): String {
 }
 
 /** The file name's extension in capitals, "FILE" if it has none. */
-fun fileType(fileName: String): String = extension(fileName).uppercase().ifEmpty { tr("FILE") }
+fun fileType(fileName: String): String =
+    (if (RustCore.list) uniffi.vulti_ffi.fileType(fileName) else extension(fileName).uppercase()).ifEmpty { tr("FILE") }
 
 /** "512 B", "340 KB", "1.2 MB" ("1,2 MB" in German): decimal units, halves up; the same on every platform. */
-fun fileSize(bytes: Long): String = when {
-    bytes < 1000 -> "$bytes B"
-    bytes < 999_500 -> "${(bytes + 500) / 1000} KB"
-    else -> ((bytes / 50_000 + 1) / 2).let { tenths -> "${tenths / 10}${Words.decimalPoint}${tenths % 10} MB" }
-}
+fun fileSize(bytes: Long): String =
+    if (RustCore.list) uniffi.vulti_ffi.fileSize(bytes.toULong(), Words.decimalPoint.toString()) else ListBefore.fileSize(bytes)
 
 /** A file's second line in the list: "PDF · 1.2 MB". */
 fun fileLine(f: FileRef): String = "${fileType(f.name)} · ${fileSize(f.size.toLong())}"
@@ -471,19 +356,6 @@ fun previewOf(f: FileRef): Preview {
 // device only.
 
 object FileTree {
-    private val byLabel = compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { label(it) }.thenBy { it.id }
-
-    /**
-     * Folder names whatever their case; of two alike but for case, the one
-     * with a small letter first ("taxes", "Taxes"), as on Apple. Never a tie:
-     * the names come from a set, whose own order means nothing.
-     */
-    private val byName: Comparator<String> = String.CASE_INSENSITIVE_ORDER.then { a, b ->
-        val i = a.indices.firstOrNull { it >= b.length || a[it] != b[it] }
-        if (i == null || i >= b.length) a.length - b.length
-        else compareValuesBy(a[i], b[i], { if (it.isLowerCase()) 0 else if (it.isTitleCase()) 1 else 2 }, { it })
-    }
-
     /** True for a secure note: notes sit in folders beside the files. */
     fun isNote(e: Entry): Boolean = e.file == null && e.item?.kind == "note"
 
@@ -509,69 +381,48 @@ object FileTree {
     /** [name] inside [folder]. */
     fun join(folder: String, name: String): String = folderPath(if (folder.isEmpty()) name else "$folder/$name")
 
-    /** The live files and notes. */
-    fun files(entries: List<Entry>): List<Entry> = entries.filter { folder(it) != null && !it.deleted }
-
     /** Every folder: those the files and notes sit in, their parents, and [extra]. */
-    fun folders(entries: List<Entry>, extra: Set<String> = emptySet()): Set<String> {
-        val all = HashSet<String>()
-        for (start in files(entries).map { folder(it)!! } + extra) {
-            var p = start
-            while (p.isNotEmpty() && all.add(p)) p = parent(p)
-        }
-        return all
-    }
+    fun folders(entries: List<Entry>, extra: Set<String> = emptySet()): Set<String> =
+        if (RustCore.list) HeldList.of(entries).folders(extra) else ListBefore.Tree.folders(entries, extra)
 
     /** The folders right inside [folder], by name. */
     fun subfolders(folder: String, folders: Set<String>): List<String> =
-        folders.filter { it.isNotEmpty() && parent(it) == folder }.sortedWith(compareBy(byName, ::name))
+        if (RustCore.list) uniffi.vulti_ffi.foldersInside(folder, folders.toList()) else ListBefore.Tree.subfolders(folder, folders)
 
     /** The files and notes right inside [folder], by label. */
     fun filesIn(folder: String, entries: List<Entry>): List<Entry> =
-        files(entries).filter { folder(it) == folder }.sortedWith(byLabel)
-
-    /** True when [path] is [folder] or inside it. */
-    fun within(path: String, folder: String): Boolean = folder.isEmpty() || path == folder || path.startsWith("$folder/")
+        if (RustCore.list) HeldList.of(entries).filesIn(folder) else ListBefore.Tree.filesIn(folder, entries)
 
     /** How many files are in [folder], at any depth. */
-    fun count(folder: String, entries: List<Entry>): Int = files(entries).count { within(folder(it)!!, folder) }
+    fun count(folder: String, entries: List<Entry>): Int =
+        if (RustCore.list) HeldList.of(entries).countIn(folder) else ListBefore.Tree.count(folder, entries)
 
     /** [path] with the folder [from] (and what is in it) renamed to [to]. */
     fun moved(path: String, from: String, to: String): String =
-        if (from.isEmpty() || !within(path, from)) path else folderPath(to + path.substring(from.length))
+        if (RustCore.list) uniffi.vulti_ffi.folderMoved(path, from, to) else ListBefore.Tree.moved(path, from, to)
 
     /**
      * The files to save so that folder [from] becomes [to]: rename it, or,
      * with [to] its parent, delete it and move what it held up one level.
      */
-    fun movedFiles(entries: List<Entry>, from: String, to: String): List<Entry> = files(entries).mapNotNull { e ->
-        val old = folder(e)!!
-        val new = moved(old, from, to)
-        if (new == old) null else placed(e, new)
-    }
+    fun movedFiles(entries: List<Entry>, from: String, to: String): List<Entry> =
+        if (RustCore.list) HeldList.of(entries).movedFiles(from, to) else ListBefore.Tree.movedFiles(entries, from, to)
 
     /** Files whose label, name or folder matches [query], and notes whose title, text or folder does, by label. */
-    fun search(entries: List<Entry>, query: String): List<Entry> {
-        val q = Sites.fold(Sites.trim(query))
-        return files(entries).filter {
-            q.isEmpty() || Sites.fold(label(it)).contains(q) || Sites.fold(it.file?.name ?: it.notes).contains(q) ||
-                Sites.fold(folder(it)!!).contains(q)
-        }.sortedWith(byLabel)
-    }
+    fun search(entries: List<Entry>, query: String): List<Entry> =
+        if (RustCore.list) HeldList.of(entries).filesFound(query) else ListBefore.Tree.search(entries, query)
 
     /**
      * New folder (or a rename) [name] inside [parent]: its path, or null for a
      * name that is empty or already a folder among [folders] ([same]: the
      * folder being renamed, which may keep its name). A "/" becomes "-".
      */
-    fun named(parent: String, name: String, folders: Set<String>, same: String? = null): String? {
-        val path = join(parent, name.replace('/', '-'))
-        if (path.isEmpty() || parent(path) != parent) return null
-        return if (path == same || path !in folders) path else null
-    }
+    fun named(parent: String, name: String, folders: Set<String>, same: String? = null): String? =
+        if (RustCore.list) uniffi.vulti_ffi.folderNamed(parent, name, folders.toList(), same) else ListBefore.Tree.named(parent, name, folders, same)
 
     /** The folders a file may move to: the top, then every folder by path. */
-    fun moveTargets(folders: Set<String>): List<String> = listOf("") + folders.sortedWith(byName)
+    fun moveTargets(folders: Set<String>): List<String> =
+        listOf("") + if (RustCore.list) uniffi.vulti_ffi.foldersInOrder(folders.toList()) else ListBefore.Tree.inOrder(folders)
 
     /** Delete's title. */
     fun deleteTitle(path: String): String = tr("Delete folder “{0}”?", name(path))
@@ -609,21 +460,24 @@ fun lastUsedText(t: Long, now: Long = System.currentTimeMillis() / 1000, zone: j
  * vault keeps a passkey as its own entry; the lists show the login once, marked,
  * and its page says "Passkey stored". [listed]: the entries the lists show, all
  * but the passkey entries shown with a login. [of]: a login's id to its passkey entries.
+ * [held]: the list of the entries it was made from, which every screen asks.
  */
-class PasskeyFolds private constructor(val listed: List<Entry>, val of: Map<String, List<Entry>>) {
+class PasskeyFolds private constructor(val listed: List<Entry>, val of: Map<String, List<Entry>>, internal val held: HeldList) {
     companion object {
-        val NONE = PasskeyFolds(emptyList(), emptyMap())
+        val NONE = plain(emptyList())
         /** Nothing put together: every entry is listed. */
-        fun plain(entries: List<Entry>) = PasskeyFolds(entries, emptyMap())
-        fun of(entries: List<Entry>): PasskeyFolds {
+        fun plain(entries: List<Entry>) = PasskeyFolds(entries, emptyMap(), HeldList.of(entries))
+        fun plain(c: VaultContents) = PasskeyFolds(c.entries, emptyMap(), HeldList.of(c))
+        fun of(c: VaultContents): PasskeyFolds = of(c.entries, HeldList.of(c))
+        fun of(entries: List<Entry>): PasskeyFolds = of(entries, HeldList.of(entries))
+        private fun of(entries: List<Entry>, held: HeldList): PasskeyFolds {
             // Most vaults hold no passkey: nothing to ask the core then.
-            if (entries.none { it.passkey != null && !it.deleted }) return plain(entries)
-            val folds = uniffi.vulti_ffi.passkeyFolds(entries)
-            if (folds.isEmpty()) return plain(entries)
-            val byId = entries.associateBy { it.id }
-            val hidden = folds.map { it.passkey }.toSet()
-            val of = folds.groupBy({ it.login }, { byId[it.passkey] }).mapValues { it.value.filterNotNull() }
-            return PasskeyFolds(entries.filter { it.id !in hidden }, of)
+            if (entries.none { it.passkey != null && !it.deleted }) return PasskeyFolds(entries, emptyMap(), held)
+            val folds = if (RustCore.list) held.passkeys() else ListBefore.passkeys(entries)
+            if (folds.isEmpty()) return PasskeyFolds(entries, emptyMap(), held)
+            val hidden = folds.mapTo(HashSet()) { it.first.id }
+            val of = folds.groupBy({ it.second.id }, { it.first })
+            return PasskeyFolds(entries.filter { it.id !in hidden }, of, held)
         }
     }
 }

@@ -174,13 +174,13 @@ class VaultFeaturesTest : LoopbackHarness() {
         d.await("edited") { s -> s.entries.any { it.id == e.id && it.password == "fake-password-2" && it.secondFactor?.method == "sms" } }
 
         d.model.setRetired(e.id, true)
-        d.await("retired") { s -> s.entries.any { it.id == e.id && it.retiredAt != 0uL } && s.visible.none { it.id == e.id } }
+        d.await("retired") { s -> s.entries.any { it.id == e.id && it.retiredAt != 0uL } && s.list.visible.none { it.id == e.id } }
         assertEquals(0u, d.await("health again") { (it.health?.checked ?: 1u) == 0u }.health?.checked ?: 0u, "health leaves out a retired login")
         d.model.setSort(com.vulti.engine.Sort.RETIRED)
-        d.await("under sort Retired") { s -> s.visible.map { it.id } == listOf(e.id) }
+        d.await("under sort Retired") { s -> s.list.visible.map { it.id } == listOf(e.id) }
         d.model.setRetired(e.id, false)
         d.model.setSort(com.vulti.engine.Sort.NAME)
-        d.await("restored") { s -> s.visible.any { it.id == e.id && it.retiredAt == 0uL } }
+        d.await("restored") { s -> s.list.visible.any { it.id == e.id && it.retiredAt == 0uL } }
     }
 
     private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02X".format(it) }

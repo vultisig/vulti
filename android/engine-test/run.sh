@@ -3,7 +3,7 @@
 # hub. Needs the macOS build of the core (cargo build -p vulti-ffi) to match
 # bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt, and for `tailcat` (the
 # tailcat checks only; they need the internet) scripts/build-tailcat.sh host,
-# (VULTI_RUST=off: the Kotlin rules there were, not the core's: engine/SitesBefore.kt),
+# (VULTI_RUST=off: the Kotlin rules there were, not the core's: engine/SitesBefore.kt, ListBefore.kt),
 # and for `iroh` scripts/build-vulti-net.sh host as well.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)

@@ -841,6 +841,16 @@ Unlock: Add vault takes its place (Apple devices and Android).
   site, so the detail still shows `beta.foreflight.com`); an import tells
   duplicates by the root domain too. An address or a name
   that is not a domain (`localhost`) is shown as it is.
+- **One order everywhere.** The core lists the vault (`list_model.rs`), so
+  every device shows it alike, whatever its system or language. **Name**
+  goes by the row's title (site, file label or item title) in lower case,
+  then the username, then the entry's id, each character by its code: "9"
+  before "a", "z" before "é", and "é" typed as two characters is not "é"
+  typed as one. The other sorts put what they are named for first and keep
+  Name order within it. Folders and files go by name the same way,
+  whatever the case: "Year 10" before "Year 9". Until the core's list has
+  shipped, a release build still has the list its platform had, which on
+  the iPhone and the Mac sorts folders and files as the Finder does.
 - **Long lists.** With sort **Name**, no search and the pill on **All**:
   - **Recent** comes first: up to 5 entries of the current filter opened
     on any device of this vault, newest first, hidden while there are
@@ -856,7 +866,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
     (docs/APP-PROTOCOL.md "Recent"); never in a member's package. The decoy
     vault keeps its own. A deleted entry drops out.
   - Then the entries in **letter sections**: A to Z by the row's title
-    (site, file label or item title; letters folded, so "é" is under E),
+    (site, file label or item title; letters folded, so "é" is under E;
+    invisible spaces before it do not count),
     and **#** for anything else, first, each under a header with its
     letter.
   - **One row per site:** logins (not files or items) with the same site,

@@ -31,7 +31,6 @@ import com.vulti.desktop.core.SharedRow
 import com.vulti.desktop.core.UiState
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
-import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FileRef
 import uniffi.vulti_ffi.FoundLogin
@@ -77,7 +76,10 @@ object Fixtures {
         SharedRow("m3", "Kim's phone (example)", "Device", ShareStatus.NOTHING_YET, 0),
     )
 
-    private fun counts(list: List<Entry>) = Kind.entries.associateWith { k -> list.count(k::matches) }
+    /** What the Passwords side shows of [entries], as the model asks for it. */
+    fun list(entries: List<Entry>, query: String = "", sort: Sort = Sort.NAME, kind: Kind = Kind.ALL, only: Set<String>? = null, pill: Pill = Pill.ALL,
+             used: Map<String, Long> = emptyMap()) =
+        com.vulti.engine.listView(com.vulti.engine.PasskeyFolds.of(entries), query, sort, kind, only, shared = pill == Pill.SHARED, used = used)
 
     /** What the Sharing pane and every "Shared" control read, as the model makes it: [ids] marked one by one, [kinds] switched on whole ("login": Logins). */
     fun sharing(ids: Collection<String>, kinds: List<String> = emptyList()): com.vulti.engine.Sharing.View =
@@ -93,14 +95,11 @@ object Fixtures {
         val shared = view.shared
         val decoy = setOf("a2", "a4")
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> shared; Pill.DECOY -> decoy }
-        // Files are on the Files side: the Passwords side's rows, counts and filter leave them out.
-        val logins = entries.filter { it.file == null }
-        val inPill = if (only == null) logins else logins.filter { it.id in only }
         return UiState(
             screen = screen, hasMain = true, unlocked = true, entries = entries,
-            visible = visibleEntries(logins, query, Sort.NAME, kind, only), pending = pending, fileFolders = setOf("Home"),
-            linkedTo = "Example-Phone", syncedAtMs = NOW - 120_000, query = query, kind = kind, kindCounts = counts(inPill),
-            hasFiles = true, pill = pill, sharedIds = shared, sharing = view, decoyIds = decoy, members = members,
+            list = list(entries, query, Sort.NAME, kind, only, pill), pending = pending, fileFolders = setOf("Home"),
+            linkedTo = "Example-Phone", syncedAtMs = NOW - 120_000, query = query, kind = kind,
+            pill = pill, sharedIds = shared, sharing = view, decoyIds = decoy, members = members,
             shareAccounts = listOf(AccountRow(1002, "Jordan Example")), accountSharing = true, accountLabel = "Share with a Windows account",
             devices = listOf(
                 DeviceRow(1, "EXAMPLE-PC", NOW - 60_000, true),
@@ -156,7 +155,7 @@ object Fixtures {
     fun withItems(screen: Screen = Screen.VaultList): UiState {
         val s = unlocked(screen = screen)
         val all = s.entries + items
-        return s.copy(entries = all, visible = visibleEntries(all.filter { it.file == null }, "", Sort.NAME, Kind.ALL, null))
+        return s.copy(entries = all, list = list(all))
     }
 
     /** Two of five logins need a new password: one breached and reused, one weak and reused. */
@@ -213,8 +212,8 @@ object Fixtures {
         "29-list-decoy" to unlocked(Pill.DECOY),
         "30-list-search" to unlocked(query = "mail"),
         "31-list-2fa" to unlocked(kind = Kind.CODES),
-        "32-list-empty" to unlocked().copy(entries = emptyList(), visible = emptyList(), pending = emptyList(), hasFiles = false),
-        "33-list-waiting" to unlocked().copy(ready = false, entries = emptyList(), visible = emptyList()),
+        "32-list-empty" to unlocked().copy(entries = emptyList(), list = com.vulti.engine.ListView.EMPTY, pending = emptyList()),
+        "33-list-waiting" to unlocked().copy(ready = false, entries = emptyList(), list = com.vulti.engine.ListView.EMPTY),
         "34-help-decoy" to unlocked().copy(help = Help.DECOY),
         "35-detail-login" to unlocked(screen = Screen.Detail("a1")),
         "36-detail-file" to unlocked(screen = Screen.Detail("f1")),
@@ -282,8 +281,8 @@ object Fixtures {
     private val twoDevices = listOf(DeviceRow(1, "EXAMPLE-PC", NOW - 60_000, true), DeviceRow(2, "Example-Phone", NOW - 120_000, false))
 
     /** Right after a two-device setup: the vault is empty, unlocked, not linked. */
-    private fun emptyTwoDevices(screen: Screen) = unlocked(screen = screen).copy(entries = emptyList(), visible = emptyList(), pending = emptyList(),
-        hasFiles = false, linkedTo = null, syncedAtMs = 0, members = emptyList(), devices = twoDevices)
+    private fun emptyTwoDevices(screen: Screen) = unlocked(screen = screen).copy(entries = emptyList(), list = com.vulti.engine.ListView.EMPTY, pending = emptyList(),
+        linkedTo = null, syncedAtMs = 0, members = emptyList(), devices = twoDevices)
 
     /** A made-up 64 x 64 RGBA pattern standing in for the key picture (not a key). */
     private val examplePicture: ByteArray = ByteArray(64 * 64 * 4) { i ->
@@ -307,7 +306,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     private fun relist(query: String = state.query, pill: Pill = state.pill, kind: Kind = state.kind) {
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> state.sharedIds; Pill.DECOY -> state.decoyIds }
         state = state.copy(query = query, pill = pill, kind = kind,
-            visible = visibleEntries(state.entries.filter { it.file == null }, query, state.sort, kind, only))
+            list = Fixtures.list(state.entries, query, state.sort, kind, only, pill, state.recent))
     }
 
     override fun back() = note("back")

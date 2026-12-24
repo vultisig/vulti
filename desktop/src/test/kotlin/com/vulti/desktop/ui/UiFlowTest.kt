@@ -182,7 +182,7 @@ class UiFlowTest {
         val base = Fixtures.unlocked()
         val entries = base.entries.map { e -> when (e.id) { "a1" -> e.copy(label = "finance"); "a3" -> e.copy(label = "shopping"); else -> e } }
         val state = base.copy(entries = entries, sort = com.vulti.engine.Sort.LABEL,
-            visible = com.vulti.engine.visibleEntries(entries.filter { it.file == null }, "", com.vulti.engine.Sort.LABEL))
+            list = Fixtures.list(entries, sort = com.vulti.engine.Sort.LABEL))
         uiTest(state, height = 1600) { _ ->
             fun top(tag: String) = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
             onNodeWithTag("group-label-finance").assert(hasText("Finance"))
@@ -205,9 +205,8 @@ class UiFlowTest {
     @Test
     fun sortUsernameGroupsTheList() {
         val base = Fixtures.unlocked()
-        val logins = base.entries.filter { it.file == null }
         val state = base.copy(sort = com.vulti.engine.Sort.USERNAME,
-            visible = com.vulti.engine.visibleEntries(logins, "", com.vulti.engine.Sort.USERNAME))
+            list = Fixtures.list(base.entries, sort = com.vulti.engine.Sort.USERNAME))
         uiTest(state, height = 1600) { _ ->
             fun top(tag: String) = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
             onNodeWithTag("group-label-user:alex@example.com").assert(hasText("alex@example.com"))
@@ -227,13 +226,12 @@ class UiFlowTest {
     fun sortRetiredGroupsAndLabelsThem() {
         val base = Fixtures.unlocked()
         val entries = base.entries.map { e -> if (e.id == "a2") e.copy(retiredAt = 1_700_000_000u) else e }
-        val logins = entries.filter { it.file == null }
-        uiTest(base.copy(entries = entries, visible = com.vulti.engine.visibleEntries(logins, "", com.vulti.engine.Sort.NAME))) { _ ->
+        uiTest(base.copy(entries = entries, list = Fixtures.list(entries))) { _ ->
             onNodeWithTag("row-a2").assertDoesNotExist()
             onNodeWithTag("group-retired").assertDoesNotExist()
         }
         uiTest(base.copy(entries = entries, sort = com.vulti.engine.Sort.RETIRED,
-            visible = com.vulti.engine.visibleEntries(logins, "", com.vulti.engine.Sort.RETIRED))) { _ ->
+            list = Fixtures.list(entries, sort = com.vulti.engine.Sort.RETIRED))) { _ ->
             onNodeWithTag("group-retired").assert(hasText("Retired"))
             onNodeWithTag("row-a2").assertExists()
             onNodeWithTag("retired-a2", useUnmergedTree = true).assertExists()
@@ -1046,7 +1044,7 @@ class UiFlowTest {
         val base = Fixtures.unlocked()
         val extra = uniffi.vulti_ffi.Entry("a7", "mail.example", "work@example.com", "fake-password-a7", "", true, 1u, 1u, false)
         val entries = base.entries + extra
-        return base.copy(entries = entries, visible = com.vulti.engine.visibleEntries(entries, "", com.vulti.engine.Sort.NAME),
+        return base.copy(entries = entries, list = Fixtures.list(entries, used = mapOf("a3" to 100L)),
             recent = mapOf("a3" to 100L))
     }
 
@@ -1072,7 +1070,7 @@ class UiFlowTest {
     @Test
     fun searchPutsRecentFirstWithTheClock() {
         val base = Fixtures.unlocked()
-        val state = base.copy(query = "alex", visible = com.vulti.engine.visibleEntries(base.entries.filter { it.file == null }, "alex", com.vulti.engine.Sort.NAME),
+        val state = base.copy(query = "alex", list = Fixtures.list(base.entries, "alex", used = mapOf("a4" to 100L)),
             recent = mapOf("a4" to 100L))
         uiTest(state, height = 1600) { _ ->
             val recentTop = onNodeWithTag("row-a4").fetchSemanticsNode().boundsInRoot.top
@@ -1089,7 +1087,7 @@ class UiFlowTest {
         val extra = (0 until 45).map { uniffi.vulti_ffi.Entry("b$it", "zz$it.example", "u$it", "fake-password-b$it", "", true, 1u, 1u, false) }
         val entries = base.entries + extra
         // As the model publishes it: the files are on the Files side.
-        return base.copy(entries = entries, visible = com.vulti.engine.visibleEntries(entries.filter { it.file == null }, "", com.vulti.engine.Sort.NAME))
+        return base.copy(entries = entries, list = Fixtures.list(entries))
     }
 
     @Test

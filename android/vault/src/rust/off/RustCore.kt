@@ -6,5 +6,9 @@ package com.vulti.engine
  */
 object RustCore {
     /** Off, but the desktop's tests can turn it on without another build. */
-    val sites: Boolean = System.getProperty("vulti.test") == "1" && System.getProperty("vulti.rust") == "on"
+    private val on = System.getProperty("vulti.test") == "1" && System.getProperty("vulti.rust") == "on"
+    /** The site rule (`sites.rs`). */
+    val sites: Boolean = on
+    /** The vault list (`list_model.rs`). */
+    val list: Boolean = on
 }
