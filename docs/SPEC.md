@@ -2296,6 +2296,11 @@ happened inside the decoy vault comes back into the real vault, shown as
 "In the decoy vault: ...". Events of the box's kinds are never brought back,
 since the real vault already has them from the box.
 
+**Clocks.** An event carries the time of the device it happened on, which
+that device chooses. One dated more than a day past the record that holds
+it (when shown: past the vault's newest activity record) comes after all
+the others, so events dated years ahead cannot take the place of real ones.
+
 **Bounds.** The box has 128 cells and never grows. Each record has a fixed
 size, there is one per device, and the list shows at most 100 events. A
 refused Get is recorded at most once per 10 minutes (the rate limit's state

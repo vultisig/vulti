@@ -4,7 +4,7 @@
 mod common;
 
 use common::setup;
-use vulti_core::activity::{self, events_of, kind, record_entry, Event};
+use vulti_core::activity::{self, events_of, kind, read_record, record_entry, ActivityBox, Event};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::VaultLog;
 use vulti_core::vault::{Entry, UnlockedVault, VaultPublic};
@@ -39,4 +39,49 @@ fn a_record_dated_at_the_end_of_time_stops_nothing() {
         .unwrap()
         .unwrap();
     assert_eq!(wrote.updated_at, u64::MAX);
+}
+
+/// A box is sealed to a public key, so one device, stolen or not, can fill
+/// its own with events dated years ahead. They used to be the newest for
+/// ever: no event of any device after them was kept.
+#[test]
+fn events_dated_ahead_do_not_push_out_the_real_ones() {
+    let (v, u) = setup();
+    let mut hostile = ActivityBox::new(&mut OsRng);
+    for i in 0..activity::BOX_CELLS as u64 {
+        let e = Event::new(kind::GET, "x.example", "", 0, u64::MAX - i, &mut OsRng);
+        hostile.record(&v, &e, &[], &mut OsRng).unwrap();
+    }
+    let mut log = VaultLog::default();
+    add(&u, &v, &mut log, hostile.open(&u, 3));
+    let shown = add(
+        &u,
+        &v,
+        &mut log,
+        vec![ev(kind::UNLOCK, "Stolen phone", NOW)],
+    );
+    assert_eq!(shown[0].name, "Stolen phone", "first, and kept");
+    // As many real ones as fit, and the oldest go first, as ever.
+    let real = (0..100).map(|i| ev(kind::UNLOCK, "Mac", NOW - 200 + i));
+    let shown = add(&u, &v, &mut log, real.collect());
+    assert!(shown.iter().take(20).all(|e| e.at <= NOW));
+    let entries = u.reconcile(&v, &mut log, NOW, &mut OsRng).unwrap().entries;
+    let (_, kept) = entries.iter().find_map(read_record).unwrap();
+    assert!(kept.iter().all(|e| e.at <= NOW));
+}
+
+/// A device whose clock is a little ahead, or that thinks it is 1970, still
+/// keeps events, newest first.
+#[test]
+fn a_clock_that_is_off_loses_no_events() {
+    let ahead = [
+        ev(kind::UNLOCK, "b", NOW + 3_600),
+        ev(kind::UNLOCK, "a", NOW),
+    ];
+    let names = |e: &Entry| -> Vec<String> {
+        let (_, kept) = read_record(e).unwrap();
+        kept.into_iter().map(|e| e.name).collect()
+    };
+    assert_eq!(names(&record_entry(1, &ahead, NOW)), ["b", "a"]);
+    assert_eq!(names(&record_entry(1, &ahead, 60)), ["b", "a"]);
 }

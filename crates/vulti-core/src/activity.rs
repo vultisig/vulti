@@ -245,11 +245,24 @@ impl Event {
     }
 }
 
+/// How far past its record's date an event can be and still be believed:
+/// two devices' clocks differ, by less than this.
+const AHEAD: u64 = 24 * 60 * 60;
+
 /// Newest first, each event once, at most [`MAX_SHOWN`]. An event is the
 /// same by id, or by everything else: the decoy may hold a locked event
 /// both as it read it from the box and as the real vault's copy, whose id
 /// differs.
 pub fn newest(events: impl IntoIterator<Item = Event>) -> Vec<Event> {
+    newest_by(events, u64::MAX)
+}
+
+/// [`newest`], with the events dated more than [`AHEAD`] past `date` after
+/// all the others. A locked device dates its events as it likes, and what
+/// is dated years ahead would stay in the place of every later event. They
+/// are kept, as they are, while there is room.
+fn newest_by(events: impl IntoIterator<Item = Event>, date: u64) -> Vec<Event> {
+    let ahead = |e: &Event| e.at > date.saturating_add(AHEAD);
     let mut ids = BTreeSet::new();
     let mut same = BTreeSet::new();
     let mut out: Vec<Event> = events
@@ -267,7 +280,7 @@ pub fn newest(events: impl IntoIterator<Item = Event>) -> Vec<Event> {
             ids.insert(e.id.clone()) && same.insert(what)
         })
         .collect();
-    out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    out.sort_by(|a, b| (ahead(a), b.at, &a.id).cmp(&(ahead(b), a.at, &b.id)));
     out.truncate(MAX_SHOWN);
     out
 }
@@ -538,7 +551,7 @@ fn measured(e: &Entry) -> usize {
 /// so that every activity record seals to the same length. Save it like
 /// any edited entry (authenticated, `updated_at` newer than the last).
 pub fn record_entry(device: u8, events: &[Event], updated_at: u64) -> Entry {
-    let list = newest(events.iter().cloned());
+    let list = newest_by(events.iter().cloned(), updated_at);
     let mut n = list.len();
     loop {
         let rows: Vec<Row> = list[..n].iter().map(Event::row).collect();
@@ -576,7 +589,9 @@ fn records(entries: &[Entry]) -> BTreeMap<u8, (Vec<Event>, u64)> {
 
 /// Every event of a vault from its reconciled entries, newest first.
 pub fn events_of(entries: &[Entry]) -> Vec<Event> {
-    newest(records(entries).into_values().flat_map(|(e, _)| e))
+    let records = records(entries);
+    let date = records.values().map(|(_, at)| *at).max().unwrap_or(0);
+    newest_by(records.into_values().flat_map(|(e, _)| e), date)
 }
 
 fn rows_of(e: &Entry) -> Vec<Row> {
