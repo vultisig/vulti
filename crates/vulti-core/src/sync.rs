@@ -1827,7 +1827,17 @@ impl UnlockedVault {
                 continue;
             }
             let ids: Vec<String> = matches.iter().map(|e| e.id.clone()).collect();
+            // The same save sealed more than once is one save: of those that
+            // say the same, times too, the greatest record id stays, so that
+            // every device drops the same ones.
+            group.sort_by(|a, b| b.record.cmp(&a.record));
+            let mut seen: BTreeSet<String> = BTreeSet::new();
             for p in group {
+                let same = serde_json::to_string(&p.entry).map_err(|_| Error::Malformed)?;
+                if !seen.insert(hex::encode(Sha256::digest(same))) {
+                    drop.push(p.record);
+                    continue;
+                }
                 // Nothing to change: already the stored password (and, for an
                 // edit, username, notes and any second factor it names).
                 // A Retire: nothing to do when the login is already retired.

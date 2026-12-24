@@ -713,3 +713,26 @@ fn a_waiting_edit_does_not_bring_a_deleted_login_back() {
         assert_eq!(read(&v, &u, &mut log, NOW).entries.len(), 1);
     }
 }
+
+/// Two devices that each fold an early copy each write the change it holds.
+/// The user is asked once, and one answer is enough.
+#[test]
+fn the_same_change_is_asked_about_once() {
+    let (v, u) = setup();
+    let mut a = VaultLog::default();
+    save(&v, &u, &mut a, &login("a", "bank.com", "al", "pw", 10));
+    let e = edit(&login("z", "bank.com", "al", "new", 10), &["password"], 20);
+    for _ in 0..3 {
+        locked_save(&v, &mut a, &e);
+    }
+    let mut b = a.clone();
+    let (x, y) = (read(&v, &u, &mut a, NOW), read(&v, &u, &mut b, NOW + 1));
+    assert_eq!((x.pending.len(), y.pending.len()), (1, 1));
+    assert_eq!(x.pending[0].record, y.pending[0].record);
+    sync(&v, &mut a, &mut b);
+    let record = &x.pending[0].record;
+    u.resolve(&v, &mut a, record, Resolution::Reject, NOW + 2, &mut OsRng)
+        .unwrap();
+    sync(&v, &mut a, &mut b);
+    assert!(read(&v, &u, &mut b, NOW + 3).pending.is_empty());
+}
