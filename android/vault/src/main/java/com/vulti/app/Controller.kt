@@ -4635,6 +4635,9 @@ class Controller private constructor(context: Context) {
         main.removeCallbacks(autoBackupTick)
         choosingFolder = false; autoBackupAgain = false; autoBackupFailed = false; autoBackupFolder = null
         importing = false; planned = null
+        // The search, and lists kept to save time: from this vault, so they go with it.
+        query = ""
+        foldersMemo = null; activityMemo = null
         inSystemDialog = false
         dropPreview()
         picked = null

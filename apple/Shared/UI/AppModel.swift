@@ -2002,6 +2002,9 @@ final class AppModel: ObservableObject {
         missingBlobs = []
         fileDraft = nil
         importDraft = nil
+        // Codes read from an export or a setup link, not saved yet.
+        codeImport = nil
+        codeDraft = nil
         Self.clearPreviews()
         linkedTo = nil
         loadingVault = false
