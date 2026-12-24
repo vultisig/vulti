@@ -680,6 +680,8 @@ coded:
    in `dropped` and retired. The rest are grouped by
    `(normalize_host(host), username)`; a proposal whose host is not a valid
    host stands alone.
+   - An Edit of a login whose deletion is read here for the first time, and
+     is no older than the Edit: retired, as an older unlocked edit is.
    - No live entry has that site and username: the newest proposal in the
      group becomes a new authenticated entry. A login's id is derived from
      the login it is for: `SHA-256("vulti/accepted-login/v1" || host || 0x00

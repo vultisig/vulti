@@ -1713,6 +1713,18 @@ impl UnlockedVault {
             };
             groups.entry(key).or_default().push(p);
         }
+        // When the logins whose deletion is read here for the first time were
+        // deleted: the marker does not say which login it was, the version
+        // it beat does.
+        let mut deletions: BTreeMap<(String, String), u64> = BTreeMap::new();
+        for e in &dead {
+            for beaten in rivals.get(&e.id).into_iter().flatten() {
+                if let Some(k) = login_key(beaten).filter(|_| !beaten.deleted) {
+                    let at = deletions.entry(k).or_default();
+                    *at = e.updated_at.max(*at);
+                }
+            }
+        }
         // The live entries by login and by id, kept with `live` as saves are
         // taken in: a locked device can leave any number of saves.
         let mut by_login: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
@@ -1744,9 +1756,18 @@ impl UnlockedVault {
             if matches.is_empty() {
                 // A Retire of a login that is not there has nothing to do,
                 // nor an agent's new password for it: never a login of its own.
+                // Nor has an Edit no newer than the deletion of its login: a
+                // locked change is no stronger than an unlocked one.
+                let gone = match key.0.as_str() {
+                    "\u{1}note" => deleted.get(key.1.as_str()).copied(),
+                    _ => deletions.get(&key).copied(),
+                };
+                let went = |v: &Version| {
+                    v.entry.edit_of.is_some() && gone.is_some_and(|at| v.entry.updated_at <= at)
+                };
                 let (retires, rest): (Vec<Version>, Vec<Version>) = group
                     .into_iter()
-                    .partition(|v| is_retire(&v.entry) || v.entry.agent_change);
+                    .partition(|v| is_retire(&v.entry) || v.entry.agent_change || went(v));
                 drop.extend(retires.into_iter().map(|v| v.record));
                 group = rest;
                 if group.is_empty() {

@@ -669,3 +669,47 @@ fn an_edit_a_deletion_beat_does_not_come_back_with_a_later_one() {
         assert_eq!(got[0].notes, "");
     }
 }
+
+/// Deleting a login with a save for it waiting for review: the save was a
+/// change to that login, and it goes too. It used to come back as a login of
+/// its own, with the deleted password and notes.
+#[test]
+fn a_waiting_edit_does_not_bring_a_deleted_login_back() {
+    let (v, u) = setup();
+    let real = login("a", "bank.com", "al", "pw", 10);
+    let delete = |at| Entry {
+        id: "a".into(),
+        deleted: true,
+        updated_at: at,
+        ..Entry::default()
+    };
+    let mut log = VaultLog::default();
+    save(&v, &u, &mut log, &real);
+    let mut noted = real.clone();
+    noted.notes = "more".into();
+    locked_save(&v, &mut log, &edit(&noted, &["notes"], 20));
+    assert_eq!(read(&v, &u, &mut log, NOW).pending.len(), 1);
+    // Another device has all of it, and hears of the deletion later.
+    let mut other = log.clone();
+    save(&v, &u, &mut log, &delete(30));
+    for _ in 0..2 {
+        let got = read(&v, &u, &mut log, NOW);
+        assert_eq!((got.entries.len(), got.pending.len()), (0, 0));
+    }
+    sync(&v, &mut log, &mut other);
+    assert!(read(&v, &u, &mut other, NOW).entries.is_empty());
+
+    // An Edit made after the deletion, by a device that had not heard of it,
+    // and a locked Add are new: kept, as before.
+    for late in [
+        edit(&noted, &["notes"], 40),
+        login("x", "bank.com", "al", "new", 20),
+    ] {
+        let mut log = VaultLog::default();
+        save(&v, &u, &mut log, &real);
+        read(&v, &u, &mut log, NOW);
+        save(&v, &u, &mut log, &delete(30));
+        locked_save(&v, &mut log, &late);
+        assert_eq!(read(&v, &u, &mut log, NOW).entries.len(), 1);
+    }
+}
