@@ -234,3 +234,18 @@ fn a_damaged_retirement_does_not_end_syncing() {
         assert_eq!(read(&v, &u, &mut b, NOW + 2).entries[0].password, "pw2");
     }
 }
+
+#[test]
+fn a_refused_delta_changes_nothing() {
+    let (v, u) = setup();
+    let (mut a, mut b) = (VaultLog::default(), VaultLog::default());
+    save(&v, &u, &mut a, &login("a", "bank.com", "al", "pw", 10));
+    sync(&v, &mut a, &mut b);
+    save(&v, &u, &mut a, &login("a", "bank.com", "al", "pw2", 20));
+    read(&v, &u, &mut a, NOW);
+    let mut delta = a.delta_for(&b.summary());
+    delta.records.push("not hex".into());
+    let before = b.clone();
+    assert!(b.apply(&v, &delta).is_err());
+    assert!(b == before, "one bad record, and nothing of it is taken");
+}

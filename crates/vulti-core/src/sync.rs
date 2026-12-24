@@ -746,7 +746,7 @@ impl VaultLog {
 
     /// Merge what another device sent. Retirements are only honoured if they
     /// carry a valid signature from an unlocked session of this vault; one
-    /// bad signature rejects the whole delta and changes nothing.
+    /// bad signature or record rejects the whole delta and changes nothing.
     pub fn apply(&mut self, vault: &VaultPublic, delta: &Delta) -> Result<Applied> {
         let mut checked = BTreeSet::new();
         for (b, batch) in &delta.batches {
@@ -772,6 +772,12 @@ impl VaultLog {
                 return Err(Error::BadRetirement);
             }
         }
+        let blobs = delta
+            .records
+            .iter()
+            .map(|b| hex::decode(b).map_err(|_| Error::Malformed))
+            .collect::<Result<Vec<_>>>()?;
+        // Nothing fails from here on.
         for (b, batch) in &delta.batches {
             self.batches
                 .entry(b.clone())
@@ -800,12 +806,6 @@ impl VaultLog {
                 }
             }
         }
-        let blobs = delta
-            .records
-            .iter()
-            .map(|b| hex::decode(b).map_err(|_| Error::Malformed))
-            .collect::<Result<Vec<_>>>()?;
-
         let mut applied = Applied::default();
         for (id, sig) in &delta.retired {
             if self.retired.insert(id.clone(), sig.clone()).is_none()
