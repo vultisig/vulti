@@ -5,15 +5,18 @@
 //! each key press. Answers name entries by their place in
 //! `VaultContents.entries`.
 
-use crate::Entry;
+use crate::{Entry, Wiped};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use vulti_core::list_model::{self as list, Factor, Index, Kind, Pick, Pill, Rows, Sort};
 use vulti_core::vault;
+use zeroize::Zeroizing;
 
-/// The lists of the vaults open now, by number. An unlocked vault holds
-/// them; with it they go.
-static OPEN: Mutex<(u64, BTreeMap<u64, Weak<Rows>>)> = Mutex::new((0, BTreeMap::new()));
+/// The lists of the vaults open now, by number, and where each one's indexes
+/// are noted. An unlocked vault holds them; with it they go.
+static OPEN: Mutex<(u64, BTreeMap<u64, Open>)> = Mutex::new((0, BTreeMap::new()));
+
+type Open = (Weak<Rows>, Weak<Made>);
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -23,10 +26,25 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// `Vault.to_bytes()`: the last two states, as an app may still be drawing
 /// the one before.
 #[derive(Default)]
-pub(crate) struct Lists(Mutex<HashMap<Vec<u8>, States>>);
+pub(crate) struct Lists(Mutex<HashMap<Vec<u8>, States>>, Arc<Made>);
 
 /// A vault's last states, each with its number.
 type States = VecDeque<(u64, Arc<Rows>)>;
+
+/// The indexes made of a session's lists. An app lets go of one when its
+/// garbage collector does, which may be long after the vault is locked, so
+/// they are emptied here, with the vault's keys.
+#[derive(Default)]
+struct Made(Mutex<Vec<Weak<EntryIndex>>>);
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        for index in locked(&self.0).iter().filter_map(Weak::upgrade) {
+            // Wiped now, or when a question being answered is.
+            *locked(&index.0) = Arc::new(Index::new(Arc::new(Rows::of(&[])), &HashMap::new()));
+        }
+    }
+}
 
 impl Lists {
     /// Keeps `entries`' list and gives its number: the one before's, when
@@ -40,10 +58,11 @@ impl Lists {
         }
         let rows = Arc::new(rows);
         let mut open = locked(&OPEN);
-        open.1.retain(|_, r| r.strong_count() > 0);
+        open.1.retain(|_, (r, _)| r.strong_count() > 0);
         open.0 += 1;
         let n = open.0;
-        open.1.insert(n, Arc::downgrade(&rows));
+        let of_it = (Arc::downgrade(&rows), Arc::downgrade(&self.1));
+        open.1.insert(n, of_it);
         of.push_back((n, rows));
         if of.len() > 2 {
             of.pop_front();
@@ -257,17 +276,37 @@ fn bytes(rows: &[u32]) -> Vec<u8> {
 pub struct IndexPick(Pick);
 
 /// The list of one state of a vault. Make it once for each change of the
-/// vault (`entry_index`), ask it at each key press.
+/// vault (`entry_index`), ask it at each key press. Once that vault is locked
+/// it answers as an empty vault's.
 #[derive(uniffi::Object)]
-pub struct EntryIndex(Index);
+pub struct EntryIndex(Mutex<Arc<Index>>);
+
+impl EntryIndex {
+    fn of(rows: Arc<Rows>, words: &HashMap<String, String>) -> Arc<Self> {
+        Arc::new(Self(Mutex::new(Arc::new(Index::new(rows, words)))))
+    }
+
+    fn held(&self) -> Arc<Index> {
+        locked(&self.0).clone()
+    }
+}
 
 /// The index of the vault state `list` numbers (`VaultContents.list`).
 /// None once that vault is locked or has changed twice since: make one with
 /// `EntryIndex.new`. `words`: as there.
 #[uniffi::export]
 pub fn entry_index(list: u64, words: HashMap<String, String>) -> Option<Arc<EntryIndex>> {
-    let rows = locked(&OPEN).1.get(&list)?.upgrade()?;
-    Some(Arc::new(EntryIndex(Index::new(rows, &words))))
+    let (rows, made) = {
+        let open = locked(&OPEN);
+        let (rows, made) = open.1.get(&list)?;
+        (rows.upgrade()?, made.upgrade()?)
+    };
+    let index = EntryIndex::of(rows, &words);
+    let mut all = locked(&made.0);
+    all.retain(|i| i.strong_count() > 0);
+    all.push(Arc::downgrade(&index));
+    drop(all);
+    Some(index)
 }
 
 #[uniffi::export]
@@ -277,25 +316,26 @@ impl EntryIndex {
     /// title ("Card"), where that is another word; such an item is sorted as
     /// it is shown.
     #[uniffi::constructor]
-    pub fn new(entries: Vec<Entry>, words: HashMap<String, String>) -> Arc<Self> {
-        let core: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
-        Arc::new(Self(Index::new(Arc::new(Rows::of(&core)), &words)))
+    pub fn new(entries: Wiped<Vec<Entry>>, words: HashMap<String, String>) -> Arc<Self> {
+        // Every password came with them.
+        let entries: Vec<vault::Entry> = entries.0.into_iter().map(Into::into).collect();
+        Self::of(Arc::new(Rows::of(&Zeroizing::new(entries))), &words)
     }
 
     /// How many entries it was made of.
     pub fn count(&self) -> u32 {
-        self.0.len() as u32
+        self.held().len() as u32
     }
 
     /// The entries with these ids.
     pub fn pick(&self, ids: Vec<String>) -> Arc<IndexPick> {
-        Arc::new(IndexPick(self.0.pick(&ids)))
+        Arc::new(IndexPick(self.held().pick(&ids)))
     }
 
     /// The passkeys shown with their login (`passkey_folds`).
     pub fn passkeys(&self) -> Vec<IndexPasskey> {
         let of = |(passkey, login)| IndexPasskey { passkey, login };
-        self.0.passkeys().into_iter().map(of).collect()
+        self.held().passkeys().into_iter().map(of).collect()
     }
 
     /// What a screen shows. `only`: the segment's own set, in which a
@@ -303,7 +343,7 @@ impl EntryIndex {
     pub fn view(&self, ask: IndexAsk, only: Option<Arc<IndexPick>>) -> IndexView {
         let used: Vec<(String, u64)> = ask.used.into_iter().collect();
         let kind = KINDS[ask.kind as usize].1;
-        let v = self.0.view(
+        let v = self.held().view(
             &list::Ask {
                 query: &ask.query,
                 sort: ask.sort.into(),
@@ -355,7 +395,7 @@ impl EntryIndex {
     /// The ways of a second factor there are among the Passwords side's
     /// logins, in menu order, and how many (of `only`) go each way.
     pub fn factors(&self, only: Option<Arc<IndexPick>>) -> Vec<IndexFactorChoice> {
-        self.0
+        self.held()
             .factors(only.as_ref().map(|p| &p.0))
             .into_iter()
             .map(|(f, shown, count)| IndexFactorChoice {
@@ -370,35 +410,35 @@ impl EntryIndex {
     /// the last one first, then by username. Row numbers.
     pub fn site(&self, host: String, used: HashMap<String, u64>) -> Vec<u8> {
         let used: Vec<(String, u64)> = used.into_iter().collect();
-        bytes(&self.0.site(&host, &used))
+        bytes(&self.held().site(&host, &used))
     }
 
     /// Every folder, in the order a menu shows them: those the files and
     /// notes are in, those above them, and `extra`.
     pub fn folders(&self, extra: Vec<String>) -> Vec<String> {
-        self.0.folders(&extra)
+        self.held().folders(&extra)
     }
 
     /// The files and notes right inside `folder`, by label. Row numbers.
     pub fn files_in(&self, folder: String) -> Vec<u8> {
-        bytes(&self.0.files_in(&folder))
+        bytes(&self.held().files_in(&folder))
     }
 
     /// How many files and notes are in `folder`, at any depth.
     pub fn count_in(&self, folder: String) -> u32 {
-        self.0.count_in(&folder)
+        self.held().count_in(&folder)
     }
 
     /// The Files side's search, by label. Row numbers.
     pub fn files_found(&self, query: String) -> Vec<u8> {
-        bytes(&self.0.files_found(&query))
+        bytes(&self.held().files_found(&query))
     }
 
     /// What to save so that folder `from` becomes `to`: a new name, or, with
     /// the folder above it, what was in it one level up.
     pub fn moved(&self, from: String, to: String) -> Vec<IndexMove> {
         let of = |(row, folder)| IndexMove { row, folder };
-        self.0.moved(&from, &to).into_iter().map(of).collect()
+        self.held().moved(&from, &to).into_iter().map(of).collect()
     }
 }
 
@@ -512,7 +552,7 @@ mod tests {
             .collect();
         assert_eq!(ids, [1, 2, 3].map(|i| login(i).id));
         // The same as one made of the entries an app was given.
-        let own = EntryIndex::new(first.entries.clone(), HashMap::new());
+        let own = EntryIndex::new(Wiped(first.entries.clone()), HashMap::new());
         assert_eq!(own.view(ask("site"), None), got);
 
         // Nothing changed: contents that are alike stay alike, so an app
@@ -527,8 +567,19 @@ mod tests {
         assert_ne!(second.list, first.list);
         // The one before is still there for a screen that is being drawn.
         assert!(entry_index(first.list, HashMap::new()).is_some());
-        // Locked: the vault's lists go with its keys, once no screen has one.
-        drop((ix, unlocked));
+        // Locked: the vault's lists go with its keys, and an index that an app
+        // has not let go of holds nothing more.
+        let old = entry_index(first.list, HashMap::new()).unwrap();
+        let own_rows = own.view(ask(""), None).rows;
+        drop(unlocked);
+        for i in [&ix, &old] {
+            assert_eq!(i.count(), 0);
+            let v = i.view(ask(""), Some(own.pick(vec![login(1).id])));
+            assert!(v.rows.is_empty() && v.lines.is_empty() && v.counts == [0; 9]);
+            assert!(i.site("site1.com".into(), HashMap::new()).is_empty());
+        }
+        // One made of the app's own entries is the app's.
+        assert_eq!(own.view(ask(""), None).rows, own_rows);
         assert!(entry_index(first.list, HashMap::new()).is_none());
         assert!(entry_index(second.list, HashMap::new()).is_none());
         assert!(entry_index(0, HashMap::new()).is_none());
@@ -557,7 +608,7 @@ mod tests {
         }
         v[1].host = "site2.com".into();
         v[1].label = "work".into();
-        let ix = EntryIndex::new(v.clone(), HashMap::new());
+        let ix = EntryIndex::new(Wiped(v.clone()), HashMap::new());
         let mut all = String::new();
         for sort in [
             IndexSort::Name,

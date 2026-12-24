@@ -557,25 +557,19 @@ impl Item {
     /// Unknown fields are not searched either, since this version cannot
     /// tell whether they are secret. Made for each search: never stored.
     pub fn search_text(&self) -> String {
-        let mut parts = vec![self.title.clone()];
+        let mut parts = vec![self.title.as_str()];
         if let Some(k) = kind(&self.kind) {
-            parts.push(k.name.to_owned());
-            parts.extend(
-                k.fields
-                    .iter()
-                    .filter(|f| !f.secret)
-                    .map(|f| self.field(f.key).to_owned()),
-            );
+            parts.push(k.name);
+            let shown = k.fields.iter().filter(|f| !f.secret);
+            parts.extend(shown.map(|f| self.field(f.key)));
         }
         match self.kind.as_str() {
-            CARD if self.field("network").trim().is_empty() => {
-                parts.push(self.network().to_owned())
-            }
-            SECRET => parts.push(self.field("type").to_owned()),
+            CARD if self.field("network").trim().is_empty() => parts.push(self.network()),
+            SECRET => parts.push(self.field("type")),
             _ => {}
         }
         parts.retain(|p| !p.trim().is_empty());
-        parts.join("\n").to_lowercase()
+        Zeroizing::new(parts.join("\n")).to_lowercase()
     }
 
     /// For a Wi-Fi item: the text of a join-network QR code,

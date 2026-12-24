@@ -4912,7 +4912,8 @@ public object FfiConverterTypeEmergencyKey: FfiConverter<EmergencyKey, Long> {
 
 /**
  * The list of one state of a vault. Make it once for each change of the
- * vault (`entry_index`), ask it at each key press.
+ * vault (`entry_index`), ask it at each key press. Once that vault is locked
+ * it answers as an empty vault's.
  */
 public interface EntryIndexInterface {
     
@@ -4981,7 +4982,8 @@ public interface EntryIndexInterface {
 
 /**
  * The list of one state of a vault. Make it once for each change of the
- * vault (`entry_index`), ask it at each key press.
+ * vault (`entry_index`), ask it at each key press. Once that vault is locked
+ * it answers as an empty vault's.
  */
 open class EntryIndex: Disposable, AutoCloseable, EntryIndexInterface
 {

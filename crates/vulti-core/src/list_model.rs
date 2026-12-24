@@ -418,7 +418,7 @@ pub struct Index {
     /// What else it looks in, a row each.
     text: Text,
     /// Logins whose second factor has digits in its address, and the digits.
-    numbers: Vec<(u32, String)>,
+    numbers: Vec<(u32, Zeroizing<String>)>,
     /// Each row's group under sort Label and sort Username, in their order.
     label_group: Vec<u32>,
     username_group: Vec<u32>,
@@ -535,7 +535,7 @@ impl Index {
                     text.piece(&[&r.username, to]);
                     let d = digits(to);
                     if !d.is_empty() {
-                        numbers.push((i as u32, d));
+                        numbers.push((i as u32, Zeroizing::new(d)));
                     }
                 }
             }
@@ -683,7 +683,7 @@ impl Index {
 
     /// The rows `q` (folded, trimmed, not empty) finds, of any kind.
     fn search(&self, q: &str) -> Arc<Vec<bool>> {
-        let n = digits(q);
+        let n = Zeroizing::new(digits(q));
         // A number is found however it is spaced.
         let number = n.chars().count() >= 4 && q.chars().all(|c| digit(c) || " +-().".contains(c));
         let mut last = self.last.lock().unwrap_or_else(|p| p.into_inner());
@@ -717,7 +717,7 @@ impl Index {
         }
         if number {
             for (i, d) in &self.numbers {
-                rows[*i as usize] |= d.contains(&n);
+                rows[*i as usize] |= d.contains(n.as_str());
             }
         }
         let rows = Arc::new(rows);
@@ -734,7 +734,7 @@ impl Index {
         if q.contains('\0') {
             // It could span two fields: each by itself.
             let r = &self.rows.0[i];
-            let has = |s: &str| fold(s).contains(q);
+            let has = |s: &str| Zeroizing::new(fold(s)).contains(q);
             return match (&r.file, &r.item) {
                 (Some(f), _) => has(&f.label) || has(&f.name),
                 (_, Some(t)) => has(&t.text) || has(&t.notes),
@@ -1231,7 +1231,7 @@ fn digit(c: char) -> bool {
 }
 
 fn digits(s: &str) -> String {
-    s.chars().filter(|c| digit(*c)).collect()
+    sites::in_place_of(s, s.chars().filter(|c| digit(*c)))
 }
 
 /// A character's capital, when that is one character; else itself, but for
@@ -1253,12 +1253,11 @@ fn capital(c: char) -> char {
 /// `s` whatever its case, for files and folders: each character's capital's
 /// small letter, so "ı" is as "i" and "ſ" as "s".
 pub fn caseless(s: &str) -> String {
-    s.chars()
-        .map(|c| match capital(c) {
-            'İ' => 'i',
-            u => u.to_lowercase().next().unwrap_or(u),
-        })
-        .collect()
+    let small = |c| match capital(c) {
+        'İ' => 'i',
+        u => u.to_lowercase().next().unwrap_or(u),
+    };
+    sites::in_place_of(s, s.chars().map(small))
 }
 
 /// Of two names alike but for case, the one with a small letter where they

@@ -173,10 +173,15 @@ pub fn lower(s: &str) -> String {
     if s.is_ascii() {
         return s.to_ascii_lowercase();
     }
-    // No letter here takes more than half as much room again, so the text
-    // never moves and leaves a copy behind.
+    in_place_of(s, lower_chars(s))
+}
+
+/// A text of `letters`, those of `s` changed one by one. No letter takes more
+/// than half as much room again, so the text never moves and leaves a copy
+/// behind.
+pub(crate) fn in_place_of(s: &str, letters: impl Iterator<Item = char>) -> String {
     let mut out = String::with_capacity(s.len() + s.len() / 2);
-    out.extend(lower_chars(s));
+    out.extend(letters);
     out
 }
 
@@ -197,12 +202,11 @@ pub(crate) fn lower_chars(s: &str) -> impl Iterator<Item = char> + '_ {
 /// `s` as a list compares, groups and searches text: in lower case, a Greek
 /// final sigma as any other.
 pub fn fold(s: &str) -> String {
-    let l = s.to_lowercase();
-    if l.contains('ς') {
-        l.replace('ς', "σ")
-    } else {
-        l
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
     }
+    let small = s.chars().flat_map(char::to_lowercase);
+    in_place_of(s, small.map(|c| if c == 'ς' { 'σ' } else { c }))
 }
 
 /// The host in an address, in lower case and not checked:

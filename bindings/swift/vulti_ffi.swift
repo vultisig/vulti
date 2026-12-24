@@ -1270,7 +1270,8 @@ public func FfiConverterTypeEmergencyKey_lift(_ handle: UInt64) throws -> Emerge
 
 /**
  * The list of one state of a vault. Make it once for each change of the
- * vault (`entry_index`), ask it at each key press.
+ * vault (`entry_index`), ask it at each key press. Once that vault is locked
+ * it answers as an empty vault's.
  */
 public protocol EntryIndexProtocol: AnyObject, Sendable {
     
@@ -1337,7 +1338,8 @@ public protocol EntryIndexProtocol: AnyObject, Sendable {
 }
 /**
  * The list of one state of a vault. Make it once for each change of the
- * vault (`entry_index`), ask it at each key press.
+ * vault (`entry_index`), ask it at each key press. Once that vault is locked
+ * it answers as an empty vault's.
  */
 open class EntryIndex: EntryIndexProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
