@@ -1567,9 +1567,9 @@ similar size); the core compares the remaining 35 characters locally. So:
 
 **Change password on site** opens the entry's login page if it has one
 (6.20), otherwise `https://<the entry's host>/`, in the browser; the user
-edits the entry afterwards as usual. Without a login page, a host with
-anything but letters, digits, dots, hyphens, colons and brackets gets no
-button.
+edits the entry afterwards as usual. Without a login page, a host that is
+not one a browser takes (a host name or an IP address, with a port or not)
+gets no button.
 
 ### 6.15 Password history
 
@@ -2317,21 +2317,34 @@ optional field on the entry, `login_url`, added the way `password_history`
 and `item` were: a record without it reads as before, and an entry without
 one is written exactly as before.
 
-**What is stored.** Every address goes through `normalize_login_url(address,
-site)` first. It keeps the scheme, the host (lowercase; with a port that is
-not the scheme's own), the path, and the query parameters that only pick
-a page: a key among action, act, do, mode, page, view, tab, screen, step,
+**What is stored.** Every address goes through
+`normalize_login_url(address, site)` first. It keeps the scheme, the
+host (lowercase; with a port that is not the scheme's own), the path
+without what may be a token, and the query parameters that only pick a
+page: a key among action, act, do, mode, page, view, tab, screen, step,
 form, section, cmd, op, route, task, option, controller, module, type,
-flow, p, a and m with a plain value (letters, digits, `_./-`, at most 32),
-or one of login, logon, signin, sign_in, sign-in, auth and account alone
-(`index.php?action=login`, `?login`). Every other parameter, the fragment
-and any credentials in the address are always dropped, so a session token,
-an email or a password in a shared link never reaches the vault. Only `https` and `http`
-are taken; an address typed without a scheme is read as `https`. Anything
-else gives nothing: another scheme, a host that is not a host name or an IP
-address, anything but printable ASCII, a backslash, more than 2,048
-characters. `https://<site>/` alone also gives nothing, since it says no
-more than the site does.
+flow, p, a and m with a value that reads as a page's name (`page_name`:
+at most 32 characters, up to four words of letters between `_./-`, each
+at most ten letters, or 20 with a sign-in word in it, at most four
+digits, and at most four capitals unless all are), or one of login,
+logon, signin, sign_in, sign-in, auth and account alone
+(`index.php?action=login`, `?login`). From the path go the parameters of
+its parts (`;jsessionid=...`), ASP.NET's session folder (`(S(...))`),
+and, with all after it, a part that looks random and has room for a
+128-bit token (`random`: 22 characters or more, in runs that mix letters
+and digits, are long numbers or have an odd case, making up half of it or 22
+of them, or with an odd case overall). A UUID stays (a tenant's, in many addresses). Every
+other parameter, the fragment and any credentials in the address are
+always dropped, so an email or a password given in them never reaches
+the vault. Only `https` and `http` are taken; an
+address typed without a scheme is read as `https`. Anything else gives
+nothing: another scheme (`mailto:jo@example.com` too), an email address,
+a host that is not a host name or an IP address (an IPv6 address gets
+the brackets it lacks, an IPv4 one loses any it has, and a host that
+ends in a number is stored as the IPv4 address browsers read it as,
+`127.1` as `127.0.0.1`), anything but printable ASCII, a backslash, more
+than 2,048 characters (counted with the scheme). `https://<site>/` alone
+also gives nothing, since it says no more than the site does.
 
 **Where it comes from.** Only from the user, never guessed:
 
@@ -2357,7 +2370,9 @@ holds a quick store only. A deletion marker carries none.
 is how New login from the share sheet and a typed field on the locked Add
 form reach the vault. `reconcile` and `resolve` take it only with a new
 entry (a new site and username, or Keep both), normalise it again, and keep
-it only when its host has the same registrable domain as the entry's site.
+it only when its host has the same registrable domain as the entry's site
+(both in lowercase and punycode, without a trailing dot; an IP address is
+the same only as itself).
 A proposal that updates an existing login never changes that login's page,
 and a locked Edit does not carry one. So a single locked device can attach
 a page on the same site to a login it creates, and nothing else: it cannot
@@ -2383,18 +2398,21 @@ notes they read (6.22, docs/REMOTE-AGENT.md).
 Keep both makes the new login with the proposal's password. Neither
 `changes` nor `keeps_password` is ever on an accepted entry.
 
-**What it is for.** `open_site_url(host, login_url)` gives what **Open site**
-on a login's detail and **Change password on site** (6.14) open: the login
-page if there is one (normalised again, so a stored value that is not an
-address is never opened), otherwise `https://<host>/`. The CSV export
-(6.17) writes it in the URL column in place of `https://<host>`.
+**What it is for.** `open_site_url(host, login_url)` gives what **Open
+site** on a login's detail and **Change password on site** (6.14) open:
+the login page if there is one (read again, so a stored value that is
+not an address is never opened; one a released version stored opens the
+page it always did, a token in it included, and is cleaned when the
+login is next edited), otherwise `https://<host>/`, if that is an
+address. The CSV export (6.17) writes it in the URL column in place of
+`https://<host>`.
 
 **What it does not do.** It is not used for matching: Get, Fill and
-AutoFill still go by the site alone. The path is kept as given, so a secret
-carried in a path (some reset links) would be stored; the form shows the
-field before saving. Windows and Linux keep the field through edits and
-sync and write it to the CSV, but show no field for it and open nothing
-with it.
+AutoFill still go by the site alone. A secret that cannot be told from a
+page's name is stored: in the path one under 22 characters or a UUID, in
+a page's own parameter one made of short words; the form shows the field
+before saving. Every app shows the page on the login's detail and opens
+it.
 
 
 ### 6.21 Two-device vaults
