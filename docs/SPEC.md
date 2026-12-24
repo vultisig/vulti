@@ -4466,9 +4466,10 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
     written by a future format (for example a new AAD version) would be retired
     by an older client, and the retirement would propagate to every device with
     a valid signature.
-- **12. `Session::open` increments its counter without an overflow check**,
-    while `seal` uses `checked_add` (`pairing.rs`). Not reachable in practice
-    (2^64 messages); noted for consistency.
+- **12. (Fixed.) `Session::open` incremented its counter without an overflow
+    check**, while `seal` used `checked_add` (`pairing.rs`). Both now refuse
+    the last counter rather than wrap to message 0. Not reachable in practice
+    (2^64 messages).
 - **13. Session purpose is not enforced by the core.** (`pairing.rs`.) Purpose is
     bound into the keys and reported to the app, but a session opened as Pair
     could be used to carry unlock messages unless the app checks `purpose()`.

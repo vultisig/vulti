@@ -727,6 +727,9 @@ impl Session {
     }
 
     pub fn open(&mut self, ciphertext: &[u8]) -> Result<Vec<u8>> {
+        // `seal` never sends under the last counter, and counting past it
+        // would take message 0 again.
+        let next = self.recv.counter.checked_add(1).ok_or(Error::Malformed)?;
         let pt = self
             .recv
             .cipher
@@ -738,7 +741,7 @@ impl Session {
                 },
             )
             .map_err(|_| Error::Decrypt)?;
-        self.recv.counter += 1;
+        self.recv.counter = next;
         Ok(pt)
     }
 }
@@ -784,5 +787,51 @@ impl Roster {
         let d = h.finalize();
         let n = u32::from_be_bytes(d[..4].try_into().unwrap()) % 100_000_000;
         format!("{:04} {:04}", n / 10_000, n % 10_000)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rng::OsRng;
+
+    fn sessions() -> (Session, Session) {
+        let (mac, phone) = (
+            SoftwareIdentity::generate(&mut OsRng),
+            SoftwareIdentity::generate(&mut OsRng),
+        );
+        let init = Initiator::new(Purpose::Sync, &mac, &mut OsRng).unwrap();
+        let (response, waiting) =
+            Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
+        let (finish, m) = init.finish(&mac, &response, None, &mut OsRng).unwrap();
+        (m, waiting.complete(&finish).unwrap())
+    }
+
+    #[test]
+    fn the_last_counter_does_not_wrap_to_the_first() {
+        let (mut m, mut p) = sessions();
+        let first = m.seal(b"first").unwrap();
+        // As after 2^64 - 1 messages: the sender has none left to send.
+        m.send.counter = u64::MAX;
+        p.recv.counter = u64::MAX;
+        assert!(m.seal(b"last").is_err());
+        // Nor does the receiver count past the end and take message 0 again.
+        let reused = {
+            let mut n = [0u8; 12];
+            n[4..].copy_from_slice(&u64::MAX.to_be_bytes());
+            m.send
+                .cipher
+                .encrypt(
+                    &n.into(),
+                    Payload {
+                        msg: b"last",
+                        aad: &m.session_id,
+                    },
+                )
+                .unwrap()
+        };
+        assert!(p.open(&reused).is_err());
+        assert!(p.open(&first).is_err());
+        assert_eq!(p.recv.counter, u64::MAX);
     }
 }
