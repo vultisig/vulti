@@ -59,17 +59,24 @@ const noHost = (tab) => ({ ok: false, error: tab && !tab.url ? MOVED : HTTPS_ONL
 
 // The site a host belongs to: mail.proton.me and account.proton.me are
 // proton.me; www.bbc.co.uk is bbc.co.uk. Near enough for the popup's card
-// (the app looks logins up by the same site).
-// Sites that hand each customer a name of their own under one domain: two
-// names there are two owners, never one site.
-const SHARED_SITES = /(^|\.)(github\.io|gitlab\.io|pages\.dev|workers\.dev|vercel\.app|netlify\.app|herokuapp\.com|web\.app|firebaseapp\.com|appspot\.com|blogspot\.com|wordpress\.com|cloudfront\.net|amazonaws\.com|azurewebsites\.net|windows\.net|glitch\.me|repl\.co|replit\.app|replit\.dev|ngrok\.io|ngrok-free\.app|onrender\.com|fly\.dev|myshopify\.com)$/;
-const sharedSite = (host) => SHARED_SITES.test(String(host || ""));
-
+// and the offer to save, never for what is filled (fillsTogether).
 function siteOf(host) {
   const parts = String(host || "").split(".");
   if (parts.length <= 2 || /^\d+$/.test(parts.at(-1))) return host;
   const two = parts.at(-1).length === 2 && /^(co|com|org|net|ac|gov|edu|ne|or)$/.test(parts.at(-2));
   return parts.slice(two ? -3 : -2).join(".");
+}
+
+// Domains whose every host is known to have one owner. Apple's sign-in is a
+// frame of idmsa.apple.com in account.apple.com.
+const ONE_OWNER = ["apple.com"];
+
+// Whether a fill for one host may go to the other: the exact same host, or
+// two hosts of one domain above. No other two hosts are taken for one site.
+// The page functions check the frame's host and https again as they fill.
+function fillsTogether(a, b) {
+  if (!a || !b) return false;
+  return a === b || ONE_OWNER.some((d) => [a, b].every((h) => h === d || h.endsWith("." + d)));
 }
 
 // The page a login was submitted on, without its query or fragment: sent
@@ -839,7 +846,7 @@ async function watchAfter(tabId, rotation, filled, frameId) {
 
 // `doc`: the document that asked (the page as loaded; a frame's own).
 // `frameId`: the one frame to fill, when it is on another host of the tab's
-// site: `url` is then the frame's, and the tab must still be on that site.
+// owner (fillsTogether): `url` is then the frame's, and the tab must still be there.
 async function agentCheck(tab, url, doc = "", frameId = null) {
   const host = hostOf(url);
   if (!host || Date.now() < agentQuietUntil) return;
@@ -854,13 +861,13 @@ async function agentCheck(tab, url, doc = "", frameId = null) {
   let filled = { username: false, current_password: false, new_password_fields: 0, code: false };
   // Why nothing went in, for the report: the tab left the site; the form
   // makes an account; no box to type in (perhaps in a frame of another
-  // site); or a box that would not keep the value.
+  // host); or a box that would not keep the value.
   let reason = "page_moved";
   const why = (x) => (x.moved ? "page_moved" : x.signUp ? "sign_up_form" : x.found ? "box_refused"
-    : (x.frames || []).some((h) => siteOf(h) !== siteOf(host)) ? "other_site_frame" : "no_fields");
+    : (x.frames || []).some((h) => !fillsTogether(h, host)) ? "other_site_frame" : "no_fields");
   const one = frameId !== null;
   const inFrame = (func, args) => chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frameId] }, func, args }).then(([r]) => r?.result || {}).catch(() => ({}));
-  if (one ? !!hostOf(now.url) && siteOf(hostOf(now.url)) === siteOf(host) : hostOf(now.url) === host) {
+  if (one ? fillsTogether(hostOf(now.url), host) : hostOf(now.url) === host) {
     if (f.form === "login") {
       // The top frame, else the site's own frames (fillFrames); never sent.
       const again = !!doc && agentUsers.get(tab.id) === doc;
@@ -976,7 +983,8 @@ async function fill(tab, host, credential) {
   await chrome.storage.session.set({ [lastKey(tab.id)]: {
     // The vault that served it: what is asked about this login later says so.
     ...marked({}, credential.mark),
-    host, username: credential.username, hasCode: !!credential.totp || credential.codeElsewhere === true || credential.ownerCode === true,
+    host, at: Date.now(), nothing: !(result.result?.filledUser || result.result?.filledPassword || result.result?.filledCode),
+    username: credential.username, hasCode: !!credential.totp || credential.codeElsewhere === true || credential.ownerCode === true,
     ownerCode: credential.ownerCode === true,
     // The code waits on another device: the popup says so when opened again, and gets it here if the vault unlocks.
     elsewhere: !credential.totp && credential.codeElsewhere === true } });
@@ -1011,8 +1019,8 @@ async function fill(tab, host, credential) {
 }
 
 // fillInPage into the tab's top frame; when that found nothing to fill,
-// into its frames (a sign-in form in a frame of the same site). Each frame
-// checks its own host against the login's: a frame from another site (an
+// into its frames (a sign-in form in a frame of the same host). Each frame
+// checks its own host against the login's: a frame from another host (an
 // SSO widget, an ad) is never filled with this site's login.
 async function fillFrames(tab, args) {
   const [top] = await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: fillInPage, args });
@@ -1023,14 +1031,13 @@ async function fillFrames(tab, args) {
     runs = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: fillInPage, args });
   } catch {}
   let done = runs.map((x) => x?.result).filter((x) => x && !x.moved && (x.filledUser || x.filledPassword || x.filledCode));
-  // Still nothing: a frame the page shows from another host of its own site
+  // Still nothing: a frame the page shows from another host of the same owner
   // (idmsa.apple.com in appstoreconnect.apple.com), filled as that host.
-  // Not an agent's fill (it asks by the frame's own host), and never a
-  // host where each name is another owner's (a.github.io, b.github.io).
+  // Not an agent's fill (it asks by the frame's own host).
   if (!done.length && !args[7]) {
     const host = args[0];
     const shown = (await inFrames(tab, shownFrames, [[host]])).flat();
-    const near = [...new Set(shown.filter((h) => typeof h === "string" && h && h !== host && siteOf(h) === siteOf(host) && !sharedSite(h)))];
+    const near = [...new Set(shown.filter((h) => typeof h === "string" && h !== host && fillsTogether(h, host)))];
     for (const h of near.slice(0, 3)) {
       let more = [];
       try {
@@ -1122,16 +1129,16 @@ async function save(tab, username, password, page, host = tabHost(tab)) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
-    // From the content script: the page, or a frame of the tab's own site,
+    // From the content script: the page, or a frame of the tab's own host,
     // shows sign-in fields.
     if (msg.type === "agent-check" && sender.tab) {
       const doc = sender.documentId || `${sender.frameId}:${sender.url}`;
       const frame = hostOf(sender.url), top = tabHost(sender.tab);
       if (ownFrame(sender)) await agentCheck(sender.tab, sender.frameId === 0 ? sender.url : sender.tab.url || sender.url, doc);
-      // A frame on another host of the tab's site (idmsa.apple.com in
+      // A frame on another host of the tab's owner (idmsa.apple.com in
       // account.apple.com): asked for by its own host, which the app checks
       // against the login as it would a page's, and only that frame is filled.
-      else if (frame && top && siteOf(frame) === siteOf(top)) await agentCheck(sender.tab, sender.url, doc, sender.frameId);
+      else if (fillsTogether(frame, top)) await agentCheck(sender.tab, sender.url, doc, sender.frameId);
       return;
     }
     // From the content script: an identifier-first sign-in's first step was
@@ -1210,7 +1217,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // The login last filled in this tab, while it is still on that site.
         // hasCode: it has a 2FA code (Get 2FA code), or not (Save 2FA code there).
         // ownerCode: a shared login whose code its owner keeps (Ask owner for code, docs/SPEC.md 6.30).
-        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username, hasCode: last.hasCode === true, ownerCode: last.ownerCode === true, elsewhere: last.elsewhere === true, ...marked({}, last.mark) } : null,
+        // nothing: the shortcut just found no box to fill: the popup it opens says so.
+        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username, hasCode: last.hasCode === true, ownerCode: last.ownerCode === true, elsewhere: last.elsewhere === true, nothing: last.nothing === true && Date.now() - (last.at || 0) < 5000, ...marked({}, last.mark) } : null,
         // The page has a card form: the popup offers Fill card.
         ...(await cardState(tab, host)),
       };
@@ -1549,17 +1557,16 @@ function shownFrames(hosts) {
   return out;
 }
 
-// The hosts a card may go to in this tab: its own, those of its frames on
-// the same site (payments.shop.com in a page of www.shop.com), and those
-// of a known payment provider's frames that the site's own pages show.
-// Never any other frame of another site.
+// The hosts a card may go to in this tab: its own, those of its frames that
+// fill with it (fillsTogether), and those of a known payment provider's
+// frames that the site's own pages show. Never any other host's frame.
 // { hosts, providers: { host: name } }
 async function cardHosts(tab, host) {
   const all = await inFrames(tab, () => location.hostname, []);
-  const own = [...new Set([host, ...all.filter((h) => typeof h === "string" && h && siteOf(h) === siteOf(host))])];
+  const own = [...new Set([host, ...all.filter((h) => typeof h === "string" && fillsTogether(h, host))])];
   const providers = {};
   for (const h of (await inFrames(tab, shownFrames, [own])).flat()) {
-    if (typeof h === "string" && cardProvider(h) && siteOf(h) !== siteOf(host)) providers[h] = cardProvider(h);
+    if (typeof h === "string" && cardProvider(h) && !own.includes(h)) providers[h] = cardProvider(h);
   }
   return { hosts: [...own, ...Object.keys(providers)], providers };
 }
@@ -1642,7 +1649,9 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   tab = tab || (await activeTab());
   const found = await query(tab);
   if (found.ok && found.credentials.length === 1) {
-    await fill(tab, found.host, found.credentials[0]);
+    const r = await fill(tab, found.host, found.credentials[0]);
+    // Nothing went in: the popup opens and says so.
+    if (r.ok && !r.filledUser && !r.filledPassword && !r.filledCode) chrome.action.openPopup?.().catch(() => {});
   } else {
     // None, several, or an error: let the popup show it.
     chrome.action.openPopup?.().catch(() => {});

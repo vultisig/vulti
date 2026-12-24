@@ -280,10 +280,10 @@ function loginPage(v, s, req, frameFor, api = "/api/login") {
       return page(v, "loading", `<div id="app">Loading…</div>`,
         loginScript(v, stage, api) + `setTimeout(() => { const app = $('#app'); app.innerHTML = ${JSON.stringify(form)}; document.body.dataset.step = ${JSON.stringify(stage)}; setup(app); }, 300);`);
     case "iframe":
-      if (!frameFor) return page(v, "framed", `<p>Sign in below.</p><iframe src="/frame/login?frame=1"></iframe>`);
+      if (!frameFor) return page(v, "framed", `<p>Sign in below.</p><iframe src="/frame/login?frame=1"></iframe>`, awayOf(v) ? awayScript(v).around : "");
       break;
     case "subframe":
-      if (!frameFor) return page(v, "framed", `<p>Sign in below.</p><iframe src="${origin("id." + v.host)}/frame/login?for=${v.id}"></iframe>`, awayOf(v) ? awayScript(v).around : "");
+      if (!frameFor) return page(v, "framed", `<p>Sign in below.</p><iframe src="${origin("id." + v.host)}/frame/login?for=${v.id}"></iframe>`);
       break;
     case "xframe":
       if (!frameFor) return page(v, "framed", `<p>Sign in below.</p><iframe src="${origin("sso.vultipay.test")}/frame/login?for=${v.id}"></iframe>`);

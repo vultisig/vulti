@@ -168,7 +168,7 @@ CHECKS = {
         "get_single", "get_many_then_choose", "choice_timeout", "code_ran_out", "get_none",
         "http_page", "app_missing", "tab_moved", "page_cannot_ask", "save_captured",
         "save_after_fill_suppressed", "dismiss_save", "save_expires", "search",
-        "generate_and_save_new", "change_password", "fill_card", "shortcut_single",
+        "generate_and_save_new", "change_password", "fill_card", "frames_exact_host", "frames_beside_each_other", "frame_left_alone_says_so", "shortcut_single",
         "shortcut_many_opens_popup", "agent_fill", "code_ask_owner")},
 
     # flows/drivers/sites.mjs: the extension loaded in a real Chromium (worker,

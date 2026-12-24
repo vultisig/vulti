@@ -2527,10 +2527,11 @@ answers "No vault".
   from this device instead (the app's user check, as for a Get), shows
   it and fills the page's code box.
   Where the form is: the page itself; else a frame of the same host;
-  else a frame the page shows from another host of its own site
-  (Apple's sign-in, `idmsa.apple.com` inside `appstoreconnect.apple.com`),
-  never a frame from another site, and never across names on a shared
-  host (two `github.io` names are two owners). Several logins: first a page listing them ("2 logins",
+  else, on `apple.com` only, a frame the page shows from another of its
+  hosts (Apple's sign-in, `idmsa.apple.com` inside
+  `appstoreconnect.apple.com`). Never any other host's frame, one of the
+  same site included: the login's page then says "Nothing to fill on this
+  page", and the shortcut opens the popup to say it. Several logins: first a page listing them ("2 logins",
   back arrow); picking one fills it and opens its page. Back returns to the
   list to pick another, for a minute with no new approval.
 - **Save** = the Add flow prefilled with site, username and password. If

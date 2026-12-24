@@ -221,7 +221,7 @@
       "p": "AutoFill on iPhone and Mac does the same when a login matches. When none does, it lists logins saved for other sites with the same name, each shown with its own site, and fills one only if you pick it. Check the site shown before you pick."
      },
      {
-      "p": "Cards aren't in the quick store, so **Fill card** asks the unlocked app (one user check) and is refused while locked. The PIN is never sent. Card fields go only into frames of the tab's own site."
+      "p": "Cards aren't in the quick store, so **Fill card** asks the unlocked app (one user check) and is refused while locked. The PIN is never sent. Card fields go only into the page's exact address, its frames there and a known payment provider's frames."
      },
      {
       "p": "On Apple platforms and Android, the AutoFill extension shares the quick store and device key with the app but can't reach the unlocked vault."
