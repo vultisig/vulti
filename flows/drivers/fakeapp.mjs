@@ -37,12 +37,15 @@ export class OtherDevice {
     if (a.state === "asking" && Date.now() - a.at >= this.answerMs && this.answer !== "silent") {
       if (this.answer === "send") {
         a.state = "given";
-        a.code = totp(a.login.secret, { digits: a.login.digits || 6 });
+        const digits = a.login.digits || 6, now = Math.floor(Date.now() / 1000);
+        // As the apps send it: until when it lasts, and the one after it.
+        a.until = now - (now % STEP) + STEP;
+        a.code = totp(a.login.secret, { digits });
+        a.next = totp(a.login.secret, { digits, at: a.until * 1000 });
       } else a.state = "declined";
     }
     if (a.state === "given") {
-      const now = Math.floor(Date.now() / 1000);
-      return { ok: true, state: "given", code: a.code, remaining: STEP - (now % STEP) };
+      return { ok: true, state: "given", code: a.code, remaining: a.until - Math.floor(Date.now() / 1000), next: a.next };
     }
     return { ok: true, state: a.state };
   }

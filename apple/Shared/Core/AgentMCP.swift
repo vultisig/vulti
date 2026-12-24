@@ -68,7 +68,7 @@ enum AgentMCP {
               "form": ["type": "string", "enum": ["login", "change"]]],
              required: ["rotation_id", "form"]),
         tool("vulti_rotation_status",
-             "The rotation's state (started, armed, filled, committed, aborted) and what the extension filled. When nothing was filled, filled.reason says why: no_fields, sign_up_form, page_moved, other_site_frame, box_refused. other_sites_asked lists sites whose pages asked while armed but are not on the login's list (the sign-in is kept there: the user adds it as an alternate site). After you send a filled form, filled.after_submit says what the page did: left_form, error_shown, asks_code (the page's structure only; check the page yourself before commit or abort).",
+             "The rotation's state (started, armed, filled, committed, aborted) and what the extension filled. When nothing was filled, filled.reason says why: no_fields, sign_up_form, page_moved, other_site_frame, box_refused. other_sites_asked lists sites whose pages asked while armed but are not on the login's list (the sign-in is kept there: the user adds it as an alternate site). After you send a filled form, filled.after_submit says what the page did: left_form, error_shown, asks_code (the page's structure only: a site can refuse a change and still close the form, so left_form alone does not mean it was accepted; read the page before commit or abort).",
              ["rotation_id": ["type": "string"]], required: ["rotation_id"]),
         tool("vulti_commit_rotation",
              "The site has accepted the new password: Vulti saves it as the login's password, keeping the old one in its history. Refused until a \"change\" fill has put the new password into the site's change form.",

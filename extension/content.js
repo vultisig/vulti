@@ -89,7 +89,7 @@
   // The page and its open shadow roots (web components), each watched once:
   // what changes inside a shadow root does not reach the page's observer.
   const watching = { childList: true, subtree: true, attributes: true,
-    attributeFilter: ["style", "class", "hidden", "disabled", "readonly", "type", "aria-hidden"] };
+    attributeFilter: ["open", "style", "class", "hidden", "disabled", "readonly", "type", "aria-hidden"] };
   let askTimer = null;
   const later = (ms) => () => { if (!askTimer) askTimer = setTimeout(askAgent, ms); };
   const observer = new MutationObserver(later(400));

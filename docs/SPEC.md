@@ -2627,7 +2627,10 @@ kept in a history, 6.15), and a retired login can be restored (6.28).
    is gone: another page, or the form closed), `error_shown` (the form is
    still there, or back, with an error marked in it: `aria-invalid`, or a
    shown, non-empty element whose class or id says error, invalid or
-   danger) and `asks_code` (a one-time-code box is on show). It is the
+   danger; or the form is gone and the page now shows such an error, with
+   `left_form` too) and `asks_code` (a one-time-code box is on show). When
+   the form is gone and the page announces something (`role="alert"`) not
+   marked as an error, nothing is sent: it may be a refusal. It is the
    page's structure only, never its text, and a hint: the agent still
    reads the page before it commits or aborts. It offers no
    save for that tab's next submit: Vulti already holds the password.

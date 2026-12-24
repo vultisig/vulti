@@ -276,6 +276,14 @@ async function siteTab(cdp, targetId) {
       for (const sel of ["[data-next]", '[data-role="pw"]', '[data-role="code"]', '[data-role="code-box"]']) s += (await t.find(sel).catch(() => null)) ? "1" : "0";
       return s;
     },
+    // Presses sel in the page's frames, on other hosts of the site too.
+    async clickInFrame(sel) {
+      const { frameTree } = await t.send("Page.getFrameTree");
+      for (const { frame } of frameTree.childFrames || []) {
+        const { executionContextId } = await t.send("Page.createIsolatedWorld", { frameId: frame.id, worldName: "harness-read" }).catch(() => ({}));
+        if (executionContextId) await t.send("Runtime.evaluate", { contextId: executionContextId, expression: `document.querySelector(${JSON.stringify(sel)})?.click()` });
+      }
+    },
     async click(sel) {
       const p = await t.find(sel);
       if (!p) return false;
@@ -858,6 +866,22 @@ async function runSite(b, server, app, v) {
       await wait(async () => !!app.agentAfter, 10000);
       add("refused", "after the form is sent, the report says the page kept the form and marked an error", true,
         app.agentAfter?.left_form === false && app.agentAfter?.error_shown === true, { after: app.agentAfter, reports: app.agentReports });
+      return judge(v, checks);
+    }
+    const away = v.extras.find((x) => /^(refused|accepted)-/.test(x));
+    if (away) {
+      // The form goes when it is sent; what the page around it says decides the report.
+      await t.settle();
+      if (v.layout === "modal") await t.click("[data-open]");
+      await wait(() => has("pw", ACCOUNT.password), 6000);
+      await sleep(900);
+      if (v.layout === "modal") await t.click("[data-submit]"); else await t.clickInFrame("[data-submit]");
+      const formGone = await wait(async () => !(await t.find("iframe, dialog[open]")), 3000);
+      await wait(async () => !!app.agentAfter, 12000);
+      const a = app.agentAfter;
+      if (away === "refused-away") add("refused", "the form went and the page shows an error: the report says both", true, a?.left_form === true && a?.error_shown === true, a);
+      else if (away === "refused-unmarked") add("refused", "the form went and the page announces something: not reported as a form left without an error", true, formGone && !a, a);
+      else add("after", "the form went and nothing is said: the report says the page left the form", true, a?.left_form === true && a?.error_shown === false, a);
       return judge(v, checks);
     }
     if (v.extras.includes("armed-late")) {
