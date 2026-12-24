@@ -668,7 +668,11 @@ coded:
 2. **Authenticated records.** Group by entry id. The newest version wins,
    ranked by `(updated_at, record id)`; older versions are retired. Deletion
    markers are left out of the result but the marker record stays in the log,
-   so a delete still beats an older edit that arrives later. When an older
+   so a delete still beats an older edit that arrives later. A marker keeps
+   only the id, the dates and a file's blob id: one written with more (the
+   apps' own hold a login's code and passkey) is written again without it,
+   dated one second later. A version no newer than a deletion the log holds
+   went with it: it is not merged into a later one (6.34). When an older
    version holds a newer change of some field than the winner (two devices
    edited the entry apart), the versions merge field by field (6.34).
 3. **Proposals.** A proposal that is a deletion marker, an item that is
@@ -676,6 +680,8 @@ coded:
    in `dropped` and retired. The rest are grouped by
    `(normalize_host(host), username)`; a proposal whose host is not a valid
    host stands alone.
+   - An Edit of a login whose deletion is read here for the first time, and
+     is no older than the Edit: retired, as an older unlocked edit is.
    - No live entry has that site and username: the newest proposal in the
      group becomes a new authenticated entry. A login's id is derived from
      the login it is for: `SHA-256("vulti/accepted-login/v1" || host || 0x00
@@ -685,7 +691,11 @@ coded:
      before either has seen the other's) so write versions of one entry, not
      two logins. Its `updated_at` and `created_at` are the proposal's own
      (never later than `now`), so those versions agree and the newer save
-     wins; over a deleted entry with that id, `updated_at` is `max(now,
+     wins. The proposal's own times count as `now` when they are later. What
+     the other proposals of the group set that the newest did not (a
+     password it did not change, notes, a 2FA code, a second factor, a
+     label) goes in too, the last to set each, and their other passwords go
+     into the history, so none is lost. Over a deleted entry with that id, `updated_at` is `max(now,
      deleted + 1)`. Should a live entry for another login already have that
      id (one renamed since), and for anything that is not a login (a passkey,
      item, file or note Edit), the id is derived from the proposal's record
@@ -702,9 +712,11 @@ coded:
      timestamp, and the ids of the matching entries) and left in the log.
    - A login taken in this way while the login it was for had not reached
      the device yet (its id is the accepted-login id above), once another
-     live entry for that site and username is here: it is deleted, and what
-     it holds that the other does not (password, notes, code, second factor,
-     label) is written back as a locked Edit of that login (6.34).
+     live entry for that site and username is here that was created no later
+     than it: it is deleted, and what it holds that the other does not
+     (password, notes, code, second factor, label) is written back as a
+     locked Edit of that login (6.34). One created later is a login of its
+     own (Keep both), and both stay.
    - Live logins with the same site, username and password but different
      ids (the same file imported on two devices before they synced) become
      one, the oldest (6.34).
@@ -2358,6 +2370,11 @@ happened inside the decoy vault comes back into the real vault, shown as
 "In the decoy vault: ...". Events of the box's kinds are never brought back,
 since the real vault already has them from the box.
 
+**Clocks.** An event carries the time of the device it happened on, which
+that device chooses. One dated more than a day past the record that holds
+it (when shown: past the vault's newest activity record) comes after all
+the others, so events dated years ahead cannot take the place of real ones.
+
 **Bounds.** The box has 128 cells and never grows. Each record has a fixed
 size, there is one per device, and the list shows at most 100 events. A
 refused Get is recorded at most once per 10 minutes (the rate limit's state
@@ -3657,8 +3674,11 @@ edit wrote its whole older copy, and the notes were gone.
 - **The same login added twice.** Logins with the same site, username and
   password and different ids become one: the oldest (`created_at`, then id)
   keeps its id and takes the newest change of each field and both notes;
-  the others are deleted. Different passwords are left apart: they may be
-  the user's own choice (Keep both).
+  the others are deleted. A code, second factor, login page or label that
+  only one of them has stays: the others were added without it, they did not
+  remove it. Different passwords are left apart: they may be
+  the user's own choice (Keep both). So are two different 2FA codes: one
+  of them would be lost.
 - **Mixed builds.** An older build reads `stamps` as an unknown field and
   drops it when it writes the entry: its edit then wins whole, as before.
   It syncs and reads every merge as an ordinary newer version.
@@ -4703,11 +4723,13 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
     Whoever watches the Wi-Fi during a link sees the size of what moves.
     **[inferred]**
 - **22. Deleting a file is not erasure.** (`sync.rs`, `blob.rs`.) The
-    deletion marker keeps the file's key so that every device can find the
-    blob to drop, and the marker is never pruned. A device that was not in
+    deletion marker names the blob so that every device can find it to
+    drop, and the marker is never pruned; the blob's key goes from the vault
+    with the delete (up to 26.7 the marker kept it). A device that was not in
     the unlock keeps the blob until its own next unlock. Anyone who has an
-    old copy of a blob (a backup, a lost device's storage) and later
-    obtains `m` can still decrypt it. Copies made with Export are outside
+    old copy of a blob and of the vault log from before the delete (a
+    backup, a lost device's storage) and later obtains `m` can still
+    decrypt it. Copies made with Export are outside
     the vault and are not touched. A delete also removes the file from every
     device for good; there is no trash.
 - **23. A file exists on one device until that device links again.**

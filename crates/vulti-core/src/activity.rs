@@ -36,6 +36,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use rand_core::CryptoRng;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use zeroize::{Zeroize, Zeroizing};
 
 /// What happened. Kinds are plain strings so a newer app can add one; an
 /// unknown kind is shown by its name and never copied into the decoy.
@@ -107,6 +108,8 @@ const RECORD_SIZE: usize = 3072;
 pub const MAX_SHOWN: usize = 100;
 /// Longest site or name kept, in bytes.
 const MAX_TEXT: usize = 96;
+/// Longest kind or id kept.
+const MAX_WORD: usize = 32;
 
 /// One thing that happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,7 +161,7 @@ impl Event {
             id: hex::encode(id),
             at,
             device: 0,
-            kind: clip(kind, 32),
+            kind: clip(kind, MAX_WORD),
             site: clip(site, MAX_TEXT),
             name: clip(name, MAX_TEXT),
             count,
@@ -179,14 +182,16 @@ impl Event {
         )
     }
 
+    /// As it was stored, at most as long as [`Event::new`] makes one: a
+    /// locked device writes a box as it likes, and a record can be damaged.
     fn from_row(r: Row) -> Self {
         Self {
-            id: r.0,
+            id: clip(&r.0, MAX_WORD),
             at: r.1,
             device: r.2,
-            kind: r.3,
-            site: r.4,
-            name: r.5,
+            kind: clip(&r.3, MAX_WORD),
+            site: clip(&r.4, MAX_TEXT),
+            name: clip(&r.5, MAX_TEXT),
             count: r.6,
             in_decoy: r.7 != 0,
         }
@@ -245,11 +250,24 @@ impl Event {
     }
 }
 
+/// How far past its record's date an event can be and still be believed:
+/// two devices' clocks differ, by less than this.
+const AHEAD: u64 = 24 * 60 * 60;
+
 /// Newest first, each event once, at most [`MAX_SHOWN`]. An event is the
 /// same by id, or by everything else: the decoy may hold a locked event
 /// both as it read it from the box and as the real vault's copy, whose id
 /// differs.
 pub fn newest(events: impl IntoIterator<Item = Event>) -> Vec<Event> {
+    newest_by(events, u64::MAX)
+}
+
+/// [`newest`], with the events dated more than [`AHEAD`] past `date` after
+/// all the others. A locked device dates its events as it likes, and what
+/// is dated years ahead would stay in the place of every later event. They
+/// are kept, as they are, while there is room.
+fn newest_by(events: impl IntoIterator<Item = Event>, date: u64) -> Vec<Event> {
+    let ahead = |e: &Event| e.at > date.saturating_add(AHEAD);
     let mut ids = BTreeSet::new();
     let mut same = BTreeSet::new();
     let mut out: Vec<Event> = events
@@ -267,7 +285,7 @@ pub fn newest(events: impl IntoIterator<Item = Event>) -> Vec<Event> {
             ids.insert(e.id.clone()) && same.insert(what)
         })
         .collect();
-    out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    out.sort_by(|a, b| (ahead(a), b.at, &a.id).cmp(&(ahead(b), a.at, &b.id)));
     out.truncate(MAX_SHOWN);
     out
 }
@@ -300,7 +318,7 @@ fn half(to: &HybridPublic, plain: &[u8], rng: &mut impl CryptoRng) -> Result<Vec
 /// The event as a box stores it: its row, with site and name shortened
 /// until it fits.
 fn box_plain(e: &Event) -> Vec<u8> {
-    let mut e = e.clone();
+    let mut e = Event::from_row(e.row());
     loop {
         let json = serde_json::to_vec(&e.row()).expect("a row always serialises");
         if json.len() <= PLAIN - 4 {
@@ -459,7 +477,7 @@ impl ActivityBox {
             .collect();
         // Filler only the real vault can compute, so this is the same
         // every time for the same logins and the file need not change.
-        let seed = real.derived_key(b"vulti/activity/fill/v1");
+        let mut seed = real.derived_key(b"vulti/activity/fill/v1");
         let mut i = 0u32;
         while marks.len() < MARKS {
             let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&seed).expect("any key length");
@@ -468,6 +486,7 @@ impl ActivityBox {
             marks.insert(mac.finalize().into_bytes().into());
             i += 1;
         }
+        seed.zeroize();
         let marks: Vec<[u8; 32]> = marks.into_iter().collect();
         let key = decoy.entry()?.to_bytes();
         if key == self.decoy && marks == self.marks {
@@ -538,7 +557,7 @@ fn measured(e: &Entry) -> usize {
 /// so that every activity record seals to the same length. Save it like
 /// any edited entry (authenticated, `updated_at` newer than the last).
 pub fn record_entry(device: u8, events: &[Event], updated_at: u64) -> Entry {
-    let list = newest(events.iter().cloned());
+    let list = newest_by(events.iter().cloned(), updated_at);
     let mut n = list.len();
     loop {
         let rows: Vec<Row> = list[..n].iter().map(Event::row).collect();
@@ -576,7 +595,9 @@ fn records(entries: &[Entry]) -> BTreeMap<u8, (Vec<Event>, u64)> {
 
 /// Every event of a vault from its reconciled entries, newest first.
 pub fn events_of(entries: &[Entry]) -> Vec<Event> {
-    newest(records(entries).into_values().flat_map(|(e, _)| e))
+    let records = records(entries);
+    let date = records.values().map(|(_, at)| *at).max().unwrap_or(0);
+    newest_by(records.into_values().flat_map(|(e, _)| e), date)
 }
 
 fn rows_of(e: &Entry) -> Vec<Row> {
@@ -635,7 +656,7 @@ pub fn add_to(
         return Ok(None);
     }
     let own = all.get(&device);
-    let at = now.max(own.map_or(0, |(_, at)| at + 1));
+    let at = now.max(own.map_or(0, |(_, at)| at.saturating_add(1)));
     let merged: Vec<Event> = all
         .values()
         .flat_map(|(e, _)| e.iter().cloned())
@@ -756,7 +777,7 @@ pub fn keep_decoy_with(
     now: u64,
     rng: &mut impl CryptoRng,
 ) -> Result<(DecoyActivity, Option<Entry>)> {
-    let key = real.derived_key(b"vulti/activity/copy/v1");
+    let key = Zeroizing::new(real.derived_key(b"vulti/activity/copy/v1"));
     let r = records(entries);
     let r_all: Vec<Event> = r.values().flat_map(|(e, _)| e.iter().cloned()).collect();
     let r_ids: BTreeSet<&str> = r_all.iter().map(|e| e.id.as_str()).collect();
@@ -808,7 +829,11 @@ pub fn keep_decoy_with(
     let devices: BTreeSet<u8> = r.keys().chain(d.keys()).copied().collect();
     for k in devices {
         let old = d.get(&k);
-        let entry = record_entry(k, &desired, now.max(old.map_or(0, |(_, at)| at + 1)));
+        let entry = record_entry(
+            k,
+            &desired,
+            now.max(old.map_or(0, |(_, at)| at.saturating_add(1))),
+        );
         let old_rows: Vec<Row> = old
             .map(|(e, _)| e.iter().map(Event::row).collect())
             .unwrap_or_default();

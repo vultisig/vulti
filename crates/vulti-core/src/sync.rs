@@ -31,22 +31,34 @@
 
 use crate::error::{Error, Result};
 use crate::quick::normalize_host;
-use crate::vault::{Entry, RetireSig, UnlockedVault, VaultPublic};
+use crate::vault::{
+    clean_label, with_note_line, Entry, PastPassword, RetireSig, UnlockedVault, VaultPublic,
+    PASSWORD_HISTORY,
+};
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use zeroize::Zeroize;
+
+/// What a record is sealed under (`crate::vault`).
+const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
 
 fn record_id(sealed: &[u8]) -> String {
     hex::encode(Sha256::digest(sealed))
 }
 
 const BATCH_DST: &[u8] = b"vulti/retire-batch/v3";
-/// With more batches than this, the next reconcile signs one batch for
-/// every retired record and the others go ([`VaultLog::retire_all`]): a
-/// batch's signatures are 3.4 KB, a record's id in it 32 bytes, and a log
-/// keeps its retirements for good.
+/// With more batches than this (and the full ones it needs), the next
+/// reconcile signs every retired record again in as few as hold them, and
+/// the others go ([`VaultLog::retire_all`]): a batch's signatures are
+/// 3.4 KB, a record's id in it 32 bytes, and a log keeps its retirements for
+/// good.
 pub const MERGE_BATCHES: usize = 32;
+/// The most records one batch lists. A batch goes whole with any retirement
+/// in it, and a frame of the link holds 1 MiB: this many are 36 KB packed,
+/// 75 KB as JSON.
+pub const BATCH_IDS: usize = 1024;
 /// A retirement's value: this prefix and its batch's id.
 const IN_BATCH: &str = "b:";
 
@@ -107,7 +119,23 @@ pub struct VaultLog {
     /// batch id → batch.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     batches: BTreeMap<String, Batch>,
+    /// Whether [`VaultLog::mend`] has looked at it since it was read.
+    #[serde(skip)]
+    mended: Mended,
 }
+
+/// Says nothing about what a log holds, so two logs that differ only in it
+/// are equal.
+#[derive(Clone, Copy, Debug, Default)]
+struct Mended(bool);
+
+impl PartialEq for Mended {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Mended {}
 
 /// What a device has, without the contents.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -136,6 +164,9 @@ impl Delta {
         // `{"records":[],"retired":{}}` and a little room.
         const FRAME: usize = 64;
         let mut parts = vec![Delta::default()];
+        // Those of one batch together, so that few parts carry it.
+        let mut retired: Vec<(String, String)> = self.retired.into_iter().collect();
+        retired.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
         // What the part holds, and its biggest batch that does not fit a
         // part on its own: a merged batch names every retired record and
         // may be bigger than `max`. That one does not count against the room
@@ -146,7 +177,7 @@ impl Delta {
         let oversized = |m: usize| if FRAME + m > max { m } else { 0 };
         let batches = self.batches;
         let json = |b: &Batch| serde_json::to_string(b).map_or(0, |j| j.len());
-        for (id, sig) in self.retired {
+        for (id, sig) in retired {
             let n = id.len() + sig.len() + 6;
             let named = sig
                 .strip_prefix(IN_BATCH)
@@ -580,7 +611,7 @@ pub struct Applied {
 
 /// A login saved by a single locked device that would change an existing
 /// entry. Nothing happens to the vault until it is resolved.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PendingSave {
     /// Identifies this proposal for [`UnlockedVault::resolve`].
     pub record: String,
@@ -621,6 +652,20 @@ pub struct PendingSave {
     pub agent_change: bool,
 }
 
+/// Never what it would set: a password, notes or an item.
+impl std::fmt::Debug for PendingSave {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingSave")
+            .field("record", &self.record)
+            .field("changes", &self.changes)
+            .field("saved_at", &self.saved_at)
+            .field("matches", &self.matches)
+            .field("retire", &self.retire)
+            .field("agent_change", &self.agent_change)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What to do with a [`PendingSave`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resolution {
@@ -634,7 +679,7 @@ pub enum Resolution {
 }
 
 /// Result of a reconcile.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Reconciled {
     /// Every live entry, newest version, sorted by host then username.
     pub entries: Vec<Entry>,
@@ -646,13 +691,29 @@ pub struct Reconciled {
     /// Locked saves for a new site and username that became entries now.
     pub accepted: usize,
     /// Records dropped: undecryptable, forged, or locked saves that are not
-    /// a valid login (for example an attempted delete).
+    /// a valid login (for example an attempted delete). Not one an unlocked
+    /// session wrote that this version cannot read: it stays in the log.
     pub dropped: usize,
     /// Blob ids of the files of live entries: what this device should hold.
     pub blobs: Vec<String>,
     /// Blob ids of deleted files that no live entry uses: safe to remove
     /// from this device.
     pub gone_blobs: Vec<String>,
+}
+
+/// The ids of the entries, nothing that is in them.
+impl std::fmt::Debug for Reconciled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ids: Vec<&str> = self.entries.iter().map(|e| e.id.as_str()).collect();
+        f.debug_struct("Reconciled")
+            .field("entries", &ids)
+            .field("pending", &self.pending)
+            .field("accepted", &self.accepted)
+            .field("dropped", &self.dropped)
+            .field("blobs", &self.blobs)
+            .field("gone_blobs", &self.gone_blobs)
+            .finish_non_exhaustive()
+    }
 }
 
 impl VaultLog {
@@ -707,33 +768,36 @@ impl VaultLog {
         has_record: impl Fn(&str) -> bool,
         has_retired: impl Fn(&str) -> bool,
     ) -> Delta {
+        let retired: BTreeMap<String, String> = self
+            .retired
+            .iter()
+            .filter(|(id, _)| !has_retired(id))
+            .map(|(id, sig)| (id.clone(), sig.clone()))
+            .collect();
+        // Each batch once: one can be named by every retirement there is.
+        let named: BTreeSet<&str> = retired
+            .values()
+            .filter_map(|sig| sig.strip_prefix(IN_BATCH))
+            .collect();
         Delta {
+            batches: named
+                .into_iter()
+                .filter_map(|b| self.batches.get_key_value(b))
+                .map(|(b, batch)| (b.clone(), batch.clone()))
+                .collect(),
             records: self
                 .records
                 .iter()
                 .filter(|(id, _)| !has_record(id))
                 .map(|(_, blob)| blob.clone())
                 .collect(),
-            retired: self
-                .retired
-                .iter()
-                .filter(|(id, _)| !has_retired(id))
-                .map(|(id, sig)| (id.clone(), sig.clone()))
-                .collect(),
-            batches: self
-                .retired
-                .iter()
-                .filter(|(id, _)| !has_retired(id))
-                .filter_map(|(_, sig)| sig.strip_prefix(IN_BATCH))
-                .filter_map(|b| self.batches.get_key_value(b))
-                .map(|(b, batch)| (b.clone(), batch.clone()))
-                .collect(),
+            retired,
         }
     }
 
     /// Merge what another device sent. Retirements are only honoured if they
     /// carry a valid signature from an unlocked session of this vault; one
-    /// bad signature rejects the whole delta and changes nothing.
+    /// bad signature or record rejects the whole delta and changes nothing.
     pub fn apply(&mut self, vault: &VaultPublic, delta: &Delta) -> Result<Applied> {
         let mut checked = BTreeSet::new();
         for (b, batch) in &delta.batches {
@@ -759,6 +823,12 @@ impl VaultLog {
                 return Err(Error::BadRetirement);
             }
         }
+        let blobs = delta
+            .records
+            .iter()
+            .map(|b| hex::decode(b).map_err(|_| Error::Malformed))
+            .collect::<Result<Vec<_>>>()?;
+        // Nothing fails from here on.
         for (b, batch) in &delta.batches {
             self.batches
                 .entry(b.clone())
@@ -767,8 +837,8 @@ impl VaultLog {
         // A batch that also lists records retired here under a smaller one
         // (the sender merged its batches): they go under it, so the smaller
         // ones can go. The bigger batch wins, then the greater id, so two
-        // devices settle on the same one.
-        let mut moved = false;
+        // devices settle on the same one; but one over the most a batch
+        // should list (an older app makes them) only over none or another.
         for (b, batch) in &delta.batches {
             for id in &batch.ids {
                 let Some(now) = self.retired.get(id).and_then(|v| v.strip_prefix(IN_BATCH)) else {
@@ -778,26 +848,26 @@ impl VaultLog {
                     continue;
                 }
                 let smaller = match self.batches.get(now) {
+                    Some(held) if batch.ids.len() > BATCH_IDS && held.ids.len() <= BATCH_IDS => {
+                        false
+                    }
                     Some(held) => (held.ids.len(), now) < (batch.ids.len(), b.as_str()),
                     None => true,
                 };
                 if smaller {
                     self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
-                    moved = true;
                 }
             }
         }
-        let blobs = delta
-            .records
-            .iter()
-            .map(|b| hex::decode(b).map_err(|_| Error::Malformed))
-            .collect::<Result<Vec<_>>>()?;
-
         let mut applied = Applied::default();
         for (id, sig) in &delta.retired {
-            if self.retired.insert(id.clone(), sig.clone()).is_none()
-                && self.records.remove(id).is_some()
-            {
+            // One known here stays under the batch it has: what should move
+            // to a bigger one did, above.
+            let held = self.retired.get(id).and_then(|v| v.strip_prefix(IN_BATCH));
+            if !held.is_some_and(|b| self.batches.contains_key(b)) {
+                self.retired.insert(id.clone(), sig.clone());
+            }
+            if self.records.remove(id).is_some() {
                 applied.records_retired += 1;
             }
         }
@@ -807,10 +877,48 @@ impl VaultLog {
                 applied.records_added += 1;
             }
         }
-        if moved {
+        if !delta.batches.is_empty() {
             self.drop_unnamed_batches();
         }
         Ok(applied)
+    }
+
+    /// Put right what cannot be so in a log no one damaged. The log is read
+    /// from a file, and what is wrong in it must not reach the other devices:
+    /// a reconcile signs away every record that does not open, by its name.
+    /// Once for each time a log is read: everything added later is checked
+    /// as it comes.
+    ///
+    /// A record is named by its hash. One that does not match its name goes
+    /// from that name, which another device then sends again whole, and is
+    /// filed under its own.
+    ///
+    /// A retirement whose signed batch is not here, does not list it or does
+    /// not verify is no retirement: another device refuses it, and all that
+    /// comes with it. It goes, and if the record was retired after all, that
+    /// comes back with its proof.
+    fn mend(&mut self, vault: &VaultPublic) {
+        if std::mem::replace(&mut self.mended.0, true) {
+            return;
+        }
+        let misnamed: Vec<String> = self
+            .records
+            .iter()
+            .filter(|(id, blob)| hex::decode(blob).map_or(true, |b| record_id(&b) != **id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in misnamed {
+            let blob = self.records.remove(&id).and_then(|b| hex::decode(b).ok());
+            if let Some(blob) = blob {
+                self.add(&blob);
+            }
+        }
+        let proven: BTreeSet<String> = self.proven_retired(vault).into_iter().collect();
+        if proven.len() < self.retired.len() {
+            self.retired.retain(|id, _| proven.contains(id));
+        }
+        self.records.retain(|id, _| !proven.contains(id));
+        self.drop_unnamed_batches();
     }
 
     /// The batches no retirement names go.
@@ -867,10 +975,11 @@ impl VaultLog {
     }
 
     /// Retire `ids` with the retire key of `unlocked`: one batch for them
-    /// all. With more than [`MERGE_BATCHES`] batches held, that one batch
-    /// is for every retired record, `ids` or none with them, and the
-    /// batches it replaces go: the log of a vault in use for years is then
-    /// its records and one signature, not a signature for every save.
+    /// all, or one for each [`BATCH_IDS`] of them, in the order of the ids.
+    /// With more than [`MERGE_BATCHES`] batches held beyond the full ones,
+    /// they are for every retired record, `ids` or none with them, and the
+    /// batches they replace go: the log of a vault in use for years is then
+    /// its records and a few signatures, not one for every save.
     /// Another device takes the merged batch like any other, with the
     /// first retirement under it that is new to it ([`Self::apply`]), or
     /// makes the same one at its own next reconcile (a batch's id is the
@@ -882,7 +991,7 @@ impl VaultLog {
         ids: &[String],
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
-        let merge = self.batches.len() > MERGE_BATCHES;
+        let merge = self.batches.len() > MERGE_BATCHES + self.retired.len() / BATCH_IDS;
         if ids.is_empty() && !merge {
             return Ok(());
         }
@@ -892,18 +1001,20 @@ impl VaultLog {
         }
         sorted.sort();
         sorted.dedup();
-        let RetireSig(ec, pq) = unlocked.sign_retirement(&Batch::message(&sorted), rng)?;
-        let batch = Batch {
-            ids: sorted,
-            ec: hex::encode(ec.to_der().as_bytes()),
-            pq: hex::encode(pq.as_slice()),
-        };
-        let b = batch.id();
-        for id in &batch.ids {
-            self.records.remove(id);
-            self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
+        for ids in sorted.chunks(BATCH_IDS) {
+            let RetireSig(ec, pq) = unlocked.sign_retirement(&Batch::message(ids), rng)?;
+            let batch = Batch {
+                ids: ids.to_vec(),
+                ec: hex::encode(ec.to_der().as_bytes()),
+                pq: hex::encode(pq.as_slice()),
+            };
+            let b = batch.id();
+            for id in ids {
+                self.records.remove(id);
+                self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
+            }
+            self.batches.insert(b, batch);
         }
-        self.batches.insert(b, batch);
         if merge {
             self.drop_unnamed_batches();
         }
@@ -924,10 +1035,81 @@ struct Version {
     entry: Entry,
 }
 
+/// Wiped when dropped: a version that lost, a save that was taken in. What
+/// goes on (into the vault, or to the user) is taken out first.
+impl Drop for Version {
+    fn drop(&mut self) {
+        wipe(&mut self.entry);
+    }
+}
+
+/// Entries that are read here and go no further, wiped when dropped.
+#[derive(Default)]
+struct Passing(Vec<Entry>);
+
+impl Drop for Passing {
+    fn drop(&mut self) {
+        self.0.iter_mut().for_each(wipe);
+    }
+}
+
+/// Empties what is secret in `e`, over its bytes.
+fn wipe(e: &mut Entry) {
+    e.password.zeroize();
+    e.notes.zeroize();
+    e.note_line.zeroize();
+    for p in &mut e.password_history {
+        p.password.zeroize();
+    }
+    if let Some(t) = &mut e.totp {
+        t.secret.zeroize();
+    }
+    if let Some(i) = &mut e.item {
+        i.fields.values_mut().for_each(Zeroize::zeroize);
+    }
+    if let Some(f) = &mut e.file {
+        f.key.zeroize();
+    }
+    // A passkey wipes its key itself.
+    e.passkey = None;
+}
+
 impl Version {
     /// Newest wins; the record id breaks ties so every device agrees.
     fn rank(&self) -> (u64, &str) {
         (self.entry.updated_at, &self.record)
+    }
+}
+
+/// The date of a version written `now` over one dated `than`: always later,
+/// or the last there is. A clock gone wrong, or a damaged record, can date
+/// one near the end of the range, and no device's clock can say which it
+/// was, so the order of versions never depends on what time a device thinks
+/// it is: only "later than what it replaces" does.
+fn later(now: u64, than: u64) -> u64 {
+    now.max(than.saturating_add(1))
+}
+
+/// The deletion marker of `e`: its id, its dates and, of a file, which blob
+/// every device is to drop. It stays in the log for ever, so it holds
+/// nothing else of what was deleted.
+fn marker(e: &Entry) -> Entry {
+    let file = e.file.as_ref().map(|f| crate::blob::FileRef {
+        blob: f.blob.clone(),
+        label: String::new(),
+        name: String::new(),
+        mime: String::new(),
+        size: 0,
+        key: String::new(),
+        folder: String::new(),
+    });
+    Entry {
+        id: e.id.clone(),
+        created_at: e.created_at,
+        updated_at: e.updated_at,
+        deleted: true,
+        file,
+        ..Entry::default()
     }
 }
 
@@ -1033,9 +1215,7 @@ pub fn edit_changes(e: &Entry) -> Changes {
     if e.item.is_some() {
         return Changes::default();
     }
-    let label = !crate::vault::clean_label(&e.label)
-        .unwrap_or_default()
-        .is_empty();
+    let label = !clean_label(&e.label).unwrap_or_default().is_empty();
     let factor = e.second_factor.is_some();
     Changes {
         password: !e.keeps_password,
@@ -1118,7 +1298,8 @@ fn new_login_key(proposal: &Entry) -> Option<(String, String)> {
 }
 
 /// The entry a locked save becomes when it is accepted as a new login. A
-/// locked device cannot write history, and its login page is kept only when
+/// locked device cannot write history ([`accepted_together`] adds what other
+/// saves for it held), and its login page is kept only when
 /// it is on the login's own site.
 fn accepted(record: &str, proposal: &Entry, now: u64) -> Entry {
     accepted_as(accepted_id(record), now, now, proposal)
@@ -1139,11 +1320,108 @@ fn accepted_as(id: String, created_at: u64, updated_at: u64, proposal: &Entry) -
         // Alternate sites are set unlocked only: a locked save names none.
         alt_hosts: Vec::new(),
         agent_change: false,
+        // Cleaned, as one an Edit sets is (SPEC.md 6.29).
+        label: clean_label(&proposal.label).unwrap_or_default(),
         // A locked device's piece of a code (from its quick store) is not
         // the code: a new login gets none.
         totp: proposal.totp.clone().filter(|t| t.piece == 0),
         ..proposal.clone()
     }
+}
+
+/// A new login from the locked saves for it, the oldest first: the newest
+/// one, with what an older one set that no later one did, and the other
+/// passwords in its history. Locked, each device knows only its own copy,
+/// so the newest save alone can lack what another holds (a 2FA code, a
+/// password it did not change), and it says itself when it was made.
+fn accepted_together(id: String, saves: &[Version], now: u64) -> Entry {
+    let newest = saves.last().expect("a save");
+    let at = newest.entry.updated_at.min(now);
+    let mut one = accepted_as(id, at, at, &newest.entry);
+    let last = |sets: &dyn Fn(&Entry, bool, Changes) -> bool| {
+        let sets = |v: &Version| sets(&v.entry, v.entry.edit_of.is_none(), edit_changes(&v.entry));
+        saves.iter().rposition(sets)
+    };
+    let passwords: Vec<&Version> = saves
+        .iter()
+        .rev()
+        .filter(|v| edit_changes(&v.entry).password && !v.entry.password.is_empty())
+        .collect();
+    if let Some(v) = passwords.first() {
+        one.password = v.entry.password.clone();
+    }
+    for v in &passwords {
+        let known = |p: &PastPassword| p.password == v.entry.password;
+        if v.entry.password != one.password && !one.password_history.iter().any(known) {
+            one.password_history.push(PastPassword {
+                password: v.entry.password.clone(),
+                replaced_at: v.entry.updated_at.min(now),
+            });
+        }
+    }
+    one.password_history.truncate(PASSWORD_HISTORY);
+    if let Some(i) = last(&|_, _, c| c.username) {
+        one.username = saves[i].entry.username.clone();
+    }
+    let notes = last(&|e, add, c| c.notes || (add && !e.notes.is_empty()));
+    if let Some(i) = notes {
+        one.notes = saves[i].entry.notes.clone();
+    }
+    for v in &saves[notes.map_or(0, |i| i + 1)..] {
+        let line = v.entry.note_line.trim();
+        if edit_changes(&v.entry).note_line && !one.notes.lines().any(|l| l.trim() == line) {
+            one.notes = with_note_line(&one.notes, line);
+        }
+    }
+    let whole = |e: &Entry| e.totp.as_ref().is_some_and(|t| t.piece == 0);
+    if let Some(i) = last(&|e, add, c| whole(e) && (add || c.totp)) {
+        one.totp = saves[i].entry.totp.clone();
+    }
+    if let Some(i) = last(&|e, add, c| e.second_factor.is_some() && (add || c.second_factor)) {
+        one.second_factor = saves[i].entry.second_factor.clone();
+    }
+    if let Some(i) = last(&|e, add, c| !e.label.is_empty() && (add || c.label)) {
+        one.label = clean_label(&saves[i].entry.label).unwrap_or_default();
+    }
+    if one.login_url.is_none() {
+        let pages = saves.iter().rev();
+        one.login_url = pages
+            .filter_map(|v| crate::login_page::of_proposal(&v.entry))
+            .next();
+    }
+    one
+}
+
+/// What `one`, made of `logins` ([`crate::merge::combine`]), lacks and one
+/// of them has: the newest that has it. They were added apart, so a login
+/// without a 2FA code has not removed the other's; it never knew of it.
+fn filled_in(mut one: Entry, logins: &[Entry]) -> Entry {
+    let mut newest: Vec<&Entry> = logins.iter().collect();
+    newest.sort_by(|a, b| (b.updated_at, &b.id).cmp(&(a.updated_at, &a.id)));
+    for e in newest {
+        if one.totp.is_none() {
+            one.totp = e.totp.clone();
+        }
+        if one.second_factor.is_none() {
+            one.second_factor = e.second_factor.clone();
+        }
+        if one.login_url.is_none() {
+            one.login_url = e.login_url.clone();
+        }
+        if one.label.is_empty() {
+            one.label = e.label.clone();
+        }
+    }
+    one
+}
+
+/// Whether `logins` have no more than one 2FA code between them.
+fn one_code<'a>(logins: impl Iterator<Item = &'a Entry>) -> bool {
+    let codes: BTreeSet<&str> = logins
+        .filter_map(|e| e.totp.as_ref())
+        .map(|t| t.secret.as_str())
+        .collect();
+    codes.len() <= 1
 }
 
 /// The id the entry will have if this locked save (a sealed proposal) is
@@ -1175,7 +1453,7 @@ struct Scan {
     invalid: usize,
     /// The versions of each entry that did not win (they are still retired),
     /// by entry id: merged field by field with the winner.
-    rivals: BTreeMap<String, Vec<Entry>>,
+    rivals: BTreeMap<String, Passing>,
 }
 
 impl UnlockedVault {
@@ -1214,6 +1492,9 @@ impl UnlockedVault {
                     });
                     continue;
                 }
+                // An unlocked session wrote it, and this version cannot read
+                // it: a later one can. Not shown, and not this one's to drop.
+                Err(_) if hex::decode(blob).is_ok_and(|b| self.wrote(&b)) => continue,
                 _ => {
                     scan.invalid += 1;
                     scan.drop.push(record.clone());
@@ -1222,25 +1503,28 @@ impl UnlockedVault {
             };
             match scan.winners.get(&v.entry.id) {
                 Some(current) if current.rank() >= v.rank() => {
-                    scan.drop.push(v.record);
-                    scan.rivals
-                        .entry(v.entry.id.clone())
-                        .or_default()
-                        .push(v.entry);
+                    let mut v = v;
+                    scan.drop.push(std::mem::take(&mut v.record));
+                    let rivals = scan.rivals.entry(v.entry.id.clone()).or_default();
+                    rivals.0.push(std::mem::take(&mut v.entry));
                 }
                 _ => {
-                    if let Some(old) = scan.winners.insert(v.entry.id.clone(), v) {
-                        scan.drop.push(old.record);
-                        scan.rivals
-                            .entry(old.entry.id.clone())
-                            .or_default()
-                            .push(old.entry);
+                    if let Some(mut old) = scan.winners.insert(v.entry.id.clone(), v) {
+                        scan.drop.push(std::mem::take(&mut old.record));
+                        let rivals = scan.rivals.entry(old.entry.id.clone()).or_default();
+                        rivals.0.push(std::mem::take(&mut old.entry));
                     }
                 }
             }
         }
         self.trim_opened(&live);
         scan
+    }
+
+    /// Whether an unlocked session of this vault wrote the record `sealed`,
+    /// whatever is in it.
+    fn wrote(&self, sealed: &[u8]) -> bool {
+        self.open_authored(sealed, ENTRY_AAD).is_ok()
     }
 
     /// Seal and add `entry`: what was written, with its change times.
@@ -1266,6 +1550,10 @@ impl UnlockedVault {
     /// does not becomes a locked edit of the login, which waits for the user
     /// as it would have had it come in order. A login never changes here
     /// without the user's say.
+    ///
+    /// The login was there before the save that was meant for it. One made
+    /// later is another login, which the user may have chosen to keep beside
+    /// the first ([`Resolution::AddAsNew`]): both stay.
     fn fold_early_logins(
         &self,
         vault: &VaultPublic,
@@ -1301,11 +1589,20 @@ impl UnlockedVault {
                 continue;
             };
             let (copy, to) = (&live[early], &live[login]);
+            if to.created_at > copy.created_at {
+                continue;
+            }
+            if copy.updated_at == u64::MAX {
+                // Nothing can be later than it, not its deletion either.
+                continue;
+            }
+            // Only what it holds: what is empty was never set, as far as it
+            // says, and a label would be cleared with no review.
             let mut changes: Vec<String> = Vec::new();
             if copy.password != to.password && !copy.password.is_empty() {
                 changes.push("password".into());
             }
-            if copy.notes != to.notes {
+            if copy.notes != to.notes && !copy.notes.is_empty() {
                 changes.push("notes".into());
             }
             if copy.totp != to.totp && copy.totp.as_ref().is_some_and(|t| t.piece == 0) {
@@ -1314,7 +1611,7 @@ impl UnlockedVault {
             if copy.second_factor != to.second_factor && copy.second_factor.is_some() {
                 changes.push("second_factor".into());
             }
-            if copy.label != to.label {
+            if copy.label != to.label && !copy.label.is_empty() {
                 changes.push("label".into());
             }
             if !changes.is_empty() {
@@ -1329,9 +1626,8 @@ impl UnlockedVault {
                 log.add(&vault.seal_entry(&edit, rng)?);
             }
             let tombstone = Entry {
-                deleted: true,
-                updated_at: now.max(copy.updated_at + 1),
-                ..copy.clone()
+                updated_at: later(now, copy.updated_at),
+                ..marker(copy)
             };
             self.write(vault, log, &tombstone, rng)?;
             deleted.insert(tombstone.id, tombstone.updated_at);
@@ -1349,7 +1645,9 @@ impl UnlockedVault {
     ///
     /// * Authenticated records: the newest version of each entry wins, older
     ///   ones are retired. Deletion markers are kept, so a delete still
-    ///   beats an older edit arriving later from a device that was offline.
+    ///   beats an older edit arriving later from a device that was offline;
+    ///   one that holds anything of what was deleted is written again
+    ///   without it, dated one second later.
     /// * Locked saves for a site and username not yet in the vault become
     ///   new entries, stamped with `now`.
     /// * A file saved while locked always becomes a new entry: it has no
@@ -1394,6 +1692,7 @@ impl UnlockedVault {
         rng: &mut impl CryptoRng,
         merge: Option<&Merge>,
     ) -> Result<Reconciled> {
+        log.mend(vault);
         let Scan {
             mut winners,
             proposals,
@@ -1404,10 +1703,10 @@ impl UnlockedVault {
         let custom = merge.and_then(|m| rivals.get(m.id).map(|r| (m, r)));
         if let Some((m, rivals)) = custom {
             if let Some(newest) = winners.get_mut(m.id) {
-                if let Some(merged) = (m.merge)(&newest.entry, rivals) {
+                if let Some(merged) = (m.merge)(&newest.entry, &rivals.0) {
                     let entry = Entry {
                         id: m.id.to_owned(),
-                        updated_at: now.max(newest.entry.updated_at + 1),
+                        updated_at: later(now, newest.entry.updated_at),
                         ..merged
                     };
                     let sealed = self.seal_entry(vault, &entry, rng)?;
@@ -1427,7 +1726,14 @@ impl UnlockedVault {
             let Some(newest) = winners.get_mut(id) else {
                 continue;
             };
-            if let Some(merged) = crate::merge::merge_versions(&newest.entry, others) {
+            // What is older than a deletion went with it, whatever is newer
+            // than both.
+            let deleted = others.0.iter().filter(|e| e.deleted);
+            let deleted = deleted.map(|e| e.updated_at).max();
+            let after = others.0.iter();
+            let after = after.filter(|e| deleted.is_none_or(|at| e.updated_at > at));
+            let after = Passing(after.cloned().collect());
+            if let Some(merged) = crate::merge::merge_versions(&newest.entry, &after.0) {
                 // Dated by the versions, not by when it is read: every
                 // device that merges them writes the same entry.
                 let entry = Entry {
@@ -1437,7 +1743,25 @@ impl UnlockedVault {
                 let sealed = self.seal_exact(vault, &entry, rng)?;
                 log.add(&sealed);
                 drop.push(std::mem::replace(&mut newest.record, record_id(&sealed)));
+                wipe(&mut newest.entry);
                 newest.entry = entry;
+            }
+        }
+        // A marker that holds more than a marker needs (the apps' own keep
+        // a login's code and passkey) is written again without it. (One
+        // dated at the end of time cannot be.)
+        for v in winners.values_mut() {
+            if !v.entry.deleted || v.entry.updated_at == u64::MAX {
+                continue;
+            }
+            let mut bare = marker(&v.entry);
+            if bare != v.entry {
+                bare.updated_at += 1;
+                let sealed = self.seal_exact(vault, &bare, rng)?;
+                log.add(&sealed);
+                drop.push(std::mem::replace(&mut v.record, record_id(&sealed)));
+                wipe(&mut v.entry);
+                v.entry = bare;
             }
         }
         let mut out = Reconciled {
@@ -1446,7 +1770,7 @@ impl UnlockedVault {
         };
         let (dead, mut live): (Vec<Entry>, Vec<Entry>) = winners
             .into_values()
-            .map(|v| v.entry)
+            .map(|mut v| std::mem::take(&mut v.entry))
             .partition(|e| e.deleted);
         out.deleted = dead.iter().map(|e| (e.id.clone(), e.updated_at)).collect();
 
@@ -1463,33 +1787,74 @@ impl UnlockedVault {
             };
             groups.entry(key).or_default().push(p);
         }
+        // When the logins whose deletion is read here for the first time were
+        // deleted: the marker does not say which login it was, the version
+        // it beat does.
+        let mut deletions: BTreeMap<(String, String), u64> = BTreeMap::new();
+        for e in &dead {
+            for beaten in rivals.get(&e.id).into_iter().flat_map(|r| &r.0) {
+                if let Some(k) = login_key(beaten).filter(|_| !beaten.deleted) {
+                    let at = deletions.entry(k).or_default();
+                    *at = e.updated_at.max(*at);
+                }
+            }
+        }
+        // The live entries by login and by id, kept with `live` as saves are
+        // taken in: a locked device can leave any number of saves.
+        let mut by_login: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
+        for (i, e) in live.iter().enumerate() {
+            if let Some(k) = login_key(e) {
+                by_login.entry(k).or_default().push(i);
+            }
+        }
+        let mut by_id: BTreeMap<String, usize> = live
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.id.clone(), i))
+            .collect();
+        let deleted: BTreeMap<&str, u64> =
+            dead.iter().map(|e| (e.id.as_str(), e.updated_at)).collect();
         let mut relabel: Vec<(String, String)> = Vec::new();
         for (key, mut group) in groups {
             let matches: Vec<&Entry> = if key.0 == "\u{1}note" {
-                live.iter()
-                    .filter(|e| {
-                        e.id == key.1
-                            && e.item.as_ref().is_some_and(|i| i.kind == crate::item::NOTE)
-                    })
+                by_id
+                    .get(&key.1)
+                    .map(|&i| &live[i])
+                    .filter(|e| e.item.as_ref().is_some_and(|i| i.kind == crate::item::NOTE))
+                    .into_iter()
                     .collect()
             } else {
-                live.iter()
-                    .filter(|e| login_key(e).as_ref() == Some(&key))
-                    .collect()
+                let at = by_login.get(&key).into_iter().flatten();
+                at.map(|&i| &live[i]).collect()
             };
             if matches.is_empty() {
                 // A Retire of a login that is not there has nothing to do,
                 // nor an agent's new password for it: never a login of its own.
+                // Nor has an Edit no newer than the deletion of its login: a
+                // locked change is no stronger than an unlocked one.
+                let gone = match key.0.as_str() {
+                    "\u{1}note" => deleted.get(key.1.as_str()).copied(),
+                    _ => deletions.get(&key).copied(),
+                };
+                let went = |v: &Version| {
+                    v.entry.edit_of.is_some() && gone.is_some_and(|at| v.entry.updated_at <= at)
+                };
                 let (retires, rest): (Vec<Version>, Vec<Version>) = group
                     .into_iter()
-                    .partition(|v| is_retire(&v.entry) || v.entry.agent_change);
-                drop.extend(retires.into_iter().map(|v| v.record));
+                    .partition(|v| is_retire(&v.entry) || v.entry.agent_change || went(v));
+                drop.extend(retires.iter().map(|v| v.record.clone()));
                 group = rest;
                 if group.is_empty() {
                     continue;
                 }
-                // New login: accept the newest proposal, drop the rest.
-                group.sort_by(|a, b| a.rank().cmp(&b.rank()));
+                // New login: the newest proposal, with what the others have
+                // that it lacks. A save is as new as it says, but never
+                // newer than now: a device that dates its own ahead does
+                // not decide so.
+                group.sort_by(|a, b| {
+                    let (x, y) = (a.entry.updated_at.min(now), b.entry.updated_at.min(now));
+                    (x, &a.record).cmp(&(y, &b.record))
+                });
                 let chosen = group.last().expect("group is never empty");
                 // An edit whose login is gone is kept as a new login.
                 let entry = match new_login_key(&chosen.entry) {
@@ -1501,38 +1866,61 @@ impl UnlockedVault {
                     // renamed since) is left alone: the save's own id then.
                     Some(k) => {
                         let id = accepted_login_id(&k);
-                        if live.iter().any(|e| e.id == id) {
+                        let deleted = deleted.get(id.as_str()).copied();
+                        if by_id.contains_key(&id) || deleted == Some(u64::MAX) {
+                            // (Nor can it be newer than a deletion dated at
+                            // the end of time.)
                             accepted(&chosen.record, &chosen.entry, now)
                         } else {
                             let at = chosen.entry.updated_at.min(now);
-                            let at = match dead.iter().find(|e| e.id == id) {
-                                Some(d) if d.updated_at >= at => now.max(d.updated_at + 1),
+                            let at = match deleted {
+                                Some(d) if d >= at => later(now, d),
                                 _ => at,
                             };
                             let born = match chosen.entry.created_at {
                                 0 => at,
                                 c => c.min(at),
                             };
-                            accepted_as(id, born, at, &chosen.entry)
+                            Entry {
+                                created_at: born,
+                                updated_at: at,
+                                ..accepted_together(id, &group, now)
+                            }
                         }
                     }
                     None => accepted(&chosen.record, &chosen.entry, now),
                 };
                 let entry = self.write(vault, log, &entry, rng)?;
                 out.accepted += 1;
-                drop.extend(group.into_iter().map(|v| v.record));
+                drop.extend(group.iter().map(|v| v.record.clone()));
+                if let Some(k) = login_key(&entry) {
+                    by_login.entry(k).or_default().push(live.len());
+                }
+                by_id.insert(entry.id.clone(), live.len());
                 live.push(entry);
                 continue;
             }
             let ids: Vec<String> = matches.iter().map(|e| e.id.clone()).collect();
-            for p in group {
+            // The same save sealed more than once is one save: of those that
+            // say the same, times too, the greatest record id stays, so that
+            // every device drops the same ones.
+            group.sort_by(|a, b| b.record.cmp(&a.record));
+            let mut seen: BTreeSet<String> = BTreeSet::new();
+            for mut p in group {
+                let mut same = serde_json::to_string(&p.entry).map_err(|_| Error::Malformed)?;
+                let what = hex::encode(Sha256::digest(&same));
+                same.zeroize();
+                if !seen.insert(what) {
+                    drop.push(p.record.clone());
+                    continue;
+                }
                 // Nothing to change: already the stored password (and, for an
                 // edit, username, notes and any second factor it names).
                 // A Retire: nothing to do when the login is already retired.
                 let retire = is_retire(&p.entry);
                 let c = edit_changes(&p.entry);
                 // The label it sets, cleaned as one typed here ("" clears it).
-                let label = crate::vault::clean_label(&p.entry.label).unwrap_or_default();
+                let label = clean_label(&p.entry.label).unwrap_or_default();
                 // Whether keeping it would change login `e` (the label aside).
                 let title = |e: &Entry| e.item.as_ref().map(|i| i.title.clone());
                 let changes = |e: &Entry| {
@@ -1540,9 +1928,7 @@ impl UnlockedVault {
                         || (c.password && e.password != p.entry.password)
                         || (c.username && e.username != p.entry.username)
                         || (c.notes && e.notes != p.entry.notes)
-                        || (c.note_line
-                            && crate::vault::with_note_line(&e.notes, &p.entry.note_line)
-                                != e.notes)
+                        || (c.note_line && with_note_line(&e.notes, &p.entry.note_line) != e.notes)
                         || (c.second_factor && e.second_factor != p.entry.second_factor)
                         || (c.totp && e.totp != p.entry.totp)
                 };
@@ -1555,7 +1941,7 @@ impl UnlockedVault {
                         if e.label != label {
                             relabel.push((e.id.clone(), label.clone()));
                         }
-                        drop.push(p.record);
+                        drop.push(p.record.clone());
                         continue;
                     }
                 }
@@ -1566,39 +1952,42 @@ impl UnlockedVault {
                     !changes(e)
                 };
                 if matches.iter().any(same) {
-                    drop.push(p.record);
+                    drop.push(p.record.clone());
                 } else {
                     let is_note = note_edit(&p.entry).is_some();
+                    let e = &mut p.entry;
+                    let mut note_line = std::mem::take(&mut e.note_line);
+                    if !c.note_line {
+                        note_line.zeroize();
+                    }
                     out.pending.push(PendingSave {
-                        record: p.record,
-                        host: p.entry.host,
-                        username: p.entry.username,
-                        password: p.entry.password,
-                        notes: p.entry.notes,
-                        second_factor: p.entry.second_factor.filter(|_| c.second_factor),
-                        keeps_password: p.entry.edit_of.is_some() && !c.password,
+                        host: std::mem::take(&mut e.host),
+                        username: std::mem::take(&mut e.username),
+                        password: std::mem::take(&mut e.password),
+                        notes: std::mem::take(&mut e.notes),
+                        second_factor: e.second_factor.take().filter(|_| c.second_factor),
+                        keeps_password: e.edit_of.is_some() && !c.password,
                         changes: c,
-                        note_line: if c.note_line {
-                            p.entry.note_line
-                        } else {
-                            String::new()
-                        },
-                        edit_of: p.entry.edit_of,
-                        saved_at: p.entry.updated_at,
+                        note_line,
+                        edit_of: e.edit_of.take(),
+                        saved_at: e.updated_at,
                         matches: ids.clone(),
                         retire,
-                        item: if is_note { p.entry.item } else { None },
-                        agent_change: p.entry.agent_change,
+                        item: if is_note { e.item.take() } else { None },
+                        agent_change: e.agent_change,
+                        record: std::mem::take(&mut p.record),
                     });
                 }
             }
         }
 
         for (id, label) in relabel {
-            if let Some(e) = live.iter_mut().find(|e| e.id == id) {
+            // (One dated at the end of time takes no newer version.)
+            let e = by_id.get(&id).map(|&i| &mut live[i]);
+            if let Some(e) = e.filter(|e| e.updated_at < u64::MAX) {
                 let entry = Entry {
                     label,
-                    updated_at: now.max(e.updated_at + 1),
+                    updated_at: later(now, e.updated_at),
                     ..e.clone()
                 };
                 *e = self.write(vault, log, &entry, rng)?;
@@ -1610,7 +1999,9 @@ impl UnlockedVault {
         // before they synced): one entry, the oldest, with the newest change
         // of each field and both notes. Only with the same password: two
         // entries for one site and username with different passwords may be
-        // the user's own choice ("Keep both", Resolution::AddAsNew).
+        // the user's own choice ("Keep both", Resolution::AddAsNew). Nor
+        // with two different 2FA codes: one would be lost for good, and it
+        // may be the one the site takes.
         let mut same_login: BTreeMap<(String, String, String), Vec<usize>> = BTreeMap::new();
         for (i, e) in live.iter().enumerate() {
             if e.item.is_some() || e.file.is_some() || e.retired_at != 0 || e.password.is_empty() {
@@ -1625,7 +2016,10 @@ impl UnlockedVault {
         }
         let mut gone = BTreeSet::new();
         let mut kept: Vec<Entry> = Vec::new();
-        for (_, at) in same_login.into_iter().filter(|(_, at)| at.len() > 1) {
+        for (_, at) in same_login
+            .into_iter()
+            .filter(|(_, at)| at.len() > 1 && one_code(at.iter().map(|&i| &live[i])))
+        {
             let logins: Vec<Entry> = at.iter().map(|&i| live[i].clone()).collect();
             let newest = logins.iter().map(|e| e.updated_at).max().unwrap_or(0);
             let Some(one) = crate::merge::combine(&logins) else {
@@ -1635,6 +2029,7 @@ impl UnlockedVault {
                 updated_at: crate::merge::after(newest),
                 ..one
             };
+            let one = filled_in(one, &logins);
             self.seal_exact(vault, &one, rng).map(|s| log.add(&s))?;
             for e in logins.iter().filter(|e| e.id != one.id) {
                 self.write(
@@ -1697,7 +2092,9 @@ impl UnlockedVault {
     }
 
     /// Accept or reject a [`PendingSave`]. Call [`Self::reconcile`] again
-    /// afterwards to get the updated entries.
+    /// afterwards to get the updated entries. An Update of an entry dated at
+    /// the end of the clock's range fails and leaves the save held: nothing
+    /// can be newer than that entry, so the change would be lost.
     pub fn resolve(
         &self,
         vault: &VaultPublic,
@@ -1707,12 +2104,19 @@ impl UnlockedVault {
         now: u64,
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
+        log.mend(vault);
         let scan = self.scan(log);
         let proposal = scan
             .proposals
             .iter()
             .find(|p| p.record == record)
             .ok_or(Error::NoSuchRecord)?;
+        if let Resolution::Update { entry_id } = &resolution {
+            let current = scan.winners.get(entry_id);
+            if current.is_some_and(|v| v.entry.updated_at == u64::MAX) {
+                return Err(Error::Malformed);
+            }
+        }
         match resolution {
             Resolution::Reject => {}
             // A Retire is not a login of its own: kept as new, it adds nothing.
@@ -1731,7 +2135,7 @@ impl UnlockedVault {
                 if current.retired_at == 0 {
                     let entry = Entry {
                         retired_at: now,
-                        updated_at: now.max(current.updated_at + 1),
+                        updated_at: later(now, current.updated_at),
                         ..current.clone()
                     };
                     self.write(vault, log, &entry, rng)?;
@@ -1763,7 +2167,7 @@ impl UnlockedVault {
                     notes: if c.notes {
                         proposal.entry.notes.clone()
                     } else if c.note_line {
-                        crate::vault::with_note_line(&current.notes, &proposal.entry.note_line)
+                        with_note_line(&current.notes, &proposal.entry.note_line)
                     } else {
                         current.notes.clone()
                     },
@@ -1780,8 +2184,7 @@ impl UnlockedVault {
                     },
                     // A label it sets goes in cleaned (SPEC.md 6.29).
                     label: if c.label {
-                        crate::vault::clean_label(&proposal.entry.label)
-                            .unwrap_or_else(|| current.label.clone())
+                        clean_label(&proposal.entry.label).unwrap_or_else(|| current.label.clone())
                     } else {
                         current.label.clone()
                     },
@@ -1794,7 +2197,7 @@ impl UnlockedVault {
                         }
                         _ => current.item.clone(),
                     },
-                    updated_at: now.max(current.updated_at + 1),
+                    updated_at: later(now, current.updated_at),
                     ..current.clone()
                 };
                 // The replaced password goes into the history.
@@ -1804,5 +2207,57 @@ impl UnlockedVault {
         }
         log.retire_all(vault, self, &[record.to_owned()], rng)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rng::OsRng;
+
+    /// A vault, and a session that has it open.
+    fn vault() -> (VaultPublic, UnlockedVault) {
+        let secret = p384::SecretKey::from_slice(&[7u8; 48]).unwrap();
+        let k = <p256::Scalar as p256::elliptic_curve::Field>::random(&mut OsRng);
+        VaultPublic::create(&secret.public_key(), &k, &mut OsRng).unwrap()
+    }
+
+    /// A login as a later version may write it, in a way this one cannot
+    /// read, stays: the device that can read it must not lose it. One that
+    /// no unlocked session wrote is junk, as before.
+    #[test]
+    fn a_record_of_a_later_version_is_left_alone() {
+        let (v, u) = vault();
+        let mut log = VaultLog::default();
+        let body = r#"{"id":"a","host":"bank.com","password":{"v":2,"text":"pw"}}"#;
+        let later = u
+            .seal_authored(&v, body.to_owned(), ENTRY_AAD, &mut OsRng)
+            .unwrap();
+        log.add(&later);
+        log.add(b"junk");
+        let got = u.reconcile(&v, &mut log, 100, &mut OsRng).unwrap();
+        assert_eq!((got.entries.len(), got.dropped), (0, 1));
+        let left: Vec<&String> = log.records.keys().collect();
+        assert_eq!(left, [&record_id(&later)]);
+    }
+
+    /// Every field that holds a secret is emptied over its bytes.
+    #[test]
+    fn a_wiped_entry_holds_no_secret() {
+        let json = r#"{"id":"a","host":"h","username":"u","password":"s1","notes":"s2",
+            "quick":false,"updated_at":1,"note_line":"s3",
+            "password_history":[{"password":"s4","replaced_at":1}],
+            "totp":{"secret":"s5","issuer":"","account":"","digits":6,"period":30},
+            "item":{"kind":"card","title":"t","fields":{"number":"s6"}},
+            "passkey":{"rp_id":"r","credential_id":"01","user_handle":"02",
+                "user_name":"n","private_key":"0708"},
+            "file":{"label":"l","name":"n","mime":"m","size":1,"blob":"b","key":"s7"}}"#;
+        let mut e: Entry = serde_json::from_str(json).unwrap();
+        wipe(&mut e);
+        let left = serde_json::to_string(&e).unwrap();
+        for n in 1..8 {
+            assert!(!left.contains(&format!("\"s{n}\"")), "s{n}");
+        }
+        assert!(!left.contains("0708"));
     }
 }
