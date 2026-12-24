@@ -8,7 +8,7 @@ mod common;
 
 use common::{login, save, setup};
 use vulti_core::rng::OsRng;
-use vulti_core::sync::{Sketch, VaultLog};
+use vulti_core::sync::{Delta, Sketch, VaultLog};
 use vulti_core::Error;
 
 const NOW: u64 = 1000;
@@ -128,6 +128,8 @@ fn an_empty_log_sketches_and_lacks_everything() {
 #[test]
 fn a_sketch_never_brings_more_than_a_summary_would() {
     let (_, a, b) = two_copies(300, 120, 80);
+    // What the sketches made of `b` have found, all together.
+    let mut found = Delta::default();
     for i in 0..5 {
         let by_sketch = a.delta_for_sketch(&b.sketch(salt(10 + i)));
         let by_summary = a.delta_for(&b.summary());
@@ -139,15 +141,22 @@ fn a_sketch_never_brings_more_than_a_summary_would() {
             .retired
             .keys()
             .all(|id| by_summary.retired.contains_key(id)));
-        // And very nearly all of it (1 in 4,096 is hidden).
-        assert!(
-            by_sketch.records.len() + 2 >= by_summary.records.len(),
-            "{} of {}",
-            by_sketch.records.len(),
-            by_summary.records.len()
-        );
-        assert_eq!(by_sketch.retired.len(), by_summary.retired.len());
+        // And very nearly all of it: one in 4,096 is hidden, a retirement
+        // as often as a record.
+        let (got, all) = (size(&by_sketch), size(&by_summary));
+        assert!(got + 5 >= all, "{got} of {all}");
+        found.records.extend(by_sketch.records);
+        found.retired.extend(by_sketch.retired);
     }
+    // What one salt hides another shows.
+    let by_summary = a.delta_for(&b.summary());
+    assert!(!by_summary.retired.is_empty());
+    assert!(by_summary.records.iter().all(|r| found.records.contains(r)));
+    assert_eq!(found.retired, by_summary.retired);
+}
+
+fn size(d: &Delta) -> usize {
+    d.records.len() + d.retired.len()
 }
 
 #[test]
