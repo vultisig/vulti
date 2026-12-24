@@ -50,7 +50,8 @@ impl Gray {
             return None;
         }
         let (x0, y0) = (x as usize, y as usize);
-        if x0 + 1 >= self.w || y0 + 1 >= self.h {
+        // Not `x0 + 1 >= self.w`: a point at 2^64 or beyond has x0 at its end.
+        if x0 >= self.w.saturating_sub(1) || y0 >= self.h.saturating_sub(1) {
             return None;
         }
         let (fx, fy) = (x - x0 as f32, y - y0 as f32);
@@ -224,5 +225,35 @@ impl Gray {
         let e = r.map(|v| v * v).blur(3.0 * sigma.max(1.0));
         const FLOOR: f32 = 0.8 / 255.0;
         r.zip(&e, |v, e| (v / e.sqrt().max(FLOOR)).clamp(-3.0, 3.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `w x h`, each pixel its own index.
+    fn ramp(w: usize, h: usize) -> Gray {
+        let mut g = Gray::new(w, h, 0.0);
+        for (i, v) in g.px.iter_mut().enumerate() {
+            *v = i as f32;
+        }
+        g
+    }
+
+    fn size(g: &Gray) -> (usize, usize, usize) {
+        (g.w, g.h, g.px.len())
+    }
+
+    #[test]
+    fn sample_far_outside_is_none() {
+        let g = ramp(4, 3);
+        for far in [1e10, 1.9e19, f32::MAX, f32::INFINITY] {
+            assert_eq!(g.sample(far, 0.5), None);
+            assert_eq!(g.sample(0.5, far), None);
+        }
+        assert_eq!(g.sample(2.5, 1.5), Some(8.5));
+        assert_eq!(g.sample(3.0, 0.0), None);
+        assert_eq!(ramp(0, 3).sample(0.0, 0.0), None);
     }
 }
