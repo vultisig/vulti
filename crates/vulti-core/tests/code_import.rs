@@ -612,3 +612,37 @@ fn a_transfer_code_is_strict_base64() {
         Err(Error::NotCodeExport)
     );
 }
+
+#[test]
+fn damage_costs_the_code_it_is_in_and_no_other() {
+    let good = text("google_1_of_2.txt");
+    let cut = &good.trim()[..good.trim().len() - 20];
+    let file = format!(
+        "{cut}\notpauth://totp/Shop:bob?secret={KEY}\n{}",
+        text("google_2_of_2.txt")
+    );
+    let c = link(&file);
+    assert_eq!(
+        c.codes.iter().map(|t| &t.issuer[..]).collect::<Vec<_>>(),
+        ["Shop", "example.com"]
+    );
+    assert_eq!(c.skipped.len(), 1);
+    assert_eq!(
+        (&c.skipped[0].issuer[..], c.skipped[0].reason),
+        ("Google Authenticator", SkipReason::Unreadable)
+    );
+
+    // One damaged code in a whole transfer code, under the name it has: a
+    // field that is cut off, and an algorithm that is not a number.
+    let (mut short, mut odd) = (param(&[]), param(&[]));
+    short.extend([0x1a, 9, b'x']);
+    odd.extend([0x22, 1, 2]);
+    let c = parse_migration(&transfer(&[short, param(&[]), odd], &[])).unwrap();
+    assert_eq!((c.codes.len(), c.skipped.len()), (1, 2));
+    for s in &c.skipped {
+        assert_eq!(
+            (&s.issuer[..], &s.account[..], s.reason),
+            ("Shop", "bob", SkipReason::Unreadable)
+        );
+    }
+}

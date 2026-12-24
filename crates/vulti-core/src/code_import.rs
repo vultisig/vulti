@@ -292,7 +292,8 @@ fn after<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
 }
 
 /// Read one Google Authenticator transfer code
-/// (`otpauth-migration://offline?data=...`).
+/// (`otpauth-migration://offline?data=...`). A code in it that does not read
+/// is skipped; a link that is itself damaged is refused whole.
 pub fn parse_migration(uri: &str) -> Result<Codes> {
     let mut out = Zeroizing::new(Codes::single());
     read_migration(uri.trim(), &mut out)?;
@@ -318,10 +319,11 @@ fn decode_payload(bytes: &[u8], out: &mut Codes) -> Result<()> {
     let mut r = Reader(bytes);
     while let Some((field, value)) = r.field()? {
         match (field, value) {
-            (1, Wire::Bytes(b)) => decode_parameters(b, out)?,
+            (1, Wire::Bytes(b)) => decode_parameters(b, out),
             (3, Wire::Varint(n)) => size = n,
             (4, Wire::Varint(n)) => index = n,
             (5, Wire::Varint(n)) => id = n,
+            (1 | 3..=5, _) => return Err(Error::NotCodeExport),
             _ => {}
         }
     }
@@ -332,16 +334,18 @@ fn decode_payload(bytes: &[u8], out: &mut Codes) -> Result<()> {
     Ok(())
 }
 
-/// One OtpParameters of a payload.
-fn decode_parameters(bytes: &[u8], out: &mut Codes) -> Result<()> {
+/// One OtpParameters of a payload. The payload around a damaged one is whole,
+/// so it is skipped by itself, under the names it has.
+fn decode_parameters(bytes: &[u8], out: &mut Codes) {
     let mut p = Parameters::default();
-    p.read(bytes)?;
+    let whole = p.read(bytes).is_ok();
     let name = String::from_utf8_lossy(p.name);
     let given = String::from_utf8_lossy(p.issuer);
     let (label_issuer, account) = label(&name);
     let secret = encode_base32(p.secret);
     Said {
         kind: match p.kind {
+            _ if !whole => Setting::Other,
             // Unspecified is what older exports wrote for a time-based code,
             // which has no counter.
             0 if p.counter == 0 => Setting::Absent,
@@ -370,7 +374,6 @@ fn decode_parameters(bytes: &[u8], out: &mut Codes) -> Result<()> {
         period: Setting::Absent,
     }
     .read(out);
-    Ok(())
 }
 
 /// OtpParameters: bytes secret = 1; string name = 2; string issuer = 3;
@@ -400,6 +403,8 @@ impl<'a> Parameters<'a> {
                 (5, Wire::Varint(n)) => self.digits = n,
                 (6, Wire::Varint(n)) => self.kind = n,
                 (7, Wire::Varint(n)) => self.counter = n,
+                // Passed over, it would count as not there.
+                (1..=7, _) => return Err(Error::NotCodeExport),
                 _ => {}
             }
         }
@@ -804,14 +809,23 @@ fn read_two_fas(json: &Json, out: &mut Codes) -> Result<()> {
 
 /// One link per line: `otpauth://totp/..`, `otpauth://hotp/..` (skipped)
 /// or `otpauth-migration://..`. Blank lines and lines that are not links
-/// are ignored; a file with no link at all is not an export.
+/// are ignored; a file with no link at all is not an export. A link that is
+/// damaged is skipped, and the rest read.
 fn read_lines(text: &str, out: &mut Codes) -> Result<()> {
     let mut any = false;
     for line in text.lines().map(str::trim) {
         if after(line, MIGRATION).is_some() {
             any = true;
             let mut part = Zeroizing::new(Codes::single());
-            read_migration(line, &mut part)?;
+            if read_migration(line, &mut part).is_err() {
+                // It has no name of its own: the app's that made it.
+                out.skip(
+                    "Google Authenticator".into(),
+                    String::new(),
+                    SkipReason::Unreadable,
+                );
+                continue;
+            }
             for t in &mut part.codes {
                 let secret = std::mem::take(&mut t.secret);
                 out.add(Totp {

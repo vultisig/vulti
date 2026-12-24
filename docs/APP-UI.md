@@ -1657,7 +1657,10 @@ title is its first line with words, without the marks. A note from before
   code is listed for you to place (pick a login, or a new one). Codes are
   saved in one batch and sync like any other edit.
 - **Not imported** lists codes Vulti keeps out: counter-based (**HOTP**)
-  codes, Steam and other kinds, and any whose secret could not be read.
+  codes, Steam and other kinds, and any whose secret or settings could not
+  be read or are ones Vulti makes no codes with (10 digits, MD5). Nothing is
+  guessed, so a code that is imported gives the numbers the other app gives.
+  A damaged link in a text file is listed too, and the rest of it imports.
   Only time-based codes import.
 
 ## Settings (from the list; a gear)
