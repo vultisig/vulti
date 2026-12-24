@@ -646,3 +646,27 @@ fn only_one_trailing_dot_is_dropped() {
     let store = QuickStore::rebuild(&device, &[file], 0, &mut OsRng).unwrap();
     assert_eq!(store.find_with_files(&device, "receipts").unwrap().len(), 1);
 }
+
+/// The apps ask for decoys by the sites they count, and a site has a name
+/// slot too (docs/SPEC.md issue 17): the number of slots told how many
+/// names there were, exactly.
+#[test]
+fn the_number_of_slots_tells_only_how_many_sixteens() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let slots = |n: usize, decoys: usize| {
+        let entries: Vec<Entry> = (0..n).map(|i| entry(&format!("site{i}.com"))).collect();
+        QuickStore::rebuild(&device, &entries, decoys, &mut OsRng)
+            .unwrap()
+            .len()
+    };
+    for n in 0..36 {
+        let apple = 16 - n % 16;
+        let android = (n + 4_usize).div_ceil(16) * 16 - n;
+        for decoys in [apple, android, 1] {
+            let len = slots(n, decoys);
+            assert_eq!(len % 16, 0, "{n} sites, {decoys} decoys");
+            assert!((2 * n + decoys..2 * n + decoys + 16).contains(&len));
+        }
+    }
+    assert_eq!(slots(5, 0), 10, "none asked for, none added");
+}

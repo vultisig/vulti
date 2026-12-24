@@ -14,8 +14,10 @@
 //!   holding the file can test "is bank.com in here?" offline;
 //! * the store is bound to one device's key and is never synced.
 //!
-//! Remaining leakage: the number of slots (use [`QuickStore::add_decoys`]).
-//! Blob sizes are padded to 256-byte buckets.
+//! Remaining leakage: the number of slots, to the next multiple of 16 when
+//! the app asks for decoys, and one or two more for a login saved since. Blob
+//! sizes are padded to 256-byte buckets; every decoy has one bucket, so a slot
+//! of more is no decoy.
 
 use crate::blob::FileRef;
 use crate::error::{Error, Result};
@@ -70,6 +72,8 @@ fn in_name_slot(c: &Credential) -> bool {
 const H2C_DST: &[u8] = b"vulti/quick/v1/P256_XMD:SHA-256_SSWU_RO_";
 const BUCKET: usize = 256;
 const NONCE_LEN: usize = 24;
+/// A store built with decoys has a multiple of this many slots.
+const SLOT_STEP: usize = 16;
 
 /// Platform P-256 key for ECDH. Implementations use hardware where
 /// available (see docs/SPEC.md 5.1 for software fallbacks).
@@ -1136,6 +1140,11 @@ impl QuickStore {
     /// every host slot under it), one per IP address and one per file label
     /// that is no site's name: [`key_operations`]. See the note on
     /// `DeviceKey` about how platforms batch the approval for this.
+    ///
+    /// `decoys` is the least number of random slots to add; more follow, to
+    /// a multiple of 16 slots in all, so their number does not say how many
+    /// names, words of titles and alternate sites the caller did not count.
+    /// 0 adds none.
     pub fn rebuild(
         device: &dyn DeviceKey,
         entries: &[Entry],
@@ -1180,7 +1189,10 @@ impl QuickStore {
         for (name, creds) in &by_name {
             store.write(&derive_name(device, name)?, creds, rng)?;
         }
-        store.add_decoys(decoys, rng);
+        if decoys > 0 {
+            let all = (store.len() + decoys).next_multiple_of(SLOT_STEP);
+            store.add_decoys(all - store.len(), rng);
+        }
         Ok(store)
     }
 

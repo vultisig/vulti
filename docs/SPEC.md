@@ -807,7 +807,8 @@ and zeros to a multiple of 256 bytes.
 - `rebuild(entries, decoys)` builds a fresh store from eligible logins,
   codes, passkeys, file labels and item fields, then adds random slots.
   It needs one operation per distinct name or IP, including names for
-  file and item lookups. Starting empty drops obsolete entries.
+  file and item lookups. Starting empty drops obsolete entries. `decoys` is
+  the least number of random slots; the total is made a multiple of 16.
   The key's answers are memoised: a map from the site's hashed point
   (`HashToCurve(input)`, which reveals nothing without the key) to `z`. A
   rebuild asks the key only for points not in the map and then keeps only
@@ -864,13 +865,16 @@ unlock included, so the limit cannot tell a right vault name from a wrong
 one. This binds the app, its AutoFill extension and the browser path. It
 does not bind code that runs as the app on the device.
 
-**Decoys in the apps.** Apple adds `16 - sites mod 16` decoys; Android pads
-`sites + 4` up to a multiple of 16. Both count registrable domains only, not
-name slots (issue 17).
+**Decoys.** Apple asks for `16 - sites mod 16` decoys; Android pads
+`sites + 4` up to a multiple of 16. Neither counts every slot the store has
+(the name slots of the sites, the words of titles, alternate sites), so a
+rebuild that is asked for decoys adds more, until all its slots are a
+multiple of 16.
 
 The quick store is bound to one device's key and is never synced. Remaining
-leakage per the module comment: the number of slots. See also issues 9 and
-17.
+leakage per the module comment: the number of slots, to that multiple, and
+which slots hold more than 256 bytes, since every decoy is one bucket. See
+also issues 9 and 17.
 
 ### 6.8 Reshare (replacing a lost device)
 
@@ -4491,15 +4495,12 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
     messages, which would lose the held credentials and show "That took too
     long". Minor; untested.
     **[inferred]**
-- **17. Name slots show in the slot count.** (`quick.rs` `rebuild`;
-    `QuickTier.swift`, `Quick.kt`.) The apps choose the number of decoys from
-    the number of registrable domains, so that domains plus decoys is a
-    multiple of 16. The store also holds one name slot per distinct site
-    name, so the total is that multiple plus the number of names. Whoever
-    holds the store file learns the number of distinct site names modulo 16,
-    which is close to the number of quick sites. Counting name slots when
-    choosing decoys would close it. A locked Add also adds up to two slots
-    with no decoy change. **[inferred]**
+- **17. A locked Add shows in the slot count.** (`quick.rs` `rebuild`,
+    `upsert`.) A rebuild makes the number of slots a multiple of 16. A locked
+    Add then adds up to two slots with no decoy change, so until the next
+    rebuild whoever holds the store file sees how many new slots locked saves
+    made. (Fixed: the name slots of sites were not counted, and the total
+    gave the number of distinct site names away.)
 - **18. A name lookup does not say which site a login is for.**
     (`quick.rs` `find`.) The name slot stores the host with each login, but
     `find` returns only username and password. A person with the same
