@@ -928,6 +928,15 @@ impl Version {
     }
 }
 
+/// The date of a version written `now` over one dated `than`: always later,
+/// or the last there is. A clock gone wrong, or a damaged record, can date
+/// one near the end of the range, and no device's clock can say which it
+/// was, so the order of versions never depends on what time a device thinks
+/// it is: only "later than what it replaces" does.
+fn later(now: u64, than: u64) -> u64 {
+    now.max(than.saturating_add(1))
+}
+
 /// Site + username, the identity of a login as a user sees it. `None` for
 /// entries that are not for a website (pure notes), and for a passkey's own
 /// entry: a locked save of a password is never a change to it.
@@ -1297,6 +1306,10 @@ impl UnlockedVault {
                 continue;
             };
             let (copy, to) = (&live[early], &live[login]);
+            if copy.updated_at == u64::MAX {
+                // Nothing can be later than it, not its deletion either.
+                continue;
+            }
             let mut changes: Vec<String> = Vec::new();
             if copy.password != to.password && !copy.password.is_empty() {
                 changes.push("password".into());
@@ -1326,7 +1339,7 @@ impl UnlockedVault {
             }
             let tombstone = Entry {
                 deleted: true,
-                updated_at: now.max(copy.updated_at + 1),
+                updated_at: later(now, copy.updated_at),
                 ..copy.clone()
             };
             self.write(vault, log, &tombstone, rng)?;
@@ -1402,7 +1415,7 @@ impl UnlockedVault {
                 if let Some(merged) = (m.merge)(&newest.entry, rivals) {
                     let entry = Entry {
                         id: m.id.to_owned(),
-                        updated_at: now.max(newest.entry.updated_at + 1),
+                        updated_at: later(now, newest.entry.updated_at),
                         ..merged
                     };
                     let sealed = self.seal_entry(vault, &entry, rng)?;
@@ -1495,12 +1508,15 @@ impl UnlockedVault {
                     // renamed since) is left alone: the save's own id then.
                     Some(k) => {
                         let id = accepted_login_id(&k);
-                        if live.iter().any(|e| e.id == id) {
+                        let deleted = dead.iter().find(|e| e.id == id).map(|e| e.updated_at);
+                        if live.iter().any(|e| e.id == id) || deleted == Some(u64::MAX) {
+                            // (Nor can it be newer than a deletion dated at
+                            // the end of time.)
                             accepted(&chosen.record, &chosen.entry, now)
                         } else {
                             let at = chosen.entry.updated_at.min(now);
-                            let at = match dead.iter().find(|e| e.id == id) {
-                                Some(d) if d.updated_at >= at => now.max(d.updated_at + 1),
+                            let at = match deleted {
+                                Some(d) if d >= at => later(now, d),
                                 _ => at,
                             };
                             let born = match chosen.entry.created_at {
@@ -1589,10 +1605,12 @@ impl UnlockedVault {
         }
 
         for (id, label) in relabel {
-            if let Some(e) = live.iter_mut().find(|e| e.id == id) {
+            // (One dated at the end of time takes no newer version.)
+            let labelled = |e: &&mut Entry| e.id == id && e.updated_at < u64::MAX;
+            if let Some(e) = live.iter_mut().find(labelled) {
                 let entry = Entry {
                     label,
-                    updated_at: now.max(e.updated_at + 1),
+                    updated_at: later(now, e.updated_at),
                     ..e.clone()
                 };
                 *e = self.write(vault, log, &entry, rng)?;
@@ -1683,7 +1701,9 @@ impl UnlockedVault {
     }
 
     /// Accept or reject a [`PendingSave`]. Call [`Self::reconcile`] again
-    /// afterwards to get the updated entries.
+    /// afterwards to get the updated entries. An Update of an entry dated at
+    /// the end of the clock's range fails and leaves the save held: nothing
+    /// can be newer than that entry, so the change would be lost.
     pub fn resolve(
         &self,
         vault: &VaultPublic,
@@ -1699,6 +1719,12 @@ impl UnlockedVault {
             .iter()
             .find(|p| p.record == record)
             .ok_or(Error::NoSuchRecord)?;
+        if let Resolution::Update { entry_id } = &resolution {
+            let current = scan.winners.get(entry_id);
+            if current.is_some_and(|v| v.entry.updated_at == u64::MAX) {
+                return Err(Error::Malformed);
+            }
+        }
         match resolution {
             Resolution::Reject => {}
             // A Retire is not a login of its own: kept as new, it adds nothing.
@@ -1717,7 +1743,7 @@ impl UnlockedVault {
                 if current.retired_at == 0 {
                     let entry = Entry {
                         retired_at: now,
-                        updated_at: now.max(current.updated_at + 1),
+                        updated_at: later(now, current.updated_at),
                         ..current.clone()
                     };
                     self.write(vault, log, &entry, rng)?;
@@ -1779,7 +1805,7 @@ impl UnlockedVault {
                         }),
                         _ => current.item.clone(),
                     },
-                    updated_at: now.max(current.updated_at + 1),
+                    updated_at: later(now, current.updated_at),
                     ..current.clone()
                 };
                 // The replaced password goes into the history.
