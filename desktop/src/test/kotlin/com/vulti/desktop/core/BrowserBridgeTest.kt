@@ -53,7 +53,7 @@ class BrowserBridgeTest : LoopbackHarness() {
             queried += host
             return if (host == "bank.com") Result.success(listOf(Credential("me", "pw"))) else Result.failure(BrowserFailure("Cancelled"))
         }
-        override fun save(host: String, username: String, password: String) = Result.success(true)
+        override fun save(host: String, username: String, password: String, url: String) = Result.success(true)
         val codes = mutableListOf<uniffi.vulti_ffi.Totp>()
         override fun addCode(code: uniffi.vulti_ffi.Totp, host: String, username: String): Result<AddedCode> {
             // x.com has two logins: without a username the extension is asked to pick.

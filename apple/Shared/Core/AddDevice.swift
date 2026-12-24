@@ -28,6 +28,31 @@ func thirdId(_ a: UInt8, _ b: UInt8) -> UInt8 { 6 - a - b }
 /// The two devices that reshare, in id order.
 private func pair(_ a: UInt8, _ b: UInt8) -> Data { Data([min(a, b), max(a, b)]) }
 
+/// A reshare whose dealers include an app from before the signing root
+/// (0.1.6 to 0.1.12): the new shares have none (docs/SPEC.md 6.31), and the
+/// SSH keys two devices sign with stop working for good. Asked on every
+/// device whose share would lose it, while no device has saved: a guest
+/// before its `ready`, a host once it has them all and before it lets
+/// anyone save. So Cancel on one leaves every device on the share it has.
+enum SigningRoot {
+    /// "Two-device SSH keys will stop working": Continue (true) or Cancel.
+    typealias Ask = @Sendable () async throws -> Bool
+
+    /// Asks if `new` lost the root `old` has. Cancel, and a device of
+    /// `channels` that leaves meanwhile, end the run.
+    static func check(_ old: KeyShare, _ new: KeyShare, _ channels: [SecureChannel], ask: @escaping Ask) async throws {
+        guard old.hasSigningRoot(), !new.hasSigningRoot() else { return }
+        let go = try await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask { try await ask() }
+            // Takes no message: it ends only with the connection.
+            for ch in channels { group.addTask { _ = try await ch.next { _ in false }; return false } }
+            defer { group.cancelAll() }
+            return try await group.next() ?? false
+        }
+        guard go else { throw ProtocolError.cancelled }
+    }
+}
+
 /// The host's end of Add device: the id the new device took, and the vault
 /// opened again here (docs/APP-PROTOCOL.md "Ending unlocked"); nil: left locked.
 struct AddedOnHost: @unchecked Sendable {
@@ -46,7 +71,8 @@ enum AddDeviceHost {
                     decoyVault: Data?, name: String,
                     showQR: (_ step: UInt8, _ qr: String) -> Void,
                     working: @escaping @Sendable (_ title: String) -> Void = { _ in },
-                    progress: (_ p: JoinProgress) -> Void = { _ in }) async throws -> AddedOnHost {
+                    progress: (_ p: JoinProgress) -> Void = { _ in },
+                    rootLoss: @escaping SigningRoot.Ask = { false }) async throws -> AddedOnHost {
         var channels: [SecureChannel] = []
         var offer: HostServer.Offer?
         var relays: [Task<Void, Never>] = []
@@ -143,6 +169,7 @@ enum AddDeviceHost {
                 }
             }
             relays.forEach { $0.cancel() }
+            try await SigningRoot.check(stored.share, share, [chS, chN], ask: rootLoss)
 
             // The decoy vault ends here: nothing is saved anywhere.
             if stored.isDecoy { throw AddDeviceError.failed }
@@ -224,6 +251,7 @@ enum AddDeviceGuest {
         var name: String? = nil
         /// Who has joined so far, as the host said.
         var progress: @Sendable (_ p: JoinProgress) -> Void = { _ in }
+        var rootLoss: SigningRoot.Ask = { false }
     }
 
     /// The other device that still has the vault, after `add_request` from
@@ -275,6 +303,8 @@ enum AddDeviceGuest {
         // 7. New share.
         let share = try reshareFinalize(deviceId: me, oldPublicShares: try stored.share.publicShares(),
                                         participants: participants, dealings: ordered(dealings), sharesForMe: mine)
+        // Before `ready`: without it the host lets nobody save.
+        try await SigningRoot.check(stored.share, share, [ch], ask: s.rootLoss)
         try ch.send(["t": "ready", "vault_key": Wire.b64(share.vaultPublicKey())])
 
         // 9. Save when the host has.

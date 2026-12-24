@@ -150,9 +150,10 @@ fun renameTest(net: LocalNet) {
  * scans an unlock code carrying [qrName], then [newPhone] scans the reshare
  * code. [decoy]: the Mac has the decoy vault open, so it runs steps 1-7 and
  * then fails with "Could not add the device". Returns both phones' outcomes
- * and the id the new phone took.
+ * and the id the new phone took. [old]: the Mac's app is from before the
+ * signing root ([OldApp]); a phone that leaves then ends the run.
  */
-fun hubAddDevice(hub: TestHub, survivor: Device, newPhone: Device, qrName: String, decoy: Boolean): Triple<Outcome, Outcome, Int> {
+fun hubAddDevice(hub: TestHub, survivor: Device, newPhone: Device, qrName: String, decoy: Boolean, old: Boolean = false): Triple<Outcome, Outcome, Int> {
     val vault = if (decoy) hub.decoyVault else hub.vault
     // 1. The phone that still has the vault: an ordinary unlock session.
     val outS = survivor.scan(hub.offer(SessionPurpose.UNLOCK, hub.others(), qrName))
@@ -183,8 +184,9 @@ fun hubAddDevice(hub: TestHub, survivor: Device, newPhone: Device, qrName: Strin
     // 4-7. Relay the peer link; the dealings; the shares; ready.
     val participants = byteArrayOf(1, s.toByte())
     val me = ReshareSession(hub.share, participants)
-    val dealings = mutableMapOf(1 to me.dealing())
-    val mine = mutableMapOf<UByte, ByteArray>(1u.toUByte() to me.shareFor(1u))
+    fun part(to: Int) = if (old) OldApp.part(me, to) else me.shareFor(to.toUByte())
+    val dealings = mutableMapOf(1 to if (old) OldApp.dealing(me) else me.dealing())
+    val mine = mutableMapOf<UByte, ByteArray>(1u.toUByte() to part(1))
     val readyKeys = mutableMapOf<Int, ByteArray>()
     val peers = mapOf(s to pS, lost to pN)
     var relayed = 0
@@ -202,15 +204,18 @@ fun hubAddDevice(hub: TestHub, survivor: Device, newPhone: Device, qrName: Strin
                 dealings[s] = m.bytes("dealing")
                 val all = mapOf("t" to "dealings", "dealings" to dealings.mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) })
                 pS.send(all); pN.send(all)
-                pS.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(me.shareFor(s.toUByte()))))
-                pN.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(me.shareFor(lost.toUByte()))))
+                pS.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(part(s))))
+                pN.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(part(lost))))
             }
             "share" -> {
                 if (p !== pS || (m["from"] as Number).toInt() != s) error("share from the wrong device")
                 mine[s.toUByte()] = m.bytes("share")
             }
             "ready" -> readyKeys[p.id] = m.bytes("vault_key")
-            "error", "_closed" -> error("phone ${p.id} sent ${m.type} ${m["reason"] ?: ""}")
+            "error", "_closed" -> if (old) {
+                listOf(pS, pN).forEach { try { it.send(mapOf("t" to "error", "reason" to "cancelled")) } catch (_: Exception) {}; it.conn.close() }
+                return Triple(outS.next(), outN.next(), lost)
+            } else error("phone ${p.id} sent ${m.type} ${m["reason"] ?: ""}")
         }
     }
     val share = reshareFinalize(1u, oldPublic, participants, listOf(1, s).map { dealings.getValue(it) }, mine)

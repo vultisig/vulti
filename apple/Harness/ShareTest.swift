@@ -578,10 +578,9 @@ enum ShareTest {
             await (i == 0 ? pair.host : pair.guest).session.setSharing(ctx)
         }
         let id = "two-owners-\(what)"
-        func written() -> [Int] { counts.map(\.packages) }
-        /// Both wrote at least `least` and nothing for two seconds.
+        /// Both folders had at least `least` packages and got nothing for two seconds.
         func rest(_ least: [Int]) async -> Bool {
-            var last = written(), since = Date()
+            var last = counts.map(\.packages), since = Date()
             return await eventually(20) {
                 let now = counts.map(\.packages)
                 if now != last { last = now; since = Date() }
@@ -593,9 +592,14 @@ enum ShareTest {
             try await pair.host.save(e)
             if i == 0 { try await pair.host.setShared(e.id, true) }
         }
+        // An account an earlier section shared with had its own packages of these logins: counted from here.
+        check(await settled(pair), "both have what is shared")
+        check(await rest([0, 0]), "\(what): nothing on its way")
+        let base = counts.map(\.packages)
         let key = try SoftwareQuickKey().publicKey()
+        func written() -> [Int] { zip(counts, base).map { $0.packages - $1 } }
         _ = try await pair.host.addMember(SharedMember(id: id, name: "Member Account", kind: "mac", key: key, identity: Data(), uid: 7002, addedAt: VaultOps.now()))
-        check(await rest([1, 1]), "\(what): a new member: each folder has its package, then nothing more is written (\(written()))")
+        check(await rest(base.map { $0 + 1 }), "\(what): a new member: each folder has its package, then nothing more is written (\(written()))")
         let first = written()
         check(first.allSatisfy { $0 <= 2 }, "\(what): one package a folder, or two when both start at once (\(first))")
 
@@ -603,7 +607,7 @@ enum ShareTest {
         let was = folders.map { try? Data(contentsOf: $0.package(7002, mark)) }
         let b = await pair.host.session.contents.entries.first { $0.host == "two-b.example" && !$0.deleted }!
         try await pair.host.setShared(b.id, true)
-        check(await rest(first.map { $0 + 1 }), "\(what): a change is written to both folders, then nothing more (\(first), \(written()))")
+        check(await rest(zip(base, first).map { $0 + $1 + 1 }), "\(what): a change is written to both folders, then nothing more (\(first), \(written()))")
         let changed = written()
         check(zip(folders, was).allSatisfy { f, old in (try? Data(contentsOf: f.package(7002, mark))) != old }
               && zip(changed, first).allSatisfy { $0 - $1 <= 2 }, "\(what): both packages are new, once")

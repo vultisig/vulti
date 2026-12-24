@@ -39,7 +39,7 @@ class WindowsCallerTest {
     private class Armed : BrowserActions {
         val asked = CompletableFuture<String>()
         override fun query(host: String) = Result.failure<List<uniffi.vulti_ffi.Credential>>(BrowserFailure("no"))
-        override fun save(host: String, username: String, password: String) = Result.failure<Boolean>(BrowserFailure("no"))
+        override fun save(host: String, username: String, password: String, url: String) = Result.failure<Boolean>(BrowserFailure("no"))
         override fun agentFill(host: String): AgentFill {
             asked.complete(host)
             return AgentFill("r", "change", "me", "old-password", "new-password", "123456")

@@ -678,7 +678,8 @@ enum EmergencyHost {
                        form: EmergencyForm, name: String,
                        showQR: (_ step: UInt8, _ qr: String) -> Void,
                        working: @escaping @Sendable () -> Void = {},
-                       joined: (JoinProgress) -> Void = { _ in }) async throws -> EmergencyMade {
+                       joined: (JoinProgress) -> Void = { _ in },
+                       rootLoss: @escaping SigningRoot.Ask = { false }) async throws -> EmergencyMade {
         if case .qr(let passphrase) = form, let why = EmergencyKeys.problem(passphrase, name: stored.name) {
             throw EmergencyError.passphrase(why)
         }
@@ -751,15 +752,17 @@ enum EmergencyHost {
                     throw ProtocolError.mismatch("vault key")
                 }
             }
-            // The decoy vault computes no share; its key opens nothing.
+            let finalize = { (id: UInt8) in
+                try emergencyFinalize(deviceId: id, oldPublicShares: oldPublic, participants: participants,
+                                      dealings: ordered(dealings), sharesForMe: shares[id] ?? [:])
+            }
+            // The decoy vault asks the same, and keeps no share; its key opens nothing.
+            let new = try finalize(h)
+            try await SigningRoot.check(stored.share, new, guests.map(\.ch), ask: rootLoss)
             var mine: KeyShare?
             var key: KeyShare?
             if !stored.isDecoy {
-                let finalize = { (id: UInt8) in
-                    try emergencyFinalize(deviceId: id, oldPublicShares: oldPublic, participants: participants,
-                                          dealings: ordered(dealings), sharesForMe: shares[id] ?? [:])
-                }
-                mine = try finalize(h)
+                mine = new
                 key = try finalize(emergencyDeviceId())
                 guard mine?.vaultPublicKey() == stored.vaultPublicKey else { throw ProtocolError.mismatch("vault key") }
             }
@@ -874,6 +877,7 @@ enum EmergencyGuest {
         let making: @Sendable (_ hostName: String) -> Void
         /// Who has joined so far, for the joining steps.
         var joined: @Sendable (JoinProgress) -> Void = { _ in }
+        var rootLoss: SigningRoot.Ask = { false }
     }
 
     /// One of the vault's other devices, after `emergency_request` from `h`
@@ -926,6 +930,8 @@ enum EmergencyGuest {
         mine[me] = try session.shareFor(recipient: me)
         var share = try emergencyFinalize(deviceId: me, oldPublicShares: oldPublic, participants: participants,
                                           dealings: ordered(dealings), sharesForMe: mine)
+        // Before `ready`: without it the host sends no commit, and nobody saves.
+        try await SigningRoot.check(stored.share, share, [ch], ask: hooks.rootLoss)
         try ch.send(["t": "ready", "vault_key": Wire.b64(share.vaultPublicKey())])
 
         // 4. Save on the host's word; the decoy vault saves nothing. A

@@ -16,120 +16,142 @@
 // running; the app then refuses it (its code no longer matches the file on
 // disk). So when the app refuses or closes on a helper whose file has
 // changed, the helper execs the new file in its place, keeping stdin and
-// stdout, and hands it the line it could not send.
+// stdout, and hands it every line it has read and not answered, through a
+// socket only the two hold: not the environment, which the user's other
+// programs can read (`ps e`), and not a file.
 //
 // The app may have new tools after an update or a relaunch, and a client
 // reads the list once. So when the helper reaches the app again (a second
 // connection, or after an exec), it follows the reply to that first
 // message with notifications/tools/list_changed, and the client asks for
 // the list again; not after initialize, which a new client sends first.
+//
+// A line goes through memory that is wiped after it (Helpers/Relay.swift).
+// One over 1 MiB is refused with an error, and the next one is read as usual.
 import Darwin
 import Foundation
 
-let maxFrame = 1 << 20
-
-func readExact(_ fd: Int32, _ count: Int) -> Data? {
-    var buf = [UInt8](repeating: 0, count: count)
-    var got = 0
-    while got < count {
-        let r = buf.withUnsafeMutableBytes { read(fd, $0.baseAddress! + got, count - got) }
-        if r > 0 { got += r; continue }
-        if r < 0 && errno == EINTR { continue }
-        return nil
+/// The client's lines, read ahead into memory that is wiped line by line.
+final class Lines {
+    enum Got {
+        case line(UnsafeRawBufferPointer)
+        /// Over `maxFrame`, and gone. Its id, when it was near enough to the start to be found.
+        case tooLong(id: Data?)
+        case end
     }
-    return Data(buf)
-}
 
-func writeAll(_ fd: Int32, _ data: Data) -> Bool {
-    data.withUnsafeBytes { raw -> Bool in
-        var sent = 0
-        while sent < raw.count {
-            let r = write(fd, raw.baseAddress! + sent, raw.count - sent)
-            if r > 0 { sent += r; continue }
-            if r < 0 && errno == EINTR { continue }
-            return false
+    private static let chunk = 1 << 16
+    /// A whole line with its "\r\n", and one more read.
+    private let bytes = Bytes(maxFrame + 2 + chunk)
+    /// Read and not answered: `start..<end`; the line in hand ends at `next`.
+    private var start = 0, end = 0, next = 0
+    /// Where to read, in turn: what the helper before an exec had read, then stdin.
+    private var from: [Int32]
+
+    init(_ from: [Int32]) { self.from = from }
+
+    /// The next line, valid until `done`.
+    func read() -> Got {
+        var looked = start
+        while true {
+            if let at = newline(after: looked) {
+                next = at + 1
+                return line(to: at)
+            }
+            looked = end
+            if end - start > maxFrame + 1 { return drop() }
+            if !more() {
+                next = end
+                return end > start ? line(to: end) : .end
+            }
+            looked -= moved
         }
-        return true
     }
-}
 
-func readFrame(_ fd: Int32) -> Data? {
-    guard let header = readExact(fd, 4) else { return nil }
-    let n = header.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
-    guard n <= maxFrame else { return nil }
-    return n == 0 ? Data() : readExact(fd, n)
-}
-
-func writeFrame(_ fd: Int32, _ body: Data) -> Bool {
-    guard body.count <= maxFrame else { return false }
-    var n = UInt32(body.count).littleEndian
-    var out = Data(bytes: &n, count: 4)
-    out.append(body)
-    return writeAll(fd, out)
-}
-
-/// A JSON-RPC error for request `line`, or nil when it was a notification.
-func failure(for line: Data, _ message: String) -> Data? {
-    guard let msg = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-          let id = msg["id"], !(id is NSNull) else { return nil }
-    let reply: [String: Any] = ["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": message]]
-    return try? JSONSerialization.data(withJSONObject: reply)
-}
-
-func socketPath() -> String {
-    #if DEBUG
-    // Debug builds only: lets the test harness point the helper at a test socket.
-    if let p = ProcessInfo.processInfo.environment["VULTI_AGENT_SOCKET"], !p.isEmpty { return p }
-    #endif
-    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    return support.appendingPathComponent("Vulti/agent.sock").path
-}
-
-func connectSocket(_ path: String) -> Int32? {
-    let s = socket(AF_UNIX, SOCK_STREAM, 0)
-    guard s >= 0 else { return nil }
-    var addr = sockaddr_un()
-    addr.sun_family = sa_family_t(AF_UNIX)
-    let bytes = Array(path.utf8)
-    guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else { close(s); return nil }
-    withUnsafeMutableBytes(of: &addr.sun_path) { raw in
-        raw.copyBytes(from: bytes)
-        raw[bytes.count] = 0
+    /// Wipes the line in hand: it was answered.
+    func done() {
+        memset_s(bytes.base + start, bytes.capacity - start, 0, next - start)
+        start = next
+        if start == end { start = 0; end = 0; next = 0; bytes.used = 0 }
     }
-    let size = socklen_t(MemoryLayout<sockaddr_un>.size)
-    let ok = withUnsafePointer(to: &addr) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, size) }
+
+    private func newline(after: Int) -> Int? {
+        guard end > after, let p = memchr(bytes.base + after, 0x0A, end - after) else { return nil }
+        return UnsafeRawPointer(p) - UnsafeRawPointer(bytes.base)
     }
-    guard ok == 0 else { close(s); return nil }
-    var one: Int32 = 1
-    setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-    return s
-}
 
-func enclosingApp() -> URL? {
-    guard let exe = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
-    let app = exe.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return app.pathExtension == "app" ? app : nil
-}
-
-func connectToApp() -> Int32? {
-    let path = socketPath()
-    if let s = connectSocket(path) { return s }
-    guard let app = enclosingApp() else { return nil }
-    let open = Process()
-    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    open.arguments = ["-g", app.path]
-    do { try open.run() } catch { return nil }
-    let deadline = Date().addingTimeInterval(20)
-    while Date() < deadline {
-        usleep(200_000)
-        if let s = connectSocket(path) { return s }
+    private func line(to at: Int) -> Got {
+        var n = at - start
+        if n > 0, bytes.base.load(fromByteOffset: at - 1, as: UInt8.self) == 0x0D { n -= 1 }
+        let text = UnsafeRawBufferPointer(start: bytes.base + start, count: n)
+        guard n <= maxFrame else {
+            let id = idOf(text)
+            done()
+            return .tooLong(id: id)
+        }
+        return .line(text)
     }
-    return nil
-}
 
-func emit(_ data: Data) {
-    _ = writeAll(STDOUT_FILENO, data + Data([0x0A]))
+    /// How far the last `more` moved what is kept towards the start.
+    private var moved = 0
+
+    /// Reads on. False at the end of the last of `from`.
+    private func more() -> Bool {
+        moved = 0
+        if bytes.capacity - end < Self.chunk && start > 0 {
+            memmove(bytes.base, bytes.base + start, end - start)
+            memset_s(bytes.base + (end - start), bytes.capacity - (end - start), 0, start)
+            moved = start
+            end -= start
+            start = 0
+        }
+        while let fd = from.first {
+            let r = readSome(fd, bytes.base + end, bytes.capacity - end)
+            if r > 0 {
+                end += r
+                bytes.used = max(bytes.used, end)
+                return true
+            }
+            from.removeFirst()
+            if fd != STDIN_FILENO { close(fd) }
+        }
+        return false
+    }
+
+    /// Drops the rest of a line too long to keep.
+    private func drop() -> Got {
+        let id = idOf(UnsafeRawBufferPointer(start: bytes.base + start, count: end - start))
+        while true {
+            let at = newline(after: start)
+            next = at.map { $0 + 1 } ?? end
+            done()
+            if at != nil || !more() { return .tooLong(id: id) }
+        }
+    }
+
+    private func idOf(_ text: UnsafeRawBufferPointer) -> Data? {
+        RawJSON.requestId(text, cut: true).map { Data(text[$0]) }
+    }
+
+    /// What is read and not answered, the line in hand first, in a socket
+    /// for the program this process execs: held by the kernel, reachable by
+    /// this process only, and at its end once it is read. nil: not possible.
+    func handOver() -> Int32? {
+        // What an earlier helper handed over and is not read yet goes on too; it fits, as it did there.
+        while from.first != STDIN_FILENO, from.first != nil, end < bytes.capacity, more() {}
+        guard from.first == nil || from.first == STDIN_FILENO else { return nil }
+        var pair: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { return nil }
+        defer { close(pair[1]) }
+        var room = Int32(bytes.capacity + 1024)
+        let size = socklen_t(MemoryLayout<Int32>.size)
+        setsockopt(pair[0], SOL_SOCKET, SO_RCVBUF, &room, size)
+        setsockopt(pair[1], SOL_SOCKET, SO_SNDBUF, &room, size)
+        // Never waits: nobody reads the other end before the exec.
+        _ = fcntl(pair[1], F_SETFL, O_NONBLOCK)
+        guard writeAll(pair[1], bytes.base + start, end - start) else { close(pair[0]); return nil }
+        return pair[0]
+    }
 }
 
 /// The helper's file as it was when this process started: an update replaces it.
@@ -140,60 +162,112 @@ func fileStamp(_ path: String) -> (ino_t, Int)? {
 }
 let selfPath = Bundle.main.executablePath ?? CommandLine.arguments[0]
 let startStamp = fileStamp(selfPath)
-let pendingKey = "VULTI_MCP_PENDING"
+/// Set across an exec: the descriptor with the lines read and not answered (only its number).
+let handoverKey = "VULTI_MCP_HANDOVER"
 /// Set across an exec: the client had a session with the app before.
 let seenKey = "VULTI_MCP_SEEN"
+/// A helper of 0.1.12 and before hands over its one line in this variable.
+let pendingKey = "VULTI_MCP_PENDING"
 
 /// When the helper's file was replaced, runs the new one in this process
-/// with `line` to send first; returns only if that is not possible.
-func execUpdated(sending line: String) {
-    guard let start = startStamp, let now = fileStamp(selfPath), now != start else { return }
-    setenv(pendingKey, line, 1)
+/// with every line not answered yet, the one in hand first; returns only if
+/// that is not possible.
+func execUpdated() {
+    guard let start = startStamp, let now = fileStamp(selfPath), now != start, let fd = lines.handOver() else { return }
+    setenv(handoverKey, "\(fd)", 1)
     setenv(seenKey, "1", 1)
     let argv: [UnsafeMutablePointer<CChar>?] = CommandLine.arguments.map { strdup($0) } + [nil]
     execv(selfPath, argv)
-    unsetenv(pendingKey)
+    unsetenv(handoverKey)
+    unsetenv(seenKey)
+    close(fd)
+}
+
+/// Where the lines come from: what the helper before an exec had read, then the client.
+func sources() -> [Int32] {
+    var from: [Int32] = []
+    if let v = getenv(handoverKey) {
+        if let fd = Int32(String(cString: v)), fd > STDERR_FILENO, fcntl(fd, F_GETFD) >= 0 {
+            _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+            from.append(fd)
+        }
+        unsetenv(handoverKey)
+    }
+    if let v = getenv(pendingKey) {
+        let n = strlen(v)
+        var pair: [Int32] = [-1, -1]
+        if n <= maxFrame, socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 {
+            var room = Int32(maxFrame + 1024)
+            let size = socklen_t(MemoryLayout<Int32>.size)
+            setsockopt(pair[0], SOL_SOCKET, SO_RCVBUF, &room, size)
+            setsockopt(pair[1], SOL_SOCKET, SO_SNDBUF, &room, size)
+            _ = fcntl(pair[1], F_SETFL, O_NONBLOCK)
+            _ = fcntl(pair[0], F_SETFD, FD_CLOEXEC)
+            if writeAll(pair[1], v, n), writeAll(pair[1], "\n", 1) { from.append(pair[0]) } else { close(pair[0]) }
+            close(pair[1])
+        }
+        // Where `ps e` reads it.
+        memset_s(v, n, 0, n)
+        unsetenv(pendingKey)
+    }
+    return from + [STDIN_FILENO]
 }
 
 signal(SIGPIPE, SIG_IGN)
+let path = socketPath("agent.sock", variable: "VULTI_AGENT_SOCKET")
+let lines = Lines(sources())
+let reply = Frame()
 var app: Int32?
 /// Connections made to the app so far (an exec'd helper counts the one before).
-var connections = ProcessInfo.processInfo.environment[seenKey] == nil ? 0 : 1
+var connections = getenv(seenKey) == nil ? 0 : 1
 unsetenv(seenKey)
 let listChanged = Data(#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#.utf8)
 
-func isInitialize(_ line: Data) -> Bool {
-    ((try? JSONSerialization.jsonObject(with: line)) as? [String: Any])?["method"] as? String == "initialize"
+func emit(_ data: Data) { writeAll(STDOUT_FILENO, data + Data([0x0A])) }
+
+/// A JSON-RPC error; `id` as the client wrote it. The messages are fixed words.
+func emitError(id: Data, _ code: Int, _ message: StaticString) {
+    emit(Data(#"{"jsonrpc":"2.0","id":"#.utf8) + id + Data(#","error":{"code":\#(code),"message":"\#(message)"}}"#.utf8))
 }
 
-func serve(_ text: String) {
-    let line = Data(text.utf8)
-    guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+/// The line in hand could not be answered. The new helper answers it, after
+/// an update; else that is said for a request, not for a notification.
+func fail(_ line: UnsafeRawBufferPointer, _ message: StaticString) {
+    // Taken first: handing over may move the line.
+    let id = RawJSON.requestId(line).map { Data(line[$0]) }
+    execUpdated()
+    if let id { emitError(id: id, -32000, message) }
+}
+
+func serve(_ line: UnsafeRawBufferPointer) {
+    if line.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }) { return }
     var again = false
     if app == nil {
-        app = connectToApp()
+        app = connectToApp(path)
         if app != nil { connections += 1; again = connections > 1 }
     }
-    guard let s = app else {
-        execUpdated(sending: text)
-        if let e = failure(for: line, "The Vulti app did not start") { emit(e) }
-        return
-    }
-    guard writeFrame(s, line), let reply = readFrame(s) else {
+    guard let s = app else { return fail(line, "The Vulti app did not start") }
+    var length = UInt32(line.count).littleEndian
+    guard writeAll(s, &length, 4), writeAll(s, line.baseAddress!, line.count), reply.read(s) == .frame else {
+        reply.wipe()
         close(s)
         app = nil
-        execUpdated(sending: text)
-        if let e = failure(for: line, "The Vulti app closed") { emit(e) }
-        return
+        return fail(line, "The Vulti app closed")
     }
-    if !reply.isEmpty { emit(reply) }
-    if again && !isInitialize(line) { emit(listChanged) }
+    if reply.count > 0 { _ = reply.writeLine(STDOUT_FILENO) }
+    reply.wipe()
+    if again && RawJSON.string("method", in: line) != "initialize" { emit(listChanged) }
 }
 
-if let pending = ProcessInfo.processInfo.environment[pendingKey] {
-    unsetenv(pendingKey)
-    serve(pending)
+reading: while true {
+    switch lines.read() {
+    case .line(let line):
+        serve(line)
+        lines.done()
+    case .tooLong(let id):
+        emitError(id: id ?? Data("null".utf8), -32600, "Message too large: 1 MiB at most")
+    case .end: break reading
+    }
 }
-while let text = readLine(strippingNewline: true) { serve(text) }
 if let s = app { close(s) }
 exit(0)

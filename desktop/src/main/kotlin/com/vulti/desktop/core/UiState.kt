@@ -115,6 +115,13 @@ sealed class Screen {
      */
     data class ShareAsk(val name: String) : Screen()
 
+    /**
+     * A key change (Add device, Export emergency key) with an old app, after
+     * which SSH keys two devices sign with stop working (SPEC.md 6.31):
+     * **Continue** (back to [before]) and **Cancel** ([DesktopActions.answerRootLoss]).
+     */
+    data class RootLossAsk(val before: Screen) : Screen()
+
     /** Working: a spinner (a tick when [done]), [title], [hint], Cancel. A blank title: the first moment of a flow. */
     data class Busy(val title: String = "", val hint: String? = null, val done: Boolean = false) : Screen()
 
@@ -1063,6 +1070,8 @@ interface DesktopActions {
     fun showLinkCode()
     /** Share (true) or Don't (false) on [Screen.ShareAsk]. */
     fun answerShare(share: Boolean)
+    /** Continue (true) or Cancel (false) on [Screen.RootLossAsk]. */
+    fun answerRootLoss(go: Boolean)
 
     // ---- generate password
 

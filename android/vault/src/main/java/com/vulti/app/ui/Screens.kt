@@ -189,6 +189,7 @@ fun VultiApp(
                 is Screen.ShareCode -> ShareCodeScreen(s.qr, a)
                 is Screen.ShareAsk -> ShareAskScreen(s.name, a)
                 is Screen.RefreshAsk -> RefreshAskScreen(s.name, a)
+                is Screen.RootLossAsk -> RootLossAskScreen(a)
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Sharing -> SharingScreen(s, a)
                 is Screen.Home -> LockedHome(s, state.hasMain, a, state.sharedBy, state.openDialog == "leave",
@@ -624,6 +625,16 @@ private fun RefreshAskScreen(name: String, a: Actions) = CenteredPage {
     Hint(tr("Its key changed. It opens the vault only if it holds its part."))
     Primary(tr("Continue"), { a.answerRefresh(true) })
     Secondary(tr("Cancel"), { a.answerRefresh(false) })
+}
+
+/** A key change with an old app: this device's new share would have no signing root (SPEC.md 6.31). */
+@Composable
+private fun RootLossAskScreen(a: Actions) = CenteredPage {
+    Badge(Icons.Key)
+    Guide(tr("SSH keys for two devices will stop working"))
+    Hint(tr("One of your devices has an old version of Vulti. If you continue, SSH keys that two devices sign with stop working for good. Everything else keeps working. To make new ones later, update Vulti on every device, then make a new emergency key."))
+    Primary(tr("Continue"), { a.answerRootLoss(true) })
+    Secondary(tr("Cancel"), { a.answerRootLoss(false) })
 }
 
 /** Owner: a new phone scanned the share QR. */

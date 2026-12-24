@@ -392,6 +392,10 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
     /** Unlock guest: the hosts said to refresh their keys, and the answer given. */
     val refreshAsked = LinkedBlockingQueue<String>()
     @Volatile var refreshAnswer = true
+    /** "Two-device SSH keys will stop working": how often it was asked, and the answer; [rootWaits]: it stays unanswered. */
+    @Volatile var rootAsks = 0
+    @Volatile var rootAnswer = true
+    @Volatile var rootWaits = false
     /** Share guest: the picture's steps, in order. */
     val shareSteps = java.util.concurrent.CopyOnWriteArrayList<ShareProgress>()
     /** Share host: the other phone's progress, as this device draws it. */
@@ -423,6 +427,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
             override fun onShareAsk(name: String) { asked.put(name) }
             // "<name> will refresh its key": answered by [refreshAnswer], and noted in [refreshAsked].
             override fun onRefreshAsk(name: String) { refreshAsked.put(name); engine.answerRefresh(refreshAnswer) }
+            override fun onRootLossAsk(): Boolean { rootAsks++; if (!rootWaits) engine.answerRootLoss(rootAnswer); return true }
             override fun onShareProgress(progress: ShareProgress) { shareSteps.add(progress) }
             override fun onShareSending(progress: ShareProgress) { sendSteps.add(progress) }
             // "Get shared logins?" when the package arrives; the first [staleApprovals] answers come with a lapsed approval.

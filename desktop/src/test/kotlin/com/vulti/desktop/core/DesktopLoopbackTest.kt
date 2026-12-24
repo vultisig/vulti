@@ -820,6 +820,99 @@ class DesktopLoopbackTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /** The page a login was saved on stays with it as its login page, as the Mac keeps it: unlocked, locked, and from the decoy vault. */
+    @Test fun aSaveFromTheBrowserKeepsItsPage() {
+        val (d, a, _) = newVault()
+        fun save(host: String, url: String?) = assertEquals(true, BrowserRequests.handle(mapOf("type" to "save", "host" to host,
+            "username" to "me", "password" to "pw") + (url?.let { mapOf("url" to it) } ?: emptyMap()), d.model.browserActions)["ok"], host)
+        fun page(host: String): String? = d.await("saved $host") { login(it.entries, host) != null }.let { login(it.entries, host)!!.loginUrl }
+        save("open.example", "https://open.example/account/login")
+        assertEquals("https://open.example/account/login", page("open.example"))
+        save("www.plain.example", null)
+        assertEquals("https://www.plain.example/", page("plain.example"), "no page given: the host it was saved on, as on the Mac")
+        save("front.example", "https://front.example/")
+        assertNull(page("front.example"), "the site's own front page says nothing")
+        d.lock()
+        save("later.example", "https://accounts.later.example/signin")
+        unlockHosted(d, a, name = "not my vault")
+        save("decoy.example", "https://decoy.example/signin")
+        assertEquals("https://decoy.example/signin", page("decoy.example"))
+        lockBoth(d, a)
+        unlockHosted(d, a)
+        assertEquals("https://accounts.later.example/signin", page("later.example"), "saved while locked")
+        assertEquals("https://decoy.example/signin", page("decoy.example"), "saved in the decoy vault, kept for the main one")
+        lockBoth(d, a)
+    }
+
+    /**
+     * Fill finds a login on every page of its site; Edit and Save 2FA code from such a page find the same one,
+     * as on the Mac, and never a retired login or a passkey with that username.
+     */
+    @Test fun browserEditFindsWhatFillFound() {
+        val (d, a, _) = newVault()
+        val actions = d.model.browserActions
+        fun edit(host: String, password: String, vararg more: Pair<String, String>) =
+            BrowserRequests.handle(mapOf("type" to "edit", "host" to host, "username" to "me", "password" to password) + more, actions)
+        fun now(host: String, username: String = "me") = d.model.state.value.entries.filter { it.host == host && it.username == username && !it.deleted }
+        d.add("bank.com", "me", "p0")
+        for (page in listOf("www.bank.com", "login.bank.com", "bank.com")) {
+            assertEquals(listOf("me"), actions.query(page).getOrThrow().map { it.username }, "Fill on $page")
+            assertEquals(true, edit(page, "on $page")["ok"], "Edit on $page")
+            assertTrue(eventually { now("bank.com").single().password == "on $page" }, "changed from $page")
+        }
+        // Two on one site: the one saved for this very host.
+        d.add("login.bank.com", "me", "q0")
+        assertEquals(true, edit("login.bank.com", "q1")["ok"])
+        assertTrue(eventually { now("login.bank.com").single().password == "q1" && now("bank.com").single().password == "on bank.com" }, "the host's own")
+        // A retired login with the same username stays as it is.
+        d.add("old.example", "me", "r-old")
+        d.model.setRetired(now("old.example").single().id, true)
+        d.await("retired") { st -> st.entries.any { it.host == "old.example" && it.retiredAt > 0uL } }
+        assertEquals("This login is no longer in the vault.", edit("old.example", "x")["error"])
+        d.add("old.example", "me", "r-new")
+        d.await("the new one beside it") { now("old.example").size == 2 }
+        assertEquals(true, edit("www.old.example", "r-new2")["ok"])
+        assertTrue(eventually { now("old.example").map { it.password }.toSet() == setOf("r-old", "r-new2") }, "only the live one changes")
+        // Save 2FA code, unlocked, from a page of the site.
+        val code = uniffi.vulti_ffi.totpFromSecret("JBSWY3DPEHPK3PXP", "Old", "me")
+        assertTrue(actions.addCode(code, "www.old.example", "me").getOrNull() is AddedCode.Saved, "the code goes on it")
+        // With the vault open, a page of the site gets the whole code, not this computer's piece.
+        assertTrue(eventually { now("old.example").any { it.totp != null } }, "the code is on the login")
+        val open = actions.query("www.old.example").getOrThrow().first { it.username == "me" }
+        assertEquals(0, open.totp!!.piece.toInt(), "unlocked: the whole code")
+        // Locked, the same page edits the same login.
+        d.lock()
+        assertEquals(true, edit("www.old.example", "r-new3")["ok"])
+        unlockHosted(d, a)
+        val p = d.await("pending") { it.pending.isNotEmpty() }.pending.single()
+        assertTrue(now("old.example").single { it.retiredAt == 0uL }.id in p.matches, "it is for the login")
+        lockBoth(d, a)
+    }
+
+    /** A picture with two QR codes (the authenticator app's own link beside the setup code): the setup code is found. */
+    @Test fun saves2faCodeFromAPictureWithTwoQrCodes() {
+        val link = "otpauth://totp/Shop:me?secret=JBSWY3DPEHPK3PXP&issuer=Shop"
+        fun qr(text: String): java.awt.image.BufferedImage {
+            val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 260, 260)
+            return java.awt.image.BufferedImage(260, 260, java.awt.image.BufferedImage.TYPE_INT_RGB).also { i ->
+                for (y in 0 until 260) for (x in 0 until 260) i.setRGB(x, y, if (m.get(x, y)) 0 else 0xffffff)
+            }
+        }
+        fun picture(vararg texts: String): ByteArray {
+            val all = java.awt.image.BufferedImage(300 * texts.size + 40, 340, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            val g = all.createGraphics()
+            g.color = java.awt.Color.WHITE; g.fillRect(0, 0, all.width, all.height)
+            texts.forEachIndexed { i, t -> g.drawImage(qr(t), 40 + 300 * i, 40, null) }
+            g.dispose()
+            return java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(all, "png", it) }.toByteArray()
+        }
+        val app = "https://apps.example/authenticator"
+        assertEquals("me", SetupCode.find(listOf(picture(link)), "", "shop.example")?.account)
+        assertEquals("me", SetupCode.find(listOf(picture(app, link)), "", "shop.example")?.account, "beside another code")
+        assertEquals("me", SetupCode.find(listOf(picture(link, app)), "", "shop.example")?.account, "on either side")
+        assertNull(SetupCode.find(listOf(picture(app)), "", "shop.example"))
+    }
+
     @Test fun lockedSave2faCodeAddsOnlyTheCode() {
         val (d, a, _) = newVault()
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)

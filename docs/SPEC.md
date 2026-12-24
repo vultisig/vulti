@@ -2469,8 +2469,9 @@ also gives nothing, since it says no more than the site does.
 - the page a save came from, where the full address is given: iOS AutoFill
   Save when the system names a URL, and the browser extension's captured
   login (the page the form was submitted on, sent as `url` with `save`,
-  8.4). Both only prefill the form's field, which the user sees and can
-  clear. Android autofill is given the web domain only, so it has none.
+  8.4). The first only prefills the form's field, which the user sees and
+  can clear; the second is kept with the login, whose form was the
+  extension's own. Android autofill is given the web domain only, so it has none.
 
 **Where it lives.** Only in the vault, and in the decoy for a login chosen
 for it (`mirror` copies it with the login). It is never in the quick store:
@@ -2594,7 +2595,12 @@ shared logins the owner allows (Ask first, 6.33). The local flow is implemented 
 holds no keys and decides nothing: each JSON-RPC line goes to the app over
 `agent.sock` (the app's Application Support directory, mode 0600) as one
 frame, and the reply frame comes back as one line; an empty frame (a
-notification's) writes nothing. It starts the app if needed. The app
+notification's) writes nothing. A request's `id` is the client's own text:
+the helpers, the app and `vulti-agent` return it exactly as it was sent,
+never as a number they read. On the Mac a line
+over 1 MiB is refused with a JSON-RPC error (-32600; `id` null when it is
+not near the start of the line), and the next is read as usual. It starts
+the app if needed. The app
 accepts the socket only from the helper at its bundled path, with the
 helper's identifier and, when signed by a team, the app's team
 (`PeerCheck`). The app answers MCP itself (protocol 2025-06-18, tools only).
@@ -2636,7 +2642,9 @@ secret store is a per-user file other programs could write.
 its connections to the app; when it reaches the app again (a relaunch, an
 update and the helper's exec), it follows the reply to the first message
 other than `initialize` with `notifications/tools/list_changed`, and the
-client reads the list again. The call cut off by the relaunch fails with
+client reads the list again. On an exec the Mac helper hands the new one
+every line it has read and not answered, in order, through a socket only
+that process holds: never in the environment or a file. The call cut off by the relaunch fails with
 "The Vulti app closed"; the agent calls it again.
 
 **Listing.** A vault can hold hundreds of logins, too many for an agent's
@@ -3433,7 +3441,10 @@ A full vault session alone cannot produce both devices' signature shares.
   gets one at its next key change, dealt by that change's participants
   under the context `"vulti/sign-root/v1"`, the vault's public key, the
   epoch and the participants. If any participant's app is too old to deal
-  it, the new shares have no root and the next change tries again. The
+  it, the new shares have no root and the next change makes a new one: keys
+  made from the old root stop working for good. So a device whose new
+  share would lose the root asks before any device saves ("A device that
+  would lose the signing root" in APP-PROTOCOL.md). The
   emergency key carries its share (6.18, versions 5 and 6); restoring a
   one-device vault with no device left drops the root.
 - **A key** is the root moved by a public amount: for a random 16-byte
@@ -4183,16 +4194,18 @@ native-messaging manifest for `com.vulti.host`, pointing at the helper
 fixed by the `key` in `extension/manifest.json`. Chrome starts the helper,
 which relays each frame to the app over a Unix socket (`browser.sock` in the
 app's Application Support directory, mode 0600) and starts the app if needed.
+A frame over 1 MiB is answered with `{"ok":false,"error":"Message too
+large"}`, and the next is read as usual. Both Mac helpers relay through
+memory of their own and wipe it after each message (`apple/Helpers/Relay.swift`).
 The app accepts a connection only if the peer process is validly signed, is
 the helper at its bundled path and, when the app is signed by a team, has the
 same team and the helper's identifier (`PeerCheck`). `query` runs the Get
 flow for exactly that host (one approval, `QuickStore.get`, never a name
-lookup). `save` brings the app forward and opens the Add form prefilled; the
-reply comes when the user saves or closes it. If the Mac is unlocked the save
-is an authenticated entry, otherwise a locked save. `url` is sent only with
+lookup). `save` asks its one user check with no form in the app. If the Mac is
+unlocked the save is an authenticated entry, otherwise a locked save. `url` is sent only with
 a login the extension captured: the page its form was submitted on, without
-query or fragment. The Mac app puts it in the form's Login page field
-(6.20); the dev host and the desktop app ignore it.
+query or fragment. The Mac app and the desktop app keep it as the login's
+login page (6.20); the dev host ignores it.
 
 The dev host is not the product. Its device key is a hex file
 (`~/.vulti-dev/device.key`, mode 0600) with no approval and no hardware. It

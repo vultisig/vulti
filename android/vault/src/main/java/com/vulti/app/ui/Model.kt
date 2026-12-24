@@ -392,6 +392,8 @@ interface Actions {
     fun answerShare(share: Boolean) {}
     /** Continue / Cancel on "<name> will refresh its key". */
     fun answerRefresh(yes: Boolean) {}
+    /** Continue / Cancel on "SSH keys for two devices will stop working". */
+    fun answerRootLoss(go: Boolean) {}
     /** A member's Leave, after its confirmation. */
     fun leave() {}
     /** An otpauth:// link's code onto login [id] (replacing any code it had). */

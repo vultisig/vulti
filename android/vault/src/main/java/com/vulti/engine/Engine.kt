@@ -44,6 +44,15 @@ interface EngineListener {
      */
     fun onRefreshAsk(name: String) {}
     /**
+     * A key change (Add device, Export emergency key) with a device whose app
+     * is from before the signing root (0.1.6 to 0.1.12): this device's new
+     * share would have none, so the SSH keys two devices sign with stop
+     * working for good (SPEC.md 6.31). No device has saved yet. Show "Two-device
+     * SSH keys will stop working" with Continue / Cancel, then call
+     * [Engine.answerRootLoss]. False: nobody to ask, which counts as Cancel.
+     */
+    fun onRootLossAsk(): Boolean = false
+    /**
      * Guest: the scanned code was the Mac's Rename vault, not an unlock
      * ("Renaming vault", "New name: <name>"). The name is for the screen only:
      * never store or log it.
@@ -555,6 +564,9 @@ class Engine(
 
     /** Continue / Cancel on "<name> will refresh its key". */
     fun answerRefresh(refresh: Boolean) = answerShare(refresh)
+
+    /** Continue / Cancel on [EngineListener.onRootLossAsk]. */
+    fun answerRootLoss(go: Boolean) = answerShare(go)
 
     /**
      * Add vault, host ("Setup", "Setup with two devices"): this device is id
@@ -1799,6 +1811,7 @@ class Engine(
             val share = reshareFinalize(me.toUByte(), current.publicShares(), participants,
                 listOf(h, me).sorted().map { dealings.getValue(it) }, mine)
             if (share.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
+            askRootLoss(current, share)
             sendVaultKey(share)
 
             // 9. Save when the host has. Never in the decoy vault (the host fails the run before this anyway).
@@ -2218,6 +2231,7 @@ class Engine(
                 if (!expect(g, "ready").bytes("vault_key").contentEquals(key)) throw ProtocolException("vault key mismatch")
             }
             gS.relayTo = null; gN.relayTo = null
+            askRootLoss(current, share)
 
             // The decoy vault ends here: nothing is saved anywhere.
             if (at.isDecoy) throw ProtocolException(shown("Could not add the device"))
@@ -2417,9 +2431,11 @@ class Engine(
             // random bytes of the same length.
             var newShare: KeyShare? = null
             var emergency: KeyShare? = null
+            // The decoy vault asks the same, and keeps no share.
+            val s = finalize(h)
+            if (!s.vaultPublicKey().contentEquals(key)) throw ProtocolException("vault key mismatch")
+            askRootLoss(current, s)
             if (!at.isDecoy) {
-                val s = finalize(h)
-                if (!s.vaultPublicKey().contentEquals(key)) throw ProtocolException("vault key mismatch")
                 newShare = s
                 emergency = finalize(EMERGENCY_ID)
             }
@@ -2524,6 +2540,7 @@ class Engine(
             val share = emergencyFinalize(me.toUByte(), pub, all, participants.map { dealings.getValue(it) },
                 mine.mapKeys { it.key.toUByte() })
             if (share.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
+            askRootLoss(current, share)
             sendVaultKey(share)
             do { m = next() } while (m.type != "emergency_commit")
             // A picture key: the key's share sealed under it, kept with this one.
@@ -2948,10 +2965,24 @@ class Engine(
                     is ShareAnswer -> return e.share
                     is Channel.Frame -> channel!!.unwrap(e.frame) // an error from the guest throws; anything else waits
                     is Channel.Closed -> closed(e.error)
+                    // A host with several guests: what they say waits, one that leaves ends the run.
+                    is GuestMsg -> held.addLast(e)
+                    is GuestFailed -> throw guestError(e.error)
                     Cancel -> throw CancelledException()
                     else -> {}
                 }
             }
+        }
+
+        /**
+         * Asks when [new] lost the signing root [old] has ([EngineListener.onRootLossAsk]).
+         * Every device that would lose it asks while no device has saved: a guest before its
+         * `ready`, a host once it has every `ready` and before it lets anyone save. So Cancel
+         * on one, or a device that leaves meanwhile, leaves every device on the share it has.
+         */
+        private fun askRootLoss(old: KeyShare, new: KeyShare) {
+            if (!old.hasSigningRoot() || new.hasSigningRoot()) return
+            if (!listener.onRootLossAsk() || !waitForAnswer()) throw CancelledException()
         }
 
         /** Like [next], but "no answer" at [end] (ms); without [block], null at once when nothing waits. */

@@ -150,6 +150,7 @@ every upload, then `xcodegen generate`.
 build/Build/Products/Debug/VultiHarness                       # every engine over loopback; -v for a frame log
 build/Build/Products/Debug/VultiHarness --helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-native-host"
 build/Build/Products/Debug/VultiHarness --agent --mcp-helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-mcp"   # agent rotation, through the real helper
+build/Build/Products/Debug/VultiHarness --helpers "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/"{vulti-mcp,vulti-native-host}   # the helpers' own rules, against an app played by the harness
 build/Build/Products/Debug/VultiHarness --probe               # list hosts advertising on this network
 build/Build/Products/Debug/VultiHarness --tailcat             # tailcat alone: two devices over the real relay (needs the internet)
 ../scripts/interop-inbox.sh                                   # the inbox with the Kotlin engine in another process (--interop <dir>)

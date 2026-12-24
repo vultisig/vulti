@@ -61,6 +61,18 @@ final class Device: @unchecked Sendable {
     let key = SoftwareQuickKey()
     let auth = CountingAuth()
     let quick: QuickTier
+    /// Its app is from before the signing root (`OldApp`), where it scans.
+    var old = false
+    /// Cancelled there while the host of an export asks `askRoot`.
+    var leaves = false
+    /// "Two-device SSH keys will stop working": how often it was asked, and
+    /// its answer; `rootWaits`: it stays unanswered.
+    var rootAsks = 0, rootAnswer = true, rootWaits = false
+    func askRoot() async -> Bool {
+        rootAsks += 1
+        if rootWaits { while !Task.isCancelled { try? await Task.sleep(nanoseconds: 20_000_000) }; return false }
+        return rootAnswer
+    }
     /// The vault called "main", as last read from its slot.
     var stored: StoredVault!
     let dir: URL
@@ -368,12 +380,15 @@ func addDeviceRun(host hostDevice: Device, typed: String, survivor: Device, newP
                                                   store: hostDevice.store, decoyVault: decoyVault, name: hostDevice.name,
                                                   showQR: { n, q in if n == 2 { secondShown.value = Date() }; qrs[n]!.resolve(q) },
                                                   working: { _ in working.value = true },
-                                                  progress: { seen[hostDevice.name]!.add($0) }) }
+                                                  progress: { seen[hostDevice.name]!.add($0) },
+                                                  rootLoss: { await hostDevice.askRoot() }) }
     let s = Task {
         let scanned = try splitQr(text: try await qrs[1]!.wait())
         guard let st = try survivor.find(scanned.vaultName).vault else { throw VaultNameError.missing }
+        if survivor.old { try await OldApp.scan(survivor, qr: scanned.qr, stored: st, locator: loc); return OpenedView?.none }
         let add = AddDeviceGuest.Survivor(store: survivor.store, identity: survivor.identity, adding: { _ in },
-                                          name: survivor.name, progress: { seen[survivor.name]!.add($0) })
+                                          name: survivor.name, progress: { seen[survivor.name]!.add($0) },
+                                          rootLoss: { await survivor.askRoot() })
         let answer = try await UnlockGuest.answer(qr: scanned.qr, identity: survivor.identity, stored: st,
                                                   name: survivor.name, locator: loc, approve: { _ in true },
                                                   rename: nil, add: add)
@@ -500,18 +515,24 @@ func exportRun(host: Device, typed: String, guests: [Device], form: EmergencyFor
     let h = Task {
         try await EmergencyHost.export(server: server, identity: host.identity, stored: stored, store: host.store,
                                        form: form, name: host.name,
-                                       showQR: { n, q in if n == last { lastShown.value = Date() }; qrs[n]!.resolve(q) })
+                                       showQR: { n, q in if n == last { lastShown.value = Date() }; qrs[n]!.resolve(q) },
+                                       rootLoss: { await host.askRoot() })
     }
     let scans = guests.enumerated().map { i, g in
         Task { () -> EmergencyMade? in
             let s = try splitQr(text: try await qrs[UInt8(i + 1)]!.wait())
             guard let st = try g.find(s.vaultName).vault else { throw VaultNameError.missing }
+            if g.old { try await OldApp.scan(g, qr: s.qr, stored: st, locator: loc); return nil }
             let answer = try await UnlockGuest.answer(
                 qr: s.qr, identity: g.identity, stored: st, name: g.name, locator: loc, approve: { _ in true },
-                rename: nil, add: nil, emergency: EmergencyGuest.Hooks(store: g.store, making: { _ in }))
+                rename: nil, add: nil, emergency: EmergencyGuest.Hooks(store: g.store, making: { _ in },
+                                                                         rootLoss: { await g.askRoot() }))
             guard case .emergencyMade(let key) = answer else { throw ProtocolError.unexpected("not an export") }
             return key
         }
+    }
+    for (i, g) in guests.enumerated() where g.leaves {
+        Task { while host.rootAsks == 0 { try? await Task.sleep(nanoseconds: 20_000_000) }; scans[i].cancel() }
     }
     var run = ExportRun()
     do { run.made = try await withTimeout(60) { try await h.value } } catch {
