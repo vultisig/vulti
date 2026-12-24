@@ -144,6 +144,16 @@ fn aad(version: u32, public: &[u8]) -> Vec<u8> {
 /// Largest public part a reader accepts: a point and a wrapped secret, as JSON.
 const MAX_PUBLIC: usize = 4096;
 
+/// The two lengths a file states: of the public part and of the head.
+/// Refuses what [`parts`] would not take back: a file no version can
+/// restore must not pass for a backup.
+fn lengths(public: usize, sealed: usize) -> Result<(u32, u32)> {
+    if public > MAX_PUBLIC || !(64..=MAX_HEADER).contains(&sealed) {
+        return Err(Error::Malformed);
+    }
+    Ok((public as u32, (4 + public + sealed) as u32))
+}
+
 fn version_of(preamble: &[u8]) -> Result<u32> {
     if preamble.len() < PREAMBLE_LEN || &preamble[..8] != MAGIC {
         return Err(Error::NotBackup);
@@ -237,9 +247,7 @@ impl UnlockedVault {
         let public = serde_json::to_vec(&BackupPublic::of(vault, group_public)?)
             .map_err(|_| Error::Malformed)?;
         let sealed = self.seal_authored(vault, body, &aad(VERSION, &public), rng)?;
-        let public_len = u32::try_from(public.len()).map_err(|_| Error::Malformed)?;
-        let head_len =
-            u32::try_from(4 + public.len() + sealed.len()).map_err(|_| Error::Malformed)?;
+        let (public_len, head_len) = lengths(public.len(), sealed.len())?;
         let mut out = Vec::with_capacity(PREAMBLE_LEN + head_len as usize);
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&VERSION.to_be_bytes());
@@ -320,4 +328,33 @@ pub fn read_blobs<'a>(backup: &Backup, rest: &'a [u8]) -> Result<Vec<(String, &'
         return Err(Error::NotBackup);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every head that can be written has lengths a reader takes.
+    #[test]
+    fn a_head_is_written_only_if_it_can_be_read() {
+        let taken = |public: usize, sealed: usize| {
+            let (_, head) = lengths(public, sealed).ok()?;
+            let preamble = [
+                MAGIC.as_slice(),
+                &VERSION.to_be_bytes(),
+                &head.to_be_bytes(),
+            ]
+            .concat();
+            Some(header_len(&preamble).unwrap())
+        };
+        assert_eq!(taken(0, 64), Some(68));
+        assert_eq!(
+            taken(MAX_PUBLIC, MAX_HEADER),
+            Some(4 + MAX_PUBLIC + MAX_HEADER)
+        );
+        assert_eq!(taken(MAX_PUBLIC + 1, 64), None);
+        assert_eq!(taken(0, 63), None);
+        assert_eq!(taken(0, MAX_HEADER + 1), None);
+        assert_eq!(taken(0, usize::MAX), None);
+    }
 }
