@@ -610,7 +610,7 @@ pub struct Applied {
 
 /// A login saved by a single locked device that would change an existing
 /// entry. Nothing happens to the vault until it is resolved.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PendingSave {
     /// Identifies this proposal for [`UnlockedVault::resolve`].
     pub record: String,
@@ -651,6 +651,20 @@ pub struct PendingSave {
     pub agent_change: bool,
 }
 
+/// Never what it would set: a password, notes or an item.
+impl std::fmt::Debug for PendingSave {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingSave")
+            .field("record", &self.record)
+            .field("changes", &self.changes)
+            .field("saved_at", &self.saved_at)
+            .field("matches", &self.matches)
+            .field("retire", &self.retire)
+            .field("agent_change", &self.agent_change)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What to do with a [`PendingSave`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resolution {
@@ -664,7 +678,7 @@ pub enum Resolution {
 }
 
 /// Result of a reconcile.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Reconciled {
     /// Every live entry, newest version, sorted by host then username.
     pub entries: Vec<Entry>,
@@ -681,6 +695,21 @@ pub struct Reconciled {
     /// Blob ids of deleted files that no live entry uses: safe to remove
     /// from this device.
     pub gone_blobs: Vec<String>,
+}
+
+/// The ids of the entries, nothing that is in them.
+impl std::fmt::Debug for Reconciled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ids: Vec<&str> = self.entries.iter().map(|e| e.id.as_str()).collect();
+        f.debug_struct("Reconciled")
+            .field("entries", &ids)
+            .field("pending", &self.pending)
+            .field("accepted", &self.accepted)
+            .field("dropped", &self.dropped)
+            .field("blobs", &self.blobs)
+            .field("gone_blobs", &self.gone_blobs)
+            .finish_non_exhaustive()
+    }
 }
 
 impl VaultLog {

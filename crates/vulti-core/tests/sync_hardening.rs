@@ -751,3 +751,23 @@ fn a_new_logins_label_is_cleaned_like_any_other() {
     let labels: Vec<_> = got.entries.iter().map(|e| &*e.label).collect();
     assert_eq!(labels, ["work", "myown", ""]);
 }
+
+#[test]
+fn debug_shows_no_secret_of_a_waiting_save_or_a_vault() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let mut e = login("a", "bank.com", "al", "SECRET-pw", 10);
+    e.notes = "SECRET notes".into();
+    save(&v, &u, &mut log, &e);
+    let mut new = e.clone();
+    new.password = "SECRET-new".into();
+    new.notes = "SECRET more".into();
+    new.note_line = "SECRET line".into();
+    locked_save(&v, &mut log, &edit(&new, &["password", "note_line"], 20));
+    let got = read(&v, &u, &mut log, NOW);
+    assert_eq!(got.pending.len(), 1);
+    for text in [format!("{got:?}"), format!("{:#?}", got.pending[0])] {
+        assert!(!text.contains("SECRET"));
+        assert!(text.contains(&got.pending[0].record));
+    }
+}
