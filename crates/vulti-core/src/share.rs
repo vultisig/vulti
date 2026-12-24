@@ -62,7 +62,7 @@ pub(crate) fn open_with_key(
 /// the vault key and cannot be read while locked. Sealed to the device's
 /// own quick key: writing needs the public half only, reading is one
 /// hardware-key operation. Never holds a password.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct UnsyncedNote {
     pub site: String,
     pub username: String,
@@ -77,6 +77,17 @@ pub struct UnsyncedNote {
     /// empty when not said (a note from before this, or a device's own
     /// note, which needs none).
     pub by: String,
+}
+
+/// Its kind and time: whose login it is, and on what device, is sealed for a
+/// reason.
+impl std::fmt::Debug for UnsyncedNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnsyncedNote")
+            .field("kind", &self.kind)
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
 }
 
 const UNSYNCED_TAG: &str = "vulti/unsynced";
