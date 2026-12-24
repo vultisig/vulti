@@ -508,3 +508,33 @@ fn an_algorithm_is_known_by_its_name_or_the_code_is_skipped() {
         [Err(SkipReason::Unreadable), Err(SkipReason::Unreadable)]
     );
 }
+
+#[test]
+fn only_time_based_codes_are_taken_for_time_based() {
+    let google =
+        |numbers: &[(u8, u8)]| read(parse_migration(&transfer(&[param(numbers)], &[])).unwrap());
+    // Not specified is what older exports wrote.
+    assert!(google(&[]).is_ok() && google(&[(6, 0)]).is_ok() && google(&[(6, 2)]).is_ok());
+    assert_eq!(google(&[(6, 1), (7, 5)]), Err(SkipReason::Counter));
+    // But a time-based code has no counter.
+    assert_eq!(google(&[(7, 5)]), Err(SkipReason::Counter));
+    for kind in 3..20 {
+        assert_eq!(google(&[(6, kind)]), Err(SkipReason::OtherKind), "{kind}");
+    }
+    for (kind, reason) in [
+        ("hotp", SkipReason::Counter),
+        ("HOTP", SkipReason::Counter),
+        ("steam", SkipReason::OtherKind),
+        ("motp", SkipReason::OtherKind),
+        ("yandex", SkipReason::OtherKind),
+        ("totp2", SkipReason::OtherKind),
+    ] {
+        for c in in_json(&format!("\"{kind}\""), "", "", "") {
+            assert_eq!(read(c), Err(reason), "{kind}");
+        }
+        let uri = format!("otpauth://{kind}/Shop:bob?secret={KEY}");
+        assert_eq!(read(link(&uri)), Err(reason), "{uri}");
+    }
+    // Steam's letters, in a link that says "totp" (KeePassXC).
+    assert_eq!(params("&encoder=steam"), Err(SkipReason::OtherKind));
+}

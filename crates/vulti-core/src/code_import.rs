@@ -315,9 +315,12 @@ fn decode_parameters(bytes: &[u8], out: &mut Codes) -> Result<()> {
     let secret = encode_base32(p.secret);
     Said {
         kind: match p.kind {
-            1 => Setting::Text("hotp"),
-            // Unspecified is what older exports wrote for a time-based code.
-            _ => Setting::Absent,
+            // Unspecified is what older exports wrote for a time-based code,
+            // which has no counter.
+            0 if p.counter == 0 => Setting::Absent,
+            0 | 1 => Setting::Text("hotp"),
+            2 => Setting::Text("totp"),
+            _ => Setting::Text("other"),
         },
         secret: Setting::text(&secret),
         issuer: if given.trim().is_empty() {
@@ -355,6 +358,7 @@ struct Parameters<'a> {
     algorithm: u64,
     digits: u64,
     kind: u64,
+    counter: u64,
 }
 
 impl<'a> Parameters<'a> {
@@ -368,6 +372,7 @@ impl<'a> Parameters<'a> {
                 (4, Wire::Varint(n)) => self.algorithm = n,
                 (5, Wire::Varint(n)) => self.digits = n,
                 (6, Wire::Varint(n)) => self.kind = n,
+                (7, Wire::Varint(n)) => self.counter = n,
                 _ => {}
             }
         }
@@ -803,7 +808,7 @@ fn read_link(link: &str, out: &mut Codes) {
     let name = percent_decode(name);
     let (label_issuer, account) = label(&name);
 
-    const SETTINGS: [&str; 4] = ["secret", "algorithm", "digits", "period"];
+    const SETTINGS: [&str; 5] = ["secret", "algorithm", "digits", "period", "encoder"];
     let mut settings = [const { None }; SETTINGS.len()];
     let mut twice = [false; SETTINGS.len()];
     let mut issuer = Zeroizing::new(String::new());
@@ -821,7 +826,12 @@ fn read_link(link: &str, out: &mut Codes) {
         Some(s) => Setting::text(s),
     };
     Said {
-        kind: Setting::Text(kind),
+        // `encoder=steam` (KeePassXC and others): the letters Steam shows,
+        // from a link that otherwise says "totp".
+        kind: match setting(4) {
+            Setting::Absent => Setting::Text(kind),
+            _ => Setting::Text("other"),
+        },
         secret: setting(0),
         issuer: if issuer.trim().is_empty() {
             label_issuer
