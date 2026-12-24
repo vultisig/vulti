@@ -399,3 +399,71 @@ fn base64(bytes: &[u8]) -> String {
     }
     out
 }
+
+#[test]
+fn a_setting_that_does_not_read_is_never_the_usual_one() {
+    // Not there, null or blank is.
+    for c in ["", "null", "\"\"", "\" \""]
+        .into_iter()
+        .flat_map(|x| in_json(x, x, x, x))
+    {
+        assert_eq!(read(c).unwrap(), params("").unwrap());
+    }
+    assert_eq!(params("&digits=&period=&algorithm="), params(""));
+    // A whole number is, however it is written.
+    for period in ["60", "60.0", "6e1", "\"60\"", "\" 60 \""] {
+        for c in in_json("", "", "6.0", period) {
+            let t = read(c).unwrap();
+            assert_eq!((t.digits, t.period), (6, 60), "{period}");
+        }
+    }
+    for c in in_json("", "", "", "4294967295") {
+        assert_eq!(read(c).unwrap().period, u32::MAX);
+    }
+    for bad in [
+        "0",
+        "-30",
+        "18446744073709551622",
+        "-0.0",
+        "30.5",
+        "4294967296",
+        "4294967296.0",
+        "1e300",
+        "\"30s\"",
+        "\"-30\"",
+        "\"30.0\"",
+        "true",
+        "[30]",
+        "{}",
+    ] {
+        for c in in_json("", "", "", bad) {
+            assert_eq!(read(c), Err(SkipReason::Unreadable), "period {bad}");
+        }
+        for c in in_json("", "", bad, "") {
+            assert_eq!(read(c), Err(SkipReason::Unreadable), "digits {bad}");
+        }
+    }
+    for bad in ["0", "-30", "30.0", "30s", "4294967296"] {
+        assert_eq!(
+            params(&format!("&period={bad}")),
+            Err(SkipReason::Unreadable),
+            "{bad}"
+        );
+    }
+    // Which of the two is meant?
+    for twice in ["&digits=6&digits=8", "&period=30&Period=60"] {
+        assert_eq!(params(twice), Err(SkipReason::Unreadable), "{twice}");
+    }
+    // A type or an algorithm that is no text is not "none given" either.
+    for bad in ["1", "true", "[\"SHA256\"]"] {
+        let all = in_json(bad, "", "", "")
+            .into_iter()
+            .chain(in_json("", bad, "", ""));
+        for c in all {
+            assert_eq!(read(c), Err(SkipReason::Unreadable), "{bad}");
+        }
+    }
+    // Google's enum has no such length.
+    let google = parse_migration(&transfer(&[param(&[(5, 3)])], &[]));
+    assert_eq!(read(google.unwrap()), Err(SkipReason::Unreadable));
+}

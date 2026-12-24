@@ -120,11 +120,13 @@ impl<'a> Setting<'a> {
         }
     }
 
-    fn number(self) -> Option<u64> {
+    /// A whole number, written as one or as text.
+    fn number(self, usual: u32) -> Option<u32> {
         match self {
+            Self::Absent => Some(usual),
             Self::Text(s) => s.parse().ok(),
-            Self::Number(n) => Some(n),
-            _ => None,
+            Self::Number(n) => n.try_into().ok(),
+            Self::Other => None,
         }
     }
 
@@ -175,18 +177,13 @@ impl Said<'_> {
 
     fn time_based(&self) -> Option<Totp> {
         let algorithm = self.algorithm.algorithm()?;
-        let digits = self.digits.number().unwrap_or(DEFAULT_DIGITS.into());
-        let period = self
-            .period
-            .number()
-            .and_then(|p| u32::try_from(p).ok())
-            .filter(|p| *p > 0)
-            .unwrap_or(DEFAULT_PERIOD);
+        let digits = self.digits.number(DEFAULT_DIGITS.into())?;
+        let period = self.period.number(DEFAULT_PERIOD)?;
         let (issuer, account) = (self.issuer.trim(), self.account.trim());
         let Setting::Text(secret) = self.secret else {
             return None;
         };
-        if !(6..=8).contains(&digits) {
+        if !(6..=8).contains(&digits) || period == 0 {
             return None;
         }
         Some(Totp {
@@ -591,7 +588,7 @@ impl<'a> Json<'a> {
             None | Some(Self::Null) => Setting::Absent,
             Some(Self::Text(s)) => Setting::text(s.as_str()),
             Some(Self::Number(Some(n))) => Setting::Number(*n),
-            Some(_) => Setting::Absent,
+            Some(_) => Setting::Other,
         }
     }
 }
@@ -644,8 +641,10 @@ impl<'de> Deserialize<'de> for Json<'de> {
                 Ok(Json::Number(n.try_into().ok()))
             }
 
-            fn visit_f64<E>(self, _: f64) -> std::result::Result<Json<'de>, E> {
-                Ok(Json::Number(None))
+            fn visit_f64<E>(self, x: f64) -> std::result::Result<Json<'de>, E> {
+                // "30.0" is 30. No setting is past u32.
+                let whole = x.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&x);
+                Ok(Json::Number(whole.then_some(x as u64)))
             }
 
             fn visit_borrowed_str<E>(self, s: &'de str) -> std::result::Result<Json<'de>, E> {
