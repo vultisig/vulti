@@ -57,10 +57,23 @@ impl core::fmt::Debug for LoginsCsv {
 /// The text as it is written. A `String` that grows leaves its old block, with
 /// every password so far, to whoever gets that memory next; this one wipes
 /// it. Everything secret is written straight into it, with no copy between.
-struct Text(Zeroizing<String>);
+pub(crate) struct Text(Zeroizing<String>);
 
 impl Text {
-    fn push_str(&mut self, s: &str) {
+    pub(crate) fn with_capacity(n: usize) -> Self {
+        Self(Zeroizing::new(String::with_capacity(n)))
+    }
+
+    /// The text, for its next owner to wipe.
+    pub(crate) fn take(mut self) -> String {
+        std::mem::take(&mut *self.0)
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub(crate) fn push_str(&mut self, s: &str) {
         let need = self.0.len() + s.len();
         if need > self.0.capacity() {
             let mut grown = Zeroizing::new(String::with_capacity(need.max(2 * self.0.capacity())));
@@ -71,7 +84,7 @@ impl Text {
         self.0.push_str(s);
     }
 
-    fn push(&mut self, c: char) {
+    pub(crate) fn push(&mut self, c: char) {
         self.push_str(c.encode_utf8(&mut [0; 4]));
     }
 }
@@ -223,7 +236,7 @@ pub fn export_logins(entries: &[Entry]) -> LoginsCsv {
             passkeys_left_out += usize::from(e.passkey.is_some());
         }
     }
-    let mut out = Text(Zeroizing::new(String::new()));
+    let mut out = Text::with_capacity(0);
     out.push_str(&HEADER.join(","));
     out.push_str("\r\n");
     for e in entries.iter().filter(|e| is_login(e)) {
@@ -438,7 +451,7 @@ mod tests {
     }
 
     fn uri_of(t: &Totp) -> String {
-        let mut out = Text(Zeroizing::new(String::new()));
+        let mut out = Text::with_capacity(0);
         otpauth_uri(&mut out, t);
         out.0.to_string()
     }

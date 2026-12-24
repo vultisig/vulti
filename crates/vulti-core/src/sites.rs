@@ -4,6 +4,7 @@
 //! only, so every device and every app must read an address the same way.
 
 use crate::error::{Error, Result};
+use zeroize::Zeroizing;
 
 /// Reduce a host name to the string that is hashed. A blind lookup cannot
 /// fuzzy-match, so every platform must normalise identically: lowercase,
@@ -169,16 +170,28 @@ pub fn trim(s: &str) -> &str {
 /// whose letters no longer change between Unicode versions. A Greek capital
 /// sigma is always σ, as in a site's address.
 pub fn lower(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '\0'..='\u{58F}' | '\u{1E00}'..='\u{1FFF}' | '\u{FF21}'..='\u{FF3A}' => {
-                out.extend(c.to_lowercase());
-            }
-            _ => out.push(c),
-        }
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
     }
+    // No letter here takes more than half as much room again, so the text
+    // never moves and leaves a copy behind.
+    let mut out = String::with_capacity(s.len() + s.len() / 2);
+    out.extend(lower_chars(s));
     out
+}
+
+/// The characters of [`lower`], for a text that must not be copied.
+pub(crate) fn lower_chars(s: &str) -> impl Iterator<Item = char> + '_ {
+    s.chars().flat_map(|c| {
+        let cased =
+            matches!(c, '\0'..='\u{58F}' | '\u{1E00}'..='\u{1FFF}' | '\u{FF21}'..='\u{FF3A}');
+        let (changed, same) = if cased {
+            (Some(c.to_lowercase()), None)
+        } else {
+            (None, Some(c))
+        };
+        changed.into_iter().flatten().chain(same)
+    })
 }
 
 /// `s` as a list compares, groups and searches text: in lower case, a Greek
@@ -202,7 +215,8 @@ pub fn fold(s: &str) -> String {
 /// and a backslash is a slash to it (`evil.com\@bank.com` is on `evil.com`),
 /// so what is before an `@` is not dropped where there is one.
 pub fn clean(address: &str) -> String {
-    let text = lower(trim(address));
+    // It may hold a name and a password, before the `@`.
+    let text = Zeroizing::new(lower(trim(address)));
     let end = |s: &str| s.find(['/', '?', '#']).unwrap_or(s.len());
     let mut s = text.as_str();
     if let Some(i) = s.find("://").filter(|i| *i < end(s)) {
@@ -291,9 +305,18 @@ pub struct Labels {
     pub key: String,
 }
 
+fn shown(host: &str) -> String {
+    site_of_login(host).unwrap_or_else(|| without_www(host).to_owned())
+}
+
+/// [`Labels::key`] alone.
+pub fn key(host: &str) -> String {
+    lower(&shown(host))
+}
+
 /// The [`Labels`] of a login's host as the vault has it.
 pub fn labels(host: &str) -> Labels {
-    let shown = site_of_login(host).unwrap_or_else(|| without_www(host).to_owned());
+    let shown = shown(host);
     let mut name = fold(&shown);
     let address = name.contains(':') || name.bytes().all(|b| b == b'.' || b.is_ascii_digit());
     if !address {

@@ -16,6 +16,7 @@
 //! * [`activity`] — what happened with the vault, sealed so only an unlocked vault reads it.
 //! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`backup`] — encrypted backups of a whole vault; [`csv`] — plain export.
+//! * [`password_import`] — logins from another password manager's export.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
 //! * [`emergency`] — recovery shares for one-, two- and three-device vaults.
 //! * [`share`] — sharing chosen logins with other people's devices.
@@ -48,6 +49,7 @@ pub mod login_page;
 pub mod merge;
 pub mod pairing;
 pub mod passkey;
+pub mod password_import;
 mod picture;
 pub mod pq_identity;
 pub mod pq_share;
