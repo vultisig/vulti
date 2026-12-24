@@ -477,6 +477,17 @@ fun previewOf(f: FileRef): Preview {
 object FileTree {
     private val byLabel = compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { label(it) }.thenBy { it.id }
 
+    /**
+     * Folder names whatever their case; of two alike but for case, the one
+     * with a small letter first ("taxes", "Taxes"), as on Apple. Never a tie:
+     * the names come from a set, whose own order means nothing.
+     */
+    private val byName: Comparator<String> = String.CASE_INSENSITIVE_ORDER.then { a, b ->
+        val i = a.indices.firstOrNull { it >= b.length || a[it] != b[it] }
+        if (i == null || i >= b.length) a.length - b.length
+        else compareValuesBy(a[i], b[i], { if (it.isLowerCase()) 0 else if (it.isTitleCase()) 1 else 2 }, { it })
+    }
+
     /** True for a secure note: notes sit in folders beside the files. */
     fun isNote(e: Entry): Boolean = e.file == null && e.item?.kind == "note"
 
@@ -517,7 +528,7 @@ object FileTree {
 
     /** The folders right inside [folder], by name. */
     fun subfolders(folder: String, folders: Set<String>): List<String> =
-        folders.filter { it.isNotEmpty() && parent(it) == folder }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, ::name))
+        folders.filter { it.isNotEmpty() && parent(it) == folder }.sortedWith(compareBy(byName, ::name))
 
     /** The files and notes right inside [folder], by label. */
     fun filesIn(folder: String, entries: List<Entry>): List<Entry> =
@@ -564,7 +575,7 @@ object FileTree {
     }
 
     /** The folders a file may move to: the top, then every folder by path. */
-    fun moveTargets(folders: Set<String>): List<String> = listOf("") + folders.sortedWith(String.CASE_INSENSITIVE_ORDER)
+    fun moveTargets(folders: Set<String>): List<String> = listOf("") + folders.sortedWith(byName)
 
     /** Delete's title. */
     fun deleteTitle(path: String): String = tr("Delete folder “{0}”?", name(path))

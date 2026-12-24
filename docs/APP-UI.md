@@ -1260,7 +1260,8 @@ dropping one onto the locked app (below, "Files from other apps").
     made it, in memory, until a file goes in; it is gone at lock (so no
     folder name is written outside the vault or seen from the decoy).
   - **Rows**: the top row says "Files", or inside a folder "‹" (up one
-    level) and the folder's name; then its folders by name (a folder icon, the
+    level) and the folder's name; then its folders by name (of two alike
+    but for case, the one with a small letter first; a folder icon, the
     name, "N items" at any depth, files and notes), then its files and
     notes by label (a note: its title, "Note"). Empty: "No
     files yet" at the top, "This folder is empty" inside one.

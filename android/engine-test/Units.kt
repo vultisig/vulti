@@ -84,6 +84,8 @@ fun listTests() {
     check(visibleEntries(e, "", Sort.RECENT).map { it.id } == listOf("2", "1", "4", "3"), "Recently changed sort: updatedAt descending")
     check(visibleEntries(e, "B", Sort.NAME).map { it.id } == listOf("4", "1", "3"), "search matches site or username (b.com x2, bob)")
     check(visibleEntries(e, "  zz ", Sort.NAME).isEmpty(), "search with no match is empty")
+    check(FileTree.subfolders("", setOf("TAXES", "Taxes", "taxes", "Ab", "aB")) == listOf("aB", "Ab", "taxes", "Taxes", "TAXES"),
+        "folders alike but for case: a small letter first")
     check(siteToHost("https://Login.Bank.com:443/x?y") == "login.bank.com" && siteToHost("bank.com") == "bank.com" &&
         siteToHost("not a site") == null && siteToHost("") == null && siteToHost("user@shop.example") == "shop.example",
         "site field parsing (scheme, port, path, userinfo, invalid)")
