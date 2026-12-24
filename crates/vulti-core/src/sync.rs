@@ -1814,6 +1814,33 @@ impl UnlockedVault {
         rng: &mut impl CryptoRng,
         merge: Option<&Merge>,
     ) -> Result<Reconciled> {
+        self.reconcile_with(vault, log, now, rng, merge, false)
+    }
+
+    /// [`Self::reconcile`] for a vault whose entries are copies of
+    /// another's (the decoy vault, as the real one writes it): the newest
+    /// copy of an entry wins whole. Merged like edits, a password that the
+    /// real vault replaced would go into the copy's history. The app's own
+    /// records merge as ever.
+    pub fn reconcile_copies(
+        &self,
+        vault: &VaultPublic,
+        log: &mut VaultLog,
+        now: u64,
+        rng: &mut impl CryptoRng,
+    ) -> Result<Reconciled> {
+        self.reconcile_with(vault, log, now, rng, None, true)
+    }
+
+    fn reconcile_with(
+        &self,
+        vault: &VaultPublic,
+        log: &mut VaultLog,
+        now: u64,
+        rng: &mut impl CryptoRng,
+        merge: Option<&Merge>,
+        copies: bool,
+    ) -> Result<Reconciled> {
         log.mend(vault);
         let Scan {
             mut winners,
@@ -1842,7 +1869,7 @@ impl UnlockedVault {
         // (crate::merge): an edit on one device and another's edit of
         // another field both stay.
         for (id, others) in &rivals {
-            if merge.is_some_and(|m| m.id == id) {
+            if merge.is_some_and(|m| m.id == id) || (copies && !crate::merge::is_app_record(id)) {
                 continue;
             }
             let Some(newest) = winners.get_mut(id) else {

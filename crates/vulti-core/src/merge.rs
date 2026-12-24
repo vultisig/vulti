@@ -289,7 +289,7 @@ pub fn normal(e: &Entry) -> Entry {
 /// Whether `id` is a record the app keeps for itself in the vault (a
 /// device's uses, its last sync): written anew each time, `created_at`
 /// too, so only its fields count.
-fn is_app_record(id: &str) -> bool {
+pub(crate) fn is_app_record(id: &str) -> bool {
     id.starts_with("vulti-")
 }
 
