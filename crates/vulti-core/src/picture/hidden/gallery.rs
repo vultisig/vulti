@@ -4,7 +4,9 @@
 //! day, a season, a crop). Every picture has detail everywhere at the
 //! scales the mark uses (no flat sky or water), mid tones (no deep shadows,
 //! no blown highlights), and no text or logo. Picture `i` is always the same
-//! picture, at any size.
+//! picture, at any size, in any build and on any device. Nothing depends on
+//! that to the bit: a picture with a key in it is kept and sent whole, and
+//! the reader needs no other.
 
 use super::image::Gray;
 use crate::picture::Rng;
@@ -108,6 +110,48 @@ pub fn gallery(index: usize, w: usize, h: usize) -> Vec<u8> {
 }
 
 type Rgbf = [f32; 3];
+
+/// The functions the pictures are drawn with, worked out as f64 and rounded.
+/// The system's f32 ones differ in the last place from one system to the
+/// next, and on Apple's between a debug build and an optimised one, which
+/// makes one call of a sine and a cosine; the f64 ones differ too, but too
+/// little to show once rounded, save about once in 2^28 calls.
+trait Steady {
+    fn sine(self) -> f32;
+    fn cosine(self) -> f32;
+    fn power(self, y: f32) -> f32;
+    fn exponential(self) -> f32;
+    fn times(self, n: u32) -> f32;
+}
+
+impl Steady for f32 {
+    fn sine(self) -> f32 {
+        (self as f64).sin() as f32
+    }
+    fn cosine(self) -> f32 {
+        (self as f64).cos() as f32
+    }
+    fn power(self, y: f32) -> f32 {
+        (self as f64).powf(y as f64) as f32
+    }
+    fn exponential(self) -> f32 {
+        (self as f64).exp() as f32
+    }
+    /// Itself `n` times over, multiplied: `powi` leaves the order, and so
+    /// the last place, to the compiler.
+    #[inline]
+    fn times(self, mut n: u32) -> f32 {
+        let (mut x, mut out) = (self, 1.0);
+        while n > 0 {
+            if n & 1 == 1 {
+                out *= x;
+            }
+            x *= x;
+            n >>= 1;
+        }
+        out
+    }
+}
 
 fn hsl(h: f32, s: f32, l: f32) -> Rgbf {
     let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
@@ -306,7 +350,7 @@ fn squeeze(n: &Noise, w: usize, h: usize) -> Gray {
 fn kernel(sigma: f32) -> Vec<f32> {
     let r = (3.0 * sigma).ceil() as isize;
     let k: Vec<f32> = (-r..=r)
-        .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
+        .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exponential())
         .collect();
     let sum: f32 = k.iter().sum();
     k.iter().map(|v| v / sum).collect()
@@ -460,7 +504,7 @@ impl Canvas {
         );
         for y in y0..y1 {
             for x in x0..x1 {
-                let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
+                let d = ((x as f32 - cx).times(2) + (y as f32 - cy).times(2)).sqrt();
                 let a = alpha * (1.0 - smooth(r - 1.0, r + 0.5, d));
                 if a > 0.0 {
                     let i = y * self.w + x;
@@ -483,7 +527,7 @@ impl Canvas {
         alpha: f32,
         mut f: impl FnMut(f32, f32) -> Option<(Rgbf, f32)>,
     ) {
-        let (ca, sa) = (ang.cos(), ang.sin());
+        let (ca, sa) = (ang.cosine(), ang.sine());
         let r = a.max(b) + 1.0;
         let x0 = (cx - r).max(0.0) as usize;
         let x1 = ((cx + r + 1.0).max(0.0) as usize).min(self.w);
@@ -564,7 +608,7 @@ impl Canvas {
         let stretch = stretched(w, y1, 160.0 * s, 30.0 * s, 3, seed ^ 0x66);
         for y in 0..y1 {
             let t = y as f32 / y1 as f32;
-            let base = mix(top, low, t.powf(1.3));
+            let base = mix(top, low, t.power(1.3));
             for x in 0..w {
                 let i = y * w + x;
                 let v = f.px[i] + 0.5 * stretch.px[i] + 0.12 * g.px[i];
@@ -817,8 +861,8 @@ fn coast(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> Ca
             if yf < sy {
                 let d = ((yf - hz) / (sy - hz).max(1.0)).clamp(0.0, 1.0);
                 let phase = 2.2 / (d + 0.06) + 0.9 * warp.px[i];
-                let wave = (phase * std::f32::consts::TAU).sin();
-                let mut col = mix(deep, shallow, d.powf(1.6));
+                let wave = (phase * std::f32::consts::TAU).sine();
+                let mut col = mix(deep, shallow, d.power(1.6));
                 col = shade(col, 1.0 + 0.1 * wave * (0.3 + d) + 0.06 * chop.px[i]);
                 // foam on the crests near the shore, lace where they break
                 let crest = smooth(0.75, 0.98, wave) * smooth(0.45, 0.9, d);
@@ -826,11 +870,11 @@ fn coast(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> Ca
                 col = mix(col, [0.94, 0.95, 0.95], 0.85 * foam);
                 // glitter far out
                 col = shade(col, 1.0 + 0.12 * smooth(1.5, 2.6, chop.px[i]) * (1.0 - d));
-                c.px[i] = mix(col, low, 0.35 * (1.0 - d).powi(3));
+                c.px[i] = mix(col, low, 0.35 * (1.0 - d).times(3));
             } else {
                 let d = (yf - sy) / (hf - sy).max(1.0);
                 let wet = smooth(0.12, 0.0, d);
-                let ripple = ((x as f32 * 0.3 + yf) / (9.0 * s) + 2.0 * warp.px[i]).sin();
+                let ripple = ((x as f32 * 0.3 + yf) / (9.0 * s) + 2.0 * warp.px[i]).sine();
                 let col = shade(sand, 1.0 + 0.06 * ripple + 0.08 * grains.px[i]);
                 c.px[i] = mix(col, shade(sand, 0.72), 0.6 * wet);
             }
@@ -913,7 +957,7 @@ fn dunes(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> Ca
     let tilt = rng.range(-0.35, 0.35);
     let flip = rng.chance(0.5);
     let ang: f32 = rng.range(-0.6, 0.6);
-    let (ca, sa) = (ang.cos(), ang.sin());
+    let (ca, sa) = (ang.cosine(), ang.sine());
     for y in (hz as usize).min(h)..h {
         let d = (y as f32 - hz) / (hf - hz);
         // ridge spacing grows towards the viewer
@@ -930,15 +974,15 @@ fn dunes(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> Ca
             // 0..0.8 the windward slope, lit more towards the crest; the
             // slip face after it
             let l = if t < 0.82 {
-                0.4 + 0.6 * smooth(0.0, 0.82, t).powf(1.5)
+                0.4 + 0.6 * smooth(0.0, 0.82, t).power(1.5)
             } else {
-                0.2 + 0.25 * smooth(1.0, 0.82, t).powi(2)
+                0.2 + 0.25 * smooth(1.0, 0.82, t).times(2)
             };
             let mut col = mix(shadow, sand, l);
             let rp = (x as f32 * sa + y as f32 * ca) / period + 0.35 * wob.px[i] + 0.4 * warp.px[i];
-            let rip = (rp * std::f32::consts::TAU).sin();
+            let rip = (rp * std::f32::consts::TAU).sine();
             col = shade(col, 1.0 + (0.04 + 0.06 * l) * rip + 0.04 * grain.px[i]);
-            c.px[i] = mix(col, low, 0.45 * (1.0 - d).powi(4));
+            c.px[i] = mix(col, low, 0.45 * (1.0 - d).times(4));
         }
     }
     drop((warp, wob, grain));
@@ -953,8 +997,8 @@ fn dunes(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> Ca
         for k in 0..6 {
             let a = k as f32 * 0.9 + rng.f();
             c.disc(
-                x + a.cos() * r * 0.6,
-                y - r * 0.4 + a.sin() * r * 0.3,
+                x + a.cosine() * r * 0.6,
+                y - r * 0.4 + a.sine() * r * 0.3,
                 r * 0.5,
                 shade(col, 0.9 + 0.08 * k as f32),
                 0.9,
@@ -1076,8 +1120,8 @@ fn meadow(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
             for p in 0..5 {
                 let a = p as f32 * 1.2566 + r * 3.0;
                 c.disc(
-                    x + a.cos() * rad * 0.55,
-                    y + a.sin() * rad * 0.45,
+                    x + a.cosine() * rad * 0.55,
+                    y + a.sine() * rad * 0.45,
                     rad * 0.55,
                     shade(col, 0.92 + 0.04 * p as f32),
                     0.95,
@@ -1153,7 +1197,7 @@ fn leaves(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
         let col = hsl(25.0, 0.3, rng.range(0.22, 0.4));
         c.stroke(
             (x, y),
-            (x + a.cos() * l, y + a.sin() * l),
+            (x + a.cosine() * l, y + a.sine() * l),
             5.0 * s,
             2.5 * s,
             1.0,
@@ -1171,9 +1215,9 @@ fn leaves(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
         let curl = rng.range(-0.25, 0.25);
         let leaf = move |u: f32, v: f32| -> Option<(Rgbf, f32)> {
             let v = v - curl * (1.0 - u * u);
-            let mut half = (1.0 - u * u).max(0.0).powf(0.8);
+            let mut half = (1.0 - u * u).max(0.0).power(0.8);
             if lobed {
-                half *= 0.8 + 0.2 * (u * 9.0).cos().abs();
+                half *= 0.8 + 0.2 * (u * 9.0).cosine().abs();
             }
             let inside = half - v.abs();
             if inside <= 0.0 {
@@ -1189,7 +1233,7 @@ fn leaves(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
         });
         c.shape(x, y, len, wid, ang, 1.0, leaf);
         // a stalk
-        let (ca, sa) = (ang.cos(), ang.sin());
+        let (ca, sa) = (ang.cosine(), ang.sine());
         c.stroke(
             (x - ca * len, y - sa * len),
             (x - ca * len * 1.35, y - sa * len * 1.35),
@@ -1267,7 +1311,7 @@ fn pebbles(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> 
             } else {
                 shade(col, 1.3)
             };
-            let (ca, sa) = (ang.cos(), ang.sin());
+            let (ca, sa) = (ang.cosine(), ang.sine());
             c.shape(x + 6.0 * s, y + 8.0 * s, a, b, ang, 0.45, |u, v| {
                 let r2 = u * u + v * v;
                 (r2 < 1.0).then(|| (shade(gap, 0.55), (1.0 - r2.sqrt()) * 3.0))
@@ -1287,7 +1331,7 @@ fn pebbles(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> 
                 let mut col = shade(col, lit * (1.0 + 0.08 * cl.px[i]));
                 col = mix(col, speck_col, 0.6 * smooth(1.2, 2.0, sp.px[i]));
                 if wet {
-                    let hl = smooth(0.25, 0.0, ((u + 0.35).powi(2) + (v + 0.4).powi(2)).sqrt());
+                    let hl = smooth(0.25, 0.0, ((u + 0.35).times(2) + (v + 0.4).times(2)).sqrt());
                     col = mix(col, [0.95, 0.96, 0.97], 0.6 * hl);
                 }
                 Some((col, (1.0 - r2.sqrt()) * 3.0))
@@ -1310,7 +1354,7 @@ fn lagoon(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
     let chop = fbm(w, h, 9.0 * s, 2, seed ^ 5);
     let warp = fbm(w, h, 60.0 * s, 3, seed ^ 6);
     let ang = rng.range(0.0, 6.283);
-    let (gx, gy) = (ang.cos(), ang.sin());
+    let (gx, gy) = (ang.cosine(), ang.sine());
     let sand = hsl(rng.range(40.0, 48.0), 0.45, 0.78);
     let shallow = hsl(rng.range(172.0, 182.0), 0.6, 0.62);
     let mid = hsl(rng.range(185.0, 195.0), 0.6, 0.45);
@@ -1322,14 +1366,14 @@ fn lagoon(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
             let (u, v) = (x as f32 / wf - 0.5, y as f32 / hf - 0.5);
             let mut d = 0.55 * depth.px[i] + 1.3 * (u * gx + v * gy);
             if var == 3 {
-                d += 0.6 * ((u * gy - v * gx) * 9.0 + 2.0 * warp.px[i]).sin();
+                d += 0.6 * ((u * gy - v * gx) * 9.0 + 2.0 * warp.px[i]).sine();
             }
             let col = if var == 1 && d < -1.3 {
                 // the island: green inland, a white beach round it
                 let beach = smooth(-1.3, -1.45, d);
                 mix(sand, shade(green, 1.0 + 0.3 * coral.px[i]), beach)
             } else if d < -0.6 {
-                let rip = ((x as f32 * gy - y as f32 * gx) / (10.0 * s) + 2.5 * warp.px[i]).sin();
+                let rip = ((x as f32 * gy - y as f32 * gx) / (10.0 * s) + 2.5 * warp.px[i]).sine();
                 shade(sand, 1.0 + 0.05 * rip + 0.05 * chop.px[i])
             } else {
                 let t = smooth(-0.6, 1.4, d);
@@ -1385,7 +1429,7 @@ fn lagoon(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
                 let a = a0 + k as f32 * 0.9;
                 c.stroke(
                     (x, y),
-                    (x + a.cos() * r, y + a.sin() * r),
+                    (x + a.cosine() * r, y + a.sine() * r),
                     4.0 * s,
                     1.0 * s,
                     0.95,
@@ -1465,7 +1509,7 @@ fn blossom(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> 
     }
     let mut spots: Vec<(f32, f32, usize)> = vec![];
     while let Some((p, a, wd, depth)) = stack.pop() {
-        let len = rng.range(110.0, 220.0) * s * 0.85f32.powi(depth as i32);
+        let len = rng.range(110.0, 220.0) * s * 0.85f32.times(depth as u32);
         let bend = rng.range(-0.35, 0.35);
         let mut q = p;
         let mut ang = a;
@@ -1473,15 +1517,15 @@ fn blossom(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> 
         for k in 0..segs {
             ang += bend / segs as f32 + rng.range(-0.15, 0.15);
             let nq = (
-                q.0 + ang.cos() * len / segs as f32,
-                q.1 + ang.sin() * len / segs as f32,
+                q.0 + ang.cosine() * len / segs as f32,
+                q.1 + ang.sine() * len / segs as f32,
             );
             let w0 = wd * (1.0 - 0.25 * k as f32 / segs as f32);
             let w1 = wd * (1.0 - 0.25 * (k + 1) as f32 / segs as f32);
             c.stroke(q, nq, w0, w1, 1.0, |t, across| {
                 shade(
                     bark,
-                    0.85 + 0.3 * (-across).max(0.0) + 0.05 * (t * 40.0).sin(),
+                    0.85 + 0.3 * (-across).max(0.0) + 0.05 * (t * 40.0).sine(),
                 )
             });
             if depth >= 2 && k % 2 == 1 {
@@ -1509,8 +1553,8 @@ fn blossom(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> 
             for k in 0..5 {
                 let a = rot + k as f32 * 1.2566;
                 c.shape(
-                    fx + a.cos() * r * 0.55,
-                    fy + a.sin() * r * 0.55,
+                    fx + a.cosine() * r * 0.55,
+                    fy + a.sine() * r * 0.55,
                     r * 0.6,
                     r * 0.42,
                     a,
@@ -1519,7 +1563,7 @@ fn blossom(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> 
                         let r2 = u * u + v * v;
                         (r2 < 1.0).then(|| {
                             (
-                                shade(col, 0.88 + 0.14 * u - 0.05 * (u * 8.0).sin().abs()),
+                                shade(col, 0.88 + 0.14 * u - 0.05 * (u * 8.0).sine().abs()),
                                 (1.0 - r2.sqrt()) * 2.0,
                             )
                         })
@@ -1530,8 +1574,8 @@ fn blossom(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> 
             for k in 0..6 {
                 let a = rot + k as f32 * 1.047;
                 c.disc(
-                    fx + a.cos() * r * 0.32,
-                    fy + a.sin() * r * 0.32,
+                    fx + a.cosine() * r * 0.32,
+                    fy + a.sine() * r * 0.32,
                     1.6 * s,
                     hsl(45.0, 0.7, 0.55),
                     1.0,
@@ -1631,7 +1675,7 @@ fn farmland(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) ->
                         (cy + j) as f32 + r.range(0.1, 0.9),
                     );
                     // fields are wider than deep
-                    let dd = ((wx - px) * 0.8).hypot(wy - py);
+                    let dd = (((wx - px) * 0.8).times(2) + (wy - py).times(2)).sqrt();
                     if dd < d1 {
                         d2 = d1;
                         d1 = dd;
@@ -1647,20 +1691,20 @@ fn farmland(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) ->
             let freq = r.range(14.0, 30.0);
             // rows, faded where they would be finer than a few pixels
             let foot = z * z * 0.9 / hf * freq;
-            let rows = ((wx * ra.cos() + wy * ra.sin()) * freq * std::f32::consts::TAU).sin();
+            let rows = ((wx * ra.cosine() + wy * ra.sine()) * freq * std::f32::consts::TAU).sine();
             let fade = smooth(0.35, 0.12, foot);
             let mut px = shade(col, 1.0 + 0.11 * rows * fade + 0.06 * tone.px[i]);
             let border = (d2 - d1) / (0.05 * z.sqrt() * 0.5);
             if border < 1.0 {
                 px = shade(hedge, 1.0 + 0.25 * bump.px[i]);
             }
-            c.px[i] = mix(px, low, 0.55 * (1.0 - d).powi(5));
+            c.px[i] = mix(px, low, 0.55 * (1.0 - d).times(5));
         }
     }
     drop((bump, tone));
     // trees along the hedges: dots that grow nearer
     for _ in 0..(900.0 * area(w, h)) as usize {
-        let (x, y) = (rng.f() * wf, hz + rng.f().powf(0.7) * (hf - hz));
+        let (x, y) = (rng.f() * wf, hz + rng.f().power(0.7) * (hf - hz));
         let i = (y as usize).min(h - 1) * w + (x as usize).min(w - 1);
         if c.px[i][1] > hedge[1] * 1.3 {
             continue;
@@ -1670,7 +1714,7 @@ fn farmland(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) ->
         let col = mix(
             shade(hedge, rng.range(0.9, 1.25)),
             low,
-            0.3 * (1.0 - d).powi(3),
+            0.3 * (1.0 - d).times(3),
         );
         c.disc(x + r * 0.4, y + r * 0.3, r, shade(hedge, 0.7), 0.5);
         c.disc(x, y, r, col, 1.0);
@@ -1749,7 +1793,7 @@ fn canyon(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
             n.px.iter()
                 .map(|&v| base - hf * 0.1 * (0.6 * v + 0.4 * smooth(-0.3, 0.3, v)))
                 .collect();
-        let haze = 0.5 * (1.0 - f).powi(2);
+        let haze = 0.5 * (1.0 - f).times(2);
         let scale = 16.0 * s * (0.5 + f);
         for x in 0..w {
             for y in (line[x].max(0.0) as usize)..h {
@@ -1884,7 +1928,7 @@ fn rows(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> Can
                 mix(ground, bush, on),
                 fade,
             );
-            c.px[i] = mix(col, low, 0.4 * (1.0 - d).powi(6));
+            c.px[i] = mix(col, low, 0.4 * (1.0 - d).times(6));
         }
     }
     c
@@ -1948,7 +1992,7 @@ fn forest(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
     for k in 0..layers {
         let f = k as f32 / (layers - 1) as f32;
         let n = [26, 16, 9, 5][k];
-        let fog = 0.7 * (1.0 - f).powf(1.3);
+        let fog = 0.7 * (1.0 - f).power(1.3);
         let gy = ground_y + hf * 0.08 * f;
         for _ in 0..n {
             let x = rng.f() * wf;
@@ -1987,8 +2031,8 @@ fn forest(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
             for j in 0..5 {
                 let a = rng.f() * 6.283;
                 c.disc(
-                    x + a.cos() * r,
-                    y + a.sin() * r * 0.6,
+                    x + a.cosine() * r,
+                    y + a.sine() * r * 0.6,
                     r * rng.range(0.5, 0.9),
                     shade(col, 0.85 + 0.06 * j as f32),
                     0.9,
@@ -2023,14 +2067,14 @@ fn forest(rng: &mut Rng, w: usize, h: usize, s: f32, seed: u64, var: usize) -> C
         let col = shade(mix(leaf, floor, 0.3), rng.range(0.8, 1.15));
         for k in 0..7 {
             let a = -1.57 + (k as f32 - 3.0) * 0.35 + rng.range(-0.1, 0.1);
-            let tip = (x + a.cos() * len, y + a.sin() * len * 0.8);
+            let tip = (x + a.cosine() * len, y + a.sine() * len * 0.8);
             c.stroke(
                 (x, y),
                 tip,
                 6.0 * s * (0.5 + d),
                 1.0 * s,
                 0.95,
-                |t, side| shade(col, 0.85 + 0.2 * t + 0.1 * ((t * 30.0).sin() * side).abs()),
+                |t, side| shade(col, 0.85 + 0.2 * t + 0.1 * ((t * 30.0).sine() * side).abs()),
             );
         }
     }
@@ -2102,6 +2146,22 @@ mod tests {
 
     fn bits(g: &Gray) -> (usize, usize, Vec<u32>) {
         (g.w, g.h, g.px.iter().map(|v| v.to_bits()).collect())
+    }
+
+    /// The digest is of every picture at one size: the same in a debug and
+    /// an optimised build, and on any device. Changing a scene changes it.
+    #[test]
+    fn every_build_draws_the_same_pictures() {
+        use sha2::{Digest, Sha256};
+        let mut all = Sha256::new();
+        for i in 0..GALLERY {
+            all.update(gallery(i, 160, 120));
+        }
+        let digest: String = all.finalize()[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(digest, "aeddb48b185b8c49");
     }
 
     #[test]

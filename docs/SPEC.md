@@ -2083,7 +2083,9 @@ share. A one-device vault's two keys represent different shares.
   scenes in four variants each (Mountain lake, Coast, Dunes, Meadow,
   Autumn leaves, Pebbles, Lagoon, Blossom, Farmland, Canyon, rows of
   Lavender, Tulips, Vineyard or Tea, Forest; `gallery::gallery(i, w, h)`,
-  fixed: picture `i` is always the same, labelled by `gallery::name_of`).
+  fixed: picture `i` is always the same, labelled by `gallery::name_of`;
+  nothing relies on that to the bit: no picture's number is stored or sent,
+  only the finished picture, and the reader needs no original).
   The gallery pictures have detail everywhere (no flat sky or water), mid
   tones, and no strong contrast at the mark's own scale, which would drown
   it. Every one holds a key: 12 random keys in each, all 576 hidden
