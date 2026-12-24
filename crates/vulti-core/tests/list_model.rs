@@ -429,6 +429,55 @@ fn no_secret_gets_into_the_list() {
     assert!(vault("one") == vault("two"));
 }
 
+#[test]
+fn a_second_factor_is_filtered_by_where_it_goes() {
+    let mut v: Vec<Entry> = (1..8)
+        .map(|i| login(&i.to_string(), "a.com", &i.to_string(), "p", 1))
+        .collect();
+    let goes = [
+        ("sms", "+1 555 0100"),
+        ("sms", "1 (555) 0100 "),
+        ("email", " Me@Mail.example"),
+        ("email", "me@mail.example"),
+        ("email", ""),
+        ("app", "Phone"),
+    ];
+    for (e, (m, d)) in v.iter_mut().zip(goes) {
+        e.second_factor = Some(SecondFactor {
+            method: m.into(),
+            detail: d.into(),
+        });
+    }
+    v[1].retired_at = 9;
+    let ix = index(&v);
+    let way = |f: Factor, shown: &str, n| (f, shown.to_owned(), n);
+    let want = |a, b, c, d, e| {
+        [
+            way(Factor::Email(String::new()), "", a),
+            way(
+                Factor::Email("me@mail.example".into()),
+                "me@mail.example",
+                b,
+            ),
+            way(Factor::Number("15550100".into()), "+1 555 0100", c),
+            way(Factor::Other, "", d),
+            way(Factor::None, "", e),
+        ]
+    };
+    assert_eq!(ix.factors(None), want(1, 2, 1, 1, 1));
+    // In a segment's own set a retired login counts.
+    let own = ix.pick(&["1".into(), "2".into(), "3".into()]);
+    assert_eq!(ix.factors(Some(&own)), want(0, 1, 2, 0, 0));
+    for (f, _, n) in ix.factors(None) {
+        let a = Ask {
+            kind: Kind::Codes,
+            factor: Some(f),
+            ..ask("", Sort::Name)
+        };
+        assert_eq!(ix.view(&a, None).rows.len() as u32, n);
+    }
+}
+
 struct Rng(u64);
 
 impl Rng {
@@ -512,7 +561,7 @@ fn made_up(r: &mut Rng) -> Vec<Entry> {
             if r.below(3) == 0 {
                 e.label = text(r);
             }
-            if r.below(4) == 0 {
+            if e.file.is_none() && e.item.is_none() && r.below(4) == 0 {
                 e.second_factor = Some(SecondFactor {
                     method: ["sms", "email", "app"][r.below(3)].into(),
                     detail: text(r),
@@ -677,7 +726,14 @@ fn every_vault_has_one_whole_order() {
             assert_eq!(s.iter().collect::<BTreeSet<_>>().len(), s.len());
         }
         ix.files_found(&q);
-        ix.factors(None);
+        for (f, _, n) in ix.factors(None) {
+            let a = Ask {
+                kind: Kind::Codes,
+                factor: Some(f),
+                ..ask("", Sort::Name)
+            };
+            assert_eq!(ix.view(&a, None).rows.len() as u32, n);
+        }
         file_type(&q);
     }
     assert!(long > cases / 50 && hits > cases / 10, "{long} {hits}");

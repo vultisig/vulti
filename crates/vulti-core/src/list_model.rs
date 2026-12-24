@@ -946,44 +946,51 @@ impl Index {
     /// The ways of a second factor there are, how each is shown, and how
     /// many logins of the Passwords side (of `only`) go that way.
     pub fn factors(&self, only: Option<&Pick>) -> Vec<(Factor, String, u32)> {
-        let live = |r: &&Row| r.retired == 0 && r.login() && r.with.is_none();
-        let live: Vec<&Row> = self.rows.0.iter().filter(live).collect();
-        let mut emails: BTreeSet<String> = BTreeSet::new();
-        let mut numbers: BTreeMap<String, &str> = BTreeMap::new();
-        for (m, d) in live.iter().filter_map(|r| r.second.as_ref()) {
-            match m.as_str() {
-                "email" => {
-                    emails.insert(fold(trim(d)));
+        // Each way: how its first login has it, whether a login that is not
+        // retired goes it, and how many of `only` do.
+        #[derive(Default)]
+        struct Way<'a>(&'a str, bool, u32);
+        let [mut vulti, mut other, mut none] = [(); 3].map(|_| Way::default());
+        let mut emails: HashMap<String, Way> = HashMap::new();
+        let mut numbers: BTreeMap<String, Way> = BTreeMap::new();
+        for (i, r) in self.rows.0.iter().enumerate() {
+            let live = r.retired == 0 && r.login() && r.with.is_none();
+            let counted = self.listed(i, only) && self.on_side(i, Some(Pill::All), false);
+            if !live && !counted {
+                continue;
+            }
+            let add = |w: &mut Way| {
+                w.1 |= live;
+                w.2 += counted as u32;
+            };
+            if r.totp {
+                add(&mut vulti);
+            }
+            match &r.second {
+                Some((m, d)) if m == "email" => add(emails.entry(fold(trim(d))).or_default()),
+                Some((m, d)) if m == "sms" => {
+                    let w = numbers.entry(digits(d)).or_default();
+                    if live && !w.1 {
+                        w.0 = trim(d);
+                    }
+                    add(w);
                 }
-                "sms" => {
-                    numbers.entry(digits(d)).or_insert(trim(d));
-                }
-                _ => {}
+                Some(_) => add(&mut other),
+                None if r.goes(&Factor::None) => add(&mut none),
+                None => {}
             }
         }
-        let mut emails: Vec<String> = emails.into_iter().collect();
-        emails.sort_by(|a, b| by_unit(a, b));
-        let mut out = vec![(Factor::Vulti, String::new())];
-        out.extend(emails.into_iter().map(|a| (Factor::Email(a.clone()), a)));
-        out.extend(
-            numbers
-                .into_iter()
-                .map(|(n, d)| (Factor::Number(n), d.to_owned())),
-        );
-        out.extend([
-            (Factor::Other, String::new()),
-            (Factor::None, String::new()),
-        ]);
-        out.into_iter()
-            .filter(|(f, _)| live.iter().any(|r| r.goes(f)))
-            .map(|(f, shown)| {
-                let count = (0..self.len())
-                    .filter(|i| self.listed(*i, only) && self.on_side(*i, Some(Pill::All), false))
-                    .filter(|i| self.rows.0[*i].goes(&f))
-                    .count();
-                (f, shown, count as u32)
-            })
-            .collect()
+        let mut emails: Vec<(String, Way)> = emails.into_iter().collect();
+        emails.sort_by(|a, b| by_unit(&a.0, &b.0));
+        let mut out = vec![(Factor::Vulti, String::new(), vulti)];
+        let emails = emails.into_iter();
+        out.extend(emails.map(|(a, w)| (Factor::Email(a.clone()), a, w)));
+        let numbers = numbers.into_iter();
+        out.extend(numbers.map(|(n, w)| (Factor::Number(n), w.0.to_owned(), w)));
+        out.push((Factor::Other, String::new(), other));
+        out.push((Factor::None, String::new(), none));
+        out.retain(|w| w.2 .1);
+        out.into_iter().map(|(f, s, w)| (f, s, w.2)).collect()
     }
 
     /// A site's page: its logins, those opened on this device first, the
