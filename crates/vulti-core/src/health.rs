@@ -791,7 +791,7 @@ pub fn analyze_with_usage(
 /// what a browser would not open, and for a bare word (`netflix`).
 pub fn change_password_url(host: &str) -> Option<String> {
     let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    if !h.contains(['.', ':']) {
+    if !h.contains(['.', ':']) || !h.bytes().all(|b| b.is_ascii_graphic()) {
         return None;
     }
     let (name, port) = if h.parse::<Ipv6Addr>().is_ok() {
@@ -1508,6 +1508,9 @@ mod tests {
             "a_b.com",
             "netflix",
             "m\u{FC}nchen.de",
+            "a.com .",
+            "a.com :80",
+            "[::1]\u{FC}",
         ] {
             assert_eq!(change_password_url(host), None, "{host}");
         }
