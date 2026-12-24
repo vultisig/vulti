@@ -107,7 +107,23 @@ pub struct VaultLog {
     /// batch id → batch.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     batches: BTreeMap<String, Batch>,
+    /// Whether [`VaultLog::mend`] has looked at it since it was read.
+    #[serde(skip)]
+    mended: Mended,
 }
+
+/// Says nothing about what a log holds, so two logs that differ only in it
+/// are equal.
+#[derive(Clone, Copy, Debug, Default)]
+struct Mended(bool);
+
+impl PartialEq for Mended {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Mended {}
 
 /// What a device has, without the contents.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -810,6 +826,33 @@ impl VaultLog {
         Ok(applied)
     }
 
+    /// Put right what cannot be so in a log no one damaged. The log is read
+    /// from a file, and what is wrong in it must not reach the other devices:
+    /// a reconcile signs away every record that does not open, by its name.
+    /// Once for each time a log is read: everything added later is checked
+    /// as it comes.
+    ///
+    /// A record is named by its hash. One that does not match its name goes
+    /// from that name, which another device then sends again whole, and is
+    /// filed under its own.
+    fn mend(&mut self) {
+        if std::mem::replace(&mut self.mended.0, true) {
+            return;
+        }
+        let misnamed: Vec<String> = self
+            .records
+            .iter()
+            .filter(|(id, blob)| hex::decode(blob).map_or(true, |b| record_id(&b) != **id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in misnamed {
+            let blob = self.records.remove(&id).and_then(|b| hex::decode(b).ok());
+            if let Some(blob) = blob {
+                self.add(&blob);
+            }
+        }
+    }
+
     /// The batches no retirement names go.
     fn drop_unnamed_batches(&mut self) {
         let named: BTreeSet<&str> = self
@@ -1402,6 +1445,7 @@ impl UnlockedVault {
         rng: &mut impl CryptoRng,
         merge: Option<&Merge>,
     ) -> Result<Reconciled> {
+        log.mend();
         let Scan {
             mut winners,
             proposals,
@@ -1713,6 +1757,7 @@ impl UnlockedVault {
         now: u64,
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
+        log.mend();
         let scan = self.scan(log);
         let proposal = scan
             .proposals

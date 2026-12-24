@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{locked_save, login, save, setup};
+use common::{locked_save, login, save, setup, sync};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::{Merge, Reconciled, Resolution, VaultLog};
 use vulti_core::vault::{Entry, UnlockedVault, VaultPublic};
@@ -115,5 +115,68 @@ fn a_locked_save_over_a_deletion_at_the_end_of_time_is_kept() {
             assert_eq!(got.entries.len(), 1, "the save is there");
             assert_eq!(got.entries[0].password, "two");
         }
+    }
+}
+
+/// `log` as its file, changed by `change`, read back.
+fn damaged(log: &VaultLog, change: impl FnOnce(&mut serde_json::Value)) -> VaultLog {
+    let mut json = serde_json::to_value(log).unwrap();
+    change(&mut json);
+    serde_json::from_value(json).unwrap()
+}
+
+/// The last digit of `text` made another.
+fn flip(text: &mut serde_json::Value) {
+    let s = text.as_str().unwrap();
+    let (head, last) = s.split_at(s.len() - 1);
+    *text = format!("{head}{}", if last == "0" { "1" } else { "0" }).into();
+}
+
+/// One changed character in one device's file used to delete the login on
+/// every device: the record did not open, so it was retired under the name
+/// of the good record.
+#[test]
+fn a_record_damaged_in_one_devices_file_is_not_deleted_on_the_others() {
+    let (v, u) = setup();
+    let (mut a, mut b) = (VaultLog::default(), VaultLog::default());
+    save(&v, &u, &mut a, &login("a", "bank.com", "al", "pw", 10));
+    sync(&v, &mut a, &mut b);
+    let mut b = damaged(&b, |j| {
+        flip(
+            j["records"]
+                .as_object_mut()
+                .unwrap()
+                .values_mut()
+                .next()
+                .unwrap(),
+        )
+    });
+    assert!(read(&v, &u, &mut b, NOW).entries.is_empty());
+    sync(&v, &mut a, &mut b);
+    for log in [&mut a, &mut b] {
+        let got = read(&v, &u, log, NOW + 1);
+        assert_eq!(got.entries.len(), 1, "it is there, and back on b");
+        assert_eq!(got.entries[0].password, "pw");
+    }
+}
+
+/// The same record under two names, one of them not its hash: the right one
+/// must not be the one that goes.
+#[test]
+fn a_record_filed_under_a_wrong_name_is_filed_under_its_own() {
+    let (v, u) = setup();
+    for wrong in ["00".repeat(32), "ff".repeat(32), "no name".into()] {
+        let (mut a, mut b) = (VaultLog::default(), VaultLog::default());
+        save(&v, &u, &mut a, &login("a", "bank.com", "al", "pw", 10));
+        sync(&v, &mut a, &mut b);
+        let mut b = damaged(&b, |j| {
+            let records = j["records"].as_object_mut().unwrap();
+            let blob = records.values().next().unwrap().clone();
+            records.insert(wrong, blob);
+        });
+        read(&v, &u, &mut b, NOW);
+        sync(&v, &mut a, &mut b);
+        assert_eq!(read(&v, &u, &mut a, NOW).entries.len(), 1);
+        assert_eq!(a, b);
     }
 }
