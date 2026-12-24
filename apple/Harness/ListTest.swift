@@ -42,6 +42,10 @@ enum ListTest {
               "2FA: a code or another second factor")
         check(EntryList.visible(twoFA, query: "555-0100", sort: .name).map(\.id).sorted() == ["2", "3"]
               && EntryList.visible(twoFA, query: "me@mail", sort: .name).map(\.id) == ["4"], "search finds a 2FA number or address")
+        let paper = Entry(id: "f", host: "", username: "", password: "", notes: "renew in May", quick: false, createdAt: 1, updatedAt: 1, deleted: false,
+                          file: FileRef(label: "Passport", name: "scan.pdf", mime: "", size: 1, blob: String(repeating: "0", count: 64), key: "k"))
+        check(EntryList.visible([paper], query: "renew", sort: .name).isEmpty && EntryList.visible([paper], query: "scan", sort: .name).count == 1,
+              "search matches a file by its label and name, not its notes")
         // Retired (SPEC.md 6.28): out of every sort and filter but sort Retired, which lists only them, newest retired first.
         var r1 = e1; r1.retiredAt = 100
         var r3 = e3; r3.retiredAt = 200

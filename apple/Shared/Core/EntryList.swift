@@ -175,9 +175,10 @@ enum EntryList {
     }
 
     /// Entries of the chosen kind matching `query` (a login's root name,
-    /// not a subdomain or ".com" (`Sites.rootName`), username or
-    /// notes; for a file its label and file name; for an item its title,
-    /// kind and fields that are not secret; case-insensitive), in `sort`
+    /// not a subdomain or ".com" (`Sites.rootName`), username, notes or the
+    /// address or number its 2FA goes to; for a file its label and file name;
+    /// for an item its title, kind, fields that are not secret and notes;
+    /// case-insensitive), in `sort`
     /// order. Ties fall back to name order; a file's name is its label, an
     /// item's its title. Retired logins only with sort Retired, and then
     /// nothing else, whatever the filter.
@@ -195,7 +196,8 @@ enum EntryList {
         let qDigits = TwoFactor.digits(q)
         let byNumber = qDigits.count >= 4 && q.allSatisfy { $0.isNumber || " +-().".contains($0) }
         let matching = q.isEmpty ? kind : kind.filter {
-            Sites.rootName($0.host).contains(q) || (q.contains(".") && Sites.shown($0.host).lowercased().hasPrefix(q)) || $0.username.lowercased().contains(q) || $0.notes.lowercased().contains(q)
+            Sites.rootName($0.host).contains(q) || (q.contains(".") && Sites.shown($0.host).lowercased().hasPrefix(q)) || $0.username.lowercased().contains(q)
+                || ($0.file == nil && $0.notes.lowercased().contains(q))
                 || ($0.file.map { $0.label.lowercased().contains(q) || $0.name.lowercased().contains(q) } ?? false)
                 || ($0.item.map { itemSearchText(item: $0).contains(q) } ?? false)
                 || ($0.secondFactor.map { sf in sf.detail.lowercased().contains(q)

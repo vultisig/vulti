@@ -56,12 +56,12 @@ enum class Kind(private val en: String, val item: String? = null) {
 
     val label: String get() = say(en)
 
-    /** A login with a password (a code alone is 2FA only), a file, anything with a one-time code, or an item of one kind. A retired login is none of them: only sort Retired lists it. */
+    /** A login with a password (a code alone is 2FA only), a file, anything with a 2FA (a one-time code, or a second factor that goes elsewhere), or an item of one kind. A retired login is none of them: only sort Retired lists it. */
     fun matches(e: Entry): Boolean = e.retiredAt == 0uL && when (this) {
         ALL -> true
         PASSWORDS -> e.file == null && e.item == null && !(e.password.isEmpty() && e.username.isEmpty() && e.totp != null)
         FILES -> e.file != null
-        CODES -> e.totp != null
+        CODES -> e.totp != null || (e.secondFactor != null && e.file == null && e.item == null)
         else -> e.item?.let { Items.kind(it.kind)?.group ?: it.kind } == item
     }
 }
@@ -69,6 +69,21 @@ enum class Kind(private val en: String, val item: String? = null) {
 /** The options the filter lists: the login kinds always, an item kind only while the vault holds one (or it is chosen). */
 fun shownKinds(entries: List<Entry>, current: Kind): List<Kind> =
     Kind.entries.filter { k -> k.item == null || k == current || entries.any(k::matches) }
+
+/**
+ * What the Passwords side lists of [entries], before its search, sort and filter: files and notes are on the
+ * Files side, and a search here still finds notes; the shared segment ([shared]) lists what other people get
+ * of every kind, files and notes too.
+ */
+fun passwordsSide(entries: List<Entry>, query: String, shared: Boolean): List<Entry> =
+    entries.filter { shared || it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
+
+/** How many of [entries] the filter [kind] shows, in a pill's own set [only] ([visibleEntries]). */
+fun kindCount(entries: List<Entry>, kind: Kind, only: Set<String>?): Int =
+    if (only == null) entries.count(kind::matches) else entries.count { it.id in only && kind.matches(unretired(it)) }
+
+/** [e] as if not retired: in a pill's own set (the decoy's) a retired login is listed by its kind like any other. */
+private fun unretired(e: Entry): Entry = if (e.retiredAt > 0uL) e.copy(retiredAt = 0uL) else e
 
 /** What a row is called: a file's label, an item's title, a login's site. */
 fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: shownSite(e.host)
@@ -121,8 +136,9 @@ private val byName = compareBy<Entry>({ nameOf(it) }, { it.username.lowercase() 
 
 /**
  * Entries of [kind] matching [query], in [sort] order. A login matches on its
- * site's root name ([rootName]) or username, a file on its label or file name, an item on its title,
- * kind, fields that are not secret and notes; case-insensitive.
+ * site's root name ([rootName]), username, notes or the address or number its 2FA goes to (a number with any
+ * spacing), a file on its label or file name, an item on its title, kind, fields that are not secret and
+ * notes; case-insensitive.
  * [only]: the "decoy" segment of the filter pill, the ids that are in the
  * decoy; null shows everything. Search, sort and kind apply within either.
  * Retired logins only with [Sort.RETIRED], and then nothing else, whatever [kind];
@@ -134,14 +150,19 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
     // In a pill's own set (the decoy's, with "Use retired logins as decoy") a retired login
     // is listed by its kind like any other: that is what the decoy shows.
     val ofKind = if (sort == Sort.RETIRED) shown.filter { it.retiredAt > 0uL }
-        else if (only != null) shown.filter { kind.matches(if (it.retiredAt > 0uL) it.copy(retiredAt = 0uL) else it) }
+        else if (only != null) shown.filter { kind.matches(unretired(it)) }
         else shown.filter(kind::matches)
+    // A number searched for matches a 2FA number however it is spaced.
+    val qDigits = q.filter { it.isDigit() }
+    val byNumber = qDigits.length >= 4 && q.all { it.isDigit() || it in " +-()." }
     val matching = if (q.isEmpty()) ofKind else ofKind.filter { e ->
         val f = e.file
         val item = e.item
         if (f != null) f.label.lowercase().contains(q) || f.name.lowercase().contains(q)
         else if (item != null) itemSearchText(item).contains(q) || e.notes.lowercase().contains(q)
-        else rootName(e.host).contains(q) || (q.contains('.') && shownSite(e.host).lowercase().startsWith(q)) || e.username.lowercase().contains(q)
+        else rootName(e.host).contains(q) || (q.contains('.') && shownSite(e.host).lowercase().startsWith(q)) || e.username.lowercase().contains(q) ||
+            e.notes.lowercase().contains(q) || e.secondFactor?.detail.orEmpty().let { d ->
+                d.lowercase().contains(q) || (byNumber && d.filter { it.isDigit() }.contains(qDigits)) }
     }
     return when (sort) {
         Sort.NAME -> matching.sortedWith(byName)
@@ -214,7 +235,7 @@ fun labelGroups(entries: List<Entry>): List<LabelGroup> {
 }
 
 /** The filter is offered only when there is more than one kind to choose from. */
-fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.retiredAt == 0uL && (it.file != null || it.totp != null || it.item != null) }
+fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.retiredAt == 0uL && (it.file != null || it.totp != null || it.item != null || it.secondFactor != null) }
 
 /** The pending-saves banner and page title (the same words as the iPhone). */
 fun pendingTitle(n: Int): String = trn(n, "{0} saved logins to review")

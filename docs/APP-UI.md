@@ -78,7 +78,7 @@ screen says which of the two is open.
   `shared` | `decoy`. On a device someone shares with, a separate `with me`
   capsule sits at the right end of the same row (gold when chosen; tap
   again for everything), apart from this vault's segments. The first shows everything; `shared` only what other people get
-  (see "Sharing"); `decoy` only what is in the decoy; `with me` what is
+  (see "Sharing"), files and notes included; `decoy` only what is in the decoy; `with me` what is
   shared with this device. Search and sort apply within each. The (?)
   beside it follows the pill: Your vault, Sharing (`shared`, `with me`) or
   The decoy vault. With `decoy` chosen, one quiet line under the pill:
@@ -832,7 +832,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
   Search matches a login's site by its root name, the registrable domain
   without its suffix (`foreflight`, `bbc`), so neither a subdomain (`beta`)
   nor a suffix (`com`) finds it; a query with a dot also matches the start
-  of the registrable domain (`foreflight.com`). What is stored is unchanged (the whole
+  of the registrable domain (`foreflight.com`). It also matches a login's
+  username and notes, and the address or number its 2FA goes to (below).
+  What is stored is unchanged (the whole
   site, so the detail still shows `beta.foreflight.com`); an import tells
   duplicates by the root domain too. An address or a name
   that is not a domain (`localhost`) is shown as it is.

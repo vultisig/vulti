@@ -69,6 +69,8 @@ import com.vulti.engine.readScan
 import com.vulti.engine.siteToHost
 import com.vulti.engine.tooManyTries
 import com.vulti.engine.visibleEntries
+import com.vulti.engine.kindCount
+import com.vulti.engine.passwordsSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -546,10 +548,9 @@ class DesktopModel(
         val passkeys = if (v == null) com.vulti.engine.PasskeyFolds.NONE else passkeysMemo?.takeIf { it.first === contents }?.second
             ?: (try { com.vulti.engine.PasskeyFolds.of(entries) } catch (e: Exception) { com.vulti.engine.PasskeyFolds.plain(entries) }).also { passkeysMemo = contents to it }
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> sharedIds; Pill.DECOY -> decoyIds }
-        // Files and notes live in the explorer (the Files side); the Passwords
-        // side holds everything else. A search there still finds notes.
-        val logins = (if (v == null) entries else passkeys.listed).filter { it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
-        val inPill = if (only == null) logins else logins.filter { it.id in only }
+        val logins = passwordsSide(if (v == null) entries else passkeys.listed, query, shared = pill == Pill.SHARED)
+        // The filter shows only while there is something to filter: else its last choice would hide everything.
+        val filtered = hasFiles(logins)
         val folders = if (v != null) FileTree.folders(entries, emptyFolders) else emptySet()
         // The open folder went away (renamed or deleted elsewhere): back to the top.
         if (fileFolder.isNotEmpty() && fileFolder !in folders) fileFolder = ""
@@ -561,7 +562,7 @@ class DesktopModel(
             news = news,
             unlocked = v != null,
             entries = entries,
-            visible = visibleEntries(logins, query, sort, if (kind == Kind.FILES || kind == Kind.NOTES) Kind.ALL else kind, only),
+            visible = visibleEntries(logins, query, sort, if (!filtered || kind == Kind.FILES || kind == Kind.NOTES) Kind.ALL else kind, only),
             pending = contents.pending,
             ready = v?.ready ?: true,
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
@@ -574,8 +575,8 @@ class DesktopModel(
             query = query,
             sort = sort,
             kind = kind,
-            kindCounts = Kind.values().associateWith { k -> inPill.count(k::matches) },
-            hasFiles = hasFiles(logins),
+            kindCounts = Kind.values().associateWith { k -> kindCount(logins, k, only) },
+            hasFiles = filtered,
             filesMode = filesMode,
             fileFolder = fileFolder,
             fileFolders = folders,

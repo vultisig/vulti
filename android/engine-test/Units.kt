@@ -145,6 +145,37 @@ fun listTests() {
     val inDecoy = setOf("2", "1", "f1")
     check(visibleEntries(m, "", Sort.NAME, Kind.ALL, inDecoy).map { it.id } == listOf("2", "1", "f1") &&
         visibleEntries(m, "b.com", Sort.NAME, Kind.PASSWORDS, inDecoy).map { it.id } == listOf("1") &&
+        // The same vault and the same answers as the Apple harness (apple/Harness/ListTest.swift, "2FA by kind").
+        fun login(id: String, host: String, sf: uniffi.vulti_ffi.SecondFactor? = null, notes: String = "") =
+            Entry(id, host, "zed", "p", notes, true, 1u, 1u, false, secondFactor = sf)
+        val sms = login("t2", "a.net", uniffi.vulti_ffi.SecondFactor("sms", "+1 555 0100"), notes = "Gym locker")
+        val sms2 = login("t3", "c.net", uniffi.vulti_ffi.SecondFactor("sms", "+15550100"))
+        val mail = login("t4", "d.net", uniffi.vulti_ffi.SecondFactor("email", " Me@Mail.example"))
+        val app = login("t5", "e.net", uniffi.vulti_ffi.SecondFactor("app", "Authy"))
+        val none = login("t6", "f.net")
+        val ways = listOf(withCode, sms, sms2, mail, app, none)
+        fun ids(q: String, kind: Kind = Kind.ALL) = visibleEntries(ways, q, Sort.NAME, kind).map { it.id }.sorted()
+        check(ids("", Kind.CODES) == listOf("c1", "t2", "t3", "t4", "t5"), "filter 2FA: a code, or another second factor (${ids("", Kind.CODES)})")
+        check(hasFiles(listOf(app)) && !hasFiles(listOf(none)) && !hasFiles(listOf(app.copy(retiredAt = 5u))),
+            "another second factor alone offers the filter; a retired login's does not")
+        check(ids("555-0100") == listOf("t2", "t3") && ids("me@mail") == listOf("t4") && ids("authy") == listOf("t5") && ids("501") == listOf("t3"),
+            "search finds a 2FA address, or a number however it is spaced")
+        check(ids(" GYM") == listOf("t2"), "search matches a login's notes, case-insensitive")
+        val noted = pass.copy(notes = "renew in May")
+        check(visibleEntries(listOf(noted), "renew", Sort.NAME).isEmpty(), "search matches a file by its label and name, not its notes")
+    }
+    run {
+        // Which entries the Passwords side lists: files and notes only in the shared segment, and notes in a search.
+        val note = Entry("n1", "", "", "", "text", false, 1u, 1u, false, item = Item("note", "Plan", emptyMap(), ""))
+        val some = e + pass + note
+        check(passwordsSide(some, "", shared = false).map { it.id } == listOf("1", "2", "3", "4") &&
+            passwordsSide(some, "plan", shared = false).map { it.id } == listOf("1", "2", "3", "4", "n1") &&
+            passwordsSide(some, "", shared = true) == some,
+            "the shared segment lists files and notes too; elsewhere they are on the Files side, and a search finds notes")
+        val gone = e[0].copy(retiredAt = 9u)
+        check(kindCount(listOf(gone, e[1]), Kind.PASSWORDS, setOf("1")) == 1 && kindCount(listOf(gone, e[1]), Kind.PASSWORDS, null) == 1 &&
+            visibleEntries(listOf(gone, e[1]), "", Sort.NAME, Kind.PASSWORDS, setOf("1")).size == 1,
+            "a filter's count is the number of rows it shows, in the decoy segment too")
         visibleEntries(m, "", Sort.NEWEST, Kind.ALL, emptySet()).isEmpty() && visibleEntries(m, "", Sort.NAME, Kind.ALL, null).size == 6,
         "decoy pill: the decoy segment shows only what is in the decoy; search, sort and kind apply within it")
     check(fileLine(pass.file!!) == "PDF · 1.2 MB" && fileLine(tax.file!!) == "TXT · 512 B" &&
