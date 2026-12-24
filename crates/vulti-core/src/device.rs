@@ -47,8 +47,8 @@ pub fn open_on_own_device(
 ///
 /// * a live entry marked `quick`: `host`, `username`, `password`, `totp`,
 ///   `notes` and `passkey`;
-/// * a live file entry: the file's `label` and `name` only (no blob id, no
-///   key, no size or type);
+/// * a live file entry: the file's `label` and `name` only (no folder, no
+///   blob id, no key, no size or type);
 /// * a live card with a number: its title, holder, number and expiry, and as `totp` the
 ///   receiving device's piece of its CVV (never the PIN; SPEC.md 6.24);
 ///
@@ -68,7 +68,6 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
             let file = e.file.as_ref().map(|f| FileRef {
                 label: f.label.clone(),
                 name: f.name.clone(),
-                folder: f.folder.clone(),
                 ..FileRef::default()
             });
             // An ID, Wi-Fi network, secure note or SSH key: its kept fields

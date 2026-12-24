@@ -402,3 +402,10 @@ fn an_item_with_a_file_keeps_both() {
         assert!(f.key.is_empty() && f.blob.is_empty());
     }
 }
+
+#[test]
+fn a_files_folder_stays_home() {
+    let mut e = file("h", "Tax return", "tax-2025.pdf");
+    e.file.as_mut().unwrap().folder = "Taxes/2025".into();
+    assert_eq!(quick_view(&[e])[0].file.as_ref().unwrap().folder, "");
+}
