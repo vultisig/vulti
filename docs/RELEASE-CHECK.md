@@ -127,6 +127,14 @@ Newest first.
 - An update from 26.6 with a made-up vault: Android, from the shipped app, on
   an emulator (logins, files, 2FA code, picture key, a locked Get); iPhone,
   both built from source, in the Simulator (the same, but no files).
+- With both updated: a login saved while locked in 26.6 and still waiting
+  joins the vault at the first unlock, on Android and iPhone. An Android and
+  an iPhone paired in 26.6 unlock together and sync a new login each way.
+  AutoFill with the vault locked fills in Chrome on the emulator and in
+  Safari in the Simulator.
+- vulti-agent at 4ca6c2e on a Mac: `RemoteAgentTest`, with a joined agent
+  asked for its status while a request waits. The packaged agent answers too,
+  but was only run without a vault.
 
 **Known, for the next release**
 
@@ -140,8 +148,7 @@ Newest first.
 - An update on a real Mac, iPhone, Android phone or watch.
 - An update of the Mac app itself: only the harness's move of the files.
 - The extension in Safari, and in branded Chrome on a Mac.
-- A login saved while locked in 26.6 and still waiting at the update, in an
-  app (the harness moves one).
+- An update of the watch app, and a real watch unlocking a real phone.
 - A second vault synced between real devices.
 - The move of the files with the real installers, on the final commit. It
   passed on Windows and with the `.deb` earlier, and that code has not
