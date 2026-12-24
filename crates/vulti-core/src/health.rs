@@ -307,12 +307,12 @@ fn key(keyboard: usize, c: char) -> Option<(i32, i32)> {
     find(&KEYBOARDS[2 * keyboard]).or_else(|| find(&KEYBOARDS[2 * keyboard + 1]))
 }
 
-/// A walk from key to neighbouring key, from the start of `keys`: `found`
-/// gets each length it can have, and its turns. A zigzag (`1q2w3e`) turns
-/// once: a step like the one two before is none. A short walk that turns is
-/// left out: too many words are one ("were").
-fn walks(keys: &[Option<(i32, i32)>], mut found: impl FnMut(usize, u64)) {
-    let mut turns = 0;
+/// A walk from key to neighbouring key, from the start of `keys`, which are
+/// those of `text`: `found` gets each length it can have, and its bits. A
+/// zigzag (`1q2w3e`) turns once: a step like the one two before is none. A
+/// short walk that turns is left out: too many words are one ("were").
+fn walks(text: &[char], keys: &[Option<(i32, i32)>], mut found: impl FnMut(usize, u64)) {
+    let (mut turns, mut digit, mut sign) = (0, false, false);
     let mut before = [None; 2];
     for (i, pair) in keys.windows(2).enumerate() {
         let [Some(a), Some(b)] = pair else { return };
@@ -323,8 +323,21 @@ fn walks(keys: &[Option<(i32, i32)>], mut found: impl FnMut(usize, u64)) {
         turns += (i > 0 && !before.contains(&Some(step))) as u64;
         before = [Some(step), before[0]];
         let len = i + 2;
+        for c in if i == 0 {
+            &text[..2]
+        } else {
+            &text[len - 1..len]
+        } {
+            digit |= c.is_ascii_digit();
+            sign |= c.is_ascii_punctuation();
+        }
         if len >= if turns == 0 { 3 } else { 5 } {
-            found(len, turns);
+            // Where shift went down is one more thing to guess (`567*`).
+            let shift = (digit && sign) as u64 * BIT;
+            found(
+                len,
+                6 * BIT + log2(len as u32) + turns * 5 * BIT / 2 + shift,
+            );
         }
     }
 }
@@ -527,9 +540,7 @@ fn estimate_bits(pw: &str, own: &[String]) -> u64 {
         }
         // A walk over a keyboard.
         for keys in keys.chunks_exact(n) {
-            walks(&keys[i..], |len, turns| {
-                piece(len, 6 * BIT + log2(len as u32) + turns * 5 * BIT / 2);
-            });
+            walks(rest, &keys[i..], &mut piece);
         }
 
         // What came before, again: all of the last few characters, once or
@@ -1184,6 +1195,16 @@ mod tests {
             // All but one in hundreds, that has the same word twice.
             assert!(kept >= 190, "{words} words: {kept} of 200");
         }
+    }
+
+    // Digits in a row and the sign on the next key came with the draw: one
+    // generated password in 600 of this style was called weak for it.
+    #[test]
+    fn digits_a_generator_drew_in_a_row_do_not_make_it_weak() {
+        for pw in ["WheelCurtain654#", "FlameDynamic567*", "BlouseSoccer234%"] {
+            assert!(!is_weak(pw), "{}", rate(pw));
+        }
+        assert!(is_weak("WheelWheel654#"));
     }
 
     /// No other piece makes a listed word much cheaper than the list does
