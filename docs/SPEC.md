@@ -1899,7 +1899,9 @@ quotes doubled; lines end in CRLF; UTF-8 without a BOM. Formula-looking
 fields (`=`, `+`, `-`, `@`) are not altered, so passwords survive: a `'` or
 a tab put before one would import as a wrong password. Quotes do not stop
 Excel from running a formula, so the file is not safe to open in a
-spreadsheet. The apps put it behind a warning
+spreadsheet. Control characters are kept too, except NUL, which many
+importers stop at: it is written as U+FFFD, and `export_logins` counts the
+logins it was in (`nul_replaced`). The apps put it behind a warning
 that the file holds every password in plain text and then offer to delete
 it, as the CSV import does. The Apple CSV import reads it back unchanged
 (harness).

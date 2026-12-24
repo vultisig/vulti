@@ -31,6 +31,9 @@ pub struct LoginsCsv {
     /// [`works_alone`]). Their logins are in the text without a code, or not
     /// at all when there is nothing else to sign in with.
     pub codes_left_out: usize,
+    /// Logins with a NUL in a field, each written as U+FFFD: a password
+    /// with one is not the login's password any more.
+    pub nul_replaced: usize,
 }
 
 /// Never the text.
@@ -40,6 +43,7 @@ impl core::fmt::Debug for LoginsCsv {
             .field("text", &"<redacted>")
             .field("logins", &self.logins)
             .field("codes_left_out", &self.codes_left_out)
+            .field("nul_replaced", &self.nul_replaced)
             .finish()
     }
 }
@@ -86,12 +90,17 @@ fn is_login(e: &Entry) -> bool {
 /// reader to reader (separators, spaces of any kind at the ends, control
 /// characters, signs a spreadsheet takes for a formula), and quoting all of
 /// them is right for each.
+///
+/// Control characters are kept, except NUL: many readers end the text there
+/// or refuse the whole file, and every login after it would be lost. It is
+/// written as U+FFFD, so the place shows. No site takes a NUL in a password;
+/// one can only come from a damaged import.
 fn field(out: &mut String, s: &str) {
     if s.is_empty() {
         return;
     }
     out.push('"');
-    out.push_str(&s.replace('"', "\"\""));
+    out.push_str(&s.replace('"', "\"\"").replace('\0', "\u{fffd}"));
     out.push('"');
 }
 
@@ -146,6 +155,7 @@ pub fn logins_csv(entries: &[Entry]) -> String {
 /// [`logins_csv`] with what the CSV could not carry.
 pub fn export_logins(entries: &[Entry]) -> LoginsCsv {
     let mut logins = 0;
+    let mut nul_replaced = 0;
     let codes_left_out = entries
         .iter()
         .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none())
@@ -173,11 +183,16 @@ pub fn export_logins(entries: &[Entry]) -> LoginsCsv {
         }
         out.push_str("\r\n");
         logins += 1;
+        let nul = [&e.host, &e.username, &e.password, &e.notes]
+            .iter()
+            .any(|s| s.contains('\0'));
+        nul_replaced += usize::from(nul);
     }
     LoginsCsv {
         text: out,
         logins,
         codes_left_out,
+        nul_replaced,
     }
 }
 
@@ -433,6 +448,33 @@ mod tests {
             "jbsw y3dp",
         ] {
             assert_eq!(works_alone(&coded(s)), coded(s).code_at(0).is_ok(), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn a_nul_never_reaches_the_file() {
+        let csv = logins_csv(&[
+            login("a\0.com", "\0", "p\0w", "n\0\0"),
+            login("b.com", "u", "p", ""),
+        ]);
+        assert!(!csv.contains('\0'));
+        let rows = parse(&csv);
+        assert_eq!(
+            rows[1][..5],
+            [
+                "a\u{fffd}.com",
+                "https://a\u{fffd}.com",
+                "\u{fffd}",
+                "p\u{fffd}w",
+                "n\u{fffd}\u{fffd}"
+            ]
+        );
+        // Every other control character is kept.
+        for c in (1..=0x1f).chain(0x7f..=0x9f).filter_map(char::from_u32) {
+            assert_eq!(
+                parse(&logins_csv(&[login("a.com", "u", &c.to_string(), "")]))[1][3],
+                c.to_string()
+            );
         }
     }
 }
