@@ -235,6 +235,7 @@ pub fn unseen_devices(
             .then_with(|| a.name.cmp(&b.name))
             .then_with(|| a.missing.cmp(&b.missing))
             .then_with(|| a.oldest_missing.cmp(&b.oldest_missing))
+            .then(b.unknown.cmp(&a.unknown))
     });
     behind.dedup_by_key(|d| d.id);
     behind
@@ -673,6 +674,17 @@ mod tests {
         assert_eq!(ask(&[two, older.clone(), three], &[2, 3]), want);
         assert_eq!(ask(&[older.clone(), behind(2, NOW, 0, 0)], &[2, 3]), vec![]);
         assert_eq!(ask(&[behind(2, NOW, 0, 0), older], &[2, 3]), vec![]);
+        // Two that differ in nothing but what is known.
+        let known = behind(2, 5, 1, 1);
+        let unknown = DeviceBehind {
+            unknown: true,
+            ..known.clone()
+        };
+        let first = |b: [&DeviceBehind; 2]| {
+            let b = b.map(Clone::clone).to_vec();
+            unseen_devices(b, 1, vec![2], NOW).remove(0).unknown
+        };
+        assert!(first([&known, &unknown]) && first([&unknown, &known]));
     }
 
     #[test]
