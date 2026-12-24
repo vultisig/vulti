@@ -1125,6 +1125,24 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_health(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_site_clean(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_site_from_text(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_site_labels(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_site_lookup(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_site_of_login(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_site_query(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_site_to_store(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_site_typed_host(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_site_without_www(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_activitybox_record(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_activitybox_to_bytes(
@@ -2088,6 +2106,24 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_password_health(`entries`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,`usage`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_site_clean(`address`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_site_from_text(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_site_labels(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_site_lookup(`address`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_site_of_login(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_site_query(`typed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_site_to_store(`address`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_site_typed_host(`address`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_site_without_www(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer, 
@@ -2709,6 +2745,33 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_password_health() and 0xFFFF) != 62667) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_site_clean() and 0xFFFF) != 35193) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_site_from_text() and 0xFFFF) != 17361) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_site_labels() and 0xFFFF) != 35983) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_site_lookup() and 0xFFFF) != 27816) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_site_of_login() and 0xFFFF) != 56731) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_site_query() and 0xFFFF) != 21127) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_site_to_store() and 0xFFFF) != 35256) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_site_typed_host() and 0xFFFF) != 6755) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_site_without_www() and 0xFFFF) != 11743) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_activitybox_record() and 0xFFFF) != 32472) {
@@ -15408,6 +15471,61 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
 
 
 /**
+ * What the list shows, sorts and searches a login by.
+ */
+data class SiteLabels (
+    /**
+     * Its registrable domain: "beta.foreflight.com" is "foreflight.com".
+     */
+    var `shown`: kotlin.String
+    , 
+    /**
+     * What search matches it by: "foreflight".
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * What site rows group logins by.
+     */
+    var `key`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSiteLabels: FfiConverterRustBuffer<SiteLabels> {
+    override fun read(buf: ByteBuffer): SiteLabels {
+        return SiteLabels(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SiteLabels) = (
+            FfiConverterString.allocationSize(value.`shown`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`key`)
+    )
+
+    override fun write(value: SiteLabels, buf: ByteBuffer) {
+            FfiConverterString.write(value.`shown`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`key`, buf)
+    }
+}
+
+
+
+/**
  * A code an import leaves out: show it by name so the user can set it up
  * by hand.
  */
@@ -21329,6 +21447,135 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterULong.lower(`now`),
         FfiConverterMapStringString.lower(`ranges`),
         FfiConverterSequenceTypeUsageRecord.lower(`usage`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The host in what a person typed or a file holds, not checked:
+         * "https://www.Bank.com:443/login" is "www.bank.com".
+         */ fun `siteClean`(`address`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_site_clean(
+    
+        
+        FfiConverterString.lower(`address`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The first web address in a text shared to the app that names a site.
+         */ fun `siteFromText`(`text`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_site_from_text(
+    
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+ fun `siteLabels`(`host`: kotlin.String): SiteLabels {
+            return FfiConverterTypeSiteLabels.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_site_labels(
+    
+        
+        FfiConverterString.lower(`host`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The site an address is on, or none: what the quick tier looks up.
+         */ fun `siteLookup`(`address`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_site_lookup(
+    
+        
+        FfiConverterString.lower(`address`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The site of a login already in a vault, by its host as stored. Hosts an
+         * earlier version stored and a new login cannot have ("bank.com..") are
+         * read as that version did.
+         */ fun `siteOfLogin`(`host`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_site_of_login(
+    
+        
+        FfiConverterString.lower(`host`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What Get looks up for what was typed: a bare name ("github"), the host
+         * in an address, or none.
+         */ fun `siteQuery`(`typed`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_site_query(
+    
+        
+        FfiConverterString.lower(`typed`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What a new login's site is stored as: `site_clean`, without a leading
+         * "www." that is not part of the site.
+         */ fun `siteToStore`(`address`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_site_to_store(
+    
+        
+        FfiConverterString.lower(`address`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The host in an address, or none when it names no site.
+         */ fun `siteTypedHost`(`address`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_site_typed_host(
+    
+        
+        FfiConverterString.lower(`address`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `host` without a leading "www.", unless that would be another site
+         * ("www.gov.uk", "www.com").
+         */ fun `siteWithoutWww`(`host`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_site_without_www(
+    
+        
+        FfiConverterString.lower(`host`),_status)
 }
     )
     }

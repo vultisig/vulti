@@ -34,6 +34,8 @@ mod health;
 pub use ask_first::*;
 pub use cosigner::*;
 pub use health::*;
+mod sites;
+pub use sites::*;
 
 const THRESHOLD: u8 = 2;
 const MEMBERS: [u8; 3] = [1, 2, 3];

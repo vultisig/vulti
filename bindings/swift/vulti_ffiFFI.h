@@ -2021,6 +2021,51 @@ uint32_t uniffi_vulti_ffi_fn_func_health_old_after_days(RustCallStatus *_Nonnull
 RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustBuffer usage, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_CLEAN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_CLEAN
+RustBuffer uniffi_vulti_ffi_fn_func_site_clean(RustBuffer address, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_FROM_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_FROM_TEXT
+RustBuffer uniffi_vulti_ffi_fn_func_site_from_text(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_LABELS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_LABELS
+RustBuffer uniffi_vulti_ffi_fn_func_site_labels(RustBuffer host, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_LOOKUP
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_LOOKUP
+RustBuffer uniffi_vulti_ffi_fn_func_site_lookup(RustBuffer address, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_OF_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_OF_LOGIN
+RustBuffer uniffi_vulti_ffi_fn_func_site_of_login(RustBuffer host, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_QUERY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_QUERY
+RustBuffer uniffi_vulti_ffi_fn_func_site_query(RustBuffer typed, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_TO_STORE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_TO_STORE
+RustBuffer uniffi_vulti_ffi_fn_func_site_to_store(RustBuffer address, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_TYPED_HOST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_TYPED_HOST
+RustBuffer uniffi_vulti_ffi_fn_func_site_typed_host(RustBuffer address, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_WITHOUT_WWW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_WITHOUT_WWW
+RustBuffer uniffi_vulti_ffi_fn_func_site_without_www(RustBuffer host, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_vulti_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -3286,6 +3331,60 @@ uint16_t uniffi_vulti_ffi_checksum_func_health_old_after_days(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
 uint16_t uniffi_vulti_ffi_checksum_func_password_health(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_CLEAN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_CLEAN
+uint16_t uniffi_vulti_ffi_checksum_func_site_clean(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_FROM_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_FROM_TEXT
+uint16_t uniffi_vulti_ffi_checksum_func_site_from_text(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_LABELS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_LABELS
+uint16_t uniffi_vulti_ffi_checksum_func_site_labels(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_LOOKUP
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_LOOKUP
+uint16_t uniffi_vulti_ffi_checksum_func_site_lookup(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_OF_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_OF_LOGIN
+uint16_t uniffi_vulti_ffi_checksum_func_site_of_login(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_QUERY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_QUERY
+uint16_t uniffi_vulti_ffi_checksum_func_site_query(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_TO_STORE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_TO_STORE
+uint16_t uniffi_vulti_ffi_checksum_func_site_to_store(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_TYPED_HOST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_TYPED_HOST
+uint16_t uniffi_vulti_ffi_checksum_func_site_typed_host(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_WITHOUT_WWW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_WITHOUT_WWW
+uint16_t uniffi_vulti_ffi_checksum_func_site_without_www(void
     
 );
 #endif

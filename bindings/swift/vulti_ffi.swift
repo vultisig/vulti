@@ -10808,6 +10808,85 @@ public func FfiConverterTypeSharedState_lift(_ buf: RustBuffer) throws -> Shared
 
 
 /**
+ * What the list shows, sorts and searches a login by.
+ */
+public struct SiteLabels: Equatable, Hashable {
+    /**
+     * Its registrable domain: "beta.foreflight.com" is "foreflight.com".
+     */
+    public var shown: String
+    /**
+     * What search matches it by: "foreflight".
+     */
+    public var name: String
+    /**
+     * What site rows group logins by.
+     */
+    public var key: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its registrable domain: "beta.foreflight.com" is "foreflight.com".
+         */shown: String, 
+        /**
+         * What search matches it by: "foreflight".
+         */name: String, 
+        /**
+         * What site rows group logins by.
+         */key: String) {
+        self.shown = shown
+        self.name = name
+        self.key = key
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SiteLabels: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSiteLabels: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SiteLabels {
+        return
+            try SiteLabels(
+                shown: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                key: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SiteLabels, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.shown, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.key, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSiteLabels_lift(_ buf: RustBuffer) throws -> SiteLabels {
+    return try FfiConverterTypeSiteLabels.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSiteLabels_lower(_ value: SiteLabels) -> RustBuffer {
+    return FfiConverterTypeSiteLabels.lower(value)
+}
+
+
+/**
  * A code an import leaves out: show it by name so the user can set it up
  * by hand.
  */
@@ -16098,6 +16177,108 @@ public func passwordHealth(entries: [Entry], now: UInt64, ranges: [String: Strin
     )
 })
 }
+/**
+ * The host in what a person typed or a file holds, not checked:
+ * "https://www.Bank.com:443/login" is "www.bank.com".
+ */
+public func siteClean(address: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_site_clean(
+        FfiConverterString.lower(address),uniffiCallStatus
+    )
+})
+}
+/**
+ * The first web address in a text shared to the app that names a site.
+ */
+public func siteFromText(text: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_site_from_text(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+public func siteLabels(host: String) -> SiteLabels  {
+    return try!  FfiConverterTypeSiteLabels_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_site_labels(
+        FfiConverterString.lower(host),uniffiCallStatus
+    )
+})
+}
+/**
+ * The site an address is on, or none: what the quick tier looks up.
+ */
+public func siteLookup(address: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_site_lookup(
+        FfiConverterString.lower(address),uniffiCallStatus
+    )
+})
+}
+/**
+ * The site of a login already in a vault, by its host as stored. Hosts an
+ * earlier version stored and a new login cannot have ("bank.com..") are
+ * read as that version did.
+ */
+public func siteOfLogin(host: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_site_of_login(
+        FfiConverterString.lower(host),uniffiCallStatus
+    )
+})
+}
+/**
+ * What Get looks up for what was typed: a bare name ("github"), the host
+ * in an address, or none.
+ */
+public func siteQuery(typed: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_site_query(
+        FfiConverterString.lower(typed),uniffiCallStatus
+    )
+})
+}
+/**
+ * What a new login's site is stored as: `site_clean`, without a leading
+ * "www." that is not part of the site.
+ */
+public func siteToStore(address: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_site_to_store(
+        FfiConverterString.lower(address),uniffiCallStatus
+    )
+})
+}
+/**
+ * The host in an address, or none when it names no site.
+ */
+public func siteTypedHost(address: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_site_typed_host(
+        FfiConverterString.lower(address),uniffiCallStatus
+    )
+})
+}
+/**
+ * `host` without a leading "www.", unless that would be another site
+ * ("www.gov.uk", "www.com").
+ */
+public func siteWithoutWww(host: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_site_without_www(
+        FfiConverterString.lower(host),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -16616,6 +16797,33 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_password_health() != 62667) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_site_clean() != 35193) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_site_from_text() != 17361) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_site_labels() != 35983) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_site_lookup() != 27816) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_site_of_login() != 56731) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_site_query() != 21127) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_site_to_store() != 35256) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_site_typed_host() != 6755) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_site_without_www() != 11743) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_activitybox_record() != 32472) {
