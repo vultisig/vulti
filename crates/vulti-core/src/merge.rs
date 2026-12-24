@@ -11,6 +11,9 @@
 //! A version from a build without stamps counts every field as changed at
 //! its `updated_at`: against it the merge is the old newest-wins.
 //!
+//! What a merge drops of the versions' secrets it wipes; the entry it gives
+//! back, and the versions, are the caller's to wipe.
+//!
 //! [`UnlockedVault::reconcile`]: crate::vault::UnlockedVault::reconcile
 
 use crate::blob::FileRef;
@@ -20,6 +23,7 @@ use crate::totp::Totp;
 use crate::vault::{Entry, PastPassword, SecondFactor, PASSWORD_HISTORY};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use zeroize::Zeroize;
 
 /// The fields that merge on their own, by the names [`Entry::stamps`] uses.
 /// The password's history goes with the password; the dates, the id and
@@ -61,17 +65,39 @@ fn same(a: &Entry, b: &Entry, field: &str) -> bool {
     }
 }
 
+/// `to` made `with`, and what it was wiped.
+fn replace(to: &mut String, with: String) {
+    to.zeroize();
+    *to = with;
+}
+
+/// `field` of `to` as `from` has it; what was there is wiped.
 fn take(to: &mut Entry, from: &Entry, field: &str) {
     match field {
         "host" => to.host = from.host.clone(),
         "username" => to.username = from.username.clone(),
-        "password" => to.password = from.password.clone(),
-        "notes" => to.notes = from.notes.clone(),
+        "password" => replace(&mut to.password, from.password.clone()),
+        "notes" => replace(&mut to.notes, from.notes.clone()),
         "quick" => to.quick = from.quick,
-        "totp" => to.totp = from.totp.clone(),
+        "totp" => {
+            if let Some(t) = &mut to.totp {
+                t.secret.zeroize();
+            }
+            to.totp = from.totp.clone();
+        }
         "passkey" => to.passkey = from.passkey.clone(),
-        "item" => to.item = from.item.clone(),
-        "file" => to.file = from.file.clone(),
+        "item" => {
+            if let Some(i) = &mut to.item {
+                i.fields.values_mut().for_each(Zeroize::zeroize);
+            }
+            to.item = from.item.clone();
+        }
+        "file" => {
+            if let Some(f) = &mut to.file {
+                f.key.zeroize();
+            }
+            to.file = from.file.clone();
+        }
         "login_url" => to.login_url = from.login_url.clone(),
         "retired_at" => to.retired_at = from.retired_at,
         "second_factor" => to.second_factor = from.second_factor.clone(),
@@ -204,24 +230,47 @@ fn order(a: &Entry, b: &Entry, field: &str) -> Ordering {
     }
 }
 
+/// The version that changed `field` last.
+fn newest_change<'a>(versions: &[&'a Entry], field: &str) -> &'a Entry {
+    versions
+        .iter()
+        .max_by(|a, b| {
+            stamp(a, field)
+                .cmp(&stamp(b, field))
+                .then_with(|| order(a, b, field))
+        })
+        .expect("there is a version")
+}
+
 /// `to` with each field as the version that changed it last has it, the
-/// change times with them, and nothing of a locked save's own.
+/// change times and the password history with them, and nothing of a locked
+/// save's own.
 fn take_newest(to: &mut Entry, versions: &[&Entry]) {
     let mut stamps = BTreeMap::new();
     for f in FIELDS {
-        let best = versions
-            .iter()
-            .max_by(|a, b| stamp(a, f).cmp(&stamp(b, f)).then_with(|| order(a, b, f)))
-            .expect("there is a version");
-        take(to, best, f);
+        let best = newest_change(versions, f);
+        if !same(to, best, f) {
+            take(to, best, f);
+        }
         stamps.insert(f.to_string(), stamp(best, f));
     }
     to.stamps = stamps;
+    let history = past_passwords(&to.password, versions)
+        .into_iter()
+        .map(|(password, replaced_at)| PastPassword {
+            password: password.to_owned(),
+            replaced_at,
+        })
+        .collect();
+    for p in &mut to.password_history {
+        p.password.zeroize();
+    }
+    to.password_history = history;
     // A saved login has none of these.
     to.edit_of = None;
     to.keeps_password = false;
     to.changes.clear();
-    to.note_line.clear();
+    to.note_line.zeroize();
     to.agent_change = false;
 }
 
@@ -234,7 +283,6 @@ pub fn normal(e: &Entry) -> Entry {
     }
     let mut out = e.clone();
     take_newest(&mut out, &[e]);
-    out.password_history = merged_history(&e.password, &[e]);
     compact(out)
 }
 
@@ -249,7 +297,7 @@ fn is_app_record(id: &str) -> bool {
 /// is lost to a merge. One that was some version's own is dated when it was
 /// set there: no device saw it stop being the password. One in several
 /// histories has the latest of its dates.
-fn merged_history(password: &str, versions: &[&Entry]) -> Vec<PastPassword> {
+fn past_passwords<'a>(password: &str, versions: &[&'a Entry]) -> Vec<(&'a str, u64)> {
     let mut all: BTreeMap<&str, u64> = BTreeMap::new();
     for v in versions {
         let set = stamp(v, "password");
@@ -267,12 +315,7 @@ fn merged_history(password: &str, versions: &[&Entry]) -> Vec<PastPassword> {
     // Newest first; the order of the passwords themselves where dates tie.
     all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     all.truncate(PASSWORD_HISTORY);
-    all.into_iter()
-        .map(|(password, replaced_at)| PastPassword {
-            password: password.to_owned(),
-            replaced_at,
-        })
-        .collect()
+    all
 }
 
 /// The merge of `newest` (the version that wins by date) with the other
@@ -291,24 +334,32 @@ pub fn merge_versions(newest: &Entry, others: &[Entry]) -> Option<Entry> {
     if versions.len() < 2 {
         return None;
     }
-    let mut merged = newest.clone();
-    take_newest(&mut merged, &versions);
-    merged.created_at = versions
+    let created_at = versions
         .iter()
         .map(|v| v.created_at)
         .filter(|&c| c != 0)
         .min()
         .unwrap_or(0);
-    merged.password_history = merged_history(&merged.password, &versions);
     // Written only when `newest` lacks something: one version made from
     // another (a later edit on the same device, a login taken in and then
     // edited) is not merged again.
-    let unchanged = FIELDS.iter().all(|f| same(&merged, newest, f))
-        && (is_app_record(&newest.id)
-            || (merged.created_at == newest.created_at
-                && FIELDS.iter().all(|f| stamp(&merged, f) == stamp(newest, f))
-                && merged.password_history == merged_history(&newest.password, &[newest])));
-    (!unchanged).then_some(merged)
+    let values_only = is_app_record(&newest.id);
+    let has_all = FIELDS.iter().all(|f| {
+        let best = newest_change(&versions, f);
+        same(best, newest, f) && (values_only || stamp(best, f) == stamp(newest, f))
+    });
+    let password = &newest.password;
+    if has_all
+        && (values_only
+            || (created_at == newest.created_at
+                && past_passwords(password, &versions) == past_passwords(password, &[newest])))
+    {
+        return None;
+    }
+    let mut merged = newest.clone();
+    take_newest(&mut merged, &versions);
+    merged.created_at = created_at;
+    Some(merged)
 }
 
 /// Notes `a` and `b` as one: both kept, unless one already holds the other.
@@ -318,7 +369,12 @@ fn both_notes(a: &str, b: &str) -> String {
     } else if b.contains(a) {
         b.to_owned()
     } else {
-        format!("{a}\n\n{b}")
+        // As long as it gets, so that it never moves and leaves a copy.
+        let mut both = String::with_capacity(a.len() + 2 + b.len());
+        both.push_str(a);
+        both.push_str("\n\n");
+        both.push_str(b);
+        both
     }
 }
 
@@ -334,16 +390,12 @@ pub fn combine(logins: &[Entry]) -> Option<Entry> {
     let mut merged = keep.clone();
     take_newest(&mut merged, &sorted);
     let mut notes = String::new();
-    for e in &sorted {
-        if !e.notes.is_empty() {
-            notes = if notes.is_empty() {
-                e.notes.clone()
-            } else {
-                both_notes(&notes, &e.notes)
-            };
-        }
+    for e in sorted.iter().filter(|e| !e.notes.is_empty()) {
+        // Empty notes are in any others.
+        let both = both_notes(&notes, &e.notes);
+        replace(&mut notes, both);
     }
-    merged.notes = notes;
+    replace(&mut merged.notes, notes);
     merged.alt_hosts = crate::vault::clean_alt_hosts(
         &merged.host,
         &sorted
@@ -353,6 +405,5 @@ pub fn combine(logins: &[Entry]) -> Option<Entry> {
     );
     merged.id = keep.id.clone();
     merged.created_at = keep.created_at;
-    merged.password_history = merged_history(&merged.password, &sorted);
     Some(merged)
 }
