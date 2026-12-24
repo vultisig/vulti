@@ -8,7 +8,11 @@
 //   when it starts a native host, directly or through cmd.exe, so a relay a
 //   browser started reads from a browser's pipe. The parent process is not
 //   used: on Windows any program can start a child under a parent it chooses
-//   (PROC_THREAD_ATTRIBUTE_PARENT_PROCESS).
+//   (PROC_THREAD_ATTRIBUTE_PARENT_PROCESS). Windows names the pipe's maker by
+//   process id only, and gives a dead process's id to a new one, so the maker
+//   must also still hold the pipe, as a browser does while its host runs.
+//   Start times would not settle it: the relay can be started after the
+//   browser that took over the id.
 //
 // Every step that fails means "not known", which PeerCheck refuses.
 package com.vulti.desktop.core
@@ -30,7 +34,8 @@ interface WindowsProcesses {
     /** The program [pid] runs, as a full path. */
     fun image(pid: Long): Path?
     /**
-     * The process that created the pipe [pid] has as its stdin; null too when stdin is no pipe.
+     * The process that created the pipe [pid] has as its stdin, if it still has that pipe open:
+     * otherwise its id may be another process's by now. Null too when stdin is no pipe.
      * Waits while [pid] is itself waiting to read that pipe. The relay is not when it connects:
      * it has read a frame and waits for the app's reply. Ask before replying.
      */
@@ -78,6 +83,7 @@ private interface ProcessApi : Library {
 @Suppress("FunctionName")
 private interface NtApi : Library {
     fun NtQueryInformationProcess(process: Pointer, kind: Int, out: Pointer, size: Int, written: IntByReference?): Int
+    fun NtQueryInformationFile(file: Pointer, status: Pointer, out: Pointer, size: Int, kind: Int): Int
 }
 
 @Suppress("FunctionName")
@@ -104,6 +110,9 @@ object WinProcesses : WindowsProcesses {
     private const val PBI_PEB = 8L
     private const val PEB_PARAMETERS = 0x20L
     private const val PARAMETERS_STDIN = 0x20L
+    /** FILE_INFORMATION_CLASS FileProcessIdsUsingFileInformation: a ULONG count, then ULONG_PTR ids. */
+    private const val FILE_PROCESS_IDS = 47
+    private const val MAX_HOLDERS = 1024
 
     private fun <T> process(pid: Long, access: Int, use: (Pointer) -> T?): T? {
         val h = k.OpenProcess(access, false, pid.toInt()) ?: return null
@@ -126,11 +135,19 @@ object WinProcesses : WindowsProcesses {
             if (!k.DuplicateHandle(h, stdin, k.GetCurrentProcess(), mine, 0, false, DUPLICATE_SAME_ACCESS)) return@process null
             try {
                 val creator = IntByReference()
-                if (k.GetNamedPipeServerProcessId(mine.value, creator)) creator.value.toLong() and 0xffffffffL else null
+                if (!k.GetNamedPipeServerProcessId(mine.value, creator)) return@process null
+                (creator.value.toLong() and 0xffffffffL).takeIf { it in holders(mine.value) }
             } finally {
                 k.CloseHandle(mine.value)
             }
         }
+
+    /** The processes that have [file] (either end of a pipe) open now; none when Windows does not say. */
+    private fun holders(file: Pointer): List<Long> {
+        val out = Memory(8L + 8L * MAX_HOLDERS)
+        if (nt.NtQueryInformationFile(file, Memory(16), out, out.size().toInt(), FILE_PROCESS_IDS) != 0) return emptyList()
+        return List(out.getInt(0).coerceIn(0, MAX_HOLDERS)) { out.getLong(8L + 8L * it) }
+    }
 
     private fun pointerAt(process: Pointer, address: Pointer?): Pointer? {
         if (address == null) return null
