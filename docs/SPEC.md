@@ -1567,9 +1567,9 @@ similar size); the core compares the remaining 35 characters locally. So:
 
 **Change password on site** opens the entry's login page if it has one
 (6.20), otherwise `https://<the entry's host>/`, in the browser; the user
-edits the entry afterwards as usual. Without a login page, a host with
-anything but letters, digits, dots, hyphens, colons and brackets gets no
-button.
+edits the entry afterwards as usual. Without a login page, a host that is
+not one a browser takes (a host name or an IP address, with a port or not)
+gets no button.
 
 ### 6.15 Password history
 
@@ -2411,8 +2411,7 @@ address. The CSV export (6.17) writes it in the URL column in place of
 AutoFill still go by the site alone. A secret that cannot be told from a
 page's name is stored: in the path one under 22 characters or a UUID, in
 a page's own parameter one made of short words; the form shows the field
-before saving. Windows and Linux keep the field through edits and sync
-and write it to the CSV, but show no field for it and open nothing with
+before saving. Every app shows the page on the login's detail and opens
 it.
 
 
