@@ -344,3 +344,30 @@ fn a_vault_with_many_retirements_still_fits_the_links_frames() {
     assert_eq!(a.summary().retired, b.summary().retired);
     assert_eq!(read(&v, &u, &mut b, NOW + 99).entries[0].password, "pw44");
 }
+
+/// Every locked save was compared with every login: one device could make
+/// each unlock take minutes.
+#[test]
+fn many_locked_saves_are_read_in_proportion() {
+    let (v, u) = setup();
+    let took = |n: usize| {
+        let mut log = VaultLog::default();
+        for i in 0..n {
+            let e = login(&format!("e{i}"), &format!("s{i}.com"), "al", "pw", 10);
+            save(&v, &u, &mut log, &e);
+            locked_save(
+                &v,
+                &mut log,
+                &Entry {
+                    password: "new".into(),
+                    ..e
+                },
+            );
+        }
+        assert_eq!(read(&v, &u, &mut log, NOW).pending.len(), n);
+        time(|| read(&v, &u, &mut log, NOW))
+    };
+    let (few, many) = (took(300), took(3_000));
+    let most = few * 10 * 2 + Duration::from_millis(50);
+    assert!(many < most, "{few:?} for 300, {many:?} for 3,000");
+}

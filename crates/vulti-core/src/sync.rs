@@ -1545,19 +1545,33 @@ impl UnlockedVault {
             };
             groups.entry(key).or_default().push(p);
         }
+        // The live entries by login and by id, kept with `live` as saves are
+        // taken in: a locked device can leave any number of saves.
+        let mut by_login: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
+        for (i, e) in live.iter().enumerate() {
+            if let Some(k) = login_key(e) {
+                by_login.entry(k).or_default().push(i);
+            }
+        }
+        let mut by_id: BTreeMap<String, usize> = live
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.id.clone(), i))
+            .collect();
+        let deleted: BTreeMap<&str, u64> =
+            dead.iter().map(|e| (e.id.as_str(), e.updated_at)).collect();
         let mut relabel: Vec<(String, String)> = Vec::new();
         for (key, mut group) in groups {
             let matches: Vec<&Entry> = if key.0 == "\u{1}note" {
-                live.iter()
-                    .filter(|e| {
-                        e.id == key.1
-                            && e.item.as_ref().is_some_and(|i| i.kind == crate::item::NOTE)
-                    })
+                by_id
+                    .get(&key.1)
+                    .map(|&i| &live[i])
+                    .filter(|e| e.item.as_ref().is_some_and(|i| i.kind == crate::item::NOTE))
+                    .into_iter()
                     .collect()
             } else {
-                live.iter()
-                    .filter(|e| login_key(e).as_ref() == Some(&key))
-                    .collect()
+                let at = by_login.get(&key).into_iter().flatten();
+                at.map(|&i| &live[i]).collect()
             };
             if matches.is_empty() {
                 // A Retire of a login that is not there has nothing to do,
@@ -1583,8 +1597,8 @@ impl UnlockedVault {
                     // renamed since) is left alone: the save's own id then.
                     Some(k) => {
                         let id = accepted_login_id(&k);
-                        let deleted = dead.iter().find(|e| e.id == id).map(|e| e.updated_at);
-                        if live.iter().any(|e| e.id == id) || deleted == Some(u64::MAX) {
+                        let deleted = deleted.get(id.as_str()).copied();
+                        if by_id.contains_key(&id) || deleted == Some(u64::MAX) {
                             // (Nor can it be newer than a deletion dated at
                             // the end of time.)
                             accepted(&chosen.record, &chosen.entry, now)
@@ -1606,6 +1620,10 @@ impl UnlockedVault {
                 let entry = self.write(vault, log, &entry, rng)?;
                 out.accepted += 1;
                 drop.extend(group.into_iter().map(|v| v.record));
+                if let Some(k) = login_key(&entry) {
+                    by_login.entry(k).or_default().push(live.len());
+                }
+                by_id.insert(entry.id.clone(), live.len());
                 live.push(entry);
                 continue;
             }
@@ -1681,8 +1699,8 @@ impl UnlockedVault {
 
         for (id, label) in relabel {
             // (One dated at the end of time takes no newer version.)
-            let labelled = |e: &&mut Entry| e.id == id && e.updated_at < u64::MAX;
-            if let Some(e) = live.iter_mut().find(labelled) {
+            let e = by_id.get(&id).map(|&i| &mut live[i]);
+            if let Some(e) = e.filter(|e| e.updated_at < u64::MAX) {
                 let entry = Entry {
                     label,
                     updated_at: later(now, e.updated_at),
