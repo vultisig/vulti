@@ -68,6 +68,13 @@ fn qr_round_trips_and_rejects_garbage() {
         .bytes()
         .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b':'));
     assert_eq!(&Offer::from_qr(&qr).unwrap(), init.offer());
+    assert_eq!(
+        qr,
+        format!("VULTI1:{}", hex::encode_upper(init.offer().to_bytes()))
+    );
+    // Lower-case digits read as before.
+    let lower = format!("VULTI1:{}", qr[7..].to_lowercase());
+    assert_eq!(&Offer::from_qr(&lower).unwrap(), init.offer());
     for bad in [
         "",
         "VULTI1:",
@@ -324,4 +331,15 @@ fn a_code_is_drawn_under_the_vulti_org_link_and_read_either_way() {
         Offer::from_qr("https://vulti.org/c#"),
         Err(Error::Malformed)
     );
+}
+
+#[test]
+fn an_offer_does_not_print_its_secret() {
+    let init = Initiator::new(Purpose::Pair, &id(), &mut OsRng).unwrap();
+    let mut offer = init.offer().clone();
+    offer.secret = [0xA7; 16];
+    let shown = format!("{offer:?}");
+    assert!(!shown.contains("167, 167"), "{shown}");
+    assert!(!shown.to_lowercase().contains("a7a7"), "{shown}");
+    assert!(shown.contains("Pair"), "the rest is still shown");
 }

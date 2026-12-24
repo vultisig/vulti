@@ -28,7 +28,9 @@ pub fn deal(
     if threshold < 2 || threshold as usize > members.len() {
         return Err(Error::BadThreshold);
     }
-    let mut coeffs = vec![*k];
+    // Room for every coefficient: a vector that grows frees its old copy.
+    let mut coeffs = Vec::with_capacity(threshold as usize);
+    coeffs.push(*k);
     for _ in 1..threshold {
         coeffs.push(Scalar::random(&mut *rng));
     }
@@ -79,7 +81,8 @@ impl Poly {
         if threshold < 2 {
             return Err(Error::BadThreshold);
         }
-        let mut c = vec![constant];
+        let mut c = Vec::with_capacity(threshold as usize);
+        c.push(constant);
         for _ in 1..threshold {
             c.push(Scalar::random(&mut *rng));
         }

@@ -199,7 +199,7 @@ impl Purpose {
 }
 
 /// The initiator's opening message, normally shown as a QR code.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Offer {
     pub purpose: Purpose,
     pub session_id: [u8; 16],
@@ -208,9 +208,31 @@ pub struct Offer {
     pub secret: [u8; 16],
 }
 
+impl Drop for Offer {
+    fn drop(&mut self) {
+        self.secret.zeroize();
+    }
+}
+
+/// Everything but the secret.
+impl std::fmt::Debug for Offer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Offer")
+            .field("purpose", &self.purpose)
+            .field("session_id", &hex::encode(self.session_id))
+            .field("identity", &hex::encode(enc(&self.identity)))
+            .field("ephemeral", &hex::encode(enc384(&self.ephemeral)))
+            .field("secret", &"<redacted>")
+            .finish()
+    }
+}
+
 impl Offer {
+    /// The offer as sent. It holds the secret: wipe it after use.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = vec![VERSION, self.purpose as u8];
+        // Room for all of it, so that no shorter copy is left behind.
+        let mut out = Vec::with_capacity(OFFER_LEN);
+        out.extend_from_slice(&[VERSION, self.purpose as u8]);
         out.extend_from_slice(&self.session_id);
         out.extend_from_slice(&enc(&self.identity));
         out.extend_from_slice(&enc384(&self.ephemeral));
@@ -233,15 +255,32 @@ impl Offer {
 
     /// Text for a QR code. Upper-case hex, so the QR can use its compact
     /// alphanumeric mode (239 characters).
+    /// The secret is in it: the caller wipes it once shown.
     pub fn to_qr(&self) -> String {
-        format!("{QR_PREFIX}{}", hex::encode_upper(self.to_bytes()))
+        let mut bytes = self.to_bytes();
+        let mut digits = [0u8; 2 * OFFER_LEN];
+        let written = hex::encode_to_slice(&bytes, &mut digits);
+        bytes.zeroize();
+        digits.make_ascii_uppercase();
+        let mut out = String::with_capacity(QR_PREFIX.len() + digits.len());
+        out.push_str(QR_PREFIX);
+        if written.is_ok() {
+            out.extend(digits.iter().map(|&d| d as char));
+        }
+        digits.zeroize();
+        out
     }
 
     pub fn from_qr(text: &str) -> Result<Self> {
         let body = unlink_qr(text)
             .strip_prefix(QR_PREFIX)
             .ok_or(Error::Malformed)?;
-        Self::from_bytes(&hex::decode(body).map_err(|_| Error::Malformed)?)
+        let mut bytes = [0u8; OFFER_LEN];
+        let offer = hex::decode_to_slice(body, &mut bytes)
+            .map_err(|_| Error::Malformed)
+            .and_then(|()| Self::from_bytes(&bytes));
+        bytes.zeroize();
+        offer
     }
 }
 
@@ -287,7 +326,9 @@ fn transcript(
 ) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(DST);
-    h.update(offer.to_bytes());
+    let mut bytes = offer.to_bytes();
+    h.update(&bytes);
+    bytes.zeroize();
     h.update(enc(responder_id));
     h.update(enc384(responder_eph));
     h.update(ek);
@@ -686,6 +727,9 @@ impl Session {
     }
 
     pub fn open(&mut self, ciphertext: &[u8]) -> Result<Vec<u8>> {
+        // `seal` never sends under the last counter, and counting past it
+        // would take message 0 again.
+        let next = self.recv.counter.checked_add(1).ok_or(Error::Malformed)?;
         let pt = self
             .recv
             .cipher
@@ -697,7 +741,7 @@ impl Session {
                 },
             )
             .map_err(|_| Error::Decrypt)?;
-        self.recv.counter += 1;
+        self.recv.counter = next;
         Ok(pt)
     }
 }
@@ -743,5 +787,51 @@ impl Roster {
         let d = h.finalize();
         let n = u32::from_be_bytes(d[..4].try_into().unwrap()) % 100_000_000;
         format!("{:04} {:04}", n / 10_000, n % 10_000)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rng::OsRng;
+
+    fn sessions() -> (Session, Session) {
+        let (mac, phone) = (
+            SoftwareIdentity::generate(&mut OsRng),
+            SoftwareIdentity::generate(&mut OsRng),
+        );
+        let init = Initiator::new(Purpose::Sync, &mac, &mut OsRng).unwrap();
+        let (response, waiting) =
+            Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
+        let (finish, m) = init.finish(&mac, &response, None, &mut OsRng).unwrap();
+        (m, waiting.complete(&finish).unwrap())
+    }
+
+    #[test]
+    fn the_last_counter_does_not_wrap_to_the_first() {
+        let (mut m, mut p) = sessions();
+        let first = m.seal(b"first").unwrap();
+        // As after 2^64 - 1 messages: the sender has none left to send.
+        m.send.counter = u64::MAX;
+        p.recv.counter = u64::MAX;
+        assert!(m.seal(b"last").is_err());
+        // Nor does the receiver count past the end and take message 0 again.
+        let reused = {
+            let mut n = [0u8; 12];
+            n[4..].copy_from_slice(&u64::MAX.to_be_bytes());
+            m.send
+                .cipher
+                .encrypt(
+                    &n.into(),
+                    Payload {
+                        msg: b"last",
+                        aad: &m.session_id,
+                    },
+                )
+                .unwrap()
+        };
+        assert!(p.open(&reused).is_err());
+        assert!(p.open(&first).is_err());
+        assert_eq!(p.recv.counter, u64::MAX);
     }
 }
