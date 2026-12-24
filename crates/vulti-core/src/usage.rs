@@ -96,18 +96,25 @@ pub fn add(prev: Option<Record>, own: &[(String, u64)], now: u64) -> Option<Reco
     let mut added = false;
     for (id, t) in own {
         // Not from the future (a clock a little ahead is allowed), nor older than kept.
-        if *t > now + 3_600 || day(*t) + KEEP_DAYS < today || id.is_empty() {
+        // The sums here and below saturate: a time or a day at the very end of
+        // its range, from a damaged record or a wrong clock, stays the latest
+        // there is and never wraps round to the earliest.
+        if *t > now.saturating_add(3_600)
+            || day(*t).saturating_add(KEEP_DAYS) < today
+            || id.is_empty()
+        {
             continue;
         }
         let (last, days) = r.uses.entry(id.clone()).or_insert((0, Vec::new()));
         // One use an hour at most: opening it again and again is one use.
-        if *last > 0 && *t < *last + USE_GAP_SECS {
+        if *last > 0 && *t < last.saturating_add(USE_GAP_SECS) {
             continue;
         }
         *last = *t;
         let d = day(*t);
         match days.binary_search_by_key(&d, |(x, _)| *x) {
-            Ok(i) => days[i].1 += 1,
+            // A count at its most stays there.
+            Ok(i) => days[i].1 = days[i].1.saturating_add(1),
             Err(i) => days.insert(i, (d, 1)),
         }
         added = true;
@@ -180,17 +187,22 @@ pub fn entry_usage(records: &[(u8, Record)], id: &str, now: u64) -> EntryUsage {
         };
         u.last_used = u.last_used.max(*last);
         for (d, c) in days {
-            if *d + KEEP_DAYS < today || *d > today + 1 {
+            // Older than kept, or from the future: a day near the end of its
+            // range is from the future, so the sums must not wrap.
+            if d.saturating_add(KEEP_DAYS) < today || *d > today.saturating_add(1) {
                 continue;
             }
-            u.total += c;
-            *by_device.entry(*device).or_default() += c;
-            if *d + RECENT_DAYS >= today {
-                u.recent += c;
+            // Counts add up to the most a count can be and stay there.
+            u.total = u.total.saturating_add(*c);
+            let n = by_device.entry(*device).or_default();
+            *n = n.saturating_add(*c);
+            if d.saturating_add(RECENT_DAYS) >= today {
+                u.recent = u.recent.saturating_add(*c);
             }
             let back = this_month - month_of(*d);
             if (0..MONTHS as i64).contains(&back) {
-                u.months[MONTHS - 1 - back as usize] += c;
+                let m = &mut u.months[MONTHS - 1 - back as usize];
+                *m = m.saturating_add(*c);
             }
         }
     }
@@ -218,12 +230,15 @@ pub fn summary(records: &[(u8, Record)], now: u64) -> Summary {
         for (id, (last, days)) in &r.uses {
             let l = s.last_used.entry(id.clone()).or_default();
             *l = (*l).max(*last);
-            let n: u32 = days
+            // As entry_usage counts them: saturating, a far day being the future.
+            let n = days
                 .iter()
-                .filter(|(d, _)| *d + RECENT_DAYS >= today && *d <= today + 1)
-                .map(|(_, c)| c)
-                .sum();
-            *s.recent.entry(id.clone()).or_default() += n;
+                .filter(|(d, _)| {
+                    d.saturating_add(RECENT_DAYS) >= today && *d <= today.saturating_add(1)
+                })
+                .fold(0u32, |n, (_, c)| n.saturating_add(*c));
+            let r = s.recent.entry(id.clone()).or_default();
+            *r = r.saturating_add(n);
         }
     }
     s
@@ -283,6 +298,64 @@ mod tests {
         assert_eq!(s.since, Some(19_000 * D));
         assert_eq!(s.recent["x"], 9);
         assert_eq!(entry_usage(&recs, "none", NOW).total, 0);
+    }
+
+    fn record(since: u32, id: &str, last: u64, days: Vec<(u32, u32)>) -> Record {
+        let mut r = Record {
+            since,
+            uses: BTreeMap::new(),
+        };
+        r.uses.insert(id.into(), (last, days));
+        r
+    }
+
+    // A damaged or hostile record, or a clock at the end of time: no sum
+    // wraps or panics (a debug build panicked on each of these).
+    #[test]
+    fn a_day_at_the_end_of_its_range_is_the_future() {
+        let far = vec![(20_000, 2), (u32::MAX - 1, 7), (u32::MAX, 9)];
+        let recs = vec![(1u8, record(19_000, "x", NOW, far))];
+        let u = entry_usage(&recs, "x", NOW);
+        assert_eq!((u.total, u.recent), (2, 2));
+        assert_eq!(u.devices, vec![(1, 2)]);
+        assert_eq!(u.months.iter().sum::<u32>(), 2);
+        assert_eq!(summary(&recs, NOW).recent["x"], 2);
+    }
+
+    #[test]
+    fn times_at_the_end_of_their_range_do_not_wrap() {
+        // The clock at its last second: a use then is counted, not refused.
+        let r = add(None, &[("a".into(), u64::MAX - 10)], u64::MAX).unwrap();
+        assert_eq!(r.uses["a"].0, u64::MAX - 10);
+        let recs = vec![(1u8, r)];
+        assert_eq!(entry_usage(&recs, "a", u64::MAX).total, 1);
+        assert_eq!(summary(&recs, u64::MAX).recent["a"], 1);
+        // A last use at the end of time: every use is within its hour, so
+        // nothing new is counted (wrapped, the hour ended at the start of time).
+        let prev = record(20_000, "a", u64::MAX - 5, vec![(20_000, 1)]);
+        assert!(add(Some(prev), &[("a".into(), NOW)], NOW).is_none());
+    }
+
+    #[test]
+    fn counts_stay_at_their_most() {
+        let full = vec![(20_000, u32::MAX)];
+        // One more use on a full day: counted as a use, the count unchanged.
+        let prev = record(20_000, "x", NOW - 2 * 3_600, full.clone());
+        let r = add(Some(prev), &[("x".into(), NOW)], NOW).unwrap();
+        assert_eq!(r.uses["x"], (NOW, full.clone()));
+        // Two devices' full days: the sums stay at the most, in every total.
+        let recs = vec![
+            (1u8, record(19_000, "x", NOW, full.clone())),
+            (
+                2u8,
+                record(19_000, "x", NOW, vec![(19_999, u32::MAX), (20_000, 1)]),
+            ),
+        ];
+        let u = entry_usage(&recs, "x", NOW);
+        assert_eq!((u.total, u.recent), (u32::MAX, u32::MAX));
+        assert_eq!(u.devices, vec![(1, u32::MAX), (2, u32::MAX)]);
+        assert_eq!(*u.months.last().unwrap(), u32::MAX);
+        assert_eq!(summary(&recs, NOW).recent["x"], u32::MAX);
     }
 
     #[test]
