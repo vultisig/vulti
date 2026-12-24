@@ -1,6 +1,8 @@
 //! Rate-1/3 convolutional code, constraint length 7 (generators 133, 171,
 //! 165 octal), zero-tailed, with a soft-decision Viterbi decoder.
 
+use zeroize::Zeroizing;
+
 const G: [u32; 3] = [0o133, 0o171, 0o165];
 pub const TAIL: usize = 6;
 const STATES: usize = 64;
@@ -19,14 +21,16 @@ pub fn encode(bits: &[u8]) -> Vec<u8> {
 }
 
 /// The most likely message for soft values (positive: a coded 1), with
-/// the tail dropped.
+/// the tail dropped. The message is a key: what this works in is wiped, and
+/// the caller wipes the result.
 pub fn decode(soft: &[f32]) -> Vec<u8> {
     let steps = soft.len() / 3;
-    let mut metric = [f32::NEG_INFINITY; STATES];
+    let mut metric = Zeroizing::new([f32::NEG_INFINITY; STATES]);
     metric[0] = 0.0;
-    let mut back = vec![0u8; steps * STATES];
+    let mut next = Zeroizing::new([f32::NEG_INFINITY; STATES]);
+    let mut back = Zeroizing::new(vec![0u8; steps * STATES]);
     for t in 0..steps {
-        let mut next = [f32::NEG_INFINITY; STATES];
+        next.fill(f32::NEG_INFINITY);
         let s3 = &soft[3 * t..3 * t + 3];
         for (s, &m0) in metric.iter().enumerate() {
             if m0 == f32::NEG_INFINITY {
@@ -49,7 +53,7 @@ pub fn decode(soft: &[f32]) -> Vec<u8> {
                 }
             }
         }
-        metric = next;
+        std::mem::swap(&mut *metric, &mut *next);
     }
     let mut s = 0usize;
     let mut bits = vec![0u8; steps];
@@ -87,5 +91,12 @@ mod tests {
             })
             .collect();
         assert_eq!(decode(&soft), msg);
+    }
+
+    #[test]
+    fn decode_of_odd_input_is_defined() {
+        assert!(decode(&[]).is_empty() && decode(&[1.0; 18]).is_empty());
+        assert_eq!(decode(&[f32::NAN; 24]).len(), 2);
+        assert_eq!(decode(&[f32::NEG_INFINITY; 24]).len(), 2);
     }
 }
