@@ -85,3 +85,48 @@ fn a_clock_that_is_off_loses_no_events() {
     assert_eq!(names(&record_entry(1, &ahead, NOW)), ["b", "a"]);
     assert_eq!(names(&record_entry(1, &ahead, 60)), ["b", "a"]);
 }
+
+/// One long row, in a damaged record or one written by a later version, used
+/// to leave no room for any event: the whole list was lost at the next
+/// write.
+#[test]
+fn a_long_event_does_not_empty_the_record() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let mut theirs = record_entry(2, &[ev(kind::UNLOCK, "Mac", NOW - 5)], NOW - 5);
+    let long = "x".repeat(4_000);
+    let row =
+        |at: u64, id: &str, text: &str| serde_json::json!([id, at, 2, text, text, text, 0, 0]);
+    theirs.notes = serde_json::to_string(&[
+        row(NOW - 1, &long, &long),
+        row(NOW - 2, "ab", "line\n\u{7}break"),
+    ])
+    .unwrap();
+    write(&u, &v, &mut log, &theirs);
+    add(&u, &v, &mut log, vec![ev(kind::UNLOCK, "Phone", NOW - 3)]);
+    let entries = u.reconcile(&v, &mut log, NOW, &mut OsRng).unwrap().entries;
+    let mut read = entries.iter().filter_map(read_record);
+    let (_, kept) = read.find(|(d, _)| *d == 1).unwrap();
+    assert_eq!(kept.len(), 3);
+    assert_eq!(kept[0].site.len(), 96);
+    assert_eq!(kept[1].site, "linebreak");
+}
+
+/// An event is put in a cell whatever is in it: a long kind used to be
+/// shortened for ever without getting shorter.
+#[test]
+fn a_box_takes_an_event_of_any_length() {
+    let (v, u) = setup();
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut b = ActivityBox::new(&mut OsRng);
+        let mut e = ev(kind::GET, "\"", NOW);
+        e.kind = "\"".repeat(400);
+        e.id = "\"".repeat(400);
+        e.site = "\"".repeat(400);
+        b.record(&v, &e, &[], &mut OsRng).unwrap();
+        done.send(b.open(&u, 1)).unwrap();
+    });
+    let got = wait.recv_timeout(std::time::Duration::from_secs(20));
+    assert_eq!(got.expect("it ends").len(), 1);
+}

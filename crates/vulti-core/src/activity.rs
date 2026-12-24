@@ -107,6 +107,8 @@ const RECORD_SIZE: usize = 3072;
 pub const MAX_SHOWN: usize = 100;
 /// Longest site or name kept, in bytes.
 const MAX_TEXT: usize = 96;
+/// Longest kind or id kept.
+const MAX_WORD: usize = 32;
 
 /// One thing that happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,7 +160,7 @@ impl Event {
             id: hex::encode(id),
             at,
             device: 0,
-            kind: clip(kind, 32),
+            kind: clip(kind, MAX_WORD),
             site: clip(site, MAX_TEXT),
             name: clip(name, MAX_TEXT),
             count,
@@ -179,14 +181,16 @@ impl Event {
         )
     }
 
+    /// As it was stored, at most as long as [`Event::new`] makes one: a
+    /// locked device writes a box as it likes, and a record can be damaged.
     fn from_row(r: Row) -> Self {
         Self {
-            id: r.0,
+            id: clip(&r.0, MAX_WORD),
             at: r.1,
             device: r.2,
-            kind: r.3,
-            site: r.4,
-            name: r.5,
+            kind: clip(&r.3, MAX_WORD),
+            site: clip(&r.4, MAX_TEXT),
+            name: clip(&r.5, MAX_TEXT),
             count: r.6,
             in_decoy: r.7 != 0,
         }
@@ -313,7 +317,7 @@ fn half(to: &HybridPublic, plain: &[u8], rng: &mut impl CryptoRng) -> Result<Vec
 /// The event as a box stores it: its row, with site and name shortened
 /// until it fits.
 fn box_plain(e: &Event) -> Vec<u8> {
-    let mut e = e.clone();
+    let mut e = Event::from_row(e.row());
     loop {
         let json = serde_json::to_vec(&e.row()).expect("a row always serialises");
         if json.len() <= PLAIN - 4 {
