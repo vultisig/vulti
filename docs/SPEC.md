@@ -2329,8 +2329,8 @@ and any credentials in the address are always dropped, so a session token,
 an email or a password in a shared link never reaches the vault. Only `https` and `http`
 are taken; an address typed without a scheme is read as `https`. Anything
 else gives nothing: another scheme (`mailto:jo@example.com` too), an email
-address, a host that is not a host name or an IP
-address, anything but printable ASCII, a backslash, more than 2,048
+address, a host that is not a host name or an IP address (an IPv6 address
+gets the brackets it lacks, an IPv4 one loses any it has), anything but printable ASCII, a backslash, more than 2,048
 characters. `https://<site>/` alone also gives nothing, since it says no
 more than the site does.
 
@@ -2387,7 +2387,8 @@ Keep both makes the new login with the proposal's password. Neither
 **What it is for.** `open_site_url(host, login_url)` gives what **Open site**
 on a login's detail and **Change password on site** (6.14) open: the login
 page if there is one (normalised again, so a stored value that is not an
-address is never opened), otherwise `https://<host>/`. The CSV export
+address is never opened), otherwise `https://<host>/`, if that is an
+address. The CSV export
 (6.17) writes it in the URL column in place of `https://<host>`.
 
 **What it does not do.** It is not used for matching: Get, Fill and

@@ -10,13 +10,14 @@
 use crate::health::change_password_url;
 use crate::quick::normalize_host;
 use crate::vault::Entry;
+use std::net::{IpAddr, Ipv6Addr};
 
 /// Longest address looked at.
 const MAX_LEN: usize = 2048;
 
 struct Parts {
     https: bool,
-    /// Lowercase, without a port.
+    /// Lowercase, without a port ([`url_host`]).
     host: String,
     /// Only a port that is not the scheme's own.
     port: Option<u16>,
@@ -83,6 +84,25 @@ fn kept_query(query: &str) -> String {
     }
 }
 
+/// `host` as an address holds it: an IPv6 address in brackets, an IPv4 one
+/// without. `None` for what is not a host name or an IP address.
+fn url_host(host: &str) -> Option<String> {
+    normalize_host(host).ok()?;
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    Some(match bare.parse::<IpAddr>() {
+        Ok(IpAddr::V6(_)) => format!("[{bare}]"),
+        Ok(IpAddr::V4(ip)) => ip.to_string(),
+        Err(_) => host.to_owned(),
+    })
+}
+
+fn is_ipv6(s: &str) -> bool {
+    s.parse::<Ipv6Addr>().is_ok()
+}
+
 fn parse(address: &str) -> Option<Parts> {
     let s = address.trim();
     // Printable ASCII only, as browsers hand addresses over (punycode,
@@ -118,6 +138,10 @@ fn parse(address: &str) -> Option<Parts> {
         (&hostport[..=close], &hostport[close + 1..])
     } else {
         match hostport.rfind(':') {
+            // An IPv6 address without its brackets: the last part is a port
+            // when what is before it is a whole address, as every version
+            // has read it.
+            Some(i) if !is_ipv6(&hostport[..i]) && is_ipv6(hostport) => (hostport, ""),
             Some(i) => (&hostport[..i], &hostport[i..]),
             None => (hostport, ""),
         }
@@ -131,11 +155,11 @@ fn parse(address: &str) -> Option<Parts> {
         None => return None,
     };
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    normalize_host(&host).ok()?;
     // Nor must "tel:123" or "login" read as a host.
     if typed_bare && !host.contains('.') && !host.starts_with('[') {
         return None;
     }
+    let host = url_host(&host)?;
     let path = &after[..after.find(['?', '#']).unwrap_or(after.len())];
     let query = match after
         .find('?')
@@ -183,7 +207,12 @@ impl Parts {
 pub fn normalize_login_url(address: &str, site: &str) -> Option<String> {
     let p = parse(address)?;
     let site = site.trim().trim_end_matches('.').to_ascii_lowercase();
-    if p.https && p.port.is_none() && p.path == "/" && p.query.is_empty() && p.host == site {
+    if p.https
+        && p.port.is_none()
+        && p.path == "/"
+        && p.query.is_empty()
+        && url_host(&site).as_ref() == Some(&p.host)
+    {
         return None;
     }
     Some(p.text())
@@ -195,7 +224,20 @@ pub fn open_url(host: &str, login_url: Option<&str>) -> Option<String> {
     login_url
         .and_then(parse)
         .map(|p| p.text())
-        .or_else(|| change_password_url(host))
+        .or_else(|| site_url(host))
+}
+
+/// `https://<host>/`, only when that is an address. `host` is a site as an
+/// entry has it, so it may have a port, and an IPv6 address may lack its
+/// brackets.
+fn site_url(host: &str) -> Option<String> {
+    let h = host.trim();
+    let url = if is_ipv6(h) {
+        format!("https://[{h}]/")
+    } else {
+        change_password_url(h)?
+    };
+    parse(&url).map(|p| p.text())
 }
 
 /// The login page a locked save may bring into the vault with a new login:
@@ -421,5 +463,50 @@ mod tests {
             open_url("", Some("https://example.com/login")).as_deref(),
             Some("https://example.com/login")
         );
+    }
+
+    #[test]
+    fn the_host_is_one_a_browser_takes() {
+        // An IPv6 address goes in brackets and an IPv4 one does not: what
+        // lacks or has them is put right, as released versions stored it.
+        for (given, kept) in [
+            ("https://1::2:80/x", "https://[1::2]:80/x"),
+            ("https://2001:DB8::1:8443/x", "https://[2001:db8::1]:8443/x"),
+            ("https://1::2/x", "https://[1::2]/x"),
+            ("https://::1/x", "https://[::1]/x"),
+            ("https://[1.2.3.4]/x", "https://1.2.3.4/x"),
+            ("https://[1.2.3.4]:8443/x", "https://1.2.3.4:8443/x"),
+        ] {
+            assert_eq!(n(given).as_deref(), Some(kept));
+            assert_eq!(n(kept).as_deref(), Some(kept));
+            assert_eq!(open_url("a.com", Some(given)).as_deref(), Some(kept));
+        }
+        for bad in [
+            "https://[/x",
+            "https://[]/x",
+            "https://[a.com]/x",
+            "https://1::2::3/x",
+        ] {
+            assert_eq!(n(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn open_url_gives_only_an_address_for_the_site() {
+        for (host, opens) in [
+            ("::1", "https://[::1]/"),
+            ("fe80::1:80", "https://[fe80::1:80]/"),
+            ("[::1]", "https://[::1]/"),
+            ("[::1]:8443", "https://[::1]:8443/"),
+            ("192.168.1.10:8443", "https://192.168.1.10:8443/"),
+            ("Bank.com.", "https://bank.com/"),
+        ] {
+            assert_eq!(open_url(host, None).as_deref(), Some(opens));
+        }
+        for bad in [
+            "[", "]", ":", "[]", "[a.com]", "a..com", "a.com:b", ".com:0",
+        ] {
+            assert_eq!(open_url(bad, None), None, "{bad:?}");
+        }
     }
 }
