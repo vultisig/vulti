@@ -73,7 +73,10 @@ fn message_bits(key: &[u8; KEY]) -> Vec<u8> {
         .collect()
 }
 
-/// The key in decoded message bits, if the check holds.
+/// The key in decoded message bits, if the check holds. The check finds
+/// decoding errors and is no proof: anyone can make a picture with any key
+/// in it, and a rare picture without one passes by chance. The caller has
+/// the vault confirm the key (docs/SPEC.md 6.18) before it means anything.
 fn key_of(bits: &[u8]) -> Option<[u8; KEY]> {
     let bytes: Vec<u8> = bits
         .chunks_exact(8)
@@ -313,7 +316,8 @@ pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> 
     None
 }
 
-/// The key hidden in `rgba` (`w x h`), if any. `None` at once for a shape
+/// The key hidden in `rgba` (`w x h`), if any: a candidate, which only the
+/// vault's sealed share can confirm ([`key_of`]). `None` at once for a shape
 /// no key can be read from ([`can_read`]).
 pub fn find(rgba: &[u8], w: usize, h: usize) -> Option<[u8; KEY]> {
     if !can_read(w, h) || !is_whole(rgba, w, h) {

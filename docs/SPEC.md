@@ -2067,6 +2067,15 @@ share. A one-device vault's two keys represent different shares.
   (1 to 3) flips the coded bits where a fixed public stream (`Rng` seeded
   from SHA-256(`"vulti/emergency/key/scramble/v1"` || `s`)) has a 1. The
   reader tries each in turn; the check says which one the picture uses.
+  **The check finds errors; it proves nothing.** It is 32 bits and has no
+  key of its own: anyone can make a picture that holds any `K`, and one
+  picture with no key in some millions may read as a random one. So a `K`
+  read from a picture is a candidate until something with a secret agrees:
+  the sealed share it opens (an AEAD tag) and that share against the
+  vault's verification shares (`share_for`), or the pair rebuilt with a
+  one-device code (`restore_pair`); the check after an export, and the
+  decoy's, compare it with the `K` in memory. No app may store it, call it
+  the vault's key or act on it before that.
 - **The code in a one-device vault** (6.27) is version 6 of "Format"
   above: the encrypted body is share 4 (116 bytes, as in version 5)
   followed by the sealed share for 5 (145 bytes), 307 bytes in all and
