@@ -5,6 +5,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, UnsafeCell};
 use vulti_core::pairing::{Initiator, Offer, Purpose, Responder, SoftwareIdentity};
+use vulti_core::pq_share::{self, Poly};
 use vulti_core::rng::OsRng;
 
 struct Looking;
@@ -71,6 +72,12 @@ fn freed_with<T>(secret: &[u8], run: impl FnOnce() -> T) -> usize {
     FOUND.with(|f| f.get())
 }
 
+/// A scalar as it lies in memory.
+fn in_memory<T: Copy>(value: &T) -> Vec<u8> {
+    let at = value as *const T as *const u8;
+    unsafe { std::slice::from_raw_parts(at, std::mem::size_of::<T>()) }.to_vec()
+}
+
 #[test]
 fn the_allocator_sees_a_secret_that_is_freed_and_one_that_is_wiped() {
     use zeroize::Zeroize;
@@ -127,4 +134,16 @@ fn qr_of(me: &SoftwareIdentity) -> String {
         .unwrap()
         .offer()
         .to_qr()
+}
+
+#[test]
+fn dealing_k_leaves_no_copy_of_it() {
+    let k = <p256::Scalar as p256::elliptic_curve::Field>::random(&mut OsRng);
+    let secret = in_memory(&k);
+    let n = freed_with(&secret, || Poly::new(k, 2, &mut OsRng).unwrap());
+    assert_eq!(n, 0, "Poly::new");
+    let n = freed_with(&secret, || {
+        pq_share::deal(&k, 2, &[1, 2, 3], &mut OsRng).unwrap()
+    });
+    assert_eq!(n, 0, "deal");
 }
