@@ -1649,7 +1649,7 @@ impl UnlockedVault {
                     },
                     rng,
                 )?;
-                out.deleted.insert(e.id.clone(), newest + 1);
+                out.deleted.insert(e.id.clone(), newest.saturating_add(1));
                 gone.insert(e.id.clone());
             }
             gone.insert(one.id.clone());
