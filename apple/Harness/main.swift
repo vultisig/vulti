@@ -15,7 +15,7 @@
 //   VultiHarness --fetch        setup, then a device far behind shows its records coming in
 //   VultiHarness --wifi-scan    the Wi-Fi form's Scan only
 //   VultiHarness --id-scan      Scan ID and the photos kept with a card or an ID only
-//   VultiHarness --homes        a device in two vaults: the move into homes/0, two homes with their own decoys, sync and asks by vault, delete
+//   VultiHarness --homes        a device in two vaults: the move into homes/0, also cut short and killed, two homes with their own decoys, sync and asks by vault, delete
 //   VultiHarness --couple       two devices each in both vaults, the same login in both: nothing of one vault reaches the other; outside the app, the active vault only
 //   VultiHarness --vaults       setup, a second vault found by its name, and Delete vault only
 //   VultiHarness --two-device   setup and the two-device tests only
@@ -60,6 +60,12 @@ if !CommandLine.arguments.contains("-v") { Log.enabled = false }
 // The checks compare English text; `VULTI_LANG=de` shows what another language gives.
 Words.use(ProcessInfo.processInfo.environment["VULTI_LANG"] ?? "en",
           from: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../i18n"))
+
+// `--move-in <app> <group>`: one start's move into homes/0, which `--homes` kills while it runs (HomesTest.moveKilled).
+if let i = CommandLine.arguments.firstIndex(of: "--move-in"), i + 2 < CommandLine.arguments.count {
+    HomesTest.moveChild(CommandLine.arguments[i + 1], CommandLine.arguments[i + 2])
+    exit(0)
+}
 
 // `--identity`: the identity loader and the launch check alone (no devices, no network).
 if CommandLine.arguments.contains("--identity") {
