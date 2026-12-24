@@ -2887,14 +2887,16 @@ final class CodePieces: @unchecked Sendable {
         let code: String
         let next: String?
         let until: Date
+        /// How long each code lasts, in seconds.
+        var period = 30
         /// Deny there: no code (`"declined":true`).
         var declined = false
     }
     /// Where a piece sent with `back` stands, for the one waiting on it.
     enum BackState: Equatable, Sendable {
         case asking
-        /// The code to use now and its whole seconds left.
-        case given(code: String, remaining: Int, next: String?)
+        /// The code to use now and its whole seconds left, and the next one's with how long it lasts.
+        case given(code: String, remaining: Int, next: String?, period: Int)
         case declined
         /// No answer in `backWait`, or the code ran out.
         case ended
@@ -2912,8 +2914,9 @@ final class CodePieces: @unchecked Sendable {
             if let b = backIn[id] {
                 if b.declined { return .declined }
                 let left = b.until.timeIntervalSince(now)
-                if left > 3 { return .given(code: b.code, remaining: Int(left), next: b.next) }
-                if let n = b.next, left > -27 { return .given(code: n, remaining: Int(left + 30), next: nil) }
+                if left > 3 { return .given(code: b.code, remaining: Int(left), next: b.next, period: b.period) }
+                let period = Double(b.period)
+                if let n = b.next, left > 3 - period { return .given(code: n, remaining: Int(left + period), next: nil, period: b.period) }
                 return .ended
             }
             return now.timeIntervalSince(at) < Self.backWait ? .asking : .ended
@@ -3038,8 +3041,7 @@ final class CodePieces: @unchecked Sendable {
                       v.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else { return true }
                 bothWanted[id]?.value = Shown(code: v)
             } else if let b = Self.codeBack(m), !b.declined {
-                let period = min(max((m["period"] as? NSNumber)?.doubleValue ?? 30, 1), 3600)
-                bothWanted[id]?.value = Shown(code: b.code, next: b.next, until: b.until, period: period)
+                bothWanted[id]?.value = Shown(code: b.code, next: b.next, until: b.until, period: Double(b.period))
             }
             return true
         }
@@ -3086,6 +3088,9 @@ final class CodePieces: @unchecked Sendable {
     }
 
     /// A `code_piece_code` message read; nil: malformed.
+    /// A message's `period`, in seconds: 30 when it says none.
+    private static func seconds(_ v: Any?) -> Int { Int(min(max((v as? NSNumber)?.doubleValue ?? 30, 1), 3600)) }
+
     static func codeBack(_ m: JSON) -> CodeBack? {
         guard let id = m["id"] as? String, (1...64).contains(id.count) else { return nil }
         if (m["declined"] as? NSNumber)?.boolValue == true {
@@ -3094,7 +3099,7 @@ final class CodePieces: @unchecked Sendable {
         guard let code = m["code"] as? String, (6...8).contains(code.count), code.allSatisfy(\.isNumber),
               let until = (m["until"] as? NSNumber)?.doubleValue else { return nil }
         let next = (m["next"] as? String).flatMap { (6...8).contains($0.count) && $0.allSatisfy(\.isNumber) ? $0 : nil }
-        return CodeBack(id: id, code: code, next: next, until: Date(timeIntervalSince1970: until))
+        return CodeBack(id: id, code: code, next: next, until: Date(timeIntervalSince1970: until), period: seconds(m["period"]))
     }
 
     /// An incoming `code_piece_code`: only for a piece this device sent and

@@ -198,7 +198,7 @@ class BrowserBridgeTest : LoopbackHarness() {
             BrowserRequests.handle(mapOf("type" to "used", "host" to "two.example", "username" to "me"), f))
         assertEquals(mapOf("ok" to true), BrowserRequests.handle(mapOf("type" to "used", "host" to "bank.com", "username" to "me"), f))
         val given = BrowserRequests.handle(mapOf("type" to "code-ask-status", "id" to "piece-1"), f)
-        assertEquals(listOf(true, "given", "123456", "654321"), listOf(given["ok"], given["state"], given["code"], given["next"]))
+        assertEquals(listOf(true, "given", "123456", "654321", 30L), listOf(given["ok"], given["state"], given["code"], given["next"], given["period"]))
         assertEquals("declined", BrowserRequests.handle(mapOf("type" to "code-ask-status", "id" to "piece-2"), f)["state"])
     }
 

@@ -104,6 +104,8 @@ final class CodeAsks: @unchecked Sendable {
         let host: String
         let username: String
         var next: String? = nil
+        /// How long `next` lasts, in seconds.
+        var period = 30
     }
 
     private struct Mine {
@@ -204,7 +206,7 @@ final class CodeAsks: @unchecked Sendable {
     func status(_ id: String, now: Date = Date()) -> Status? {
         guard let m = lock.withLock({ mine[id] }) else { return nil }
         func s(_ st: State, _ code: String? = nil, _ left: Int? = nil, next: String? = nil) -> Status {
-            Status(state: st, code: code, remaining: left, host: m.host, username: m.username, next: next)
+            Status(state: st, code: code, remaining: left, host: m.host, username: m.username, next: next, period: Int(m.period))
         }
         if m.declined { return s(.declined) }
         if let code = m.code, let until = m.until {

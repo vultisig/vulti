@@ -260,7 +260,7 @@ object BrowserRequests {
                     com.vulti.engine.MyAsk.State.ENDED -> mapOf("ok" to true, "state" to "ended")
                     com.vulti.engine.MyAsk.State.GIVEN -> a.current(now)?.let { (code, left) ->
                         mapOf("ok" to true, "state" to "given", "code" to code, "remaining" to left.toInt()) +
-                            (a.following(now)?.let { mapOf("next" to it) } ?: emptyMap())
+                            (a.following(now)?.let { mapOf("next" to it, "period" to a.period) } ?: emptyMap())
                     } ?: mapOf("ok" to true, "state" to "ended")
                 }
             }
