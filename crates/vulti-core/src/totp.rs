@@ -8,13 +8,20 @@
 //!
 //! Because a `Totp` lives inside an [`crate::vault::Entry`], it is sealed,
 //! synced and merged like any other entry field — no extra storage path.
+//!
+//! What this module makes of a secret on the way (the decoded key, its text,
+//! the hash's output) is wiped before its memory is given back. What it hands
+//! out is the caller's to wipe: a [`Totp`] with [`Zeroize`], a code with
+//! `String::zeroize`. The hash crates' own state on the stack is not wiped
+//! (sha1 and sha2 0.10 cannot).
 
 use crate::error::{Error, Result};
-use base32::Alphabet;
+use hmac::digest::KeyInit;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
+use zeroize::{Zeroize, Zeroizing};
 
 const DEFAULT_DIGITS: u8 = 6;
 const DEFAULT_PERIOD: u32 = 30;
@@ -66,6 +73,16 @@ pub struct Totp {
     /// it too needs two devices; `code_at` gives it unchanged.
     #[serde(default, skip_serializing_if = "is_false")]
     pub fixed: bool,
+}
+
+/// Wipes the secret, and the names with it. Not done on drop: a `Totp` is
+/// taken apart by those who hold it, which a type with a `Drop` does not allow.
+impl Zeroize for Totp {
+    fn zeroize(&mut self) {
+        self.secret.zeroize();
+        self.issuer.zeroize();
+        self.account.zeroize();
+    }
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -149,34 +166,24 @@ impl Totp {
         if self.piece != 0 {
             return Err(Error::CodeNeedsTwoDevices);
         }
-        let key = decode_secret(&self.secret)?;
+        let mut key = decode_secret(&self.secret)?;
         if self.fixed {
             // The value itself; it does not roll over (0 seconds left).
-            return String::from_utf8(key)
-                .map(|v| (v, 0))
-                .map_err(|_| Error::BadOtpauth);
+            return match String::from_utf8(std::mem::take(&mut *key)) {
+                Ok(v) => Ok((v, 0)),
+                Err(e) => {
+                    e.into_bytes().zeroize();
+                    Err(Error::BadOtpauth)
+                }
+            };
         }
 
         let counter = unix_seconds / period;
         let msg = counter.to_be_bytes();
         let mac = match self.algorithm {
-            Algorithm::Sha1 => {
-                let mut m = Hmac::<Sha1>::new_from_slice(&key).expect("HMAC takes any key length");
-                m.update(&msg);
-                m.finalize().into_bytes().to_vec()
-            }
-            Algorithm::Sha256 => {
-                let mut m =
-                    Hmac::<Sha256>::new_from_slice(&key).expect("HMAC takes any key length");
-                m.update(&msg);
-                m.finalize().into_bytes().to_vec()
-            }
-            Algorithm::Sha512 => {
-                let mut m =
-                    Hmac::<Sha512>::new_from_slice(&key).expect("HMAC takes any key length");
-                m.update(&msg);
-                m.finalize().into_bytes().to_vec()
-            }
+            Algorithm::Sha1 => hmac::<Hmac<Sha1>>(&key, &[&msg]),
+            Algorithm::Sha256 => hmac::<Hmac<Sha256>>(&key, &[&msg]),
+            Algorithm::Sha512 => hmac::<Hmac<Sha512>>(&key, &[&msg]),
         };
 
         let code = truncate(&mac, digits);
@@ -197,16 +204,14 @@ impl Totp {
         }
         let secret = decode_secret(&self.secret)?;
         let coeffs = coefficients(key, &secret);
-        let piece: Vec<u8> = secret
-            .iter()
-            .zip(&coeffs)
-            .map(|(s, a)| s ^ gf_mul(*a, x))
-            .collect();
-        Ok(Totp {
-            secret: encode_secret(&piece),
-            piece: x,
-            ..self.clone()
-        })
+        let piece: Zeroizing<Vec<u8>> = Zeroizing::new(
+            secret
+                .iter()
+                .zip(coeffs.iter())
+                .map(|(s, a)| s ^ gf_mul(*a, x))
+                .collect(),
+        );
+        Ok(self.with_secret(encode_secret(&piece), x))
     }
 
     /// The whole secret from two devices' pieces of the same code.
@@ -227,36 +232,75 @@ impl Totp {
         }
         // f(0) = (y1*x2 + y2*x1) / (x1 + x2), with + = xor.
         let inv = gf_inv(x1 ^ x2);
-        let secret: Vec<u8> = y1
-            .iter()
-            .zip(&y2)
-            .map(|(p, q)| gf_mul(gf_mul(*p, x2) ^ gf_mul(*q, x1), inv))
-            .collect();
-        Ok(Totp {
-            secret: encode_secret(&secret),
-            piece: 0,
-            ..a.clone()
-        })
+        let secret: Zeroizing<Vec<u8>> = Zeroizing::new(
+            y1.iter()
+                .zip(y2.iter())
+                .map(|(p, q)| gf_mul(gf_mul(*p, x2) ^ gf_mul(*q, x1), inv))
+                .collect(),
+        );
+        Ok(a.with_secret(encode_secret(&secret), 0))
+    }
+
+    /// This code with another secret. Field by field: `..self.clone()` would
+    /// make a copy of the old secret only to drop it.
+    fn with_secret(&self, secret: String, piece: u8) -> Totp {
+        Totp {
+            secret,
+            issuer: self.issuer.clone(),
+            account: self.account.clone(),
+            digits: self.digits,
+            period: self.period,
+            algorithm: self.algorithm,
+            piece,
+            alone: self.alone,
+            fixed: self.fixed,
+        }
     }
 }
 
+const LETTERS: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/// Base32, unpadded. Not the base32 crate's: that one outgrows its buffer, and
+/// the block it leaves behind holds most of the secret.
 fn encode_secret(bytes: &[u8]) -> String {
-    base32::encode(Alphabet::Rfc4648 { padding: false }, bytes)
+    let mut out = String::with_capacity((bytes.len() * 8).div_ceil(5));
+    let (mut bits, mut held) = (0u32, 0);
+    for b in bytes {
+        bits = (bits << 8) | u32::from(*b);
+        held += 8;
+        while held >= 5 {
+            held -= 5;
+            out.push(LETTERS[(bits >> held) as usize & 31] as char);
+        }
+        bits &= (1 << held) - 1;
+    }
+    if held > 0 {
+        out.push(LETTERS[(bits << (5 - held)) as usize & 31] as char);
+    }
+    out
+}
+
+fn hmac<M: Mac + KeyInit>(key: &[u8], message: &[&[u8]]) -> Zeroizing<Vec<u8>> {
+    let mut m = <M as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+    for part in message {
+        m.update(part);
+    }
+    let mut out = m.finalize().into_bytes();
+    let mac = Zeroizing::new(out.to_vec());
+    out.as_mut_slice().zeroize();
+    mac
 }
 
 /// One nonzero coefficient per secret byte (a zero one would leave that
 /// byte in the clear in every piece).
-fn coefficients(key: &[u8; 32], secret: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(secret.len());
+fn coefficients(key: &[u8; 32], secret: &[u8]) -> Zeroizing<Vec<u8>> {
+    let mut out = Zeroizing::new(Vec::with_capacity(secret.len()));
     let mut block = 0u32;
     while out.len() < secret.len() {
-        let mut m = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");
-        m.update(b"vulti/code-piece/v1");
-        m.update(&block.to_be_bytes());
-        m.update(secret);
-        for b in m.finalize().into_bytes() {
-            if b != 0 && out.len() < secret.len() {
-                out.push(b);
+        let message: [&[u8]; 3] = [b"vulti/code-piece/v1", &block.to_be_bytes(), secret];
+        for b in hmac::<Hmac<Sha256>>(key, &message).iter() {
+            if *b != 0 && out.len() < secret.len() {
+                out.push(*b);
             }
         }
         block += 1;
@@ -307,9 +351,10 @@ fn truncate(mac: &[u8], digits: u32) -> String {
 /// not whole: a length no base32 has, or bits left over in the last letter,
 /// means that letters are missing or wrong.
 fn canonical_secret(entered: &str) -> Result<String> {
-    let secret = encode_secret(&decode_secret(entered)?);
+    let mut secret = encode_secret(&decode_secret(entered)?);
     // What is dropped in decoding does not come back.
     if !letters(entered).eq(secret.chars()) {
+        secret.zeroize();
         return Err(Error::BadOtpauth);
     }
     Ok(secret)
@@ -327,14 +372,28 @@ fn letters(secret: &str) -> impl Iterator<Item = char> + '_ {
 /// Decode a secret as stored, so as earlier versions took it: letters or bits
 /// that make no whole byte at the end are dropped ([`canonical_secret`] refuses
 /// them in a new one).
-fn decode_secret(secret: &str) -> Result<Vec<u8>> {
-    let cleaned: String = letters(secret).collect();
-    if cleaned.is_empty() {
+fn decode_secret(secret: &str) -> Result<Zeroizing<Vec<u8>>> {
+    // Room for all of it, so that it never moves and leaves a copy behind.
+    let mut key = Zeroizing::new(Vec::with_capacity(secret.len() * 5 / 8));
+    let (mut bits, mut held) = (0u32, 0);
+    for c in letters(secret) {
+        let value = match c {
+            'A'..='Z' => c as u32 - 'A' as u32,
+            '2'..='7' => c as u32 - '2' as u32 + 26,
+            _ => return Err(Error::BadOtpauth),
+        };
+        bits = (bits << 5) | value;
+        held += 5;
+        if held >= 8 {
+            held -= 8;
+            key.push((bits >> held) as u8);
+            bits &= (1 << held) - 1;
+        }
+    }
+    if key.is_empty() {
         return Err(Error::BadOtpauth);
     }
-    base32::decode(Alphabet::Rfc4648 { padding: false }, &cleaned)
-        .filter(|bytes| !bytes.is_empty())
-        .ok_or(Error::BadOtpauth)
+    Ok(key)
 }
 
 /// Parse an `otpauth://totp/LABEL?secret=..&issuer=..&digits=..&period=..&algorithm=..`
@@ -358,7 +417,7 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
         None => (String::new(), label.trim().to_string()),
     };
 
-    let mut secret = String::new();
+    let mut secret = Zeroizing::new(String::new());
     let mut issuer = String::new();
     let mut digits = DEFAULT_DIGITS;
     let mut period = DEFAULT_PERIOD;
@@ -424,7 +483,7 @@ fn number<T: std::str::FromStr>(value: &str, usual: T) -> Result<T> {
 
 /// Minimal percent-decoding for otpauth labels and parameters (`%XX`). Leaves
 /// anything that is not a valid escape untouched.
-fn percent_decode(s: &str) -> String {
+fn percent_decode(s: &str) -> Zeroizing<String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -439,7 +498,12 @@ fn percent_decode(s: &str) -> String {
         out.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    Zeroizing::new(String::from_utf8(out).unwrap_or_else(|e| {
+        let mut out = e.into_bytes();
+        let text = String::from_utf8_lossy(&out).into_owned();
+        out.zeroize();
+        text
+    }))
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -725,5 +789,21 @@ mod tests {
         .unwrap();
         assert_eq!(old.code_at(59).unwrap(), typed.code_at(59).unwrap());
         assert_eq!(old.secret, "gezd gnbv gy3t qojq=");
+    }
+
+    #[test]
+    fn base32_is_the_base32_crates() {
+        let rfc4648 = base32::Alphabet::Rfc4648 { padding: false };
+        let bytes: Vec<u8> = (0..200u32).map(|i| (i * 167 + 13) as u8).collect();
+        for n in 1..bytes.len() {
+            let text = base32::encode(rfc4648, &bytes[..n]);
+            assert_eq!(encode_secret(&bytes[..n]), text);
+            // Every length, so those no encoder makes as well.
+            for text in [&text[..], &text[1..]] {
+                let want = base32::decode(rfc4648, text).filter(|b| !b.is_empty());
+                assert_eq!(decode_secret(text).ok().map(|k| k.to_vec()), want);
+            }
+        }
+        assert!(decode_secret("GEZD0").is_err() && decode_secret("GEZDé").is_err());
     }
 }
