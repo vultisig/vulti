@@ -471,10 +471,12 @@ enum EntryList {
     static func new(site: String, username: String, password: String, notes: String = "",
                     quick: Bool = true, totp: Totp? = nil, loginPage: String = "", label: String = "",
                     now: UInt64 = VaultOps.now()) -> Entry {
-        let host = Sites.site(site)
-        return Entry(id: VaultOps.newId(), host: host, username: Sites.trim(username),
-                     password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp,
-                     loginUrl: Self.loginPage(loginPage, site: host), label: label)
+        var e = RustCore.imports
+            ? newLogin(site: site, username: username, password: password, notes: notes, quick: quick, totp: totp, loginPage: loginPage, now: now)
+            : PasswordImportBefore.newEntry(site: site, username: username, password: password, notes: notes, quick: quick, totp: totp,
+                                            loginPage: loginPage, now: now)
+        e.label = label
+        return e
     }
 
     /// The login page stored for what the user gave: scheme, host and path

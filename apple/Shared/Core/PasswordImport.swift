@@ -1,7 +1,7 @@
 // Importing logins from a password-manager CSV export: Apple Passwords
 // (Title, URL, Username, Password, Notes, OTPAuth), Safari, Chrome and
-// most others that name their columns the same way. Parsing and planning
-// are pure; the plan's entries are saved in one batch.
+// most others that name their columns the same way, by the core's rule. The
+// plan's entries are saved in one batch.
 import Foundation
 
 enum ImportError: Error, LocalizedError {
@@ -20,22 +20,77 @@ enum ImportError: Error, LocalizedError {
     }
 }
 
-/// What the import sheet shows before anything is saved.
+/// What the import sheet shows before anything is saved. The logins themselves
+/// stay in the core (Rust) until `toSave`; `wipe` drops them there.
 struct ImportPlan: Sendable {
-    /// New entries, ready to save.
-    var entries: [Entry]
+    /// New logins, ready to save.
+    let count: Int
+    /// The first of them as (site, username), as many as the sheet lists.
+    let listed: [ListedLogin]
     /// Rows already in the vault (same site, username and password).
-    var duplicates: Int
+    let duplicates: Int
     /// Rows repeating an earlier row of the same file, imported once.
-    var repeated: Int = 0
-    /// Rows with no site, password or notes.
-    var unusable: Int
+    let repeated: Int
+    /// Rows with no site, password, notes or code.
+    let unusable: Int
     /// Items Vulti does not store (passkeys, cards, ...): from an app
     /// exchange only.
-    var unsupported: Int = 0
+    var unsupported = 0
     /// Not one row of the file has a password: the sheet says so (the
     /// column may have a name Vulti does not know).
-    var noPasswords = false
+    let noPasswords: Bool
+
+    private enum Logins {
+        case core(LoginImport)
+        case before([Entry])
+    }
+    private let logins: Logins
+
+    /// How many logins the sheet lists.
+    static let most = 200
+
+    init(_ core: LoginImport) {
+        let c = core.counts()
+        count = Int(c.new)
+        listed = core.listed(most: UInt32(Self.most))
+        duplicates = Int(c.duplicates)
+        repeated = Int(c.repeated)
+        unusable = Int(c.unusable)
+        noPasswords = c.noPasswords
+        logins = .core(core)
+    }
+
+    init(_ p: PasswordImportBefore.Plan) {
+        count = p.entries.count
+        listed = p.entries.prefix(Self.most).map { ListedLogin(host: $0.host, username: $0.username) }
+        duplicates = p.duplicates
+        repeated = p.repeated
+        unusable = p.unusable
+        noPasswords = p.noPasswords
+        logins = .before(p.entries)
+    }
+
+    /// The new entries but for those already in `existing` (logins that
+    /// reached the vault since the sheet opened). Throws after `wipe`.
+    func toSave(_ existing: [Entry]) throws -> [Entry] {
+        switch logins {
+        case .core(let c): return try c.toSave(existing: existing)
+        case .before(let e): return PasswordImport.notIn(existing, e)
+        }
+    }
+
+    /// The new entries, with their passwords; none after `wipe`.
+    var entries: [Entry] {
+        switch logins {
+        case .core(let c): return (try? c.toSave(existing: [])) ?? []
+        case .before(let e): return e
+        }
+    }
+
+    /// The logins are saved, or will not be.
+    func wipe() {
+        if case .core(let c) = logins { c.wipe() }
+    }
 }
 
 /// One login to import, from a CSV row or an exchanged item.
@@ -48,9 +103,55 @@ struct ImportRow: Sendable {
     var otp = ""
 }
 
+/// The core's importer (crates/vulti-core/src/password_import.rs) under the
+/// names the app uses.
 enum PasswordImport {
-    /// Largest CSV read: a password export is far smaller.
+    /// Largest CSV read: a password export is far smaller. The core's limit
+    /// too (`maxPasswordImport`).
     static let maxBytes = 32 << 20
+
+    /// The CSV file's rows as new entries, minus duplicates of `existing`
+    /// and of each other. `now` is every entry's date added.
+    static func plan(_ data: Data, existing: [Entry], now: UInt64 = VaultOps.now()) throws -> ImportPlan {
+        guard RustCore.imports else { return ImportPlan(try PasswordImportBefore.plan(data, existing: existing, now: now)) }
+        // Not worth carrying across to be refused there.
+        guard data.count <= maxBytes else { throw ImportError.tooLarge }
+        do {
+            return ImportPlan(try planPasswordImport(data: data, existing: existing, now: now))
+        } catch let e as LoginImportError {
+            switch e {
+            case .NotText: throw ImportError.notText
+            case .NoColumns: throw ImportError.noColumns
+            case .Empty: throw ImportError.empty
+            case .TooLarge: throw ImportError.tooLarge
+            }
+        }
+    }
+
+    /// Rows as new entries, minus duplicates of `existing` and of each other.
+    static func plan(_ rows: [ImportRow], existing: [Entry], now: UInt64 = VaultOps.now()) -> ImportPlan {
+        guard RustCore.imports else { return ImportPlan(PasswordImportBefore.plan(rows, existing: existing, now: now)) }
+        let rows = rows.map { LoginImportRow(title: $0.title, url: $0.url, username: $0.username, password: $0.password, notes: $0.notes, otp: $0.otp) }
+        return ImportPlan(planImportRows(rows: rows, existing: existing, now: now))
+    }
+
+    /// `entries` without those an import takes for one of `existing`.
+    static func notIn(_ existing: [Entry], _ entries: [Entry]) -> [Entry] {
+        RustCore.imports ? importNotIn(existing: existing, entries: entries).map { entries[Int($0)] } : PasswordImportBefore.notIn(existing, entries)
+    }
+}
+
+/// The importer as it was written here: what `PasswordImport` answers with
+/// when `RustCore.imports` is off, and what the core's is compared with
+/// (ImportTest.swift). To go once the core's has shipped.
+enum PasswordImportBefore {
+    struct Plan {
+        var entries: [Entry]
+        var duplicates: Int
+        var repeated: Int = 0
+        var unusable: Int
+        var noPasswords = false
+    }
 
     /// RFC 4180 CSV: quoted fields may hold commas, quotes ("") and line
     /// breaks; CRLF, LF or CR line ends; leading BOMs are ignored.
@@ -121,8 +222,8 @@ enum PasswordImport {
 
     /// The CSV file's rows as new entries, minus duplicates of `existing`
     /// and of each other. `now` is every entry's date added.
-    static func plan(_ data: Data, existing: [Entry], now: UInt64 = VaultOps.now()) throws -> ImportPlan {
-        guard data.count <= maxBytes else { throw ImportError.tooLarge }
+    static func plan(_ data: Data, existing: [Entry], now: UInt64 = VaultOps.now()) throws -> Plan {
+        guard data.count <= PasswordImport.maxBytes else { throw ImportError.tooLarge }
         guard let text = String(data: data, encoding: .utf8) else { throw ImportError.notText }
         let rows = parseCSV(text)
         guard let header = rows.first else { throw ImportError.empty }
@@ -242,10 +343,10 @@ enum PasswordImport {
     }
 
     /// Rows as new entries, minus duplicates of `existing` and of each other.
-    static func plan(_ rows: [ImportRow], existing: [Entry], now: UInt64 = VaultOps.now()) -> ImportPlan {
+    static func plan(_ rows: [ImportRow], existing: [Entry], now: UInt64 = VaultOps.now()) -> Plan {
         let inVault = keys(existing)
         var inFile = Set<Data>()
-        var plan = ImportPlan(entries: [], duplicates: 0, unusable: 0)
+        var plan = Plan(entries: [], duplicates: 0, unusable: 0)
 
         for row in rows {
             let title = Sites.trim(row.title)
@@ -270,13 +371,22 @@ enum PasswordImport {
             for line in leftover { notes = notes.isEmpty ? line : "\(notes)\n\(line)" }
 
             guard !site.isEmpty || !row.password.isEmpty || !notes.isEmpty || totp != nil else { plan.unusable += 1; continue }
-            let entry = EntryList.new(site: site, username: row.username, password: row.password, notes: notes,
-                                      quick: !site.isEmpty, totp: totp, loginPage: page, now: now)
+            let entry = newEntry(site: site, username: row.username, password: row.password, notes: notes,
+                                 quick: !site.isEmpty, totp: totp, loginPage: page, now: now)
             let k = key(entry)
             if inVault.contains(k) { plan.duplicates += 1; continue }
             guard inFile.insert(k).inserted else { plan.repeated += 1; continue }
             plan.entries.append(entry)
         }
         return plan
+    }
+
+    /// What `EntryList.new` was.
+    static func newEntry(site: String, username: String, password: String, notes: String = "",
+                         quick: Bool = true, totp: Totp? = nil, loginPage: String = "", now: UInt64 = VaultOps.now()) -> Entry {
+        let host = Sites.site(site)
+        return Entry(id: VaultOps.newId(), host: host, username: Sites.trim(username),
+                     password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp,
+                     loginUrl: EntryList.loginPage(loginPage, site: host))
     }
 }

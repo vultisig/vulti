@@ -27,7 +27,7 @@ struct ImportSheet: View {
                     if let file = draft.file { trashSection(file) }
                 } else {
                     Section {
-                        LabeledContent(tr("New"), value: Self.logins(plan.entries.count))
+                        LabeledContent(tr("New"), value: Self.logins(plan.count))
                         if plan.duplicates > 0 { LabeledContent(tr("Already in Vulti"), value: "\(plan.duplicates)") }
                         if plan.repeated > 0 { LabeledContent(tr("Repeated in the file"), value: "\(plan.repeated)") }
                         if plan.unusable > 0 { LabeledContent(tr("Empty rows skipped"), value: "\(plan.unusable)") }
@@ -37,9 +37,9 @@ struct ImportSheet: View {
                     } footer: {
                         if plan.noPasswords { Text(tr("No row of this file has a password. If it should have them, export it again.")).foregroundStyle(.red) }
                     }
-                    if !plan.entries.isEmpty {
+                    if plan.count > 0 {
                         Section(tr("To import")) {
-                            ForEach(plan.entries.prefix(200), id: \.id) { e in
+                            ForEach(Array(plan.listed.enumerated()), id: \.offset) { _, e in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(e.host.isEmpty ? tr("Note") : e.host)
                                     if !e.username.isEmpty {
@@ -47,8 +47,8 @@ struct ImportSheet: View {
                                     }
                                 }
                             }
-                            if plan.entries.count > 200 {
-                                Text(tr("and {0} more", plan.entries.count - 200)).foregroundStyle(.secondary)
+                            if plan.count > plan.listed.count {
+                                Text(tr("and {0} more", plan.count - plan.listed.count)).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -62,7 +62,7 @@ struct ImportSheet: View {
                 } else {
                     ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() }.vultiAction() }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(tr("Import"), action: runImport).disabled(plan.entries.isEmpty || saving).vultiAction()
+                        Button(tr("Import"), action: runImport).disabled(plan.count == 0 || saving).vultiAction()
                     }
                 }
             }

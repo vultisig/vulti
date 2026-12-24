@@ -1296,8 +1296,7 @@ enum Sites {
     }
 }
 
-/// Which site rule runs: the core's (`sites.rs`), or the one that was written
-/// here, kept until the core's has shipped. Chosen at build time: `VULTI_RUST`
+/// Which code answers: the core's (Rust), or the one that was written here, kept until the core's has shipped. Chosen at build time: `VULTI_RUST`
 /// (Rust.xcconfig).
 enum RustCore {
     #if VULTI_RUST
@@ -1305,6 +1304,8 @@ enum RustCore {
     #else
     static let sites = false
     #endif
+    /// The importer, and how a new login is made (PasswordImport.swift).
+    static let imports = sites
 }
 
 /// The site rule as it was written here: what `Sites` answers with

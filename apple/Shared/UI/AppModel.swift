@@ -208,7 +208,10 @@ final class AppModel: ObservableObject {
     /// A file to show the add form for.
     @Published var fileDraft: FileDraft?
     /// A password CSV to show the import sheet for.
-    @Published var importDraft: ImportDraft?
+    /// Closed, it takes the logins it held with it.
+    @Published var importDraft: ImportDraft? {
+        didSet { if oldValue?.id != importDraft?.id { oldValue?.plan.wipe() } }
+    }
     /// An app exchange that arrived while locked (its token only).
     private var pendingExchange: UUID?
     /// A token is good once; the system may deliver it twice.
@@ -2600,10 +2603,12 @@ final class AppModel: ObservableObject {
                 let plan = try await Task.detached { () -> ImportPlan in
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 32 << 20 {
+                    if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PasswordImport.maxBytes {
                         throw ImportError.tooLarge
                     }
-                    return try PasswordImport.plan(try Data(contentsOf: url), existing: existing)
+                    var csv = try Data(contentsOf: url)
+                    defer { csv.resetBytes(in: 0..<csv.count) }
+                    return try PasswordImport.plan(csv, existing: existing)
                 }.value
                 if self.device != nil { self.importDraft = ImportDraft(file: url, source: url.lastPathComponent, plan: plan) }
             } catch {
@@ -2645,8 +2650,12 @@ final class AppModel: ObservableObject {
     /// reached the vault since the sheet opened. The number saved, or nil.
     func importEntries(_ d: ImportDraft) async -> Int? {
         guard let device else { return nil }
-        let fresh = PasswordImport.notIn(contents.entries, d.plan.entries)
-        do { try await device.saveAll(fresh); return fresh.count } catch {
+        do {
+            let fresh = try d.plan.toSave(contents.entries)
+            try await device.saveAll(fresh)
+            d.plan.wipe()
+            return fresh.count
+        } catch {
             self.error = FailureText.describe(error)
             return nil
         }
