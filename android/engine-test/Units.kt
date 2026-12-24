@@ -1,5 +1,6 @@
 // Checks of pure functions: password health, the list model, photos.
 import com.vulti.engine.*
+import com.vulti.engine.fileType // the app's, not the core's of the same name
 import uniffi.vulti_ffi.*
 
 /**

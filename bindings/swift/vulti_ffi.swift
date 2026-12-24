@@ -1269,6 +1269,345 @@ public func FfiConverterTypeEmergencyKey_lift(_ handle: UInt64) throws -> Emerge
 
 
 /**
+ * The list of one state of a vault. Make it once for each change of the
+ * vault (`entry_index`), ask it at each key press.
+ */
+public protocol EntryIndexProtocol: AnyObject, Sendable {
+    
+    /**
+     * How many entries it was made of.
+     */
+    func count()  -> UInt32
+    
+    /**
+     * How many files and notes are in `folder`, at any depth.
+     */
+    func countIn(folder: String)  -> UInt32
+    
+    /**
+     * The ways of a second factor there are among the Passwords side's
+     * logins, in menu order, and how many (of `only`) go each way.
+     */
+    func factors(only: IndexPick?)  -> [IndexFactorChoice]
+    
+    /**
+     * The Files side's search, by label. Row numbers.
+     */
+    func filesFound(query: String)  -> Data
+    
+    /**
+     * The files and notes right inside `folder`, by label. Row numbers.
+     */
+    func filesIn(folder: String)  -> Data
+    
+    /**
+     * Every folder, in the order a menu shows them: those the files and
+     * notes are in, those above them, and `extra`.
+     */
+    func folders(extra: [String])  -> [String]
+    
+    /**
+     * What to save so that folder `from` becomes `to`: a new name, or, with
+     * the folder above it, what was in it one level up.
+     */
+    func moved(from: String, to: String)  -> [IndexMove]
+    
+    /**
+     * The passkeys shown with their login (`passkey_folds`).
+     */
+    func passkeys()  -> [IndexPasskey]
+    
+    /**
+     * The entries with these ids.
+     */
+    func pick(ids: [String])  -> IndexPick
+    
+    /**
+     * A site's page: its logins, those opened on this device first (`used`),
+     * the last one first, then by username. Row numbers.
+     */
+    func site(host: String, used: [String: UInt64])  -> Data
+    
+    /**
+     * What a screen shows. `only`: the segment's own set, in which a
+     * retired login is listed by its kind like any other.
+     */
+    func view(ask: IndexAsk, only: IndexPick?)  -> IndexView
+    
+}
+/**
+ * The list of one state of a vault. Make it once for each change of the
+ * vault (`entry_index`), ask it at each key press.
+ */
+open class EntryIndex: EntryIndexProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_entryindex(self.handle, $0) }
+    }
+    /**
+     * The index of `entries`, for a list that is no open vault's.
+     * `words`: what the app shows for the English name of an item without a
+     * title ("Card"), where that is another word; such an item is sorted as
+     * it is shown.
+     */
+public convenience init(entries: [Entry], words: [String: String]) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_entryindex_new(
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterDictionaryStringString.lower(words),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_entryindex(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * How many entries it was made of.
+     */
+open func count() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_count(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * How many files and notes are in `folder`, at any depth.
+     */
+open func countIn(folder: String) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_count_in(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folder),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The ways of a second factor there are among the Passwords side's
+     * logins, in menu order, and how many (of `only`) go each way.
+     */
+open func factors(only: IndexPick?) -> [IndexFactorChoice]  {
+    return try!  FfiConverterSequenceTypeIndexFactorChoice.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_factors(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionTypeIndexPick.lower(only),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The Files side's search, by label. Row numbers.
+     */
+open func filesFound(query: String) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_files_found(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(query),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The files and notes right inside `folder`, by label. Row numbers.
+     */
+open func filesIn(folder: String) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_files_in(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folder),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Every folder, in the order a menu shows them: those the files and
+     * notes are in, those above them, and `extra`.
+     */
+open func folders(extra: [String]) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_folders(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(extra),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What to save so that folder `from` becomes `to`: a new name, or, with
+     * the folder above it, what was in it one level up.
+     */
+open func moved(from: String, to: String) -> [IndexMove]  {
+    return try!  FfiConverterSequenceTypeIndexMove.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_moved(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(from),
+        FfiConverterString.lower(to),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The passkeys shown with their login (`passkey_folds`).
+     */
+open func passkeys() -> [IndexPasskey]  {
+    return try!  FfiConverterSequenceTypeIndexPasskey.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_passkeys(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The entries with these ids.
+     */
+open func pick(ids: [String]) -> IndexPick  {
+    return try!  FfiConverterTypeIndexPick_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_pick(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(ids),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A site's page: its logins, those opened on this device first (`used`),
+     * the last one first, then by username. Row numbers.
+     */
+open func site(host: String, used: [String: UInt64]) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_site(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(host),
+        FfiConverterDictionaryStringUInt64.lower(used),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What a screen shows. `only`: the segment's own set, in which a
+     * retired login is listed by its kind like any other.
+     */
+open func view(ask: IndexAsk, only: IndexPick?) -> IndexView  {
+    return try!  FfiConverterTypeIndexView_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_entryindex_view(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeIndexAsk_lower(ask),
+        FfiConverterOptionTypeIndexPick.lower(only),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEntryIndex: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = EntryIndex
+
+    public static func lift(_ handle: UInt64) throws -> EntryIndex {
+        return EntryIndex(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: EntryIndex) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EntryIndex {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: EntryIndex, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEntryIndex_lift(_ handle: UInt64) throws -> EntryIndex {
+    return try FfiConverterTypeEntryIndex.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEntryIndex_lower(_ value: EntryIndex) -> UInt64 {
+    return FfiConverterTypeEntryIndex.lower(value)
+}
+
+
+
+
+
+
+/**
  * The emergency key as a hidden picture (docs/SPEC.md 6.18, "The hidden
  * picture key"): 128 random bits hidden in a picture the user uploads or
  * picks from the gallery. It opens the share the devices keep sealed
@@ -1800,6 +2139,118 @@ public func FfiConverterTypeIdentityKeyProvider_lift(_ handle: UInt64) throws ->
 #endif
 @Sendable public func FfiConverterTypeIdentityKeyProvider_lower(_ value: IdentityKeyProvider) -> UInt64 {
     return FfiConverterTypeIdentityKeyProvider.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Some of an index's entries: a segment's own set.
+ */
+public protocol IndexPickProtocol: AnyObject, Sendable {
+    
+}
+/**
+ * Some of an index's entries: a segment's own set.
+ */
+open class IndexPick: IndexPickProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_indexpick(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_indexpick(handle, $0) }
+    }
+
+    
+
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexPick: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = IndexPick
+
+    public static func lift(_ handle: UInt64) throws -> IndexPick {
+        return IndexPick(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: IndexPick) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexPick {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: IndexPick, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexPick_lift(_ handle: UInt64) throws -> IndexPick {
+    return try FfiConverterTypeIndexPick.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexPick_lower(_ value: IndexPick) -> UInt64 {
+    return FfiConverterTypeIndexPick.lower(value)
 }
 
 
@@ -7922,6 +8373,605 @@ public func FfiConverterTypeImportedCodes_lift(_ buf: RustBuffer) throws -> Impo
 
 
 /**
+ * What a screen asks for.
+ */
+public struct IndexAsk: Equatable, Hashable {
+    public var query: String
+    public var sort: IndexSort
+    public var kind: IndexKind
+    /**
+     * With `Codes`: only logins whose second factor goes this way.
+     */
+    public var factor: IndexFactor?
+    /**
+     * The Passwords side with this segment: files and notes are on the
+     * other side (a search still finds notes; what is shared is listed
+     * whatever it is), a passkey shown with its login has no row, and a
+     * filter with nothing to choose from is `All`. None: every entry.
+     */
+    public var pill: IndexPill?
+    /**
+     * When entries were opened on this device, by id, for Recent.
+     */
+    public var used: [String: UInt64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(query: String, sort: IndexSort, kind: IndexKind, 
+        /**
+         * With `Codes`: only logins whose second factor goes this way.
+         */factor: IndexFactor?, 
+        /**
+         * The Passwords side with this segment: files and notes are on the
+         * other side (a search still finds notes; what is shared is listed
+         * whatever it is), a passkey shown with its login has no row, and a
+         * filter with nothing to choose from is `All`. None: every entry.
+         */pill: IndexPill?, 
+        /**
+         * When entries were opened on this device, by id, for Recent.
+         */used: [String: UInt64]) {
+        self.query = query
+        self.sort = sort
+        self.kind = kind
+        self.factor = factor
+        self.pill = pill
+        self.used = used
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension IndexAsk: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexAsk: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexAsk {
+        return
+            try IndexAsk(
+                query: FfiConverterString.read(from: &buf), 
+                sort: FfiConverterTypeIndexSort.read(from: &buf), 
+                kind: FfiConverterTypeIndexKind.read(from: &buf), 
+                factor: FfiConverterOptionTypeIndexFactor.read(from: &buf), 
+                pill: FfiConverterOptionTypeIndexPill.read(from: &buf), 
+                used: FfiConverterDictionaryStringUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IndexAsk, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.query, into: &buf)
+        FfiConverterTypeIndexSort.write(value.sort, into: &buf)
+        FfiConverterTypeIndexKind.write(value.kind, into: &buf)
+        FfiConverterOptionTypeIndexFactor.write(value.factor, into: &buf)
+        FfiConverterOptionTypeIndexPill.write(value.pill, into: &buf)
+        FfiConverterDictionaryStringUInt64.write(value.used, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexAsk_lift(_ buf: RustBuffer) throws -> IndexAsk {
+    return try FfiConverterTypeIndexAsk.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexAsk_lower(_ value: IndexAsk) -> RustBuffer {
+    return FfiConverterTypeIndexAsk.lower(value)
+}
+
+
+/**
+ * A choice of the 2FA filter.
+ */
+public struct IndexFactorChoice: Equatable, Hashable {
+    public var factor: IndexFactor
+    /**
+     * The address or the number, as the first login has it; else empty.
+     */
+    public var shown: String
+    public var count: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(factor: IndexFactor, 
+        /**
+         * The address or the number, as the first login has it; else empty.
+         */shown: String, count: UInt32) {
+        self.factor = factor
+        self.shown = shown
+        self.count = count
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension IndexFactorChoice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexFactorChoice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexFactorChoice {
+        return
+            try IndexFactorChoice(
+                factor: FfiConverterTypeIndexFactor.read(from: &buf), 
+                shown: FfiConverterString.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IndexFactorChoice, into buf: inout [UInt8]) {
+        FfiConverterTypeIndexFactor.write(value.factor, into: &buf)
+        FfiConverterString.write(value.shown, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexFactorChoice_lift(_ buf: RustBuffer) throws -> IndexFactorChoice {
+    return try FfiConverterTypeIndexFactorChoice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexFactorChoice_lower(_ value: IndexFactorChoice) -> RustBuffer {
+    return FfiConverterTypeIndexFactorChoice.lower(value)
+}
+
+
+/**
+ * A heading of sort Label or Username.
+ */
+public struct IndexGroup: Equatable, Hashable {
+    /**
+     * The label ("" for none), or "user:" and the username in lower case.
+     */
+    public var key: String
+    /**
+     * The label or the username as its first login has it.
+     */
+    public var name: String
+    /**
+     * How many of `IndexView.rows` it has: the first group the first ones.
+     */
+    public var count: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The label ("" for none), or "user:" and the username in lower case.
+         */key: String, 
+        /**
+         * The label or the username as its first login has it.
+         */name: String, 
+        /**
+         * How many of `IndexView.rows` it has: the first group the first ones.
+         */count: UInt32) {
+        self.key = key
+        self.name = name
+        self.count = count
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension IndexGroup: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexGroup: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexGroup {
+        return
+            try IndexGroup(
+                key: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IndexGroup, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexGroup_lift(_ buf: RustBuffer) throws -> IndexGroup {
+    return try FfiConverterTypeIndexGroup.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexGroup_lower(_ value: IndexGroup) -> RustBuffer {
+    return FfiConverterTypeIndexGroup.lower(value)
+}
+
+
+/**
+ * A file or note to move, by row number, and the folder to put it in.
+ */
+public struct IndexMove: Equatable, Hashable {
+    public var row: UInt32
+    public var folder: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(row: UInt32, folder: String) {
+        self.row = row
+        self.folder = folder
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension IndexMove: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexMove: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexMove {
+        return
+            try IndexMove(
+                row: FfiConverterUInt32.read(from: &buf), 
+                folder: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IndexMove, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.row, into: &buf)
+        FfiConverterString.write(value.folder, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexMove_lift(_ buf: RustBuffer) throws -> IndexMove {
+    return try FfiConverterTypeIndexMove.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexMove_lower(_ value: IndexMove) -> RustBuffer {
+    return FfiConverterTypeIndexMove.lower(value)
+}
+
+
+/**
+ * A passkey's own entry and the login it is shown with, by row number.
+ */
+public struct IndexPasskey: Equatable, Hashable {
+    public var passkey: UInt32
+    public var login: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(passkey: UInt32, login: UInt32) {
+        self.passkey = passkey
+        self.login = login
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension IndexPasskey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexPasskey: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexPasskey {
+        return
+            try IndexPasskey(
+                passkey: FfiConverterUInt32.read(from: &buf), 
+                login: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IndexPasskey, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.passkey, into: &buf)
+        FfiConverterUInt32.write(value.login, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexPasskey_lift(_ buf: RustBuffer) throws -> IndexPasskey {
+    return try FfiConverterTypeIndexPasskey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexPasskey_lower(_ value: IndexPasskey) -> RustBuffer {
+    return FfiConverterTypeIndexPasskey.lower(value)
+}
+
+
+/**
+ * A site with two or more logins in the long list: one row.
+ */
+public struct IndexSite: Equatable, Hashable {
+    /**
+     * Its place in `IndexView.lines`.
+     */
+    public var line: UInt32
+    public var shown: String
+    /**
+     * Row numbers, by username.
+     */
+    public var logins: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its place in `IndexView.lines`.
+         */line: UInt32, shown: String, 
+        /**
+         * Row numbers, by username.
+         */logins: Data) {
+        self.line = line
+        self.shown = shown
+        self.logins = logins
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension IndexSite: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexSite: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexSite {
+        return
+            try IndexSite(
+                line: FfiConverterUInt32.read(from: &buf), 
+                shown: FfiConverterString.read(from: &buf), 
+                logins: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IndexSite, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.line, into: &buf)
+        FfiConverterString.write(value.shown, into: &buf)
+        FfiConverterData.write(value.logins, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexSite_lift(_ buf: RustBuffer) throws -> IndexSite {
+    return try FfiConverterTypeIndexSite.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexSite_lower(_ value: IndexSite) -> RustBuffer {
+    return FfiConverterTypeIndexSite.lower(value)
+}
+
+
+/**
+ * What a screen shows. Entries are row numbers: places in the entries the
+ * index was made of. A list of them is bytes, four a number, the lowest
+ * first: a whole vault's is read at once, not a number at a time.
+ */
+public struct IndexView: Equatable, Hashable {
+    /**
+     * The rows shown, in order.
+     */
+    public var rows: Data
+    /**
+     * Those opened last on this device, at most five.
+     */
+    public var recent: Data
+    /**
+     * The long list, with letters: `lines` are its rows, not `rows`.
+     */
+    public var long: Bool
+    /**
+     * The letters there are, "#" first.
+     */
+    public var letters: String
+    /**
+     * How many of `lines` each letter has.
+     */
+    public var letterLines: [UInt32]
+    /**
+     * The long list's rows: an entry, or the first login of a site.
+     */
+    public var lines: Data
+    public var sites: [IndexSite]
+    public var groups: [IndexGroup]
+    /**
+     * How many entries each `IndexKind` would show, without the search.
+     */
+    public var counts: [UInt32]
+    /**
+     * Whether there is any of each `IndexKind`.
+     */
+    public var held: [Bool]
+    /**
+     * There is more than one kind to choose from.
+     */
+    public var filter: Bool
+    /**
+     * The kind shown.
+     */
+    public var kind: IndexKind
+    /**
+     * There is a retired login.
+     */
+    public var retired: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The rows shown, in order.
+         */rows: Data, 
+        /**
+         * Those opened last on this device, at most five.
+         */recent: Data, 
+        /**
+         * The long list, with letters: `lines` are its rows, not `rows`.
+         */long: Bool, 
+        /**
+         * The letters there are, "#" first.
+         */letters: String, 
+        /**
+         * How many of `lines` each letter has.
+         */letterLines: [UInt32], 
+        /**
+         * The long list's rows: an entry, or the first login of a site.
+         */lines: Data, sites: [IndexSite], groups: [IndexGroup], 
+        /**
+         * How many entries each `IndexKind` would show, without the search.
+         */counts: [UInt32], 
+        /**
+         * Whether there is any of each `IndexKind`.
+         */held: [Bool], 
+        /**
+         * There is more than one kind to choose from.
+         */filter: Bool, 
+        /**
+         * The kind shown.
+         */kind: IndexKind, 
+        /**
+         * There is a retired login.
+         */retired: Bool) {
+        self.rows = rows
+        self.recent = recent
+        self.long = long
+        self.letters = letters
+        self.letterLines = letterLines
+        self.lines = lines
+        self.sites = sites
+        self.groups = groups
+        self.counts = counts
+        self.held = held
+        self.filter = filter
+        self.kind = kind
+        self.retired = retired
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension IndexView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexView {
+        return
+            try IndexView(
+                rows: FfiConverterData.read(from: &buf), 
+                recent: FfiConverterData.read(from: &buf), 
+                long: FfiConverterBool.read(from: &buf), 
+                letters: FfiConverterString.read(from: &buf), 
+                letterLines: FfiConverterSequenceUInt32.read(from: &buf), 
+                lines: FfiConverterData.read(from: &buf), 
+                sites: FfiConverterSequenceTypeIndexSite.read(from: &buf), 
+                groups: FfiConverterSequenceTypeIndexGroup.read(from: &buf), 
+                counts: FfiConverterSequenceUInt32.read(from: &buf), 
+                held: FfiConverterSequenceBool.read(from: &buf), 
+                filter: FfiConverterBool.read(from: &buf), 
+                kind: FfiConverterTypeIndexKind.read(from: &buf), 
+                retired: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IndexView, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.rows, into: &buf)
+        FfiConverterData.write(value.recent, into: &buf)
+        FfiConverterBool.write(value.long, into: &buf)
+        FfiConverterString.write(value.letters, into: &buf)
+        FfiConverterSequenceUInt32.write(value.letterLines, into: &buf)
+        FfiConverterData.write(value.lines, into: &buf)
+        FfiConverterSequenceTypeIndexSite.write(value.sites, into: &buf)
+        FfiConverterSequenceTypeIndexGroup.write(value.groups, into: &buf)
+        FfiConverterSequenceUInt32.write(value.counts, into: &buf)
+        FfiConverterSequenceBool.write(value.held, into: &buf)
+        FfiConverterBool.write(value.filter, into: &buf)
+        FfiConverterTypeIndexKind.write(value.kind, into: &buf)
+        FfiConverterBool.write(value.retired, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexView_lift(_ buf: RustBuffer) throws -> IndexView {
+    return try FfiConverterTypeIndexView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexView_lower(_ value: IndexView) -> RustBuffer {
+    return FfiConverterTypeIndexView.lower(value)
+}
+
+
+/**
  * Result of [`SessionInitiator::finish`].
  */
 public struct InitiatorResult {
@@ -12006,6 +13056,11 @@ public struct VaultContents: Equatable, Hashable {
      * this device.
      */
     public var goneBlobs: [String]
+    /**
+     * The number of these entries' list (`entry_index`); 0 for contents no
+     * vault gave. The same while nothing the list shows changes.
+     */
+    public var list: UInt64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -12071,7 +13126,11 @@ public struct VaultContents: Equatable, Hashable {
         /**
          * Blob ids of deleted files that no live entry uses: remove them from
          * this device.
-         */goneBlobs: [String] = []) {
+         */goneBlobs: [String] = [], 
+        /**
+         * The number of these entries' list (`entry_index`); 0 for contents no
+         * vault gave. The same while nothing the list shows changes.
+         */list: UInt64 = UInt64(0)) {
         self.entries = entries
         self.pending = pending
         self.accepted = accepted
@@ -12088,6 +13147,7 @@ public struct VaultContents: Equatable, Hashable {
         self.activity = activity
         self.blobs = blobs
         self.goneBlobs = goneBlobs
+        self.list = list
     }
 
     
@@ -12121,7 +13181,8 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 shareStatus: FfiConverterSequenceTypeShareStatus.read(from: &buf), 
                 activity: FfiConverterSequenceTypeActivityEvent.read(from: &buf), 
                 blobs: FfiConverterSequenceString.read(from: &buf), 
-                goneBlobs: FfiConverterSequenceString.read(from: &buf)
+                goneBlobs: FfiConverterSequenceString.read(from: &buf), 
+                list: FfiConverterUInt64.read(from: &buf)
         )
     }
 
@@ -12142,6 +13203,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterSequenceTypeActivityEvent.write(value.activity, into: &buf)
         FfiConverterSequenceString.write(value.blobs, into: &buf)
         FfiConverterSequenceString.write(value.goneBlobs, into: &buf)
+        FfiConverterUInt64.write(value.list, into: &buf)
     }
 }
 
@@ -12350,6 +13412,429 @@ public func FfiConverterTypeCodeSkipReason_lift(_ buf: RustBuffer) throws -> Cod
 #endif
 @Sendable public func FfiConverterTypeCodeSkipReason_lower(_ value: CodeSkipReason) -> RustBuffer {
     return FfiConverterTypeCodeSkipReason.lower(value)
+}
+
+
+
+/**
+ * How a login's second factor goes.
+ */
+
+public enum IndexFactor: Equatable, Hashable {
+    
+    /**
+     * A one-time code Vulti holds.
+     */
+    case vulti
+    /**
+     * To this address, in lower case; empty when the login names none.
+     */
+    case email(address: String
+    )
+    /**
+     * To this number: its digits.
+     */
+    case number(digits: String
+    )
+    /**
+     * An app, a key, or another way.
+     */
+    case other
+    /**
+     * No second factor.
+     */
+    case none
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension IndexFactor: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexFactor: FfiConverterRustBuffer {
+    typealias SwiftType = IndexFactor
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexFactor {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .vulti
+        
+        case 2: return .email(address: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .number(digits: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .other
+        
+        case 5: return .none
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: IndexFactor, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .vulti:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .email(address):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(address, into: &buf)
+            
+        
+        case let .number(digits):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(digits, into: &buf)
+            
+        
+        case .other:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .none:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexFactor_lift(_ buf: RustBuffer) throws -> IndexFactor {
+    return try FfiConverterTypeIndexFactor.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexFactor_lower(_ value: IndexFactor) -> RustBuffer {
+    return FfiConverterTypeIndexFactor.lower(value)
+}
+
+
+
+/**
+ * The filter. `IndexView.counts` and `held` are in this order.
+ */
+
+public enum IndexKind: Equatable, Hashable {
+    
+    case passwords
+    case files
+    /**
+     * Anything with a second factor.
+     */
+    case codes
+    case cards
+    case ids
+    case wifi
+    case notes
+    case secrets
+    case all
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension IndexKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexKind: FfiConverterRustBuffer {
+    typealias SwiftType = IndexKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .passwords
+        
+        case 2: return .files
+        
+        case 3: return .codes
+        
+        case 4: return .cards
+        
+        case 5: return .ids
+        
+        case 6: return .wifi
+        
+        case 7: return .notes
+        
+        case 8: return .secrets
+        
+        case 9: return .all
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: IndexKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .passwords:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .files:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .codes:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .cards:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .ids:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .wifi:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .notes:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .secrets:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .all:
+            writeInt(&buf, Int32(9))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexKind_lift(_ buf: RustBuffer) throws -> IndexKind {
+    return try FfiConverterTypeIndexKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexKind_lower(_ value: IndexKind) -> RustBuffer {
+    return FfiConverterTypeIndexKind.lower(value)
+}
+
+
+
+/**
+ * The Passwords side's segments.
+ */
+
+public enum IndexPill: Equatable, Hashable {
+    
+    case all
+    /**
+     * What other people get.
+     */
+    case shared
+    /**
+     * What the decoy shows.
+     */
+    case decoy
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension IndexPill: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexPill: FfiConverterRustBuffer {
+    typealias SwiftType = IndexPill
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexPill {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .all
+        
+        case 2: return .shared
+        
+        case 3: return .decoy
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: IndexPill, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .all:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .shared:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .decoy:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexPill_lift(_ buf: RustBuffer) throws -> IndexPill {
+    return try FfiConverterTypeIndexPill.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexPill_lower(_ value: IndexPill) -> RustBuffer {
+    return FfiConverterTypeIndexPill.lower(value)
+}
+
+
+
+
+public enum IndexSort: Equatable, Hashable {
+    
+    case name
+    /**
+     * The last added first.
+     */
+    case newest
+    /**
+     * The last changed first.
+     */
+    case changed
+    /**
+     * Under its label, in menu order; no label last.
+     */
+    case label
+    /**
+     * Under its username, A to Z; no username last.
+     */
+    case username
+    /**
+     * Retired logins and nothing else, the last retired first.
+     */
+    case retired
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension IndexSort: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIndexSort: FfiConverterRustBuffer {
+    typealias SwiftType = IndexSort
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IndexSort {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .name
+        
+        case 2: return .newest
+        
+        case 3: return .changed
+        
+        case 4: return .label
+        
+        case 5: return .username
+        
+        case 6: return .retired
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: IndexSort, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .name:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .newest:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .changed:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .label:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .username:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .retired:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIndexSort_lift(_ buf: RustBuffer) throws -> IndexSort {
+    return try FfiConverterTypeIndexSort.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeIndexSort_lower(_ value: IndexSort) -> RustBuffer {
+    return FfiConverterTypeIndexSort.lower(value)
 }
 
 
@@ -13249,6 +14734,54 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeEntryIndex: FfiConverterRustBuffer {
+    typealias SwiftType = EntryIndex?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeEntryIndex.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeEntryIndex.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeIndexPick: FfiConverterRustBuffer {
+    typealias SwiftType = IndexPick?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeIndexPick.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeIndexPick.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeAskHealth: FfiConverterRustBuffer {
     typealias SwiftType = AskHealth?
 
@@ -13537,6 +15070,54 @@ fileprivate struct FfiConverterOptionTypeTotp: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeIndexFactor: FfiConverterRustBuffer {
+    typealias SwiftType = IndexFactor?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeIndexFactor.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeIndexFactor.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeIndexPill: FfiConverterRustBuffer {
+    typealias SwiftType = IndexPill?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeIndexPill.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeIndexPill.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionSequenceData: FfiConverterRustBuffer {
     typealias SwiftType = [Data]?
 
@@ -13578,6 +15159,31 @@ fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterUInt32.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceBool: FfiConverterRustBuffer {
+    typealias SwiftType = [Bool]
+
+    public static func write(_ value: [Bool], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterBool.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Bool] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Bool]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterBool.read(from: &buf))
         }
         return seq
     }
@@ -13903,6 +15509,131 @@ fileprivate struct FfiConverterSequenceTypeGrantLogin: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeGrantLogin.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeIndexFactorChoice: FfiConverterRustBuffer {
+    typealias SwiftType = [IndexFactorChoice]
+
+    public static func write(_ value: [IndexFactorChoice], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeIndexFactorChoice.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [IndexFactorChoice] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [IndexFactorChoice]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeIndexFactorChoice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeIndexGroup: FfiConverterRustBuffer {
+    typealias SwiftType = [IndexGroup]
+
+    public static func write(_ value: [IndexGroup], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeIndexGroup.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [IndexGroup] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [IndexGroup]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeIndexGroup.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeIndexMove: FfiConverterRustBuffer {
+    typealias SwiftType = [IndexMove]
+
+    public static func write(_ value: [IndexMove], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeIndexMove.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [IndexMove] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [IndexMove]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeIndexMove.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeIndexPasskey: FfiConverterRustBuffer {
+    typealias SwiftType = [IndexPasskey]
+
+    public static func write(_ value: [IndexPasskey], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeIndexPasskey.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [IndexPasskey] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [IndexPasskey]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeIndexPasskey.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeIndexSite: FfiConverterRustBuffer {
+    typealias SwiftType = [IndexSite]
+
+    public static func write(_ value: [IndexSite], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeIndexSite.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [IndexSite] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [IndexSite]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeIndexSite.read(from: &buf))
         }
         return seq
     }
@@ -14478,6 +16209,32 @@ fileprivate struct FfiConverterDictionaryUInt8Data: FfiConverterRustBuffer {
         for _ in 0..<len {
             let key = try FfiConverterUInt8.read(from: &buf)
             let value = try FfiConverterData.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringUInt64: FfiConverterRustBuffer {
+    public static func write(_ value: [String: UInt64], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterUInt64.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: UInt64] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: UInt64]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterUInt64.read(from: &buf)
             dict[key] = value
         }
         return dict
@@ -16745,6 +18502,106 @@ public func passwordHealth(entries: [Entry], now: UInt64, ranges: [String: Strin
 })
 }
 /**
+ * The index of the vault state `list` numbers (`VaultContents.list`).
+ * None once that vault is locked or has changed twice since: make one with
+ * `EntryIndex.new`. `words`: as there.
+ */
+public func entryIndex(list: UInt64, words: [String: String]) -> EntryIndex?  {
+    return try!  FfiConverterOptionTypeEntryIndex.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_entry_index(
+        FfiConverterUInt64.lower(list),
+        FfiConverterDictionaryStringString.lower(words),uniffiCallStatus
+    )
+})
+}
+/**
+ * "512 B", "340 KB", "1.2 MB". `point`: the language's decimal mark.
+ */
+public func fileSize(bytes: UInt64, point: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_file_size(
+        FfiConverterUInt64.lower(bytes),
+        FfiConverterString.lower(point),uniffiCallStatus
+    )
+})
+}
+/**
+ * A file name's extension in capitals; empty without one.
+ */
+public func fileType(name: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_file_type(
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+})
+}
+/**
+ * `path` once folder `from` is `to`; itself when it is not in `from`.
+ */
+public func folderMoved(path: String, from: String, to: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_folder_moved(
+        FfiConverterString.lower(path),
+        FfiConverterString.lower(from),
+        FfiConverterString.lower(to),uniffiCallStatus
+    )
+})
+}
+/**
+ * The path of a new folder `name` inside `parent`, or none when the name is
+ * empty or one of `taken`. `same`: the folder being renamed, which may keep
+ * its name.
+ */
+public func folderNamed(parent: String, name: String, taken: [String], same: String?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_folder_named(
+        FfiConverterString.lower(parent),
+        FfiConverterString.lower(name),
+        FfiConverterSequenceString.lower(taken),
+        FfiConverterOptionString.lower(same),uniffiCallStatus
+    )
+})
+}
+/**
+ * `paths` in the order a menu shows them.
+ */
+public func foldersInOrder(paths: [String]) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_folders_in_order(
+        FfiConverterSequenceString.lower(paths),uniffiCallStatus
+    )
+})
+}
+/**
+ * Of `paths`, the folders right inside `folder`, by name.
+ */
+public func foldersInside(folder: String, paths: [String]) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_folders_inside(
+        FfiConverterString.lower(folder),
+        FfiConverterSequenceString.lower(paths),uniffiCallStatus
+    )
+})
+}
+/**
+ * The letter section of a title: "A" to "Z", or "#".
+ */
+public func titleLetter(title: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_title_letter(
+        FfiConverterString.lower(title),uniffiCallStatus
+    )
+})
+}
+/**
  * Which of `entries`, by their place, an import would not take for one of
  * `existing`.
  */
@@ -17437,6 +19294,30 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_password_health() != 62667) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_entry_index() != 25892) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_file_size() != 48822) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_file_type() != 58115) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_folder_moved() != 17847) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_folder_named() != 10524) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_folders_in_order() != 44216) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_folders_inside() != 58198) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_title_letter() != 8580) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_import_not_in() != 46285) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -17791,6 +19672,39 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_vaultslot_tag() != 42094) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_count() != 49587) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_count_in() != 20851) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_factors() != 64019) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_files_found() != 39474) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_files_in() != 22408) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_folders() != 20513) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_moved() != 38446) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_passkeys() != 51824) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_pick() != 34073) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_site() != 23597) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_entryindex_view() != 29934) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_loginimport_counts() != 56551) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -17882,6 +19796,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_vaultslot_derive() != 56136) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_entryindex_new() != 20925) {
         return InitializationResult.apiChecksumMismatch
     }
 

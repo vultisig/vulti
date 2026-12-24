@@ -5,6 +5,10 @@ package com.vulti.engine
  * build takes this file from src/rust/on or src/rust/off (-Pvulti.rust=on or off).
  */
 object RustCore {
+    /** The site rule (`sites.rs`). */
     const val sites = true
+    /** The importer, and how a new login is made (`password_import.rs`). */
     const val imports = true
+    /** The vault list (`list_model.rs`). */
+    const val list = true
 }

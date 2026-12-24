@@ -364,7 +364,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.model.setShared(ea.id, true)
         d.await("marked") { ea.id in it.sharedIds }
         d.model.setPill(Pill.SHARED)
-        assertEquals(listOf(ea.id), d.await("shared segment") { it.visible.size == 1 }.visible.map { it.id })
+        assertEquals(listOf(ea.id), d.await("shared segment") { it.list.visible.size == 1 }.list.visible.map { it.id })
         assertTrue(d.state.members.isEmpty())
         d.model.back()
 

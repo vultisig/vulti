@@ -101,9 +101,7 @@ import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import com.vulti.engine.fileLine
 import com.vulti.engine.fileSize
-import com.vulti.engine.isLongList
 import com.vulti.engine.LabelChoices
-import com.vulti.engine.groupsFor
 import com.vulti.engine.recentOf
 import com.vulti.engine.recentFirst
 import com.vulti.engine.sections
@@ -130,7 +128,7 @@ import com.vulti.engine.say
 fun VaultList(state: UiState, a: DesktopActions) {
     val env = LocalEnv.current
     val files = state.filesMode
-    // The Passwords side: everything but the files (the model leaves them out of `visible`).
+    // The Passwords side: everything but the files (the model leaves them out of `list`).
     val empty = state.ready && state.entries.none { it.file == null }
     // The New Folder / Rename dialog, and the folder whose Delete is being confirmed.
     var naming by remember { mutableStateOf<FolderNaming?>(null) }
@@ -150,7 +148,7 @@ fun VaultList(state: UiState, a: DesktopActions) {
         actions = {
             // Sort and the filter are the Passwords side's.
             if (!files) {
-                if (state.hasFiles && state.sort != Sort.RETIRED) KindMenu(state.kind, state.kindCounts, a)
+                if (state.list.withFiles && state.sort != Sort.RETIRED) KindMenu(state.kind, state.list.kindCounts, a)
                 SortMenu(state.sort, shownSorts(state.entries, state.sort), a)
             }
             InboxButton(0, a)
@@ -213,16 +211,15 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
     DecoyGetLine(state.pill)
     SearchField(state.query, a)
     // Long lists (docs/APP-UI.md): Recent, letter sections or tiles, site rows; otherwise one flat list.
-    val long = isLongList(state.sort, state.query, wholeVault = state.pill == Pill.ALL)
-    val secs = remember(state.visible, long) { if (long) sections(state.visible) else emptyList() }
+    val long = state.list.long
+    val secs = state.list.sections
     // Sort Retired has no Recent group: its rows are all under Retired.
     val retiredSort = state.sort == Sort.RETIRED
-    val recent = remember(state.visible, state.recent, retiredSort) { if (retiredSort) emptyList() else recentOf(state.visible, state.recent) }
-    // A flat list (a search, a short vault, a filter): its Recent first, each with the clock, then the rest.
+    val recent = state.list.recent
     // Sort Label: the groups in their order, Recent not moved out of them (its rows keep the clock).
-    val labels = remember(state.visible, state.sort) { groupsFor(state.sort, state.visible) }
-    val flat = remember(state.visible, recent, long, labels) { if (long || labels != null) state.visible else recentFirst(state.visible, recent) }
-    val recentIds = remember(recent) { recent.mapTo(HashSet()) { it.id } }
+    val labels = state.list.labels
+    val flat = state.list.flat
+    val recentIds = state.list.recentIds
     // Sort Label: the groups folded from their header (kept while the app runs).
     var foldedLabels by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 88.dp)) {
@@ -276,7 +273,7 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
         }
-        if (state.visible.isEmpty()) item(key = "none") {
+        if (state.list.visible.isEmpty()) item(key = "none") {
             Text(tr("None found"), Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

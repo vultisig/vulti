@@ -6,6 +6,11 @@ package com.vulti.engine
  */
 object RustCore {
     /** Off, but the desktop's tests can turn it on without another build. */
-    val sites: Boolean = System.getProperty("vulti.test") == "1" && System.getProperty("vulti.rust") == "on"
-    val imports: Boolean = sites
+    private val on = System.getProperty("vulti.test") == "1" && System.getProperty("vulti.rust") == "on"
+    /** The site rule (`sites.rs`). */
+    val sites: Boolean = on
+    /** The importer, and how a new login is made (`password_import.rs`). */
+    val imports: Boolean = on
+    /** The vault list (`list_model.rs`). */
+    val list: Boolean = on
 }

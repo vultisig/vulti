@@ -3384,13 +3384,13 @@ class Controller private constructor(context: Context) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             derived?.let { if (it.vault === v) return it }
             io.execute { if (vault === v) { derived(v); data() } }
-            return Derived(v, c, v.decoyIds(), NOT_SHARING, emptyMap(), com.vulti.engine.PasskeyFolds.plain(c.entries))
+            return Derived(v, c, v.decoyIds(), NOT_SHARING, emptyMap(), com.vulti.engine.PasskeyFolds.plain(c))
         }
         return Derived(v, c, v.decoyIds(),
             // The whole entries, never a filtered list: a photo is known only from its card or ID.
             try { com.vulti.engine.Sharing.view(c.shared, c.entries) } catch (e: Exception) { NOT_SHARING },
             try { v.memberDigests() } catch (e: Exception) { emptyMap() },
-            try { com.vulti.engine.PasskeyFolds.of(c.entries) } catch (e: Exception) { com.vulti.engine.PasskeyFolds.plain(c.entries) }).also { derived = it }
+            try { com.vulti.engine.PasskeyFolds.of(c) } catch (e: Exception) { com.vulti.engine.PasskeyFolds.plain(c) }).also { derived = it }
     }
 
     /** "Show in decoy", Add to decoy, Remove from decoy. No confirmation. Never for a file. The same in either vault. */

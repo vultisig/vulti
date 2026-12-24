@@ -164,7 +164,7 @@ private fun LetterTiles(sections: List<ListSection>) {
 @Composable
 fun SitePage(host: String, state: UiState, a: DesktopActions) {
     val logins = remember(state.passkeys, state.entries, host, state.recent) {
-        siteLogins(if (state.passkeys.of.isEmpty()) state.entries else state.passkeys.listed, host, state.recent)
+        if (state.passkeys.of.isEmpty()) siteLogins(state.entries, host, state.recent) else siteLogins(state.passkeys, host, state.recent)
     }
     BarPage(title = logins.firstOrNull()?.host?.let(::shownSite) ?: host, leading = { BackArrow(a) }) {
         if (logins.isEmpty()) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Hint(tr("Deleted")) }; return@BarPage }

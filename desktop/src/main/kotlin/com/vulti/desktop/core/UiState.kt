@@ -619,7 +619,7 @@ data class UiState(
     /** The unlocked vault's entries, all of them. */
     val entries: List<Entry> = emptyList(),
     /** [entries] but the files, after search, sort, kind and the decoy pill: what the Passwords side shows. */
-    val visible: List<Entry> = emptyList(),
+    val list: com.vulti.engine.ListView = com.vulti.engine.ListView.EMPTY,
     /** Pending saves to review ([pendingTitle] for the banner). */
     val pending: List<PendingSave> = emptyList(),
     /** The unlocked vault has its first contents; false: "Waiting for your other device" under a spinner. */
@@ -639,13 +639,9 @@ data class UiState(
     val fetching: com.vulti.engine.Fetching? = null,
     val query: String = "",
     val sort: Sort = Sort.NAME,
-    /** Passwords / Files / 2FA / All (default); offered when [hasFiles]. */
+    /** Passwords / Files / 2FA / All (default); offered when the vault holds a one-time code or an item. */
     val kind: Kind = Kind.ALL,
-    /** How many of the pill's entries each kind has, for the count beside each option. */
-    val kindCounts: Map<Kind, Int> = emptyMap(),
-    /** The vault holds a one-time code or an item: the kind filter is shown (files are on the Files side). */
-    val hasFiles: Boolean = false,
-    /** "Passwords | Files": the Files side, the file explorer, is open. [visible] never holds files. */
+    /** "Passwords | Files": the Files side, the file explorer, is open. [list] never holds files. */
     val filesMode: Boolean = false,
     /** The folder the explorer shows ("" for the top): a file added on the Files side goes in it. */
     val fileFolder: String = "",

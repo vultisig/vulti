@@ -170,7 +170,8 @@ final class AppModel: ObservableObject {
         didSet {
             idSets = (shared: ShareOps.ids(contents), decoy: Set(contents.decoy?.shown ?? []))
             shareable = shareableKinds(entries: contents.entries)
-            folded = Self.fold(contents.entries)
+            list = HeldList(contents)
+            folded = Self.fold(list)
             contentsVersion &+= 1
             autoBackupIfChanged()
             sendCosignPieces()
@@ -187,16 +188,10 @@ final class AppModel: ObservableObject {
     /// Passkeys shown with their login (`passkeyFolds`): the ids of the
     /// passkey entries the lists leave out, and each login's passkey entries.
     private(set) var folded: (hidden: Set<String>, of: [String: [Entry]]) = ([], [:])
-    /// The entries the lists show: all but a passkey shown with its login.
-    var listed: [Entry] { folded.hidden.isEmpty ? contents.entries : contents.entries.filter { !folded.hidden.contains($0.id) } }
-    private static func fold(_ entries: [Entry]) -> (hidden: Set<String>, of: [String: [Entry]]) {
-        // Most vaults hold no passkey: nothing to ask the core then.
-        guard entries.contains(where: { $0.passkey != nil && !$0.deleted }) else { return ([], [:]) }
-        let folds = passkeyFolds(entries: entries)
-        let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var of: [String: [Entry]] = [:]
-        for f in folds { if let e = byId[f.passkey] { of[f.login, default: []].append(e) } }
-        return (Set(folds.map(\.passkey)), of)
+    /// The list of `contents`, which every screen of it asks.
+    private(set) var list = HeldList([])
+    private static func fold(_ list: HeldList) -> (hidden: Set<String>, of: [String: [Entry]]) {
+        (Set(list.passkeys.map(\.passkey.id)), Dictionary(grouping: list.passkeys, by: \.login).mapValues { $0.map(\.passkey) })
     }
     /// Blob ids of files that have not reached this device yet.
     @Published private(set) var missingBlobs: Set<String> = []
@@ -2397,13 +2392,12 @@ final class AppModel: ObservableObject {
     @Published var emptyFolders: FolderPaths = []
 
     /// Every folder the explorer shows; empty ones that now hold files are dropped.
-    var fileFolders: FolderPaths { FileTree.folders(contents.entries, extra: emptyFolders) }
+    var fileFolders: FolderPaths { list.folders(extra: emptyFolders) }
 
     /// New folder `name` inside `parent`. Returns its path, or nil for a
     /// name that is empty or already taken there.
     @discardableResult func newFolder(_ name: String, in parent: String) -> String? {
-        let path = FileTree.join(parent, name.replacingOccurrences(of: "/", with: "-"))
-        guard !path.isEmpty, FileTree.same(FileTree.parent(path), parent), !fileFolders.contains(path) else { return nil }
+        guard let path = FileTree.named(name, in: parent, taken: fileFolders) else { return nil }
         emptyFolders.insert(path)
         return path
     }
@@ -2411,12 +2405,8 @@ final class AppModel: ObservableObject {
     /// Rename folder `path` to `name`, with what is inside it. Returns the
     /// new path, or nil when the name is empty or taken.
     @discardableResult func renameFolder(_ path: String, to name: String) -> String? {
-        let parent = FileTree.parent(path)
-        let new = FileTree.join(parent, name.replacingOccurrences(of: "/", with: "-"))
-        guard !new.isEmpty, FileTree.same(FileTree.parent(new), parent) else { return nil }
-        if FileTree.same(new, path) { return path }
-        guard !fileFolders.contains(new) else { return nil }
-        moveFolder(path, to: new)
+        guard let new = FileTree.named(name, in: FileTree.parent(path), taken: fileFolders, renaming: path) else { return nil }
+        if !FileTree.same(new, path) { moveFolder(path, to: new) }
         return new
     }
 
@@ -2427,7 +2417,7 @@ final class AppModel: ObservableObject {
 
     private func moveFolder(_ from: String, to: String) {
         emptyFolders = FolderPaths(emptyFolders.map { FileTree.moved($0, from: from, to: to) }.filter { !$0.isEmpty })
-        let changed = FileTree.movedFiles(contents.entries, from: from, to: to)
+        let changed = list.moved(from: from, to: to)
         guard let device, !changed.isEmpty else { return }
         Task {
             do { try await device.saveAll(changed) } catch { self.error = FailureText.describe(error) }
@@ -2442,7 +2432,7 @@ final class AppModel: ObservableObject {
 
     /// The folders a file may move to: the top, then every folder by path.
     var moveTargets: [String] {
-        [""] + fileFolders.sorted(by: FileTree.before)
+        [""] + FileTree.inOrder(fileFolders)
     }
 
     /// The file picker's answer: read the file and show the add form, or

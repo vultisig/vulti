@@ -34,6 +34,8 @@ mod health;
 pub use ask_first::*;
 pub use cosigner::*;
 pub use health::*;
+mod list_model;
+pub use list_model::*;
 mod password_import;
 pub use password_import::*;
 mod sites;
@@ -2904,7 +2906,7 @@ pub fn create_vault_unlocked(share: &KeyShare) -> Result<NewVault> {
 /// A full session holds the vault secret and derived keys in memory.
 /// Release all references to end the session.
 #[derive(uniffi::Object)]
-pub struct UnlockedVault(vault::UnlockedVault, ActivityMemo, SeenMemo);
+pub struct UnlockedVault(vault::UnlockedVault, ActivityMemo, SeenMemo, Lists);
 
 /// The activity records of each vault this session last reconciled, by
 /// `Vault.to_bytes()`. Reading a vault opens every record in its log, so
@@ -2922,6 +2924,7 @@ impl UnlockedVault {
             inner,
             Mutex::new(HashMap::new()),
             Mutex::new(HashMap::new()),
+            Lists::default(),
         )
     }
 
@@ -3522,6 +3525,9 @@ impl UnlockedVault {
         let behind = behind::of_devices(&seen, &changes);
         let devices = seen.into_iter().map(|s| s.device).collect();
         Ok(VaultContents {
+            list: self
+                .3
+                .hold(vault.to_bytes().unwrap_or_default(), &got.entries),
             activity,
             recent,
             last_used,
@@ -5946,6 +5952,10 @@ pub struct VaultContents {
     /// this device.
     #[uniffi(default = [])]
     pub gone_blobs: Vec<String>,
+    /// The number of these entries' list (`entry_index`); 0 for contents no
+    /// vault gave. The same while nothing the list shows changes.
+    #[uniffi(default = 0)]
+    pub list: u64,
 }
 
 /// Result of `VaultLog.apply`.

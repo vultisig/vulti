@@ -63,15 +63,12 @@ import com.vulti.engine.VaultSession
 import com.vulti.engine.Vaults
 import com.vulti.engine.fullSite
 import com.vulti.engine.getQuery
-import com.vulti.engine.hasFiles
 import com.vulti.engine.previewOf
 import com.vulti.engine.readScan
 import com.vulti.engine.loginHost
 import com.vulti.engine.siteToHost
 import com.vulti.engine.tooManyTries
-import com.vulti.engine.visibleEntries
-import com.vulti.engine.kindCount
-import com.vulti.engine.passwordsSide
+import com.vulti.engine.listView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -533,12 +530,17 @@ class DesktopModel(
     /** [publish]'s passkeys shown with their login, and the contents they were made from. */
     private var passkeysMemo: Pair<VaultContents, com.vulti.engine.PasskeyFolds>? = null
 
+    /** [publish]'s list, and what it was made from. */
+    private var listMemo: Triple<com.vulti.engine.PasskeyFolds, List<Any?>, com.vulti.engine.ListView>? = null
+
     /** [publish]'s sharing view and the contents it was made from. */
     private var sharingMemo: Pair<VaultContents, com.vulti.engine.Sharing.View>? = null
 
     private fun publish() {
         val v = vault
         val contents = v?.contents ?: VaultContents(emptyList(), emptyList(), 0u, 0u)
+        // Locked: nothing made from the vault stays.
+        if (v == null) { passkeysMemo = null; sharingMemo = null }
         val decoyIds = v?.decoyIds() ?: emptySet()
         val entries = contents.entries
         val shared = v?.let { try { it.sharedState() } catch (e: Exception) { null } }
@@ -548,11 +550,12 @@ class DesktopModel(
         val sharedIds = sharing.shared
         // A passkey shown with its login is not a row of its own.
         val passkeys = if (v == null) com.vulti.engine.PasskeyFolds.NONE else passkeysMemo?.takeIf { it.first === contents }?.second
-            ?: (try { com.vulti.engine.PasskeyFolds.of(entries) } catch (e: Exception) { com.vulti.engine.PasskeyFolds.plain(entries) }).also { passkeysMemo = contents to it }
+            ?: (try { com.vulti.engine.PasskeyFolds.of(contents) } catch (e: Exception) { com.vulti.engine.PasskeyFolds.plain(contents) }).also { passkeysMemo = contents to it }
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> sharedIds; Pill.DECOY -> decoyIds }
-        val logins = passwordsSide(if (v == null) entries else passkeys.listed, query, shared = pill == Pill.SHARED)
-        // The filter shows only while there is something to filter: else its last choice would hide everything.
-        val filtered = hasFiles(logins)
+        // The same list while nothing it is made from changes: a state that is equal is not drawn again.
+        val asked = listOf(query, sort, kind, only, pill, v?.recent)
+        val list = listMemo?.takeIf { it.first === passkeys && it.second == asked }?.third
+            ?: listView(passkeys, query, sort, kind, only, shared = pill == Pill.SHARED, used = v?.recent.orEmpty()).also { listMemo = Triple(passkeys, asked, it) }
         val folders = if (v != null) FileTree.folders(entries, emptyFolders) else emptySet()
         // The open folder went away (renamed or deleted elsewhere): back to the top.
         if (fileFolder.isNotEmpty() && fileFolder !in folders) fileFolder = ""
@@ -564,7 +567,7 @@ class DesktopModel(
             news = news,
             unlocked = v != null,
             entries = entries,
-            visible = visibleEntries(logins, query, sort, if (!filtered || kind == Kind.FILES || kind == Kind.NOTES) Kind.ALL else kind, only),
+            list = list,
             pending = contents.pending,
             ready = v?.ready ?: true,
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
@@ -577,8 +580,6 @@ class DesktopModel(
             query = query,
             sort = sort,
             kind = kind,
-            kindCounts = Kind.values().associateWith { k -> kindCount(logins, k, only) },
-            hasFiles = filtered,
             filesMode = filesMode,
             fileFolder = fileFolder,
             fileFolders = folders,
