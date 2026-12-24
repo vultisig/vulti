@@ -211,12 +211,12 @@ if let i = CommandLine.arguments.firstIndex(of: "--unlock-hangs") {
     exit(0)
 }
 
-// --two-device, --long-list, --list, --import, --share, --auto, --locked-drop, --files, --tailcat, --codes, --login-asks: those sections alone.
+// --two-device, --long-list, --list, --import, --share, --two-owners, --auto, --locked-drop, --files, --tailcat, --codes, --login-asks: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--one-device")
     || CommandLine.arguments.contains("--emergency") || CommandLine.arguments.contains("--key-change")
     || CommandLine.arguments.contains("--long-list")
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
-    || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
+    || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--two-owners") || CommandLine.arguments.contains("--auto")
     || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
     || CommandLine.arguments.contains("--iroh") || CommandLine.arguments.contains("--net-bench")
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
@@ -257,6 +257,11 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
         try await BackupTest.run(try await VaultsTest.second())
     }
     if CommandLine.arguments.contains("--share") { try await SetupTest.run(); try await ShareTest.run() }
+    if CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--two-owners") {
+        if !CommandLine.arguments.contains("--share") { try await SetupTest.run() }
+        try await ShareTest.twoOwners("one version") { $0 }
+        try await ShareTest.twoOwners("two versions") { "other version: " + $0 }
+    }
     if CommandLine.arguments.contains("--auto") { try await SetupTest.run(); try await ShareTest.run(); try await AutoSyncTest.run() }
     if CommandLine.arguments.contains("--locked-drop") { try await SetupTest.run(); try await LockedDropTest.run() }
     if CommandLine.arguments.contains("--locked-inbox") { try await SetupTest.run(); try await LockedInboxTest.run() }

@@ -1047,6 +1047,9 @@ enum AutoSyncTest {
         let live = entries.first { $0.host == "auto-live.example" }!
         try await owner.setShared(live.id, true)
         check(await eventually { exists(m.store.member.pendingURL) }, "a change to what is shared sends a new package")
+        check(await eventually { me.count(.updated) == 2 }, "one update for the change")
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        check(me.count(.updated) == 2, "recording that the member took it sends no other (\(me.count(.updated)) updates)")
         let held = m.store.member.pending()!
         let olderTaken = try m.store.member.storePending(Data([1, 2, 3]), version: held.version - 1, seq: VaultOps.now() + 1000)
         check(held.version > 0 && !olderTaken && m.store.member.pending()!.sealed == held.sealed,

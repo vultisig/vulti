@@ -474,6 +474,103 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertTrue(!Files.exists(withNotes.file) && !Files.exists(withNotes.notesFile), "the .notes goes with its .bin")
     }
 
+    /** Two owner devices of one vault on the same version: each keeps its own folder's package current, then rests. */
+    @Test fun twoOwnersEachKeepTheirFolderCurrent() = twoOwners { it }
+
+    /** The same with a second owner whose version digests the same contents differently: neither writes for ever. */
+    @Test fun twoOwnersOfDifferentVersionsStopWriting() = twoOwners { "other version: $it" }
+
+    /**
+     * The desktop's own share loop (DesktopModel, FolderOwner) and a second
+     * one as DesktopModel runs it, on the linked phone's session with a
+     * folder of its own, each waking the other over the real link.
+     */
+    private fun twoOwners(digested: (String) -> String) {
+        if (LocalSocket.isWindows) return
+        val names = mapOf(7001L to "Owner Account", 7002L to "Member Account")
+        /** One computer: its folder, how many packages the owner wrote there, and the member's side. */
+        class Computer {
+            val root = Files.createTempDirectory("vshared").resolve("Vulti")
+            val owners = TestOwners()
+            val written = java.util.concurrent.atomic.AtomicInteger()
+            val account = owners.account(7001, names)
+            val owner = object : com.vulti.desktop.platform.Accounts by account {
+                override fun makeSharedFile(path: java.nio.file.Path, data: ByteArray) {
+                    if (path.toString().endsWith(".bin")) written.incrementAndGet()
+                    account.makeSharedFile(path, data)
+                }
+            }
+            val folder = SharedFolder(root, owner)
+            val member = SharedFolder(root, owners.account(7002, names))
+        }
+        val one = Computer(); val two = Computer()
+        val d = Desk(net, "Test PC", sharedDir = one.root, accounts = one.owner).also { desks += it }
+        val a = phone("Phone A"); val b = phone("Phone B")
+        setup(d, a, b)
+        d.add("share-a.example", "ann", "a-pw")
+        d.add("share-b.example", "ben", "b-pw")
+        d.model.setShared(login(d.state.entries, "share-a.example")!!.id, true)
+        d.lock()
+        unlockHosted(d, a)
+        val second = a.vault!!
+        val loop = FolderOwner(two.folder, "Second Owner", digested = digested)
+        val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            second.listeners.add(object : com.vulti.engine.VaultSession.Listener {
+                override fun onContents(contents: uniffi.vulti_ffi.VaultContents) { io.execute { loop.keep(second) } }
+            })
+            /** Both have written at least [least] packages and none for two seconds; the counts. */
+            fun rest(least: Int, what: String): Pair<Int, Int> {
+                var last = one.written.get() to two.written.get()
+                var since = System.currentTimeMillis()
+                val ok = eventually(20_000) {
+                    val now = one.written.get() to two.written.get()
+                    if (now != last) { last = now; since = System.currentTimeMillis() }
+                    now.first >= least && now.second >= least && System.currentTimeMillis() - since > 2_000
+                }
+                assertTrue(ok, "$what: no rest, or no package: $last packages written")
+                return last
+            }
+            val key = com.vulti.desktop.platform.dev.SoftwareDeviceKey.ephemeral().publicKey
+            val member = uniffi.vulti_ffi.SharedMember("m1", "Member Account", "mac", key, ByteArray(0), 7002u, com.vulti.engine.nowSeconds().toULong())
+            second.addMember(member)
+            val first = rest(1, "a new member")
+            assertTrue(first.first <= 2 && first.second <= 2, "one package a folder, or two when both start at once: $first")
+
+            // A change on one: the package in the other's folder is made again too.
+            val mark = com.vulti.engine.vaultMark(second.vaultBytes)
+            val was = listOf(one, two).map { Files.readAllBytes(it.folder.packageFile(7002, mark)) }
+            d.model.setShared(login(d.state.entries, "share-b.example")!!.id, true)
+            val changed = rest(first.first + 1, "a change")
+            for ((c, old) in listOf(one, two).zip(was))
+                assertFalse(Files.readAllBytes(c.folder.packageFile(7002, mark)).contentEquals(old), "a change reaches both folders")
+            assertTrue(changed.first - first.first <= 2 && changed.second - first.second <= 2, "and is not written again and again: $first, $changed")
+
+            // The member takes each: every owner sees its own package taken, and nothing more is written.
+            val sig = second.packageSig("m1")
+            for ((c, device) in listOf(one to 1, two to 2)) {
+                val own = second.contents.shareStatus.first { it.device.toInt() == device }.members.single()
+                c.member.writeSeen(mark, own.sentSeq.toLong(), com.vulti.engine.nowSeconds())
+            }
+            d.model.cameToFront()
+            io.submit { loop.cameToFront(second) }.get()
+            assertTrue(eventually { second.sharedState().members.single().let { it.synced.isNotEmpty() && it.lastSeen > 0uL } }, "taken")
+            var records = second.contents.shareStatus
+            var since = System.currentTimeMillis()
+            assertTrue(eventually(20_000) {
+                val now = second.contents.shareStatus
+                if (now != records) { records = now; since = System.currentTimeMillis() }
+                System.currentTimeMillis() - since > 2_000
+            }, "the status records rest too")
+            assertEquals(changed, one.written.get() to two.written.get(), "a package taken is not sent again")
+            assertEquals(sig, second.packageSig("m1"), "a phone member's package does not change with what was sent")
+            assertTrue(second.sharedState().members.single().synced in records.map { it.members.single().sent }, "what it took is one of the two")
+        } finally {
+            io.shutdownNow()
+        }
+        lockBoth(d, a)
+    }
+
     @Test fun sharingWithAnotherAccount() {
         // Accounts on one computer through a shared folder: POSIX owners and modes (Windows has its own, untested here).
         if (LocalSocket.isWindows) return
@@ -878,6 +975,9 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val updates = m.memberUpdated
         d.model.setShared(en.id, true)
         assertTrue(eventually { m.memberUpdated > updates && m.store.waitingShare != null }, "a change to what is shared reaches it, stored sealed")
+        val sent = m.memberUpdated
+        Thread.sleep(1_500)
+        assertEquals(sent, m.memberUpdated, "recording that it took the package sends no other")
         assertEquals(listOf("d3sk"), m.get("desk-new.example").map { it.password }, "its next Get opens the waiting package")
         assertNull(m.store.waitingShare)
         d.await("the owner's row: up to date") { row(it, "Member One")?.status == ShareStatus.UP_TO_DATE }
