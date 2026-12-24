@@ -6,8 +6,7 @@
 //   {"type":"status"}                                  -> {"ok":true}
 //   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?,recent?,codeElsewhere?,ownerCode?}]}
 //     totp: {"code","remaining","next"?,"period"?}, the current one-time code and its seconds,
-//     and the code after it with how long each lasts
-//     left; the secret itself never leaves the app
+//     left, and the code after it with how long each lasts; the secret itself never leaves the app
 //     codeElsewhere: true when the code needs two devices (its piece goes on at `used`)
 //     ownerCode: true for a member's shared login whose code the owner keeps (see code-ask)
 //     recent: true for a login in Recent; those come first
@@ -25,7 +24,7 @@
 //     another site H: P joins its alternate sites (SPEC.md 6.32), "added".
 //     A query's credential carries "site" when H is one of its alternate sites
 //     codeId: the login's code needs two devices and was asked of the
-//     vault's other devices (Send code there); code-ask-status with I tells
+//     vault's other devices (Send code there); code-ask-status with I tells when it comes
 //     a login the extension got and filled: noted for Recent, as a Copy
 //     from a locked Get is (docs/APP-UI.md "Locked home")
 //   {"type":"edit","host":H,"username":U,"new_username":N,"password":P}
