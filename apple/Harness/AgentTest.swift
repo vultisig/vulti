@@ -6,6 +6,28 @@
 import Foundation
 
 enum AgentTest {
+    /// A site's longest length (AgentPasswordStyle.fitted): nothing is
+    /// thrown away for being long, so nothing comes up more often than the
+    /// style says. The same checks as the desktop's FittedPasswordTest.
+    static func fittedTest() throws {
+        let three = PasswordStyle(words: 3, digits: true, special: true)
+        // Exactly the limit, not "at most": shorter ones would mean short words were favoured.
+        for limit in [8, 14, 16, 27] {
+            check(try (0..<200).allSatisfy { _ in try AgentPasswordStyle.fitted(three, max: limit).count == limit },
+                  "limit \(limit): random characters of exactly that length")
+        }
+        // Every 3-word password fits 28: the style as it is, long words as often as the list has them.
+        let words = try (0..<4000).map { _ in try AgentPasswordStyle.fitted(three, max: 28) }
+        check(words.allSatisfy { $0.count <= 28 && $0.filter(\.isUppercase).count == 3 }, "limit 28: three words")
+        let none = PasswordStyle(words: 3, digits: false, special: false)
+        check(try (0..<200).allSatisfy { _ in try AgentPasswordStyle.fitted(none, max: 12).allSatisfy(\.isLetter) },
+              "digits and symbols left out stay left out")
+        // Uniform: each of the 18 strings of 3 from "ab" and "1" with both kinds, about 1000 times in 18,000.
+        var seen: [String: Int] = [:]
+        for _ in 0..<18_000 { seen[try AgentPasswordStyle.drawn(3, [Array("ab"), Array("1")]), default: 0] += 1 }
+        check(seen.count == 18 && seen.values.allSatisfy { (800...1200).contains($0) }, "every outcome equally likely")
+    }
+
     final class World: @unchecked Sendable {
         var session: VaultSession?
         var asks: [AgentAsk] = []
@@ -96,10 +118,9 @@ enum AgentTest {
         w.now = w.now.addingTimeInterval(AgentRotations.armSeconds + 1)
         check(await agent.fill(host: "weak.example") == nil, "an arm runs out")
         check(try await agent.status(r.id).state == .started, "and the rotation is back to started")
-        // A site's longest length: the same style when it fits, fewer words, then plain characters.
+        // A site's longest length: the same style when all of it fits, else that many random characters.
         let three = PasswordStyle(words: 3, digits: true, special: true)
-        let sixteen = try (0..<40).map { _ in try AgentPasswordStyle.fitted(three, max: 16) }
-        check(sixteen.allSatisfy { $0.count <= 16 && $0.count >= 8 }, "a password made for a site's longest length fits it")
+        try fittedTest()
         check(try AgentPasswordStyle.fitted(three, max: 8).count == 8, "too short for words: that many characters")
         check(try AgentPasswordStyle.fitted(three, max: nil).count >= 13, "no limit: the style as it is")
         // The login's alternate site is its site too; a site that only looks like it is not.

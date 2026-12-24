@@ -2404,8 +2404,10 @@ answers "No vault".
   **Longest**, a number of characters (8 to 64, empty for any) for a site
   that limits the length. Each change makes a new password and fills it
   again. With a longest length the password is made in the same style
-  when one fits, else with fewer words, else as that many random
-  characters; it stays set while the popup is open and is not kept. Once
+  when every password of that style fits (8 letters a word, 3 digits, one
+  special character), else as exactly that many random characters, with
+  digits and special characters only if the style has them; none is thrown
+  away for being too long, which would favour short words. The length stays set while the popup is open and is not kept. Once
   Vulti has saved a new password, the extension also fills it into the
   page's new-password fields (new and confirm) and the old one into a
   current-password field, and adds "New password filled on this page.";

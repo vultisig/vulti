@@ -109,22 +109,27 @@ data class AgentPasswordStyle(val kind: Kind = Kind.WORDS, val length: Int? = nu
         private const val SPECIAL = "!@#$%^&*-_=+?"
         private val random = SecureRandom()
 
-        /** Random characters, at least one of each kind asked for. */
-        /** A password in [style] no longer than [max] (a site's limit): as asked, then with fewer words, then random characters of that length. */
+        /** The longest word of the core's list (genpass.rs). */
+        private const val LONGEST_WORD = 8
+
+        /**
+         * A password in [style] no longer than [max] (a site's limit): in that style when every password it can make
+         * fits, else that many random characters. Never "make another until one is short enough": that would pick
+         * the short words more often, and the password would be weaker than its style says.
+         */
         fun fitted(style: uniffi.vulti_ffi.PasswordStyle, max: Int?): String {
             if (max == null) return uniffi.vulti_ffi.generatePassword(style)
             val limit = max.coerceIn(8, 64)
-            var s = style
-            while (true) {
-                repeat(200) { uniffi.vulti_ffi.generatePassword(s).let { p -> if (p.length <= limit) return p } }
-                if (s.words.toInt() <= 2) break
-                s = s.copy(words = (s.words.toInt() - 1).toUByte())
-            }
-            return characters(limit, style.special)
+            val longest = style.words.toInt() * LONGEST_WORD + (if (style.digits) 3 else 0) + (if (style.special) 1 else 0)
+            return if (longest <= limit) uniffi.vulti_ffi.generatePassword(style) else characters(limit, style.special, style.digits)
         }
 
-        fun characters(n: Int, symbols: Boolean): String {
-            val sets = if (symbols) listOf(LOWER, UPPER, DIGITS, SPECIAL) else listOf(LOWER, UPPER, DIGITS)
+        /** Random characters, at least one of each kind asked for. */
+        fun characters(n: Int, symbols: Boolean, digits: Boolean = true): String =
+            drawn(n, listOfNotNull(LOWER, UPPER, DIGITS.takeIf { digits }, SPECIAL.takeIf { symbols }))
+
+        /** [n] characters of [sets], at least one of each: every such string equally likely. */
+        internal fun drawn(n: Int, sets: List<String>): String {
             val all = sets.joinToString("")
             while (true) {
                 val chars = String(CharArray(n) { all[random.nextInt(all.length)] })

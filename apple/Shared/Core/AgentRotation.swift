@@ -117,21 +117,20 @@ struct AgentPasswordStyle: Sendable, Equatable {
         }
     }
 
-    /// A password in `style` no longer than `max` (a site's limit): as
-    /// asked, then with fewer words, then random characters of that length.
+    /// The longest word of the core's list (genpass.rs).
+    private static let longestWord = 8
+
+    /// A password in `style` no longer than `max` (a site's limit): in that
+    /// style when every password it can make fits, else that many random
+    /// characters. Never "make another until one is short enough": that
+    /// would pick the short words more often, and the password would be
+    /// weaker than its style says.
     static func fitted(_ style: PasswordStyle, max: Int?) throws -> String {
         guard let max else { return try generatePassword(style: style) }
         let limit = Swift.min(Swift.max(max, 8), 64)
-        var s = style
-        while true {
-            for _ in 0..<200 {
-                let p = try generatePassword(style: s)
-                if p.count <= limit { return p }
-            }
-            if s.words <= 2 { break }
-            s.words -= 1
-        }
-        return try characters(limit, symbols: style.special)
+        let longest = Int(style.words) * longestWord + (style.digits ? 3 : 0) + (style.special ? 1 : 0)
+        return longest <= limit ? try generatePassword(style: style)
+            : try characters(limit, symbols: style.special, digits: style.digits)
     }
 
     static let lower = Array("abcdefghijkmnopqrstuvwxyz")
@@ -140,8 +139,13 @@ struct AgentPasswordStyle: Sendable, Equatable {
     static let special = Array("!@#$%^&*-_=+?")
 
     /// Random characters, at least one of each kind asked for.
-    static func characters(_ n: Int, symbols: Bool) throws -> String {
-        let sets = symbols ? [lower, upper, digits, special] : [lower, upper, digits]
+    static func characters(_ n: Int, symbols: Bool, digits: Bool = true) throws -> String {
+        try drawn(n, [lower, upper] + (digits ? [Self.digits] : []) + (symbols ? [special] : []))
+    }
+
+    /// `n` characters of `sets`, at least one of each: every such string
+    /// equally likely.
+    static func drawn(_ n: Int, _ sets: [[Character]]) throws -> String {
         let all = sets.flatMap { $0 }
         while true {
             let chars = try (0..<n).map { _ in all[try uniform(all.count)] }
