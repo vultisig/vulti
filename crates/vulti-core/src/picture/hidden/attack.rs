@@ -106,7 +106,9 @@ pub fn shrink(g: &Gray, long: usize) -> Gray {
 pub fn screenshot(g: &Gray) -> Gray {
     let (sw, sh) = (1170usize, 2532usize);
     let f = sw as f32 / g.w as f32;
-    let pic = g.resize(sw, ((g.h as f32 * f).round() as usize).min(sh - 600));
+    // at least a line of it, however wide, unless there is no picture
+    let ph = ((g.h as f32 * f).round() as usize).clamp(1, sh - 600);
+    let pic = g.resize(sw, if g.px.is_empty() { 0 } else { ph });
     let mut out = Gray::new(sw, sh, 0.97);
     let top = 420;
     for y in 0..pic.h {
@@ -210,10 +212,32 @@ fn inv(m: &M3) -> M3 {
     o
 }
 
+/// How near and how leaning a photo is taken at most: `span` 1 to 8192
+/// pixels (1 for less, or no number), `tilt` -1 to 1 (0 for no number). Past
+/// 1 the horizon of the print's plane comes into the photo, and what is
+/// behind the camera with it.
+fn held(span: f32, tilt: f32) -> (f32, f32) {
+    (
+        if span.is_nan() {
+            1.0
+        } else {
+            span.clamp(1.0, 8192.0)
+        },
+        if tilt.is_nan() {
+            0.0
+        } else {
+            tilt.clamp(-1.0, 1.0)
+        },
+    )
+}
+
 /// The picture printed (about 6 in on its long side) and photographed
 /// with a phone: tone loss, halftone, ink spread, paper texture; then the
 /// camera: `span` pixels across, `tilt` keystone (0.2 is a clear lean),
-/// `rot_deg` rotation, uneven light, blur, sensor noise and JPEG.
+/// `rot_deg` rotation, uneven light, blur, sensor noise and JPEG. `span` and
+/// `tilt` are held to what a camera can do ([`held`]). Of a picture too
+/// large to print (a quarter of [`super::image::MAX_PIXELS`]), an empty one,
+/// or a rotation that is no number, a photo without the print in it.
 pub fn print_photo(
     g: &Gray,
     printer: Printer,
@@ -222,10 +246,11 @@ pub fn print_photo(
     rot_deg: f32,
     seed: u64,
 ) -> Gray {
+    let (span, tilt) = held(span, tilt);
     // print raster at twice the picture's resolution; each full-size step
     // dropped once the next is made, to keep the peak down
     let toned = g
-        .resize(2 * g.w, 2 * g.h)
+        .resize(g.w.saturating_mul(2), g.h.saturating_mul(2))
         .map(|v| 0.05 + 0.85 * v.clamp(0.0, 1.0).powf(1.15));
     let dots = match printer {
         Printer::Inkjet => halftone_fs(&toned),
@@ -254,7 +279,10 @@ pub fn print_photo(
         [0.0, 1.0, 0.0],
         [0.0, tilt as f64 / span as f64, 1.0],
     ];
-    let (sn, cs) = (rot_deg as f64).to_radians().sin_cos();
+    // Two calls, not one of both: an optimised build on Apple's systems makes
+    // one, with another last place now and then.
+    let turn = (rot_deg as f64).to_radians();
+    let (sn, cs) = (turn.sin(), std::hint::black_box(turn).cos());
     let ro: M3 = [[cs, -sn, 0.0], [sn, cs, 0.0], [0.0, 0.0, 1.0]];
     let t2: M3 = [
         [1.0, 0.0, fw as f64 / 2.0],
@@ -317,4 +345,119 @@ pub fn suite() -> Vec<(&'static str, Damage)> {
             Box::new(|g: &Gray| print_photo(g, Printer::Inkjet, 1100.0, 0.3, 8.0, 3)),
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn size(g: &Gray) -> (usize, usize, usize) {
+        (g.w, g.h, g.px.len())
+    }
+
+    /// `w x h`, a texture of 0..1.
+    fn picture(w: usize, h: usize) -> Gray {
+        let mut g = Gray::new(w, h, 0.0);
+        for (i, v) in g.px.iter_mut().enumerate() {
+            *v = (i as f32 * 0.37).fract();
+        }
+        g
+    }
+
+    #[test]
+    fn a_screenshot_of_any_shape_has_a_result() {
+        // So wide that its height comes to nothing, so tall that it is cut,
+        // one pixel wide or high, and nothing at all.
+        for (w, h) in [(4681, 2), (50_000, 1), (1, 50_000), (1, 1), (0, 0), (0, 5)] {
+            let shot = screenshot(&picture(w, h));
+            assert_eq!(size(&shot), (1170, 2532, 1170 * 2532), "{w} x {h}");
+        }
+        // A line of the picture shows; of nothing, only the app around it.
+        let row = |g: &Gray| g.px[420 * 1170..421 * 1170].to_vec();
+        let app = screenshot(&Gray::new(0, 0, 0.0)).px[1000 * 1170];
+        assert!(row(&screenshot(&picture(4681, 2)))
+            .iter()
+            .any(|v| *v != app));
+        assert!(row(&screenshot(&picture(0, 0))).iter().all(|v| *v == app));
+    }
+
+    fn photo(g: &Gray, span: f32, tilt: f32, rot: f32) -> Gray {
+        print_photo(g, Printer::Laser, span, tilt, rot, 1)
+    }
+
+    #[test]
+    fn a_photo_from_any_distance_has_a_result() {
+        let g = picture(9, 9);
+        let least = photo(&g, 1.0, 0.2, 4.0);
+        assert_eq!(size(&least), (1, 1, 1));
+        for span in [0.99, 0.5, 0.0, -3.0, f32::NEG_INFINITY, f32::NAN] {
+            assert_eq!(photo(&g, span, 0.2, 4.0).px, least.px, "span {span}");
+        }
+        assert_eq!(size(&photo(&g, 40.0, 0.2, 4.0)), (60, 48, 2880));
+        // From nearer than any camera: held, not 4 x 10^38 pixels across.
+        assert_eq!(held(f32::INFINITY, 0.0), (8192.0, 0.0));
+        assert_eq!(held(8192.5, 0.0), (8192.0, 0.0));
+    }
+
+    #[test]
+    fn a_photo_leans_no_further_than_its_horizon() {
+        let g = picture(9, 9);
+        for (span, tilt) in [(64.0, 2.0), (50.0, 2.5), (20.0, 10.0), (40.0, 1.01)] {
+            let most = photo(&g, span, 1.0, 0.0);
+            for far in [tilt, f32::INFINITY] {
+                assert_eq!(photo(&g, span, far, 0.0).px, most.px, "{span}, {far}");
+            }
+            assert_eq!(
+                photo(&g, span, -tilt, 0.0).px,
+                photo(&g, span, -1.0, 0.0).px
+            );
+        }
+        // Not a number: no lean.
+        assert_eq!(
+            photo(&g, 40.0, f32::NAN, 3.0).px,
+            photo(&g, 40.0, 0.0, 3.0).px
+        );
+        // Turned by no number: a photo without the print in it.
+        for rot in [f32::NAN, f32::INFINITY] {
+            assert!(photo(&g, 40.0, 0.2, rot)
+                .px
+                .iter()
+                .all(|v| (0.1..0.5).contains(v)));
+        }
+    }
+
+    #[test]
+    fn every_damage_takes_any_picture() {
+        let odd = [f32::NAN, f32::INFINITY, f32::MIN, -0.0, 1e-45];
+        for (w, h) in [
+            (0, 0),
+            (0, 7),
+            (usize::MAX, 0),
+            (1, 1),
+            (1, 700),
+            (700, 1),
+            (3, 2),
+        ] {
+            let mut g = picture(w, h);
+            for (v, o) in g.px.iter_mut().zip(odd) {
+                *v = o;
+            }
+            for (name, f) in suite() {
+                let out = f(&g);
+                assert_eq!(out.px.len(), out.w * out.h, "{name}, {w} x {h}");
+            }
+            for long in [0, 1, 5000] {
+                let s = shrink(&g, long);
+                assert!(s.w.max(s.h) <= long.max(1), "{w} x {h} to {long}");
+            }
+            for q in [0, 1, 100, u32::MAX] {
+                assert_eq!(size(&jpeg(&g, q)), size(&g));
+            }
+            for sigma in odd {
+                assert_eq!(size(&noise(&g, sigma, 1)), size(&g));
+            }
+            photo(&g, 30.0, 0.2, 4.0);
+        }
+        assert_eq!(size(&shrink(&picture(3, 2), usize::MAX)), (0, 0, 0));
+    }
 }
