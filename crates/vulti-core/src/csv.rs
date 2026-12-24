@@ -117,7 +117,9 @@ fn percent(s: &str) -> String {
 }
 
 /// The `otpauth://totp/` URI for a one-time code, as an authenticator app
-/// or another password manager reads it back.
+/// or another password manager reads it back. Digits and period as
+/// [`Totp::code_at`] uses them (6 to 8, and 30 for 0), so the other app makes
+/// the same codes from a record with odd ones.
 fn otpauth_uri(t: &Totp) -> String {
     let secret: String = t
         .secret
@@ -141,7 +143,8 @@ fn otpauth_uri(t: &Totp) -> String {
     }
     uri.push_str(&format!(
         "&algorithm={algorithm}&digits={}&period={}",
-        t.digits, t.period
+        t.digits.clamp(6, 8),
+        if t.period == 0 { 30 } else { t.period }
     ));
     uri
 }
@@ -474,6 +477,32 @@ mod tests {
             assert_eq!(
                 parse(&logins_csv(&[login("a.com", "u", &c.to_string(), "")]))[1][3],
                 c.to_string()
+            );
+        }
+    }
+
+    #[test]
+    fn a_code_is_exported_as_vulti_makes_it() {
+        for (digits, period) in [(6, 30), (8, 60), (0, 0), (5, 1), (9, 30), (255, u32::MAX)] {
+            let t = Totp {
+                digits,
+                period,
+                ..coded("JBSWY3DPEHPK3PXP")
+            };
+            let uri = otpauth_uri(&t);
+            assert!(
+                !uri.contains("period=0") && !uri.contains("digits=255"),
+                "{uri}"
+            );
+            let digits: u8 = uri.split("&digits=").nth(1).unwrap()[..1].parse().unwrap();
+            assert!(
+                (6..=8).contains(&digits) && !uri.contains("&digits=25"),
+                "{uri}"
+            );
+            let back = parse_otpauth(&uri).unwrap();
+            assert_eq!(
+                back.code_at(1_234_567_890).unwrap(),
+                t.code_at(1_234_567_890).unwrap()
             );
         }
     }
