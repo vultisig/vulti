@@ -2,8 +2,8 @@
 //! flat picture lacks.
 
 use super::{
-    attack, can_show, coded_of, image::Gray, read::read_gray, short_at, shows, Layout, Params, KEY,
-    SHRUNK,
+    attack, can_show, coded_of, image::Gray, is_whole, read::read_gray, short_at, shows, Layout,
+    Params, KEY, SCRAMBLES, SHRUNK,
 };
 
 /// How strongly the mark is drawn, in luminance (0..1).
@@ -143,8 +143,9 @@ pub fn embed(
     embed_scrambled(rgba, w, h, key, p, s, 0)
 }
 
-/// [`embed`] with the coded bits under scramble `scramble`
-/// (below [`super::SCRAMBLES`]).
+/// [`embed`] with the coded bits under scramble `scramble`. Empty, never a
+/// picture without its key, when `rgba` is not a whole `w x h` picture or
+/// `scramble` is not below [`SCRAMBLES`].
 pub fn embed_scrambled(
     rgba: &[u8],
     w: usize,
@@ -154,6 +155,9 @@ pub fn embed_scrambled(
     s: &Strength,
     scramble: usize,
 ) -> Vec<u8> {
+    if !is_whole(rgba, w, h) || scramble >= SCRAMBLES {
+        return vec![];
+    }
     let layout = Layout::new(p.cells);
     let tile = layout.tile(&coded_of(key, scramble), p.pilot);
     let y = Gray::from_rgba(rgba, w, h);
@@ -199,7 +203,11 @@ pub fn embed_checked(
     p: &Params,
     margin: f32,
 ) -> Option<(Vec<u8>, usize, f32)> {
-    if w.min(h) < 64 || !can_show(w, h, p.cells) || !shows(short_at(w, h, SHRUNK), p.cells) {
+    if w.min(h) < 64
+        || !is_whole(rgba, w, h)
+        || !can_show(w, h, p.cells)
+        || !shows(short_at(w, h, SHRUNK), p.cells)
+    {
         return None;
     }
     for (step, s) in BOOST.iter().enumerate() {

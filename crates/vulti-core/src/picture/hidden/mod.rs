@@ -219,6 +219,14 @@ fn fits(w: usize, h: usize) -> bool {
     image::fits(w, h) && w * h <= MAX_PIXELS
 }
 
+/// Whether `rgba` is the whole of a `w x h` picture: four bytes for every
+/// pixel, no fewer and no more. A length worked out without [`fits`] wraps
+/// around for sides a caller made up, and then no bytes at all are "a
+/// picture" that reads as black.
+fn is_whole(rgba: &[u8], w: usize, h: usize) -> bool {
+    fits(w, h) && rgba.len() == w * h * 4
+}
+
 /// `x * f` to the nearest whole number, at least 1.
 fn scaled(x: usize, f: f32) -> usize {
     ((x as f32 * f).round() as usize).max(1)
@@ -268,7 +276,7 @@ fn to_side(rgba: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
 /// lines, say), or its shape is not one a key fits in ([`can_hold`]); offer
 /// the gallery.
 pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> {
-    if !can_hold(w, h) || rgba.len() != w * h * 4 {
+    if !can_hold(w, h) || !is_whole(rgba, w, h) {
         return None;
     }
     let (src, w, h) = to_side(rgba, w, h);
@@ -308,7 +316,7 @@ pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> 
 /// The key hidden in `rgba` (`w x h`), if any. `None` at once for a shape
 /// no key can be read from ([`can_read`]).
 pub fn find(rgba: &[u8], w: usize, h: usize) -> Option<[u8; KEY]> {
-    if !can_read(w, h) || rgba.len() != w * h * 4 {
+    if !can_read(w, h) || !is_whole(rgba, w, h) {
         return None;
     }
     read(rgba, w, h, &DEFAULT).map(|r| r.key)

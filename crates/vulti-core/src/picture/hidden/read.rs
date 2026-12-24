@@ -2,8 +2,8 @@
 //! screenshot, a shrunk copy, or a photo of a print.
 
 use super::{
-    can_show, conv, fft, image::Gray, key_of, scaled, scramble_mask, Layout, Params, CODED, KEY,
-    SCRAMBLES,
+    can_show, conv, fft, image::Gray, is_whole, key_of, scaled, scramble_mask, Layout, Params,
+    CODED, KEY, SCRAMBLES,
 };
 
 /// Images are read at most this size (long side).
@@ -23,14 +23,14 @@ pub struct Reading {
 }
 
 pub fn read(rgba: &[u8], w: usize, h: usize, p: &Params) -> Option<Reading> {
-    if !can_show(w, h, p.cells) {
+    if !can_show(w, h, p.cells) || !is_whole(rgba, w, h) {
         return None;
     }
     read_gray(&Gray::from_rgba(rgba, w, h), p)
 }
 
 pub fn read_gray(g: &Gray, p: &Params) -> Option<Reading> {
-    if !can_show(g.w, g.h, p.cells) {
+    if !can_show(g.w, g.h, p.cells) || g.px.len() != g.w * g.h {
         return None;
     }
     let long = g.w.max(g.h);

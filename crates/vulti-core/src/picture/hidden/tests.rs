@@ -538,3 +538,65 @@ fn the_thinnest_pictures_taken_are_answered() {
     let one = grey(103, 103);
     assert_eq!(find(&one, 103, 103), None);
 }
+
+/// Sides whose product wraps to the length given, and pictures whose bytes
+/// are not all there: nothing is hidden in, or read from, pixels that were
+/// not supplied.
+#[test]
+fn only_the_whole_of_a_picture_is_used() {
+    let k = key(21);
+    let half = 1usize << (usize::BITS / 2);
+    for (w, h) in [
+        (half, half),
+        (half / 2, half * 2),
+        (half / 2, half / 2),
+        (usize::MAX, usize::MAX),
+        (usize::MAX / 4 + 1, 1),
+        (usize::MAX / 4 + 1, 16),
+    ] {
+        for (w, h) in [(w, h), (h, w)] {
+            assert!(hide(&[], w, h, &k).is_none(), "{w} x {h}");
+            assert_eq!(find(&[], w, h), None, "{w} x {h}");
+            assert!(read(&[], w, h, &DEFAULT).is_none(), "{w} x {h}");
+            assert!(embed_scrambled(&[], w, h, &k, &DEFAULT, &BOOST[4], 0).is_empty());
+            assert!(embed_checked(&[], w, h, &k, &DEFAULT, MARGIN).is_none());
+        }
+    }
+    let (w, h) = (640, 512);
+    let img = embed(&photo(w, h, 9), w, h, &k, &SMALL, &BOOST[2]);
+    assert_eq!(read(&img, w, h, &SMALL).map(|r| r.key), Some(k));
+    // A row short, a byte short, a byte long: none of them is this picture.
+    let mut long = img.clone();
+    long.push(0);
+    for part in [&img[..4 * w * (h - 1)], &img[..img.len() - 1], &long, &[]] {
+        assert!(read(part, w, h, &SMALL).is_none(), "{} bytes", part.len());
+        assert_eq!(find(part, w, h), None);
+        assert!(hide(part, w, h, &k).is_none());
+        assert!(embed(part, w, h, &k, &SMALL, &BOOST[2]).is_empty());
+    }
+    let mut g = Gray::from_rgba(&img, w, h);
+    g.px.truncate(w * (h - 1));
+    assert!(read_gray(&g, &SMALL).is_none());
+    // A scramble the reader would not try.
+    assert!(embed_scrambled(&img, w, h, &k, &SMALL, &BOOST[2], SCRAMBLES).is_empty());
+}
+
+/// What `hide` returns always reads back as the key: blank, black, white
+/// and see-through pictures too.
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn hide_returns_only_pictures_the_key_reads_from() {
+    let k = key(22);
+    let (w, h) = (300, 200);
+    for px in [
+        [0u8; 4],
+        [255; 4],
+        [0, 0, 0, 255],
+        [128, 128, 128, 255],
+        [255, 0, 0, 255],
+    ] {
+        if let Some(m) = hide(&px.repeat(w * h), w, h, &k) {
+            assert_eq!(find(&m.rgba, m.width, m.height), Some(k), "{px:?}");
+        }
+    }
+}
