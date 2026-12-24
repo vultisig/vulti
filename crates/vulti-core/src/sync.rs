@@ -1389,6 +1389,29 @@ fn accepted_together(id: String, saves: &[Version], now: u64) -> Entry {
     one
 }
 
+/// The site and username `entry` is a login for, as released versions read
+/// them.
+fn released_key(entry: &Entry) -> Option<(String, String)> {
+    login_key(entry)
+}
+
+/// Whether released versions take `entry` for the early copy of a login: they
+/// delete it as soon as any other login for its site and username is there,
+/// whatever its dates and password.
+fn released_copy(entry: &Entry) -> bool {
+    released_key(entry).is_some_and(|k| accepted_login_id(&k) == entry.id)
+}
+
+/// Which of several entries for one login stays when they become one: the
+/// least. Two devices that each see two entries must delete the same one: if
+/// one deletes the first for the second and the other the second for the
+/// first, both are gone everywhere once they sync. So this is the order of
+/// the released versions, and cannot change: their early copy never stays
+/// ([`released_copy`]), and of the others the one added first does.
+fn stays(entry: &Entry) -> (bool, u64, &str) {
+    (released_copy(entry), entry.created_at, &entry.id)
+}
+
 /// What `one`, made of `logins` ([`crate::merge::combine`]), lacks and one
 /// of them has: the newest that has it. They were added apart, so a login
 /// without a 2FA code has not removed the other's; it never knew of it.
@@ -2020,7 +2043,14 @@ impl UnlockedVault {
                 updated_at: newest + 1,
                 ..crate::merge::combine(&logins)
             };
-            let one = filled_in(one, &logins);
+            // Always the one a released version would keep ([`stays`]).
+            let keep = logins.iter().min_by(|a, b| stays(a).cmp(&stays(b)));
+            let keep = keep.expect("more than one");
+            let one = Entry {
+                id: keep.id.clone(),
+                created_at: keep.created_at,
+                ..filled_in(one, &logins)
+            };
             self.seal_exact(vault, &one, rng).map(|s| log.add(&s))?;
             for e in logins.iter().filter(|e| e.id != one.id) {
                 self.write(

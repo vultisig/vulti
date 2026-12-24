@@ -3551,8 +3551,9 @@ edit wrote its whole older copy, and the notes were gone.
   as a locked Edit waiting for review, so a change made while locked is
   never applied unreviewed and never lost.
 - **The same login added twice.** Logins with the same site, username and
-  password and different ids become one: the oldest (`created_at`, then id)
-  keeps its id and takes the newest change of each field and both notes;
+  password and different ids become one: the oldest (`created_at`, then id;
+  never the entry a locked save became, which released versions always fold
+  away: 6.6 step 3) keeps its id and takes the newest change of each field and both notes;
   the others are deleted. A code, second factor, login page or label that
   only one of them has stays: the others were added without it, they did not
   remove it. Different passwords are left apart: they may be
