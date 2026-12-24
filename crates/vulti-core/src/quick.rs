@@ -118,6 +118,13 @@ impl DeviceKey for SoftwareDeviceKey {
 /// (`login.bank.co.uk` → `bank.co.uk`). Hosts with no registrable domain
 /// (`localhost`, IP addresses) are kept whole. Internationalised names must
 /// already be in punycode, which is what browsers report.
+///
+/// A name of several labels whose last one is a number is an IPv4 address,
+/// read as browsers read it (`10.0.0.01`, `127.1` and `0x7f.0.0.1` are
+/// `10.0.0.1` and `127.0.0.1`). When it is none (`256.1.1.1`, `nas.01`) no
+/// browser opens it: it is kept whole, so it is never another host's site.
+/// A number alone (`163`) stays as it is: it is a name a person types, and
+/// a browser reports such a host as four numbers.
 pub fn normalize_host(host: &str) -> Result<String> {
     let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
     // IP literals have no registrable domain and must never go through the
@@ -140,7 +147,48 @@ pub fn normalize_host(host: &str) -> Result<String> {
     if !valid {
         return Err(Error::BadHost);
     }
+    if h.contains('.') && ends_in_number(&h) {
+        return Ok(ipv4(&h).map_or(h, |ip| ip.to_string()));
+    }
     Ok(psl::domain_str(&h).map(str::to_owned).unwrap_or(h))
+}
+
+/// Whether browsers take `host` (lowercase, no trailing dot) for an IPv4
+/// address or for nothing at all: the WHATWG URL standard's "ends in a
+/// number" check.
+pub(crate) fn ends_in_number(host: &str) -> bool {
+    let last = host.rsplit('.').next().unwrap_or(host);
+    !last.is_empty() && (last.bytes().all(|b| b.is_ascii_digit()) || ipv4_number(last).is_some())
+}
+
+/// The WHATWG IPv4 parser: one to four numbers, the last of them filling
+/// the bytes that are left.
+fn ipv4(host: &str) -> Option<std::net::Ipv4Addr> {
+    let numbers: Vec<u64> = host.split('.').map(ipv4_number).collect::<Option<_>>()?;
+    let (last, front) = numbers.split_last()?;
+    if front.len() > 3 || front.iter().any(|n| *n > 255) || *last >= 1 << (32 - 8 * front.len()) {
+        return None;
+    }
+    let ip = front
+        .iter()
+        .enumerate()
+        .fold(*last, |ip, (i, n)| ip | n << (24 - 8 * i));
+    u32::try_from(ip).ok().map(Into::into)
+}
+
+/// One number of an IPv4 address: hex after `0x` (`0x` alone is 0), octal
+/// after `0`, otherwise decimal. One too large for 64 bits is too large.
+fn ipv4_number(s: &str) -> Option<u64> {
+    let (digits, radix) = match (s.strip_prefix("0x"), s.strip_prefix('0')) {
+        (Some(hex), _) => (hex, 16),
+        (None, Some(octal)) if !octal.is_empty() => (octal, 8),
+        _ if s.is_empty() => return None,
+        _ => (s, 10),
+    };
+    digits.chars().try_fold(0u64, |n, c| {
+        let d = c.to_digit(radix)?;
+        Some(n.saturating_mul(radix.into()).saturating_add(d.into()))
+    })
 }
 
 /// What a rebuild writes, before any key operation: logins by site, and

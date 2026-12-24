@@ -558,3 +558,68 @@ fn a_login_is_found_on_its_alternate_sites_under_its_own_site() {
     let store = QuickStore::rebuild(&device, &[gone], 0, &mut OsRng).unwrap();
     assert_eq!(store.get(&device, "microsoftonline.com").unwrap(), None);
 }
+
+/// A browser reads a host that ends in a number as an IPv4 address, in
+/// octal, hex or short form too. The suffix list knows nothing of that:
+/// `10.0.0.01` and `5.5.0.01` were both the site `0.01`.
+#[test]
+fn an_ip_address_is_one_site_however_it_is_written() {
+    for (typed, site) in [
+        ("10.0.0.01", "10.0.0.1"),
+        ("5.5.0.01", "5.5.0.1"),
+        ("010.0.0.1", "8.0.0.1"),
+        ("127.1", "127.0.0.1"),
+        ("0x7f.1", "127.0.0.1"),
+        ("0X7F.0.0.1", "127.0.0.1"),
+        ("192.168.257", "192.168.1.1"),
+        ("1.0xffffff", "1.255.255.255"),
+        ("0x.0x", "0.0.0.0"),
+        ("1.2.3.4.", "1.2.3.4"),
+    ] {
+        assert_eq!(normalize_host(typed).unwrap(), site, "{typed}");
+    }
+    // Ends in a number and is no address: no browser opens it. It stays
+    // whole, so it is no other host's site.
+    for odd in [
+        "256.1.1.1",
+        "1.2.3.4.5",
+        "1.16777216",
+        "1.2.3.08",
+        "nas.server.01",
+        "a.b.c.0x10",
+        "a.b.0xfffffffff",
+    ] {
+        assert_eq!(normalize_host(odd).unwrap(), odd);
+    }
+    // Not a number after all.
+    assert_eq!(normalize_host("x.foo.0x1g").unwrap(), "foo.0x1g");
+
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let mut store = QuickStore::default();
+    store
+        .put(&device, "10.0.0.01", &[cred("admin", "pw")], &mut OsRng)
+        .unwrap();
+    assert_eq!(store.get(&device, "5.5.0.01").unwrap(), None);
+    assert_eq!(store.get(&device, "5.5.0.1").unwrap(), None);
+    assert_eq!(
+        store.get(&device, "10.0.0.1").unwrap(),
+        Some(vec![cred("admin", "pw")])
+    );
+}
+
+/// A number alone is a name a person types, not an address.
+#[test]
+fn a_site_named_by_a_number_is_found_by_it() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let entries = [entry("mail.163.com"), entry("0x10.net")];
+    let store = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
+    for (name, site) in [("163", "163.com"), ("0x10", "0x10.net")] {
+        for found in [
+            store.find(&device, name).unwrap(),
+            store.find_with_files(&device, name).unwrap(),
+            QuickStore::find_in_entries(&entries, name).unwrap(),
+        ] {
+            assert_eq!(found, vec![noted(site, "alice", "correct horse")]);
+        }
+    }
+}

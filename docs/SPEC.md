@@ -753,8 +753,13 @@ Source: `crates/vulti-core/src/quick.rs`. Tests: `tests/quick.rs`
 **Host normalisation** (`normalize_host`): trim, drop a trailing dot,
 lowercase. IP literals (with or without brackets) are kept whole. Otherwise
 every label must be non-empty ASCII letters, digits or hyphens, total length
-≤ 253, and the result is the registrable domain from the Public Suffix List
-(`psl` crate 2.1.265), or the whole host if it has none (`localhost`).
+≤ 253. A name of several labels that ends in a number is an IPv4 address to
+a browser, in octal, hex or short form too: `10.0.0.01` is `10.0.0.1`,
+`127.1` is `127.0.0.1`. One that is no address (`256.1.1.1`), which no
+browser opens, is kept whole, as is a number alone (`163`, a name a person
+types). For every other name the result is the registrable domain from the
+Public Suffix List (`psl` crate 2.1.265), or the whole host if it has none
+(`localhost`).
 Internationalised names must already be punycode. Ports are not accepted, so
 callers pass the hostname only. Every platform must use this function, because
 a blind lookup cannot fuzzy-match.
