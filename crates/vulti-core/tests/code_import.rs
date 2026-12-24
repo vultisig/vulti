@@ -540,6 +540,21 @@ fn only_time_based_codes_are_taken_for_time_based() {
 }
 
 #[test]
+fn a_scanned_steam_link_is_refused() {
+    let scan = |more: &str| {
+        let link = format!("otpauth://totp/Steam:bob?secret={KEY}&issuer=Steam{more}");
+        vulti_core::totp::parse_otpauth(&link)
+    };
+    // Steam shows five letters: any digits would be wrong.
+    for encoder in ["steam", "Steam", "%73team", "other"] {
+        let got = scan(&format!("&encoder={encoder}"));
+        assert!(got.is_err(), "{encoder}");
+        assert!(scan(&format!("&digits=5&Encoder={encoder}")).is_err());
+    }
+    assert_eq!(scan("&encoder=").unwrap(), scan("").unwrap());
+}
+
+#[test]
 fn a_secret_of_any_length_gives_google_authenticators_codes() {
     let of = |s: &str| read(link(&format!("otpauth://totp/x?secret={s}")));
     // floor(5n / 8) bytes, the bits left over ignored; kept in one form.
