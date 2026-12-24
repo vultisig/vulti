@@ -37,6 +37,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// What a record is sealed under (`crate::vault`).
+const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
+
 fn record_id(sealed: &[u8]) -> String {
     hex::encode(Sha256::digest(sealed))
 }
@@ -667,7 +670,8 @@ pub struct Reconciled {
     /// Locked saves for a new site and username that became entries now.
     pub accepted: usize,
     /// Records dropped: undecryptable, forged, or locked saves that are not
-    /// a valid login (for example an attempted delete).
+    /// a valid login (for example an attempted delete). Not one an unlocked
+    /// session wrote that this version cannot read: it stays in the log.
     pub dropped: usize,
     /// Blob ids of the files of live entries: what this device should hold.
     pub blobs: Vec<String>,
@@ -1294,6 +1298,9 @@ impl UnlockedVault {
                     });
                     continue;
                 }
+                // An unlocked session wrote it, and this version cannot read
+                // it: a later one can. Not shown, and not this one's to drop.
+                Err(_) if hex::decode(blob).is_ok_and(|b| self.wrote(&b)) => continue,
                 _ => {
                     scan.invalid += 1;
                     scan.drop.push(record.clone());
@@ -1321,6 +1328,12 @@ impl UnlockedVault {
         }
         self.trim_opened(&live);
         scan
+    }
+
+    /// Whether an unlocked session of this vault wrote the record `sealed`,
+    /// whatever is in it.
+    fn wrote(&self, sealed: &[u8]) -> bool {
+        self.open_authored(sealed, ENTRY_AAD).is_ok()
     }
 
     /// Seal and add `entry`: what was written, with its change times.
@@ -1909,5 +1922,37 @@ impl UnlockedVault {
         }
         log.retire_all(vault, self, &[record.to_owned()], rng)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rng::OsRng;
+
+    /// A vault, and a session that has it open.
+    fn vault() -> (VaultPublic, UnlockedVault) {
+        let secret = p384::SecretKey::from_slice(&[7u8; 48]).unwrap();
+        let k = <p256::Scalar as p256::elliptic_curve::Field>::random(&mut OsRng);
+        VaultPublic::create(&secret.public_key(), &k, &mut OsRng).unwrap()
+    }
+
+    /// A login as a later version may write it, in a way this one cannot
+    /// read, stays: the device that can read it must not lose it. One that
+    /// no unlocked session wrote is junk, as before.
+    #[test]
+    fn a_record_of_a_later_version_is_left_alone() {
+        let (v, u) = vault();
+        let mut log = VaultLog::default();
+        let body = r#"{"id":"a","host":"bank.com","password":{"v":2,"text":"pw"}}"#;
+        let later = u
+            .seal_authored(&v, body.to_owned(), ENTRY_AAD, &mut OsRng)
+            .unwrap();
+        log.add(&later);
+        log.add(b"junk");
+        let got = u.reconcile(&v, &mut log, 100, &mut OsRng).unwrap();
+        assert_eq!((got.entries.len(), got.dropped), (0, 1));
+        let left: Vec<&String> = log.records.keys().collect();
+        assert_eq!(left, [&record_id(&later)]);
     }
 }
