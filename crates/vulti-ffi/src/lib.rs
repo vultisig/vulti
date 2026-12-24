@@ -3447,12 +3447,15 @@ impl UnlockedVault {
         let mut recent = recent;
         recent.truncate(RECENT_KEPT);
         // What each device has (SPEC.md 6.36): the vault's changes newer than
-        // its watermark. Bookkeeping records (ids `vulti-…`) are not changes.
+        // its watermark, a deletion being one. Bookkeeping records (ids
+        // `vulti-…`) are not changes.
         let changes: Vec<u64> = got
             .entries
             .iter()
-            .filter(|e| !e.id.starts_with("vulti-"))
-            .map(|e| e.updated_at)
+            .map(|e| (&e.id, e.updated_at))
+            .chain(got.deleted.iter().map(|(id, at)| (id, *at)))
+            .filter(|(id, _)| !id.starts_with("vulti-"))
+            .map(|(_, at)| at)
             .collect();
         let watermark = changes.iter().copied().max().unwrap_or(0);
         let behind = behind::of_devices(&devices, &changes);
@@ -5846,7 +5849,7 @@ pub struct VaultContents {
     /// is missing.
     #[uniffi(default = [])]
     pub devices: Vec<DeviceSeen>,
-    /// The newest change in the vault (Unix seconds): what a device records
+    /// The newest change in the vault, a deletion included (Unix seconds): what a device records
     /// as its watermark when it syncs (`DeviceSeen.watermark`).
     #[uniffi(default = 0)]
     pub watermark: u64,

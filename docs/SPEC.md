@@ -3733,8 +3733,9 @@ notifications, and a device behind catches up at its next sync.
 **What each device has.** A device's sync record (`device_entry`,
 `vulti-device-<id>`) carries, besides its name and last sync, a
 **watermark**: the newest change in the vault when it synced
-(`VaultContents.watermark`, the newest `updated_at` of any entry version,
-bookkeeping records `vulti-…` left out). A device writes its own after a
+(`VaultContents.watermark`, the newest `updated_at` of any entry, a
+deletion marker's included, bookkeeping records `vulti-…` left out). It
+never goes down: deleting the newest entry is itself the newest change. A device writes its own after a
 link sync; a host writes a locked guest's on `device_done`, with its own
 watermark, since the guest then holds its package (6.26). Written at most
 every 5 minutes, or after 60 s when the watermark grew. A record from

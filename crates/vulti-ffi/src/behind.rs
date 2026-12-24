@@ -34,8 +34,8 @@ fn capped(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
-/// `changes`: the `updated_at` of every entry version the vault holds
-/// (bookkeeping records left out).
+/// `changes`: the `updated_at` of every entry the vault holds, a deleted
+/// one's being when it was deleted (bookkeeping records left out).
 pub(crate) fn of_devices(devices: &[DeviceSeen], changes: &[u64]) -> Vec<DeviceBehind> {
     devices
         .iter()
@@ -62,7 +62,8 @@ pub(crate) fn of_devices(devices: &[DeviceSeen], changes: &[u64]) -> Vec<DeviceB
 /// hasn't synced in a month. Still have it?" with Replace device. Every
 /// other device asks the same. `roster`: the vault's device ids now (a
 /// record of a device no longer in the roster is ignored); a co-signer or an
-/// emergency key in it is never asked about. Sorted by id, each device once (its newest record counts), whatever order they come in.
+/// emergency key in it is never asked about. Sorted by id, each device
+/// once (its newest record counts), whatever order they come in.
 #[uniffi::export]
 pub fn unseen_devices(
     behind: Vec<DeviceBehind>,
@@ -146,6 +147,90 @@ mod tests {
             unseen_devices(b, 3, vec![1, 2, 3], NOW).is_empty(),
             "never about itself"
         );
+    }
+
+    /// A new vault, its open session and an empty log.
+    fn vault() -> (crate::Vault, crate::UnlockedVault, crate::VaultLog) {
+        use vulti_core::rng::OsRng;
+        let group =
+            <p384::SecretKey as p384::elliptic_curve::Generate>::generate_from_rng(&mut OsRng)
+                .public_key();
+        let k = <p256::Scalar as p256::elliptic_curve::Field>::random(&mut OsRng);
+        let (vault, unlocked) =
+            vulti_core::vault::VaultPublic::create(&group, &k, &mut OsRng).unwrap();
+        let log = vulti_core::sync::VaultLog::default();
+        (
+            crate::Vault(vault),
+            crate::UnlockedVault::new(unlocked),
+            crate::VaultLog(std::sync::Mutex::new(log)),
+        )
+    }
+
+    fn login(id: &str, at: u64) -> crate::Entry {
+        crate::Entry {
+            id: id.into(),
+            host: format!("{id}.com"),
+            username: id.into(),
+            password: "pw".into(),
+            created_at: at,
+            updated_at: at,
+            ..crate::Entry::default()
+        }
+    }
+
+    fn deleted(id: &str, at: u64) -> crate::Entry {
+        crate::Entry {
+            deleted: true,
+            ..login(id, at)
+        }
+    }
+
+    #[test]
+    fn a_deletion_is_a_change_and_the_watermark_never_goes_down() {
+        let (vault, unlocked, log) = vault();
+        let add = |e| log.add(unlocked.seal_entry(&vault, e).unwrap());
+        let read = || unlocked.reconcile(&vault, &log, 1_000).unwrap();
+        add(login("a", 100));
+        add(login("b", 200));
+        add(crate::device_entry(seen(2, 200, 200)));
+        let before = read();
+        assert_eq!((before.watermark, before.behind[0].missing), (200, 0));
+        // The newest entry goes: device 2 has not heard of it.
+        add(deleted("b", 300));
+        for _ in 0..2 {
+            let after = read();
+            assert_eq!(after.entries.len(), 1);
+            assert_eq!(after.watermark, 300);
+            let b = &after.behind[0];
+            assert_eq!((b.missing, b.oldest_missing), (1, 300));
+        }
+        // It syncs and holds the deletion; a bookkeeping record's is none.
+        add(crate::device_entry(seen(2, 400, 300)));
+        add(deleted("vulti-uses-3", 500));
+        let synced = read();
+        assert_eq!((synced.watermark, synced.behind[0].missing), (300, 0));
+    }
+
+    #[test]
+    fn a_login_folded_into_another_counts_the_same_at_once_and_later() {
+        let (vault, unlocked, log) = vault();
+        // One login added apart on two devices: one stays, one is deleted.
+        for (id, at) in [("x", 100), ("y", 200)] {
+            let e = crate::Entry {
+                host: "same.com".into(),
+                username: "jo".into(),
+                ..login(id, at)
+            };
+            log.add(unlocked.seal_entry(&vault, e).unwrap());
+        }
+        let device = crate::device_entry(seen(2, 200, 200));
+        log.add(unlocked.seal_entry(&vault, device).unwrap());
+        let read = || unlocked.reconcile(&vault, &log, 1_000).unwrap();
+        let (first, second) = (read(), read());
+        assert_eq!(first.entries.len(), 1);
+        assert_eq!((first.watermark, first.behind[0].missing), (201, 2));
+        assert_eq!(first.behind, second.behind);
+        assert_eq!(first.watermark, second.watermark);
     }
 
     #[test]
