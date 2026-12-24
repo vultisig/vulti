@@ -18,6 +18,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use zeroize::{Zeroize, Zeroizing};
 
 pub const CARD: &str = "card";
 pub const IDENTITY: &str = "identity";
@@ -33,7 +34,9 @@ pub const SECRET: &str = "secret";
 /// (not a row of the form), and its name when it has no title.
 pub const SECRET_TYPES: &[&str] = &["Private key", "API key"];
 
-/// What an item entry carries. Its `Debug` shows no value.
+/// What an item entry carries. Its `Debug` shows no value, and every text in
+/// it is wiped when it is dropped; a copy handed out (a clone of a field, the
+/// JSON, a QR code's text) is the caller's to wipe.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     /// One of [`CARD`], [`IDENTITY`], [`WIFI`], [`NOTE`], [`SSH`]; any other
@@ -53,6 +56,24 @@ pub struct Item {
     /// top level. Only arranges the explorer. Absent on older records.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub folder: String,
+}
+
+impl Zeroize for Item {
+    fn zeroize(&mut self) {
+        self.kind.zeroize();
+        self.title.zeroize();
+        self.folder.zeroize();
+        while let Some((mut key, mut value)) = self.fields.pop_first() {
+            key.zeroize();
+            value.zeroize();
+        }
+    }
+}
+
+impl Drop for Item {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
 }
 
 /// The kind and the title's length only: the fields hold card numbers,
@@ -163,7 +184,7 @@ pub const CARD_DIGITS: usize = 8;
 /// Discover carries some of it. The check digit is not looked at: a mistyped
 /// number is still that network's.
 pub fn card_network(number: &str) -> Option<&'static str> {
-    let d: String = number.chars().filter(char::is_ascii_digit).collect();
+    let d = digits(number);
     let n = |len: usize| d.get(..len).and_then(|p| p.parse::<u32>().ok());
     let within = |len: usize, lo: u32, hi: u32| n(len).is_some_and(|v| (lo..=hi).contains(&v));
     if d.starts_with('4') {
@@ -184,6 +205,14 @@ pub fn card_network(number: &str) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// The digits of a card number, wiped when dropped.
+fn digits(number: &str) -> Zeroizing<String> {
+    // Room for all of it: a string that grows leaves its old copy behind.
+    let mut d = Zeroizing::new(String::with_capacity(number.len()));
+    d.extend(number.chars().filter(char::is_ascii_digit));
+    d
 }
 
 const KINDS: &[Kind] = &[
@@ -437,11 +466,7 @@ impl Item {
     }
 
     fn card_name(&self) -> String {
-        let digits: String = self
-            .field("number")
-            .chars()
-            .filter(char::is_ascii_digit)
-            .collect();
+        let digits = digits(self.field("number"));
         let last = if digits.len() >= CARD_DIGITS {
             format!("•• {}", &digits[digits.len() - 4..])
         } else {
@@ -514,7 +539,8 @@ impl Item {
     /// For a Wi-Fi item: the text of a join-network QR code,
     /// `WIFI:T:WPA;S:<ssid>;P:<password>;;` (`T:nopass` and no `P` when it
     /// has no password: an open network), with `\ ; , : "` escaped. `None`
-    /// for another kind or a network without a name.
+    /// for another kind or a network without a name. The text holds the
+    /// password: the caller wipes it.
     pub fn wifi_qr(&self) -> Option<String> {
         if self.kind != WIFI || self.field("ssid").is_empty() {
             return None;
@@ -525,9 +551,18 @@ impl Item {
         } else {
             "WPA"
         };
-        let mut out = format!("WIFI:T:{security};S:{};", escape(self.field("ssid")));
+        let (ssid, password) = (self.field("ssid"), self.field("password"));
+        // Room for all of it, every character escaped: no copy is left behind.
+        let mut out = String::with_capacity(32 + 2 * (ssid.len() + password.len()));
+        out.push_str("WIFI:T:");
+        out.push_str(security);
+        out.push_str(";S:");
+        escape(ssid, &mut out);
+        out.push(';');
         if security != "nopass" {
-            out.push_str(&format!("P:{};", escape(self.field("password"))));
+            out.push_str("P:");
+            escape(password, &mut out);
+            out.push(';');
         }
         out.push(';');
         Some(out)
@@ -558,13 +593,18 @@ impl Item {
             .get(..5)
             .filter(|p| p.eq_ignore_ascii_case("WIFI:"))
             .map(|_| &body[5..])?;
-        let (mut key, mut value, mut in_value, mut chars) =
-            (String::new(), String::new(), false, body.chars());
+        // As long as the text, so they never grow and leave a copy behind.
+        let text = || Zeroizing::new(String::with_capacity(body.len()));
+        let (mut key, mut value, mut in_value, mut chars) = (text(), text(), false, body.chars());
         // The value began with a quote, and ends with one so far, both not escaped.
         let (mut opened, mut closed) = (false, false);
-        let (mut ssid, mut password, mut security) = (String::new(), String::new(), String::new());
+        let (mut ssid, mut password, mut security) = (
+            Zeroizing::default(),
+            Zeroizing::default(),
+            Zeroizing::default(),
+        );
         let mut found = |key: &str, value: &str, quoted: bool| {
-            let slot = match key.trim() {
+            let slot: &mut Zeroizing<String> = match key.trim() {
                 "S" | "s" => &mut ssid,
                 "P" | "p" => &mut password,
                 "T" | "t" => &mut security,
@@ -572,9 +612,9 @@ impl Item {
             };
             if slot.is_empty() {
                 *slot = if quoted && value.len() >= 2 {
-                    value[1..value.len() - 1].to_owned()
+                    Zeroizing::new(value[1..value.len() - 1].to_owned())
                 } else {
-                    value.to_owned()
+                    Zeroizing::new(value.to_owned())
                 };
             }
         };
@@ -609,13 +649,13 @@ impl Item {
         }
         let open = security.trim().eq_ignore_ascii_case("nopass");
         let mut fields = BTreeMap::new();
-        fields.insert("ssid".to_owned(), ssid.clone());
+        fields.insert("ssid".to_owned(), ssid.to_string());
         if !open && !password.is_empty() {
-            fields.insert("password".to_owned(), password);
+            fields.insert("password".to_owned(), password.to_string());
         }
         Some(Item {
             kind: WIFI.to_owned(),
-            title: ssid,
+            title: ssid.to_string(),
             fields,
             folder: String::new(),
         })
@@ -635,15 +675,13 @@ fn ssh_key_type(word: &str) -> Option<&str> {
     }
 }
 
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+fn escape(text: &str, out: &mut String) {
     for c in text.chars() {
         if matches!(c, '\\' | ';' | ',' | ':' | '"') {
             out.push('\\');
         }
         out.push(c);
     }
-    out
 }
 
 #[cfg(test)]
@@ -869,8 +907,9 @@ mod tests {
         assert_eq!(keys, ["public", "secret", "passphrase"]);
         let mut it = Item {
             kind: SECRET.into(),
+            title: String::new(),
             fields: [("type".to_owned(), "Private key".to_owned())].into(),
-            ..Item::default()
+            folder: String::new(),
         };
         assert_eq!(it.display_title(), "Private key");
         it.title = "Ledger".into();
@@ -1058,7 +1097,7 @@ mod tests {
             kind: IDENTITY.into(),
             title: "Licence".into(),
             fields: BTreeMap::new(),
-            ..Default::default()
+            folder: String::new(),
         };
         id.fields
             .insert("document".into(), "Driver's licence".into());
@@ -1072,7 +1111,7 @@ mod tests {
             kind: CARD.into(),
             title: "Travel card".into(),
             fields: BTreeMap::new(),
-            ..Default::default()
+            folder: String::new(),
         };
         assert_eq!(card.photo_label(), "Travel card photo");
     }
