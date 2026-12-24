@@ -960,3 +960,28 @@ fn saves_for_a_renamed_login_all_leave_their_passwords() {
         assert_eq!(new.password_history[0].password, "second");
     }
 }
+
+/// The same with a login joined to another: a change that waited for it is
+/// not dropped because the one that stayed has been renamed.
+#[test]
+fn a_waiting_change_outlives_a_joining_and_a_rename() {
+    let (v, u) = setup();
+    let mut one = VaultLog::default();
+    save(&v, &u, &mut one, &login("a", "bank.com", "al", "pw", 10));
+    save(&v, &u, &mut one, &login("b", "bank.com", "al", "pw", NOW));
+    let change = login("x", "bank.com", "al", "waits", NOW - 5);
+    let mut two = one.clone();
+    locked_save(&v, &mut two, &edit(&change, &["password"], NOW - 5));
+    let mut renamed = read(&v, &u, &mut one, NOW + 1).entries.remove(0);
+    assert_eq!(renamed.id, "a");
+    renamed.username = "al2".into();
+    renamed.updated_at = NOW + 10;
+    save(&v, &u, &mut one, &renamed);
+    sync(&v, &mut one, &mut two);
+    for log in [&mut two, &mut one] {
+        for i in 11..14 {
+            let got = read(&v, &u, log, NOW + i);
+            assert!(got.entries.iter().any(|e| e.password == "waits"));
+        }
+    }
+}

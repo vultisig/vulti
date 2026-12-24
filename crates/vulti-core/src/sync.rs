@@ -1850,7 +1850,16 @@ impl UnlockedVault {
         // it beat does.
         let mut deletions: BTreeMap<(String, String), Vec<&Entry>> = BTreeMap::new();
         for e in &dead {
-            for beaten in rivals.get(&e.id).into_iter().flat_map(|r| &r.0) {
+            let beaten = || rivals.get(&e.id).into_iter().flat_map(|r| &r.0);
+            // A deletion one second after the version it beat is a fold's or
+            // a join's: the login went on as another entry. (Or a user's, of
+            // a login changed that very second: then what waited for it is
+            // shown once more.)
+            let last = beaten().filter(|b| !b.deleted).map(|b| b.updated_at).max();
+            if last.is_some_and(|at| e.updated_at == later(0, at)) {
+                continue;
+            }
+            for beaten in beaten() {
                 if let Some(k) = login_key(beaten).filter(|_| !beaten.deleted) {
                     deletions.entry(k).or_default().push(e);
                 }
