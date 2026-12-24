@@ -746,6 +746,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.await("marked") { it.sharedIds.isNotEmpty() }
         lockBoth(d, a)
         unlockHosted(d, a)
+        // The desktop is ready once it has the phone's changes; the phone may still be taking in the desktop's.
+        assertTrue(eventually { a.vault!!.sharedIds().isNotEmpty() }, "the phone has the shared login")
 
         // Another computer with no vault scans the owner phone's share code.
         val other = desk("Other PC")
@@ -772,7 +774,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
         other.model.openAddLocked("other-new.example")
         other.screen<Screen.AddLocked>("add")
         other.model.saveLocked("other-new.example", "o", "o-pw")
-        other.screen<Screen.Home>("saved") { it.note == "Saved. Scan Phone A's code to send it." }
+        // (The owner's computer is open too, and may have sent a newer package by now.)
+        other.screen<Screen.Home>("saved") { it.note in setOf("Saved. Scan Phone A's code to send it.", "Saved. Scan Test PC's code to send it.") }
 
         // A computer of the same vault is refused: its own vault is not shared with it.
         a.qrs.clear()
