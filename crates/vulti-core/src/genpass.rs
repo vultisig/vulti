@@ -131,38 +131,39 @@ pub fn crack_times(style: PasswordStyle) -> CrackTimes {
 }
 
 /// A rough length of time, to two figures: "10 hours", "3 months",
-/// "11,000 years", "4.8 million years".
+/// "11,000 years", "4.8 million years". Rounded first, then given the unit
+/// it rounded to: 59.6 seconds are "1 minute". What is under a second, or no
+/// length of time at all (negative, NaN), is "under a second": the caller
+/// shows it as strength, so a doubt never reads as strong. From 10^12 years
+/// on, infinity included, it is "more than a trillion years"; just under,
+/// "990 billion years" is the most it says.
 pub fn human_duration(secs: f64) -> String {
     const MIN: f64 = 60.0;
     const HOUR: f64 = 3600.0;
     const DAY: f64 = 86_400.0;
     const YEAR: f64 = 365.25 * DAY;
     const MONTH: f64 = YEAR / 12.0;
-    fn unit(n: f64, one: &str) -> String {
-        let n = n.round().max(1.0) as u64;
-        if n == 1 {
-            format!("1 {one}")
-        } else {
-            format!("{n} {one}s")
-        }
-    }
-    if secs < 1.0 {
+    /// A unit, the next one, and how many of it are a whole next one.
+    const UNITS: [(f64, f64, f64, &str); 5] = [
+        (1.0, MIN, 60.0, "second"),
+        (MIN, HOUR, 60.0, "minute"),
+        (HOUR, DAY, 24.0, "hour"),
+        (DAY, MONTH, 31.0, "day"),
+        (MONTH, YEAR, 12.0, "month"),
+    ];
+    if secs.is_nan() || secs < 1.0 {
         return "under a second".into();
     }
-    if secs < MIN {
-        return unit(secs, "second");
-    }
-    if secs < HOUR {
-        return unit(secs / MIN, "minute");
-    }
-    if secs < DAY {
-        return unit(secs / HOUR, "hour");
-    }
-    if secs < MONTH {
-        return unit(secs / DAY, "day");
-    }
-    if secs < YEAR {
-        return unit(secs / MONTH, "month");
+    for (size, next, full, one) in UNITS {
+        let n = (secs / size).round();
+        if secs < next && n < full {
+            let n = n as u64;
+            return if n == 1 {
+                format!("1 {one}")
+            } else {
+                format!("{n} {one}s")
+            };
+        }
     }
     let years = secs / YEAR;
     if years >= 1e12 {
@@ -170,7 +171,7 @@ pub fn human_duration(secs: f64) -> String {
     }
     // Two significant figures.
     let mag = 10f64.powi(years.log10().floor() as i32 - 1).max(1.0);
-    let y = (years / mag).round() * mag;
+    let y = ((years / mag).round() * mag).min(990e9);
     for (size, name) in [(1e9, "billion"), (1e6, "million")] {
         if y >= size {
             let v = y / size;
@@ -324,6 +325,75 @@ mod tests {
         );
         assert_eq!(human_duration(86_400.0 * 365.25 * 23e9), "23 billion years");
         assert_eq!(human_duration(1e30), "more than a trillion years");
+    }
+
+    /// The unit is chosen after rounding, so no unit shows a full one of
+    /// the next, and what is not a length of time never looks long.
+    #[test]
+    fn crack_time_rounds_before_it_picks_the_unit() {
+        const DAY: f64 = 86_400.0;
+        const YEAR: f64 = 365.25 * DAY;
+        for (secs, want) in [
+            (59.4, "59 seconds"),
+            (59.6, "1 minute"),
+            (3_569.0, "59 minutes"),
+            (3_590.0, "1 hour"),
+            (23.4 * 3600.0, "23 hours"),
+            (23.6 * 3600.0, "1 day"),
+            (30.43 * DAY, "30 days"),
+            (30.44 * DAY, "1 month"),
+            (YEAR * 11.4 / 12.0, "11 months"),
+            (YEAR * 11.6 / 12.0, "1 year"),
+            (YEAR * 994.0, "990 years"),
+            (YEAR * 999.6, "1,000 years"),
+            (YEAR * 994_000.0, "990,000 years"),
+            (YEAR * 996_000.0, "1 million years"),
+            (YEAR * 996e6, "1 billion years"),
+            (YEAR * 994e9, "990 billion years"),
+            // Never more than it is, and never "1000 billion".
+            (YEAR * 996e9, "990 billion years"),
+            (YEAR * 1.0001e12, "more than a trillion years"),
+            (f64::INFINITY, "more than a trillion years"),
+            (f64::NAN, "under a second"),
+            (f64::NEG_INFINITY, "under a second"),
+            (-5.0, "under a second"),
+        ] {
+            assert_eq!(human_duration(secs), want, "{secs} seconds");
+        }
+    }
+
+    /// Every line the form can show.
+    #[test]
+    fn strength_lines_of_the_form() {
+        let mut lines = Vec::new();
+        for words in 2..=5 {
+            for (digits, special) in [(false, false), (false, true), (true, false), (true, true)] {
+                lines.push(strength_line(PasswordStyle {
+                    words,
+                    digits,
+                    special,
+                }));
+            }
+        }
+        let want = [
+            "21 seconds",
+            "3 minutes",
+            "6 hours",
+            "2 days",
+            "12 hours",
+            "4 days",
+            "1 year",
+            "11 years",
+            "3 years",
+            "22 years",
+            "2,800 years",
+            "22,000 years",
+            "5,700 years",
+            "46,000 years",
+            "5.7 million years",
+            "46 million years",
+        ];
+        assert_eq!(lines, want.map(|d| format!("Takes about {d} to guess.")));
     }
 
     #[test]
