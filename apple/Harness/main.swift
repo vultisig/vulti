@@ -23,6 +23,7 @@
 //   VultiHarness --rename       setup and the rename tests only
 //   VultiHarness --add-device   setup and Add device ending unlocked only
 //   VultiHarness --key-change   a key change cut short: the previous share, its unlocks, and rejoining with Add device
+//   VultiHarness --signing-root a key change with an app from before the signing root: every device that would lose it asks
 //   VultiHarness --backup       backup and export only
 //   VultiHarness --long-list    the long-list tests only
 //   VultiHarness --import       setup and the password-import tests only
@@ -214,6 +215,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--unlock-hangs") {
 // --two-device, --long-list, --list, --import, --share, --two-owners, --auto, --locked-drop, --files, --tailcat, --codes, --login-asks: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--one-device")
     || CommandLine.arguments.contains("--emergency") || CommandLine.arguments.contains("--key-change")
+    || CommandLine.arguments.contains("--signing-root")
     || CommandLine.arguments.contains("--long-list")
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--two-owners") || CommandLine.arguments.contains("--auto")
@@ -252,6 +254,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--one-device") { try await OneDeviceTest.run() }
     if CommandLine.arguments.contains("--emergency") { try await EmergencyTest.run() }
     if CommandLine.arguments.contains("--key-change") { try await KeyChangeTest.run() }
+    if CommandLine.arguments.contains("--signing-root") { try await SigningRootTest.run() }
     if CommandLine.arguments.contains("--backup") {
         try await SetupTest.run()
         try await BackupTest.run(try await VaultsTest.second())
@@ -337,6 +340,7 @@ try await AutoSyncTest.run()
 try await AddDeviceTest.run()
 try await EmergencyTest.run()
 try await KeyChangeTest.run()
+try await SigningRootTest.run()
 try await TwoDeviceTest.run()
 try await OneDeviceTest.run()
 // Its own devices, over the network lab (offline).

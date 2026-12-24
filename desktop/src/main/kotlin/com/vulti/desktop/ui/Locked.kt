@@ -937,6 +937,18 @@ fun ShareAskScreen(name: String, a: DesktopActions) = CenteredPage {
     }
 }
 
+/** A key change with an old app: SSH keys two devices sign with would stop working (SPEC.md 6.31). */
+@Composable
+fun RootLossAskScreen(a: DesktopActions) = CenteredPage {
+    Badge(Icons.Key)
+    Guide(tr("SSH keys for two devices will stop working"))
+    Hint(tr("One of your devices has an old version of Vulti. If you continue, SSH keys that two devices sign with stop working for good. Everything else keeps working. To make new ones later, update Vulti on every device, then make a new emergency key."))
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary(tr("Continue"), { a.answerRootLoss(true) })
+        Secondary(tr("Cancel"), { a.answerRootLoss(false) })
+    }
+}
+
 /** Working: a spinner (a tick when done), the step, Cancel. During setup or Add device, the steps instead. */
 @Composable
 fun BusyScreen(s: Screen.Busy, a: DesktopActions, join: com.vulti.engine.JoinProgress? = null) = CenteredPage {

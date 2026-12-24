@@ -90,7 +90,7 @@ extension AppModel {
                             self.show(.working(title: tr("Making the emergency key"), hint: nil, done: false), id)
                         }
                     },
-                    joined: self.joinHook(id))
+                    joined: self.joinHook(id), rootLoss: self.askRootLoss(id))
                 if let removing { self.cosignerRemoved(removing, decoy: stored.isDecoy) }
                 guard id == self.flow else { made.link?.end(); return }
                 // Opened again here at the end (docs/APP-PROTOCOL.md "Ending unlocked"): the list

@@ -589,6 +589,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun showLinkCode() = c.startLinkHost()
         override fun answerShare(share: Boolean) = c.answerShare(share)
         override fun answerRefresh(yes: Boolean) = c.answerRefresh(yes)
+        override fun answerRootLoss(go: Boolean) = c.answerRootLoss(go)
         override fun leave() = c.leave()
         override fun setInDecoy(id: String, on: Boolean) = c.setInDecoy(id, on)
         override fun setDecoyRetired(on: Boolean) = c.setDecoyRetired(on)

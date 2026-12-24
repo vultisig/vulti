@@ -1053,7 +1053,8 @@ the new device pins the session):
    so the host never holds two shares of the new set.
 7. Every device calls `reshareFinalize(id, public_shares, [h, s], dealings,
    shares)`; S,N→H `{"t":"ready","vault_key":...}`, which must equal the
-   vault key.
+   vault key. S asks before its `ready`, and the host once it has both, if
+   the signing root is lost ("A device that would lose the signing root").
 8. H→N `{"t":"log","delta":"<b64>","of":<how many parts>}`, zero or more: the vault's records,
    `VaultLog.deltaPartsFor(VaultLog().summary(), max)` of the host's saved
    log, each part under half a frame (`delta` goes raw and packed to a
@@ -1192,6 +1193,29 @@ can then add new devices; on its own it opens nothing. Windows and Linux
 take part in an export as a guest only: they do not host one or open a
 vault with the key.
 
+### A device that would lose the signing root
+
+If a dealer's app is from before the signing root (0.1.6 to 0.1.12), the
+new shares have none, and the SSH keys two devices sign with stop working
+for good (SPEC 6.31). In Add device and Export emergency key, each device
+compares `KeyShare.hasSigningRoot()` of its old and its new share. If the
+root would go, it shows "SSH keys for two devices will stop working" with
+Continue and Cancel, while no device has saved:
+
+- a guest (the survivor of Add device, a guest of an export) before it
+  sends `ready`;
+- the host once every `ready` is in and before `log`, `vault` or
+  `emergency_commit`. It has no limit on that wait.
+
+Cancel ends the run like any Cancel, with `error`: no device has saved, so
+each keeps the share it had. A device that leaves while the question is up
+ends the run the same way. No message says that a device asks; each
+updated device asks its own user. In the decoy vault the same question
+comes at the same step, on the host too, which computes its new share
+there only for this and drops it. The new device in Add device has no
+share to lose and does not ask. Add device with the emergency key and Make
+a new code and key do not ask: both dealers' shares are in this app.
+
 ### Exporting (all your devices)
 
 The devices of the vault are the roster's ids that are in
@@ -1240,7 +1264,8 @@ When both guests are ready (ids `a` and `b`; all three deal, participants
    `shares` being the two shares for that guest from the other two
    dealers. Each guest calls `emergencyFinalize(me, public_shares,
    [1,2,3], dealings in id order, shares with its own shareFor(me))` and
-   answers G→H `{"t":"ready","vault_key":"<b64 vaultPublicKey()>"}`. The
+   answers G→H `{"t":"ready","vault_key":"<b64 vaultPublicKey()>"}` (if
+   the signing root is lost, each asks first, above). The
    host checks both against its vault key, and computes its own new share
    and the emergency share with `emergencyFinalize(h, ...)` and
    `emergencyFinalize(4, ...)`.

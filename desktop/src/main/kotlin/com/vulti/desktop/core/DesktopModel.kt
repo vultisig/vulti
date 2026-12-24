@@ -894,7 +894,7 @@ class DesktopModel(
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home())
             // Scan on the key check: back to the check.
             is Screen.Scan -> if (s.forKey) { if (inKeyScreens) show(Screen.CheckKey(picture = checkingPicture)) else done() } else done()
-            is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk -> done()
+            is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk, is Screen.RootLossAsk -> done()
             Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
             // From the check, back to the key. A two-device vault's key screens have no
             // Not now: they stay until the key is checked (or saved on the other device).
@@ -2121,6 +2121,7 @@ class DesktopModel(
         override fun onQr(qr: String) { askScan("unlock"); show(Screen.ShowCode(tr("Scan with your other device"), qr), id) }
         override fun onGuestConnected() = show(Screen.Busy(tr("Approve on your other device")), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
+        override fun onRootLossAsk(): Boolean { onMain { if (id == flow) show(Screen.RootLossAsk(screen), id) }; return true }
         override fun onShareApproval() = shareApproval(id)
         override fun onJoin(progress: com.vulti.engine.JoinProgress) = showJoin(progress, id)
     }
@@ -3335,7 +3336,7 @@ class DesktopModel(
     private fun inFlow(): Boolean {
         if (syncing()) return true
         return when (val s = screen) {
-            is Screen.ShowCode, is Screen.ShareAsk, is Screen.Busy, Screen.SecondDevice -> true
+            is Screen.ShowCode, is Screen.ShareAsk, is Screen.RootLossAsk, is Screen.Busy, Screen.SecondDevice -> true
             is Screen.Sharing -> s.end == null
             else -> false
         }
@@ -3620,6 +3621,13 @@ class DesktopModel(
         val e = engine ?: return@onMain
         if (share) show(Screen.Busy())
         e.answerShare(share)
+    }
+
+    override fun answerRootLoss(go: Boolean) = onMain {
+        val s = screen as? Screen.RootLossAsk ?: return@onMain
+        val e = engine ?: return@onMain
+        show(if (go) s.before else Screen.Busy())
+        e.answerRootLoss(go)
     }
 
     // ------------------------------------------------- sharing: a member

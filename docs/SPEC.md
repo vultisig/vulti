@@ -3292,7 +3292,10 @@ A full vault session alone cannot produce both devices' signature shares.
   gets one at its next key change, dealt by that change's participants
   under the context `"vulti/sign-root/v1"`, the vault's public key, the
   epoch and the participants. If any participant's app is too old to deal
-  it, the new shares have no root and the next change tries again. The
+  it, the new shares have no root and the next change makes a new one: keys
+  made from the old root stop working for good. So a device whose new
+  share would lose the root asks before any device saves ("A device that
+  would lose the signing root" in APP-PROTOCOL.md). The
   emergency key carries its share (6.18, versions 5 and 6); restoring a
   one-device vault with no device left drops the root.
 - **A key** is the root moved by a public amount: for a random 16-byte
