@@ -156,6 +156,40 @@ class WindowsCallerTest {
         }
     }
 
+    /**
+     * The pipe's maker is gone while another process still writes to the pipe: a browser could have
+     * the maker's process id by now, so Windows' answer must not be taken. A pipeline's shell makes
+     * the pipe; it is ended before the pipeline's other half sends the request.
+     */
+    @Test fun aMakerThatIsGoneIsNotNamed() {
+        if (relay == null || !LocalSocket.isWindows) return
+        val answers = java.util.concurrent.LinkedBlockingQueue<Long>()
+        val windows = object : WindowsProcesses by WinProcesses {
+            override fun stdinCreator(pid: Long) = WinProcesses.stdinCreator(pid).also { answers.add(it ?: -1) }
+        }
+        val armed = Armed()
+        val path = bridge(PeerCheck(null, relay, windows), armed)
+        val dir = Files.createTempDirectory("maker")
+        val frame = ByteArrayOutputStream().also { NativeFrame.write(it, Json.write(fillRequest).toByteArray()) }.toByteArray()
+        Files.write(dir.resolve("frame.bin"), frame)
+        val reply = dir.resolve("reply.bin")
+        val script = Files.writeString(dir.resolve("run.cmd"),
+            "@(ping -n 8 127.0.0.1 >nul & type \"${dir.resolve("frame.bin")}\") | \"$relay\" x\r\n")
+        val shell = ProcessBuilder("cmd", "/d", "/c", script.toString()).apply { environment()["VULTI_BROWSER_SOCKET"] = path.toString() }
+            .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(reply.toFile()).start()
+        val up = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        fun relayUp() = shell.descendants().anyMatch { it.info().command().orElse("").endsWith("vulti-relay.exe") }
+        while (!relayUp()) { check(System.nanoTime() < up) { "the relay did not start" }; Thread.sleep(50) }
+        val rest = shell.descendants().toList()
+        closers += AutoCloseable { rest.forEach { it.destroyForcibly() } }
+        shell.destroyForcibly().waitFor()
+        assertEquals(-1L, answers.poll(30, TimeUnit.SECONDS), "a maker that is gone is not named")
+        val wait = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (Files.size(reply) == 0L && System.nanoTime() < wait) Thread.sleep(50)
+        assertEquals(mapOf("ok" to true, "fill" to null), Json.parseObject(String(NativeFrame.read(Files.newInputStream(reply))!!)))
+        assertFalse(armed.asked.isDone, "still armed")
+    }
+
     // ---- Real browsers, on GitHub's Windows runner only: it registers a native host for this account ----
 
     @Test fun firefoxGetsTheFill() = throughABrowser("GECKOWEBDRIVER", "geckodriver.exe", NativeHost.windowsFirefox.registryKey,
