@@ -33,6 +33,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
+use zeroize::{Zeroize, Zeroizing};
 
 /// A password is weak when guessing it takes less than this (seconds) where
 /// the site stored it properly. Set by the least that should pass: two
@@ -455,9 +456,14 @@ fn estimate_bits(pw: &str) -> u64 {
 
 // ------------------------------------------------------------ breaches
 
-/// The SHA-1 of `password` in upper-case hex, as Have I Been Pwned lists it.
-fn sha1_hex(password: &str) -> String {
-    hex::encode_upper(Sha1::digest(password.as_bytes()))
+/// The SHA-1 of `password` in upper-case hex, as Have I Been Pwned lists
+/// it. All of it narrows a guess at the password to one, so it is wiped
+/// after use; only [`breach_prefix`] leaves this module.
+fn sha1_hex(password: &str) -> Zeroizing<String> {
+    let mut hash = Sha1::digest(password.as_bytes());
+    let hex = Zeroizing::new(hex::encode_upper(hash));
+    hash.as_mut_slice().zeroize();
+    hex
 }
 
 /// What a breach check sends for `password`: the first five hex characters
@@ -466,17 +472,41 @@ pub fn breach_prefix(password: &str) -> String {
     sha1_hex(password)[..5].to_owned()
 }
 
+/// A reply is read this far (bytes): twenty times the longest there is.
+const MAX_RANGE: usize = 1 << 20;
+
 /// How often `password` appears in a range reply (lines `SUFFIX:COUNT`),
 /// 0 if it does not. Padding lines (`Add-Padding: true`) have count 0.
+///
+/// The reply comes from the network, so nothing in it is relied on: a line
+/// of any other form is skipped, of a suffix listed twice the highest count
+/// holds, and a count past the largest number is that number.
 pub fn breach_count(password: &str, range: &str) -> u64 {
     let hash = sha1_hex(password);
-    let suffix = &hash[5..];
-    range
-        .lines()
-        .filter_map(|l| l.trim().split_once(':'))
-        .find(|(s, _)| s.eq_ignore_ascii_case(suffix))
-        .and_then(|(_, c)| c.trim().parse().ok())
+    let suffix = &hash.as_bytes()[5..];
+    let mut body = range.as_bytes();
+    if body.len() > MAX_RANGE {
+        // Up to the last whole line.
+        body = &body[..MAX_RANGE];
+        let end = body.iter().rposition(|b| *b == b'\n').unwrap_or(0);
+        body = &body[..end];
+    }
+    body.split(|b| *b == b'\n')
+        .map(|l| l.trim_ascii())
+        .filter(|l| l.len() > suffix.len() && l[suffix.len()] == b':')
+        .filter(|l| l[..suffix.len()].eq_ignore_ascii_case(suffix))
+        .filter_map(|l| count(&l[suffix.len() + 1..]))
+        .max()
         .unwrap_or(0)
+}
+
+fn count(digits: &[u8]) -> Option<u64> {
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    Some(digits.iter().fold(0u64, |n, d| {
+        n.saturating_mul(10).saturating_add(u64::from(d - b'0'))
+    }))
 }
 
 // ------------------------------------------------------------ the report
@@ -582,20 +612,24 @@ pub fn analyze_with_usage(
     for e in &logins {
         *uses.entry(e.password.as_str()).or_default() += 1;
     }
-    let mut weak_cache: HashMap<&str, Option<String>> = HashMap::new();
+    // Each distinct password is scored and looked for once.
+    let mut known: HashMap<&str, (Option<String>, u64)> = HashMap::new();
     let mut report = Report {
         checked: logins.len() as u32,
         ..Report::default()
     };
     for e in logins {
         let n = uses[e.password.as_str()];
-        let weak = weak_cache
+        let (weak, breaches) = known
             .entry(e.password.as_str())
-            .or_insert_with(|| weak_line(&e.password))
+            .or_insert_with(|| {
+                let range = ranges.get(&breach_prefix(&e.password));
+                (
+                    weak_line(&e.password),
+                    range.map_or(0, |r| breach_count(&e.password, r)),
+                )
+            })
             .clone();
-        let breaches = ranges
-            .get(&breach_prefix(&e.password))
-            .map_or(0, |r| breach_count(&e.password, r));
         let h = LoginHealth {
             id: e.id.clone(),
             reused: if n > 1 { n } else { 0 },
@@ -927,6 +961,73 @@ mod tests {
         );
         assert_eq!(breach_count("password", ""), 0);
         assert_eq!(breach_count("password", "garbage\nlines:x\n"), 0);
+    }
+
+    const SUFFIX: &str = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
+
+    #[test]
+    fn a_hostile_reply_is_read_safely() {
+        for (reply, n) in [
+            // Too large a count read as not breached.
+            ("S:18446744073709551616", u64::MAX),
+            ("S:18446744073709551615", u64::MAX),
+            (&format!("S:{}", "9".repeat(10_000)), u64::MAX),
+            // A padding line, or one that says nothing, hid the real one.
+            ("S:0\r\nS:5\r\n", 5),
+            ("S:\nS:x\nS:-1\nS:+1\nS:1.5\nS:7", 7),
+            ("S:5\nS:0", 5),
+            ("  S:0005\t\r\n", 5),
+            ("\n\n:\n::\n:5\nS\nS;5\nS5\n0S:5\nS :5\n", 0),
+            ("S:5\u{663}", 0),
+            ("\u{FEFF}S:5", 0),
+        ] {
+            assert_eq!(
+                breach_count("password", &reply.replace('S', SUFFIX)),
+                n,
+                "{}",
+                &reply[..reply.len().min(40)]
+            );
+        }
+    }
+
+    #[test]
+    fn an_endless_reply_is_read_only_so_far() {
+        let real = format!("{SUFFIX}:42\r\n");
+        let filler = "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n";
+        let near = filler.repeat(20_000) + &real;
+        assert!(near.len() < MAX_RANGE);
+        assert_eq!(breach_count("password", &near), 42);
+        let far = filler.repeat(MAX_RANGE / filler.len() + 1) + &real;
+        assert_eq!(breach_count("password", &far), 0);
+        // Nor is a line cut short read: 42 is not 4.
+        let cut = " ".repeat(MAX_RANGE - real.len() + 3) + &real;
+        assert_eq!(breach_count("password", &cut), 0);
+        // One reply for many logins with the same password is read once.
+        let entries: Vec<Entry> = (0..2_000)
+            .map(|i| login(&i.to_string(), "a.com", "password", NOW))
+            .collect();
+        let ranges = HashMap::from([("5BAA6".to_owned(), "\n".repeat(MAX_RANGE))]);
+        let start = std::time::Instant::now();
+        assert_eq!(analyze(&entries, NOW, &ranges).breached, 0);
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+    }
+
+    #[test]
+    fn only_five_characters_of_the_hash_are_asked_for() {
+        let entries = [
+            login("a", "a.com", "password", NOW),
+            login("b", "b.com", "p\u{E4}ssword", NOW),
+            login("c", "c.com", &"x".repeat(1_000), NOW),
+        ];
+        let prefixes = breach_prefixes(&entries);
+        assert_eq!(prefixes.len(), 3);
+        for p in prefixes {
+            assert_eq!((p.len(), p.capacity()), (5, 5));
+            assert!(p
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b)));
+        }
     }
 
     #[test]

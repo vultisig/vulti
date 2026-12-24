@@ -1548,7 +1548,10 @@ password the device sends `GET https://api.pwnedpasswords.com/range/<P>`
 where `P` is the first 5 hex characters (20 bits) of the password's SHA-1,
 with the header `Add-Padding: true`. The reply lists every known suffix
 under that prefix (several hundred, padded with fake zero-count lines to a
-similar size); the core compares the remaining 35 characters locally. So:
+similar size); the core compares the remaining 35 characters locally, and
+wipes the hash after. It relies on nothing in a reply: it reads the first
+MiB, skips a line of any other form, and takes the highest count of a suffix
+listed twice. So:
 
 - Neither the password nor its full hash leaves the device. A prefix is
   shared by about a million possible SHA-1 values and, in the list, by
