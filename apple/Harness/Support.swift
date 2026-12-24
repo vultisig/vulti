@@ -246,7 +246,17 @@ func unlock(host: Device, guest: Device, vault: String = "main", approve: Bool =
                                   approve: { name in asked.value = name; return approve })
     }
     let (ho, go): (UnlockOutcome, UnlockOutcome)
-    do { (ho, go) = try await withTimeout(30) { try await (h.value, g.value) } } catch { server.stop(); throw error }
+    // A guest that fails leaves the host waiting (there the user cancels), and
+    // one that does not end is cancelled: a fault here fails the run, it does not hang it.
+    let watchdog = Task {
+        try await Task.sleep(nanoseconds: 45_000_000_000)
+        h.cancel(); g.cancel(); server.stop()
+    }
+    defer { watchdog.cancel() }
+    do {
+        go = try await g.value
+        ho = try await h.value
+    } catch { h.cancel(); server.stop(); throw error }
     let hs = Box<UnlockedDevice.State>(), gs = Box<UnlockedDevice.State>()
     // As the apps do: only the main vault takes the inbox and feeds the quick store.
     let hostMain = host.store.isVault(hostStored.vault), guestMain = guest.store.isVault(guestStored.vault)

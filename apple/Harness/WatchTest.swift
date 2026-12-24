@@ -225,6 +225,8 @@ enum WatchTest {
         toWatch.lose = 1
         link.setActive(true)
         check(await eventually { toWatch.lose == 0 && link.connected == 6 }, "watch: a lost offer is made again by itself")
+        // Long enough again for a busy Mac to answer an offer in.
+        link.offerWait = 8
         wrist.close()
         check(await eventually { link.connected == 6 && wrist.connected }, "watch: a session that ends while both are in front opens again")
 

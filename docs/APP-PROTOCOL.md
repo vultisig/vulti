@@ -230,7 +230,9 @@ tailcat.
   search (Bonjour, then Tailscale addresses, as above) and, with an
   address, a dial to port 47823 over tailcat **at the same time**: this
   holds for every QR (setup, Add device, unlock, rename, share and the
-  rest). Whichever connection first gets the host's `finish` is the
+  rest). A host on the local network that could not be reached (no
+  connection came up, so it never saw the `hello`) is tried again shortly
+  after, while the search lasts; one that answered is not. Whichever connection first gets the host's `finish` is the
   session; the others are closed. So that the local network wins when
   both are there, the `hello` over tailcat is not sent before 1 second
   after the start, or before the local search has ended if that is

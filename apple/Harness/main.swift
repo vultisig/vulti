@@ -189,6 +189,25 @@ if CommandLine.arguments.contains("--ssh") {
     exit(0)
 }
 
+// `--unlock-hangs [N]`: what once left an unlock waiting for ever, then N unlocks in a row (a soak; run several at once).
+if let i = CommandLine.arguments.firstIndex(of: "--unlock-hangs") {
+    try await setUp(" Main ")
+    try await seed()
+    try await UnlockTest.hangs()
+    let n = CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 0
+    for k in 0..<n {
+        let t = try await unlock(host: mac, guest: phone)
+        let ok = await settled(t)
+        t.lock()
+        if !ok { check(false, "unlock \(k + 1) of \(n) settles") }
+    }
+    if n > 0 { check(true, "\(n) unlocks in a row") }
+    loop.stop(); decoy.stop()
+    try? FileManager.default.removeItem(at: tmp)
+    print("all checks passed")
+    exit(0)
+}
+
 // --two-device, --long-list, --list, --import, --share, --auto, --locked-drop, --files, --tailcat, --codes, --login-asks: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--one-device")
     || CommandLine.arguments.contains("--emergency") || CommandLine.arguments.contains("--key-change")
@@ -300,6 +319,7 @@ try await VaultsTest.switchMain()
 try await ListTest.run()
 try await LongListTest.run()
 try await UnlockTest.tailnet()
+try await UnlockTest.hangs()
 try await ShareTest.run()
 try await HealthTest.run()
 try AgentTest.plan()
