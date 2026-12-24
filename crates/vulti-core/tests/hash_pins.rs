@@ -474,7 +474,10 @@ fn seals_and_slots() {
         login("a", "x.com", "jo", "pw", 5),
         login("b", "y.org", "jo", "pw2", 6),
     ];
-    let quick = QuickStore::rebuild(&device, &entries, 2, rng).unwrap();
+    // Two decoys, not `rebuild`'s own, which fill the store to 16 slots and
+    // so draw more of the fixed random bytes than when this was pinned.
+    let mut quick = QuickStore::rebuild(&device, &entries, 0, rng).unwrap();
+    quick.add_decoys(2, rng);
     p.pin(
         "quick store, rebuilt",
         json(&quick),
