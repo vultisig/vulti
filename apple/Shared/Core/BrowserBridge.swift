@@ -48,6 +48,10 @@
 //   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
 //     only while an agent rotation is armed for H's site (AgentRotation.swift);
 //     the helper does not start the app for it
+//   {"type":"agent-sites","hosts":[H,...]}             -> {"ok":true,"sites":[S|null,...]}
+//     the site (registrable domain, normalizeHost) of each of up to 64
+//     hosts, null for what is no host name: which frames of a page are the
+//     page's own site. Nothing of the vault, so no user check
 //   {"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code,reason?,after_submit?:{left_form,error_shown,asks_code}}}
 //                                                      -> {"ok":true}
 //   {"type":"code-ask","host":H,"username":U}          -> {"ok":true,"id":I}
@@ -359,6 +363,11 @@ enum BrowserRequests {
             }
             let fill = await actions.agentFill(host: host)
             return ["ok": true, "fill": fill?.json ?? NSNull()]
+        case "agent-sites":
+            guard let hosts = req["hosts"] as? [Any], hosts.count <= 64 else { return fail("missing hosts") }
+            return ["ok": true, "sites": hosts.map { h -> Any in
+                (h as? String).flatMap { try? normalizeHost(host: $0) } ?? NSNull()
+            }]
         case "agent-filled":
             guard let rotation = req["rotation"] as? String else { return fail("missing rotation") }
             let f = req["filled"] as? JSON ?? [:]

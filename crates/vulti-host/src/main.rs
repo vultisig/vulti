@@ -9,6 +9,7 @@
 //! then UTF-8 JSON):
 //!   {"type":"status"}                           → {"ok":true,"dev":true}
 //!   {"type":"query","host":H}                   → {"ok":true,"credentials":[..]}
+//!   {"type":"agent-sites","hosts":[H..]}       → {"ok":true,"sites":[S|null..]}
 //!   {"type":"save","host":H,"username":U,"password":P} → {"ok":true}
 //! Errors: {"ok":false,"error":"..."}.
 
@@ -30,6 +31,10 @@ const MAX_MESSAGE: usize = 1 << 20;
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Request {
     Status,
+    #[serde(rename = "agent-sites")]
+    Sites {
+        hosts: Vec<String>,
+    },
     Query {
         host: String,
     },
@@ -130,6 +135,11 @@ impl State {
     fn handle(&self, req: Request) -> AnyResult<Value> {
         match req {
             Request::Status => Ok(json!({"ok": true, "dev": true})),
+            // The site of each host, by the public suffix list: null for no host name.
+            Request::Sites { hosts } => {
+                let sites: Vec<_> = hosts.iter().map(|h| normalize_host(h).ok()).collect();
+                Ok(json!({"ok": true, "sites": sites}))
+            }
             Request::Query { host } => {
                 let store: QuickStore = self.read_json("quick.json")?;
                 let creds = store.get(&self.device, &host)?.unwrap_or_default();
@@ -223,4 +233,24 @@ fn main() -> AnyResult<()> {
         write_message(&mut stdout, &reply)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sites_go_by_the_public_suffix_list() {
+        let state = State {
+            dir: PathBuf::new(),
+            device: SoftwareDeviceKey::generate(&mut OsRng),
+            vault: create_dev_vault().unwrap(),
+        };
+        let ask = r#"{"type":"agent-sites","hosts":["a.gob.mx","www.bbc.co.uk","x.github.io","10.0.1.10","a_b.com",""]}"#;
+        let reply = state.handle(serde_json::from_str(ask).unwrap()).unwrap();
+        assert_eq!(
+            reply,
+            json!({"ok": true, "sites": ["a.gob.mx", "bbc.co.uk", "x.github.io", "10.0.1.10", null, null]})
+        );
+    }
 }

@@ -17,6 +17,7 @@ flows/
   ledger/           per-host daily ledgers (macos.json, ubuntu.json, windows.json)
   ledger.json       leftover combined ledger; still merged for coverage
   drivers/extension.mjs   the browser extension's worker under a fake chrome.* and a fake app
+  drivers/frames.mjs      pages with hostile frames in a real Chromium, the real suffix list behind them
   drivers/sites.mjs       the extension loaded in a real Chromium, on the fake sites, with a fake app
   drivers/fakeapp.mjs     that fake Vulti app, and a second device that sends or declines codes
   drivers/android-sites.mjs  Chromium on an Android emulator, on the fake sites, with the real app (debug build) as autofill service
@@ -317,7 +318,8 @@ python3 flows/vflows.py report                # flows/out/report.html (serve flo
 python3 flows/vflows.py parity DIR [DIR ...]  # canonical screens across platforms
 python3 -m unittest discover -s flows/tests -v
 python3 flows/agent_mcp.py                    # fake stdio; --live talks to vulti-agent
-node flows/drivers/extension.mjs              # the 22 extension cases alone
+node flows/drivers/extension.mjs              # the 26 extension cases alone
+node flows/drivers/frames.mjs                 # what frames an attacker controls get, in a real browser (needs cargo build -p vulti-host)
 node flows/drivers/sites.mjs --jobs 6         # every fake site, the extension loaded (about 8 minutes)
 node flows/drivers/sites.mjs --kind device    # one kind: login 2fa device signup change reset otp-setup checkout rules
 node flows/drivers/sites.mjs s010 s097 -v     # some sites, with each failure's detail

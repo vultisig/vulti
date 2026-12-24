@@ -22,10 +22,15 @@ const root = path.resolve(here, "../..");
 const extDir = process.env.VULTI_EXTENSION_DIR || path.join(root, "extension");
 const source = fs.readFileSync(path.join(extDir, "background.js"), "utf8");
 const POPUP = "chrome-extension://vulti/popup.html";
+// Hosts and their sites, as the core's normalize_host gives them (crates/vulti-core/tests/quick.rs checks the file).
+const SITES = JSON.parse(fs.readFileSync(path.join(root, "flows/tests/site_hosts.json"), "utf8"));
 
 // ------------------------------------------------------------------ the world
 
-function world({ app = {}, tabUrl = "https://shop.example/login", page = {} } = {}) {
+// `frames`: the hosts of the tab's frames, all on show. With them the page
+// itself has nothing to fill; each frame's script checks its host as the real
+// ones do first, and `filled` lists the hosts a login or a card went into.
+function world({ app = {}, tabUrl = "https://shop.example/login", page = {}, frames = [] } = {}) {
   let skew = 0;
   const RealDate = Date;
   class FakeDate extends RealDate {
@@ -34,10 +39,10 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {} } = 
   const session = new Map();
   const native = []; // every message the worker sent the app
   const badges = [];
-  let onMessage, onCommand;
+  let onMessage, onCommand, onUpdated;
   const tab = { id: 7, windowId: 1, url: tabUrl, active: true };
   const w = {
-    tab, native, badges, session, page,
+    tab, native, badges, session, page, frames, filled: [],
     app: { missing: false, ...app },
     // The tab navigates while the app is asking: tabs.get sees this url.
     navigateDuringAsk: null,
@@ -56,9 +61,22 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {} } = 
       case "generate": return { ok: true, password: "Gen-erated-1" };
       case "cards": return { ok: true, cards: [{ number: "4111111111111111", expiry: "12/30", cvv: "123", holder: "A B" }] };
       case "agent-fill": return { ok: true, fill: null };
+      case "agent-sites": return { ok: true, sites: m.hosts.map((h) => SITES[h] ?? null) };
       default: return { ok: false, error: "unknown " + m.type };
     }
   };
+  const inFrames = (top, target, func, args) => [top, ...w.frames].map((host, frameId) => ({ host, frameId }))
+    .filter(({ frameId }) => !target.frameIds || target.frameIds.includes(frameId))
+    .map(({ host, frameId }) => {
+      const mine = [].concat(args[0] ?? []).includes(host);
+      const got = (result) => { w.filled.push(host); return { frameId, result }; };
+      if (func.name === "shownFrames") return { frameId, result: mine && frameId === 0 ? w.frames : [] };
+      if (func.name === "stepProbe" || func.name === "agentProbe") return { frameId, result: null };
+      if (!args.length) return { frameId, result: host };
+      if (!mine) return { frameId, result: { moved: true } };
+      if (func.name === "cardInPage") return args[1] ? got({ filled: ["number"] }) : { frameId, result: { cardForm: true, host } };
+      return frameId === 0 ? { frameId, result: { found: false, frames: w.frames } } : got({ filledUser: true, filledPassword: true, current: true, newFields: 1 });
+    });
   const chrome = {
     runtime: {
       lastError: undefined,
@@ -80,11 +98,12 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {} } = 
       get: async () => ({ ...tab }),
       captureVisibleTab: async () => { throw new Error("no screen in the harness"); },
       onRemoved: { addListener() {} },
-      onUpdated: { addListener() {} },
+      onUpdated: { addListener: (f) => { onUpdated = f; } },
     },
     scripting: {
-      async executeScript({ func, args }) {
+      async executeScript({ target, func, args }) {
         const host = new URL(tab.url).hostname;
+        if (w.frames.length) return inFrames(host, target, func, args || []);
         // The frames' hosts (cardHosts): this page's own.
         if (!args?.length && func.name !== "stepProbe" && func.name !== "agentProbe" && /location\.hostname/.test(String(func))) return [{ result: host }];
         if (args && args[0] && ![].concat(args[0]).includes(host)) return [{ result: { moved: true } }];
@@ -121,6 +140,9 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {} } = 
   });
   w.popup = (msg) => send(msg, { url: POPUP });
   w.page_ = (msg) => send(msg, { tab: { ...tab }, frameId: 0, url: tab.url });
+  // A message from the content script of a frame.
+  w.frame_ = (msg, i) => send(msg, { tab: { ...tab }, frameId: i + 1, url: `https://${w.frames[i]}/` });
+  w.goto = async (url) => { tab.url = url; await onUpdated(tab.id, { url }); };
   w.shortcut = () => onCommand("fill", { ...tab });
   w.flush = () => new Promise((r) => setTimeout(r, 5));
   return w;
@@ -279,6 +301,65 @@ const CASES = {
     check(!JSON.stringify(done).includes('"b"'), "the report carries no password");
     await w.page_({ type: "submitted", username: "x", password: "b" });
     check(!(await w.popup({ type: "state" })).pending, "the agent's own submit is not offered for saving");
+  },
+  // Every two hosts of the table: a frame gets the page's login only when both are one site.
+  async frame_sites() {
+    let wrong = [], filled = 0, n = 0;
+    for (const top of Object.keys(SITES)) for (const frame of Object.keys(SITES)) {
+      if (top === frame) continue;
+      n++;
+      const w = world({ app: one, tabUrl: `https://${top}/`, frames: [frame] });
+      await w.popup({ type: "fill" });
+      if (w.filled.length) filled++;
+      if (w.filled.length && SITES[top] !== SITES[frame]) wrong.push(`${top} -> ${frame}`);
+    }
+    check(!wrong.length, `${n} pairs of page and frame: no login into a frame of another site${wrong.length ? ": " + wrong.join(", ") : ""}`);
+    // proton.me (3 hosts), bank.co.uk, tramites.gob.mx and the punycode shop (2 each), both ways.
+    check(filled === 12, `a frame of the same site is filled (${filled} of 12)`);
+  },
+  async frame_cards() {
+    for (const [top, frame, own] of [["tramites.gob.mx", "evil.gob.mx", false], ["victim.github.io", "evil.github.io", false],
+      ["victim.com.", "evil.com.", false], ["www.bank.co.uk", "login.bank.co.uk", true]]) {
+      const w = world({ tabUrl: `https://${top}/`, frames: [frame] });
+      await w.popup({ type: "fill-card", card: { number: "4111111111111111" } });
+      check(w.filled.includes(top) && w.filled.includes(frame) === own, `a card on ${top}: its frame of ${frame} ${own ? "is filled" : "gets nothing"}`);
+    }
+  },
+  // An app from before "agent-sites", or none at all: only the very same host.
+  async frame_sites_old_app() {
+    for (const reply of [{ ok: false, error: "unrecognised request" }, null, { ok: true }, { ok: true, sites: ["proton.me"] }, { ok: true, sites: [null, null] }]) {
+      const w = world({ app: { ...one, "agent-sites": () => reply }, tabUrl: "https://mail.proton.me/", frames: ["account.proton.me"] });
+      await w.popup({ type: "fill" });
+      await w.popup({ type: "fill-card", card: { number: "4111111111111111" } });
+      check(!w.filled.includes("account.proton.me"), `the app answers ${JSON.stringify(reply)}: a frame on another host gets nothing`);
+    }
+    const w = world({ app: { ...one, "agent-sites": { ok: false } }, tabUrl: "https://mail.proton.me/", frames: ["mail.proton.me"] });
+    await w.popup({ type: "fill" });
+    check(w.filled.includes("mail.proton.me"), "a frame on the page's own host is filled as before");
+  },
+  async agent_frame_sites() {
+    const armed = { "agent-fill": { ok: true, fill: { rotation: "r1", form: "login", username: "ana", current: "a" } } };
+    const x = world({ app: armed, tabUrl: "https://evil.gob.mx/", frames: ["tramites.gob.mx"] });
+    await x.frame_({ type: "agent-check" }, 0);
+    check(!x.filled.length && !x.native.some((m) => m.type === "agent-fill"), "a site framed by another site's page asks for no agent's fill");
+    const y = world({ app: armed, tabUrl: "https://account.proton.me/", frames: ["mail.proton.me"] });
+    await y.frame_({ type: "agent-check" }, 0);
+    check(y.filled.includes("mail.proton.me"), "a frame on another host of the page's own site is filled");
+  },
+  async save_across_hosts() {
+    const from = async (url, app = {}) => {
+      const w = world({ app, tabUrl: "https://account.proton.me/" });
+      await w.page_({ type: "submitted", username: "u", password: "p" });
+      await w.goto(url);
+      const st = await w.popup({ type: "state" });
+      return { w, offered: !!st.pending };
+    };
+    check((await from("https://mail.proton.me/")).offered, "a login typed on another host of the site is still offered");
+    check(!(await from("https://other.example/")).offered, "not on another site");
+    const old = await from("https://mail.proton.me/", { "agent-sites": { ok: false } });
+    check(!old.offered, "an app that cannot say: not offered on another host");
+    await old.w.goto("https://account.proton.me/");
+    check(!!(await old.w.popup({ type: "state" })).pending, "and still there on the host it was typed on");
   },
   async code_ask_owner() {
     let state = "asking";

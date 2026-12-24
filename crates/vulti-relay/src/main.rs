@@ -345,6 +345,10 @@ mod tests {
             br#"{"type":"agent-fill","host":"example.com"}"#
         ));
         assert!(!starts_app(br#"{"type":"agent-filled","rotation":"r"}"#));
+        // Which hosts are one site: asked as pages load.
+        assert!(!starts_app(
+            br#"{"type":"agent-sites","hosts":["a.b.com"]}"#
+        ));
         assert!(starts_app(br#"{"type":"query","host":"example.com"}"#));
         assert!(starts_app(br#"{"type":"status"}"#));
     }

@@ -71,8 +71,9 @@ enum BrowserRelayTest {
             ["type": "save", "host": "bank.com", "username": "bob", "password": ""],
             ["type": "nope"],
             ["type": "agent-fill", "host": "bank.com"],
+            ["type": "agent-sites", "hosts": ["a.gob.mx", "www.bbc.co.uk", "x.github.io", "a_b.com"]],
         ])
-        check(r.count == 8, "helper relays every message and answers in order (\(r.count) replies)")
+        check(r.count == 9, "helper relays every message and answers in order (\(r.count) replies)")
         check(r[0]["ok"] as? Bool == true && r[0]["dev"] == nil, "status: ok, not the dev host")
         let creds = r[1]["credentials"] as? [[String: String]]
         check(creds == [["username": "alice", "password": "pw"]], "query returns the credentials")
@@ -83,6 +84,9 @@ enum BrowserRelayTest {
         check(r[6]["error"] as? String == "unrecognised request", "unknown type refused")
         // This process started the helper, and it is no browser.
         check(r[7]["ok"] as? Bool == true && r[7]["fill"] is NSNull, "an agent's fill is not given to a helper no browser started")
+        let sites = r[8]["sites"] as? [Any]
+        check(sites?.count == 4 && sites?.prefix(3).compactMap { $0 as? String } == ["a.gob.mx", "bbc.co.uk", "x.github.io"] && sites?.last is NSNull,
+              "the site of each host, by the public suffix list")
 
         // A helper inside a bundle (the Safari extension) is found at its bundle, not at its program.
         let appex = dir.appendingPathComponent("H.appex")

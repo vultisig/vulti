@@ -57,19 +57,54 @@ const tabHost = (tab) => (tab ? hostOf(tab.url) : null);
 const MOVED = shown("This tab went to another site. Close Vulti and open it again.");
 const noHost = (tab) => ({ ok: false, error: tab && !tab.url ? MOVED : HTTPS_ONLY });
 
-// The site a host belongs to: mail.proton.me and account.proton.me are
-// proton.me; www.bbc.co.uk is bbc.co.uk. Near enough for the popup's card
-// (the app looks logins up by the same site).
+// Which hosts are one site is the app's answer, never worked out here: it
+// takes the public suffix list to know that a.gob.mx and b.gob.mx are two
+// owners while www.bbc.co.uk and account.bbc.co.uk are one, and the app looks
+// logins up by the same function (docs/SPEC.md 6.7, normalize_host). Asked as
+// "agent-sites": a helper does not start the app for an "agent-" message, the
+// released ones too. An app that does not know it answers with an error, and
+// then only the very same host is the same site.
+const knownSites = new Map(); // host -> its site ("" for no site), as the app said
+async function askSites(hosts) {
+  const ask = [...new Set(hosts)].filter((h) => !knownSites.has(h)).slice(0, 64);
+  if (!ask.length) return;
+  const reply = await native({ type: "agent-sites", hosts: ask }).catch(() => null);
+  if (!reply?.ok || !Array.isArray(reply.sites) || reply.sites.length !== ask.length) return;
+  if (knownSites.size > 1000) knownSites.clear();
+  ask.forEach((h, i) => knownSites.set(h, typeof reply.sites[i] === "string" ? reply.sites[i] : ""));
+}
+
+// Two hosts of one site end in the same two names (a site is a public suffix
+// and a name before it, at least): any others are two sites, with no asking.
+const lastTwo = (host) => host.replace(/\.$/, "").split(".").slice(-2).join(".");
+const mayShareSite = (a, b) => !!a && !!b && lastTwo(a) === lastTwo(b);
+
+// Whether two hosts are one site: true or false, or null when the app did not
+// say. Only true lets anything through.
+async function sameSite(a, b) {
+  if (a && a !== b && mayShareSite(a, b)) await askSites([a, b]);
+  return oneSite(a, b);
+}
+// The same, from what the app has said so far.
+function oneSite(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (!mayShareSite(a, b)) return false;
+  if (!knownSites.has(a) || !knownSites.has(b)) return null;
+  return knownSites.get(a) !== "" && knownSites.get(a) === knownSites.get(b);
+}
+
 // Sites that hand each customer a name of their own under one domain: two
-// names there are two owners, never one site.
-const SHARED_SITES = /(^|\.)(github\.io|gitlab\.io|pages\.dev|workers\.dev|vercel\.app|netlify\.app|herokuapp\.com|web\.app|firebaseapp\.com|appspot\.com|blogspot\.com|wordpress\.com|cloudfront\.net|amazonaws\.com|azurewebsites\.net|windows\.net|glitch\.me|repl\.co|replit\.app|replit\.dev|ngrok\.io|ngrok-free\.app|onrender\.com|fly\.dev|myshopify\.com)$/;
+// names there are two owners, whether or not the public suffix list has them.
+const SHARED_SITES = /(^|\.)(github\.io|gitlab\.io|pages\.dev|workers\.dev|vercel\.app|netlify\.app|herokuapp\.com|web\.app|firebaseapp\.com|appspot\.com|blogspot\.com|wordpress\.com|cloudfront\.net|amazonaws\.com|azurewebsites\.net|windows\.net|glitch\.me|repl\.co|replit\.app|replit\.dev|ngrok\.io|ngrok-free\.app|onrender\.com|fly\.dev|myshopify\.com)\.?$/;
 const sharedSite = (host) => SHARED_SITES.test(String(host || ""));
 
-function siteOf(host) {
-  const parts = String(host || "").split(".");
-  if (parts.length <= 2 || /^\d+$/.test(parts.at(-1))) return host;
-  const two = parts.at(-1).length === 2 && /^(co|com|org|net|ac|gov|edu|ne|or)$/.test(parts.at(-2));
-  return parts.slice(two ? -3 : -2).join(".");
+// Those of `hosts` whose frames may get what is meant for a page on `host`:
+// the same host, or another of its site.
+async function ownHosts(host, hosts) {
+  const near = [...new Set(hosts)].filter((h) => typeof h === "string" && h && (h === host || (mayShareSite(h, host) && !sharedSite(h))));
+  if (near.some((h) => h !== host)) await askSites([host, ...near]);
+  return near.filter((h) => oneSite(h, host) === true);
 }
 
 // The page a login was submitted on, without its query or fragment: sent
@@ -149,11 +184,14 @@ async function getPending(tabId, host) {
   // (login.example.com -> app.example.com).
   // Its 5 minutes run from the sign-in, or from the popup last offering it:
   // a login the popup shows with Save is still there when Save is pressed.
-  if (siteOf(pending.host) !== siteOf(host) || Date.now() - Math.max(pending.at, pending.shown || 0) > PENDING_TTL_MS) {
+  const same = await sameSite(pending.host, host);
+  if (same === false || Date.now() - Math.max(pending.at, pending.shown || 0) > PENDING_TTL_MS) {
     await clearPending(tabId);
     return null;
   }
-  return pending;
+  // The app did not say (it is not running, or an older one): not offered
+  // here, and kept for the host it was typed on.
+  return same ? pending : null;
 }
 
 // The "+" on the toolbar button: a captured login waits to be saved. The
@@ -816,17 +854,17 @@ async function agentCheck(tab, url, doc = "", frameId = null) {
   // makes an account; no box to type in (perhaps in a frame of another
   // site); or a box that would not keep the value.
   let reason = "page_moved";
-  const why = (x) => (x.moved ? "page_moved" : x.signUp ? "sign_up_form" : x.found ? "box_refused"
-    : (x.frames || []).some((h) => siteOf(h) !== siteOf(host)) ? "other_site_frame" : "no_fields");
+  const why = async (x) => (x.moved ? "page_moved" : x.signUp ? "sign_up_form" : x.found ? "box_refused"
+    : (await ownHosts(host, x.frames || [])).length < new Set(x.frames || []).size ? "other_site_frame" : "no_fields");
   const one = frameId !== null;
   const inFrame = (func, args) => chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frameId] }, func, args }).then(([r]) => r?.result || {}).catch(() => ({}));
-  if (one ? !!hostOf(now.url) && siteOf(hostOf(now.url)) === siteOf(host) : hostOf(now.url) === host) {
+  if (one ? (await ownHosts(hostOf(now.url), [host])).length > 0 : hostOf(now.url) === host) {
     if (f.form === "login") {
       // The top frame, else the site's own frames (fillFrames); never sent.
       const again = !!doc && agentUsers.get(tab.id) === doc;
       const args = [host, f.username || "", f.current || "", f.code || "", false, false, again, true];
       const x = (one ? await inFrame(fillInPage, args) : await fillFrames(tab, args)) || {};
-      reason = why(x);
+      reason = await why(x);
       if (!x.moved && !x.signUp) filled = { ...filled, username: !!x.filledUser, current_password: !!x.filledPassword, code: !!x.filledCode };
       if (x.filledUser && !x.filledPassword && doc) agentUsers.set(tab.id, doc);
     } else {
@@ -837,7 +875,7 @@ async function agentCheck(tab, url, doc = "", frameId = null) {
         const inFrames = (await run({ tabId: tab.id, allFrames: true }).catch(() => [])).map((y) => y?.result).filter((y) => y && !y.moved);
         x = inFrames.find((y) => y.newFields) || inFrames.find((y) => y.current) || x;
       }
-      reason = why(x);
+      reason = await why(x);
       if (!x.moved) filled = { ...filled, current_password: !!x.current, new_password_fields: x.newFields || 0 };
     }
     agentTabs.set(tab.id, Date.now());
@@ -987,7 +1025,7 @@ async function fillFrames(tab, args) {
   if (!done.length && !args[7]) {
     const host = args[0];
     const shown = (await inFrames(tab, shownFrames, [[host]])).flat();
-    const near = [...new Set(shown.filter((h) => typeof h === "string" && h && h !== host && siteOf(h) === siteOf(host) && !sharedSite(h)))];
+    const near = (await ownHosts(host, shown)).filter((h) => h !== host);
     for (const h of near.slice(0, 3)) {
       let more = [];
       try {
@@ -1088,7 +1126,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // A frame on another host of the tab's site (idmsa.apple.com in
       // account.apple.com): asked for by its own host, which the app checks
       // against the login as it would a page's, and only that frame is filled.
-      else if (frame && top && siteOf(frame) === siteOf(top)) await agentCheck(sender.tab, sender.url, doc, sender.frameId);
+      else if (frame && top && (await ownHosts(top, [frame])).length) await agentCheck(sender.tab, sender.url, doc, sender.frameId);
       return;
     }
     // From the content script: an identifier-first sign-in's first step was
@@ -1116,7 +1154,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       let username = String(msg.username || "");
       if (!username) {
         const ident = (await chrome.storage.session.get(identKey(sender.tab.id)))[identKey(sender.tab.id)];
-        if (ident && siteOf(ident.host) === siteOf(host) && Date.now() - ident.at < PENDING_TTL_MS) username = ident.username;
+        if (ident && Date.now() - ident.at < PENDING_TTL_MS && (await sameSite(ident.host, host)) === true) username = ident.username;
       }
       await chrome.storage.session.set({
         [pendingKey(sender.tab.id)]: {
@@ -1163,7 +1201,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // The login last filled in this tab, while it is still on that site.
         // hasCode: it has a 2FA code (Get 2FA code), or not (Save 2FA code there).
         // ownerCode: a shared login whose code its owner keeps (Ask owner for code, docs/SPEC.md 6.30).
-        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username, hasCode: last.hasCode === true, ownerCode: last.ownerCode === true, elsewhere: last.elsewhere === true } : null,
+        last: last && (await sameSite(last.host, host)) === true ? { username: last.username, hasCode: last.hasCode === true, ownerCode: last.ownerCode === true, elsewhere: last.elsewhere === true } : null,
         // The page has a card form: the popup offers Fill card.
         ...(await cardState(tab, host)),
       };
@@ -1488,10 +1526,10 @@ function shownFrames(hosts) {
 // { hosts, providers: { host: name } }
 async function cardHosts(tab, host) {
   const all = await inFrames(tab, () => location.hostname, []);
-  const own = [...new Set([host, ...all.filter((h) => typeof h === "string" && h && siteOf(h) === siteOf(host))])];
+  const own = await ownHosts(host, [host, ...all]);
   const providers = {};
   for (const h of (await inFrames(tab, shownFrames, [own])).flat()) {
-    if (typeof h === "string" && cardProvider(h) && siteOf(h) !== siteOf(host)) providers[h] = cardProvider(h);
+    if (typeof h === "string" && cardProvider(h) && !own.includes(h)) providers[h] = cardProvider(h);
   }
   return { hosts: [...own, ...Object.keys(providers)], providers };
 }
@@ -1592,5 +1630,5 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.tabs.onUpdated.addListener(async (tabId, change) => {
   if (!change.url) return;
   const last = (await chrome.storage.session.get(lastKey(tabId)))[lastKey(tabId)];
-  if (last && siteOf(hostOf(change.url)) !== siteOf(last.host)) chrome.storage.session.remove(lastKey(tabId));
+  if (last && (await sameSite(hostOf(change.url), last.host)) === false) chrome.storage.session.remove(lastKey(tabId));
 });

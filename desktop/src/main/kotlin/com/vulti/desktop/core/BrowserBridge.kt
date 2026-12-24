@@ -16,6 +16,9 @@
 //   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
 //     only while an agent rotation is armed for H's site (AgentRotations.kt, SPEC.md 6.22);
 //     the relay does not start the app for it
+//   {"type":"agent-sites","hosts":[H,...]}             -> {"ok":true,"sites":[S|null,...]}
+//     the site (registrable domain, normalizeHost) of each of up to 64 hosts, null for what is no
+//     host name: which frames of a page are the page's own site. Nothing of the vault, no user check
 //   {"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code,reason?,after_submit?:{left_form,error_shown,asks_code}}} -> {"ok":true}
 //   {"type":"code-ask","host":H,"username":U}         -> {"ok":true,"id":I}  (a member's shared login whose code the owner keeps, SPEC.md 6.30)
 //   {"type":"code-ask-status","id":I}                  -> {"ok":true,"state":"asking"|"given"|"declined"|"ended","code"?,"remaining"?}
@@ -267,6 +270,12 @@ object BrowserRequests {
             "agent-fill" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
                 mapOf("ok" to true, "fill" to if (fromBrowser) actions.agentFill(host)?.json else null)
+            }
+            "agent-sites" -> {
+                val hosts = (req["hosts"] as? List<*>)?.takeIf { it.size <= 64 } ?: return fail("missing hosts")
+                mapOf("ok" to true, "sites" to hosts.map { h ->
+                    (h as? String)?.let { runCatching { uniffi.vulti_ffi.normalizeHost(it) }.getOrNull() }
+                })
             }
             "agent-filled" -> {
                 val rotation = req["rotation"] as? String ?: return fail("missing rotation")
