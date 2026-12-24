@@ -30,6 +30,7 @@ mod read;
 mod tests;
 
 use sha2::{Digest, Sha256};
+use zeroize::{Zeroize, Zeroizing};
 
 pub use embed::{embed, embed_checked, embed_scrambled, Strength, BOOST};
 pub use read::{read, read_gray, Reading};
@@ -66,24 +67,45 @@ fn check(key: &[u8; KEY]) -> [u8; CHECK] {
     h[..CHECK].try_into().expect("4 bytes")
 }
 
-fn message_bits(key: &[u8; KEY]) -> Vec<u8> {
-    key.iter()
-        .chain(check(key).iter())
-        .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1))
-        .collect()
+/// The key's bits and its check's, a byte each: the key itself.
+fn message_bits(key: &[u8; KEY]) -> Zeroizing<Vec<u8>> {
+    // Room for all of it: a vector that grows leaves its old bytes behind.
+    let mut out = Zeroizing::new(Vec::with_capacity(MSG_BITS));
+    for b in key.iter().chain(check(key).iter()) {
+        out.extend((0..8).rev().map(|i| (b >> i) & 1));
+    }
+    out
 }
 
-/// The key in decoded message bits, if the check holds. The check finds
-/// decoding errors and is no proof: anyone can make a picture with any key
-/// in it, and a rare picture without one passes by chance. The caller has
-/// the vault confirm the key (docs/SPEC.md 6.18) before it means anything.
-fn key_of(bits: &[u8]) -> Option<[u8; KEY]> {
-    let bytes: Vec<u8> = bits
-        .chunks_exact(8)
-        .map(|c| c.iter().fold(0u8, |a, &b| (a << 1) | b))
-        .collect();
-    let key: [u8; KEY] = bytes[..KEY].try_into().ok()?;
+/// The key in decoded message bits, if the check holds.
+fn key_of(bits: &[u8]) -> Option<Zeroizing<[u8; KEY]>> {
+    if bits.len() != MSG_BITS {
+        return None;
+    }
+    let mut bytes = Zeroizing::new([0u8; KEY + CHECK]);
+    for (o, c) in bytes.iter_mut().zip(bits.chunks_exact(8)) {
+        *o = c.iter().fold(0u8, |a, &b| (a << 1) | b);
+    }
+    let mut key = Zeroizing::new([0u8; KEY]);
+    key.copy_from_slice(&bytes[..KEY]);
     (bytes[KEY..] == check(&key)).then_some(key)
+}
+
+/// A picture with a key in it, or a plane made from one, wiped when it is
+/// dropped.
+struct Marked(image::Gray);
+
+impl std::ops::Deref for Marked {
+    type Target = image::Gray;
+    fn deref(&self) -> &image::Gray {
+        &self.0
+    }
+}
+
+impl Drop for Marked {
+    fn drop(&mut self) {
+        self.0.px.zeroize();
+    }
 }
 
 /// Where every coded bit and the pilot sit in the tile. Fixed and public.
@@ -117,10 +139,10 @@ impl Layout {
         }
     }
 
-    /// The tile's cell values for `coded`, unit power.
-    pub fn tile(&self, coded: &[u8], pilot: f32) -> Vec<f32> {
+    /// The tile's cell values for `coded`, unit power. They are the key.
+    pub fn tile(&self, coded: &[u8], pilot: f32) -> Zeroizing<Vec<f32>> {
         let (a, p) = ((1.0 - pilot).sqrt(), pilot.sqrt());
-        (0..self.n * self.n)
+        let cells = (0..self.n * self.n)
             .map(|i| {
                 let d = if coded[self.bit[i] as usize] == 1 {
                     1.0
@@ -129,7 +151,8 @@ impl Layout {
                 };
                 a * self.sign[i] * d + p * self.pilot[i]
             })
-            .collect()
+            .collect();
+        Zeroizing::new(cells)
     }
 }
 
@@ -152,8 +175,8 @@ fn scramble_mask(s: usize) -> Vec<u8> {
     (0..CODED).map(|_| (rng.next() & 1) as u8).collect()
 }
 
-fn coded_of(key: &[u8; KEY], scramble: usize) -> Vec<u8> {
-    let mut coded = conv::encode(&message_bits(key));
+fn coded_of(key: &[u8; KEY], scramble: usize) -> Zeroizing<Vec<u8>> {
+    let mut coded = Zeroizing::new(conv::encode(&message_bits(key)));
     for (c, m) in coded.iter_mut().zip(scramble_mask(scramble)) {
         *c ^= m;
     }
@@ -235,7 +258,9 @@ fn scaled(x: usize, f: f32) -> usize {
     ((x as f32 * f).round() as usize).max(1)
 }
 
-/// A picture with a key hidden in it, `width x height` RGBA.
+/// A picture with a key hidden in it, `width x height` RGBA. The picture
+/// is the key: the caller wipes `rgba`, and every copy it makes, when the
+/// user has it.
 pub struct Hidden {
     pub rgba: Vec<u8>,
     pub width: usize,
@@ -299,14 +324,15 @@ pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> 
                 .map(move |(step, s)| (step, s, sc))
         }));
     for (step, s, scramble) in tries {
-        let out = embed_scrambled(&src, w, h, key, &p, s, scramble);
-        let g = image::Gray::from_rgba(&out, w, h);
+        let mut out = Zeroizing::new(embed_scrambled(&src, w, h, key, &p, s, scramble));
+        let g = Marked(image::Gray::from_rgba(&out, w, h));
         let ok = suite
             .iter()
-            .all(|(_, f)| read_gray(&f(&g), &p).is_some_and(|r| &r.key == key && r.snr >= MARGIN));
+            .map(|(_, f)| Marked(f(&g)))
+            .all(|d| read_gray(&d, &p).is_some_and(|r| &r.key == key && r.snr >= MARGIN));
         if ok {
             return Some(Hidden {
-                rgba: out,
+                rgba: std::mem::take(&mut *out),
                 width: w,
                 height: h,
                 step,
@@ -318,7 +344,9 @@ pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> 
 
 /// The key hidden in `rgba` (`w x h`), if any: a candidate, which only the
 /// vault's sealed share can confirm ([`key_of`]). `None` at once for a shape
-/// no key can be read from ([`can_read`]).
+/// no key can be read from ([`can_read`]). The caller wipes the key and
+/// `rgba`; what this makes of either is wiped (but for the working copies
+/// inside [`image`]'s blur and [`fft`]).
 pub fn find(rgba: &[u8], w: usize, h: usize) -> Option<[u8; KEY]> {
     if !can_read(w, h) || !is_whole(rgba, w, h) {
         return None;

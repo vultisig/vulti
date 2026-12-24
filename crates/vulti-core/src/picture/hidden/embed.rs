@@ -3,8 +3,10 @@
 
 use super::{
     attack, can_show, coded_of, image::Gray, is_whole, read::read_gray, short_at, shows, Layout,
-    Params, KEY, SCRAMBLES, SHRUNK,
+    Marked, Params, KEY, SCRAMBLES, SHRUNK,
 };
+
+use zeroize::Zeroizing;
 
 /// How strongly the mark is drawn, in luminance (0..1).
 #[derive(Clone, Copy, Debug)]
@@ -211,18 +213,18 @@ pub fn embed_checked(
         return None;
     }
     for (step, s) in BOOST.iter().enumerate() {
-        let out = embed(rgba, w, h, key, p, s);
-        let g = Gray::from_rgba(&out, w, h);
+        let mut out = Zeroizing::new(embed(rgba, w, h, key, p, s));
+        let g = Marked(Gray::from_rgba(&out, w, h));
         let worst = attack::suite()
             .iter()
             .map(|(_, f)| {
-                read_gray(&f(&g), p)
+                read_gray(&Marked(f(&g)), p)
                     .filter(|r| &r.key == key)
                     .map_or(0.0, |r| r.snr)
             })
             .fold(f32::INFINITY, f32::min);
         if worst >= margin {
-            return Some((out, step, worst));
+            return Some((std::mem::take(&mut *out), step, worst));
         }
     }
     None

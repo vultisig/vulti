@@ -2,9 +2,10 @@
 //! screenshot, a shrunk copy, or a photo of a print.
 
 use super::{
-    can_show, conv, fft, image::Gray, is_whole, key_of, scaled, scramble_mask, Layout, Params,
-    CODED, KEY, SCRAMBLES,
+    can_show, conv, fft, image::Gray, is_whole, key_of, scaled, scramble_mask, Layout, Marked,
+    Params, CODED, KEY, SCRAMBLES,
 };
+use zeroize::{Zeroize, Zeroizing};
 
 /// What the reader saw on its way, on standard error when `VULTI_DEBUG` is
 /// set: in this crate's own tests only. A shipped app must not say where in
@@ -44,8 +45,7 @@ impl Budget {
     }
 }
 
-/// A key read from a picture.
-#[derive(Debug)]
+/// A key read from a picture, wiped when it is dropped.
 pub struct Reading {
     pub key: [u8; KEY],
     /// Soft-bit SNR (mean / standard deviation of the coded bits' values
@@ -55,11 +55,27 @@ pub struct Reading {
     pub cell_px: f32,
 }
 
+/// Without the key: whoever prints one means its strength.
+impl std::fmt::Debug for Reading {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reading")
+            .field("snr", &self.snr)
+            .field("cell_px", &self.cell_px)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.key.zeroize();
+    }
+}
+
 pub fn read(rgba: &[u8], w: usize, h: usize, p: &Params) -> Option<Reading> {
     if !can_show(w, h, p.cells) || !is_whole(rgba, w, h) {
         return None;
     }
-    read_gray(&Gray::from_rgba(rgba, w, h), p)
+    read_gray(&Marked(Gray::from_rgba(rgba, w, h)), p)
 }
 
 pub fn read_gray(g: &Gray, p: &Params) -> Option<Reading> {
@@ -73,6 +89,7 @@ pub fn read_gray(g: &Gray, p: &Params) -> Option<Reading> {
     } else {
         g.clone()
     };
+    let y = Marked(y);
     let layout = Layout::new(p.cells);
     search(&y, &layout, lattices(&y, p.cells))
 }
@@ -144,7 +161,7 @@ fn lattices(y: &Gray, n: usize) -> Vec<Lattice> {
     let long = y.w.max(y.h);
     if long > COARSE {
         let f = COARSE as f32 / long as f32;
-        let small = y.resize(scaled(y.w, f), scaled(y.h, f));
+        let small = Marked(y.resize(scaled(y.w, f), scaled(y.h, f)));
         let (fx, fy) = (y.w as f32 / small.w as f32, y.h as f32 / small.h as f32);
         for l in find_lattice(&small, n) {
             out.push(Lattice {
@@ -154,7 +171,7 @@ fn lattices(y: &Gray, n: usize) -> Vec<Lattice> {
         }
         let (cw, ch) = (y.w.min(COARSE), y.h.min(COARSE));
         out.extend(find_lattice(
-            &y.crop((y.w - cw) / 2, (y.h - ch) / 2, cw, ch),
+            &Marked(y.crop((y.w - cw) / 2, (y.h - ch) / 2, cw, ch)),
             n,
         ));
     } else {
@@ -171,7 +188,7 @@ fn find_lattice(g: &Gray, n: usize) -> Vec<Lattice> {
         return vec![];
     }
     let l = rmax.ceil() as i64 + 3;
-    let r = g.whiten(1.5, 0.0);
+    let r = Marked(g.whiten(1.5, 0.0));
     let mean = r.px.iter().sum::<f32>() / r.px.len() as f32;
     let pw = (2 * g.w).next_power_of_two();
     let ph = (2 * g.h).next_power_of_two();
@@ -479,13 +496,20 @@ fn range_of(o: V, a: V, b: V, w: usize, h: usize, pad: i64) -> Range {
 }
 
 /// Every copy of the tile averaged into one `n x n` grid.
-fn fold(res: &Gray, m: &Map, r: Range, n: usize) -> Vec<f32> {
+fn fold(res: &Gray, m: &Map, r: Range, n: usize) -> Zeroizing<Vec<f32>> {
     fold_at(res, m, r, n, [0.0, 0.0], None)
 }
 
 /// [`fold`] with the map shifted by `off` cells.
-fn fold_at(res: &Gray, m: &Map, r: Range, n: usize, off: V, w: Option<&Weights>) -> Vec<f32> {
-    let mut acc = vec![0f32; n * n];
+fn fold_at(
+    res: &Gray,
+    m: &Map,
+    r: Range,
+    n: usize,
+    off: V,
+    w: Option<&Weights>,
+) -> Zeroizing<Vec<f32>> {
+    let mut acc = Zeroizing::new(vec![0f32; n * n]);
     let mut cnt = vec![0f32; n * n];
     let ni = n as i64;
     for v in r.v0..=r.v1 {
@@ -499,17 +523,17 @@ fn fold_at(res: &Gray, m: &Map, r: Range, n: usize, off: V, w: Option<&Weights>)
             }
         }
     }
-    acc.iter()
-        .zip(&cnt)
-        .map(|(a, &c)| if c > 0.0 { a / c } else { 0.0 })
-        .collect()
+    for (a, c) in acc.iter_mut().zip(cnt) {
+        *a = if c > 0.0 { *a / c } else { 0.0 };
+    }
+    acc
 }
 
 /// Where the pilot sits in `f`: the shift `d` (cells, sub-cell) with
 /// `f[i + d] ~ pilot[i]`, and how far the peak stands out (z-score).
 /// `window` limits the search to small shifts.
 fn locate(f: &[f32], pilot: &[f32], n: usize, window: Option<i64>) -> Option<(V, f32)> {
-    let c = fft::xcorr(f, pilot, n);
+    let c = Zeroizing::new(fft::xcorr(f, pilot, n));
     let mean = c.iter().sum::<f32>() / c.len() as f32;
     let sd = (c.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / c.len() as f32).sqrt();
     if sd <= 0.0 {
@@ -563,9 +587,10 @@ fn cell_of(lat: &Lattice, y: &Gray, n: usize) -> Option<f32> {
 }
 
 /// The picture removed at 1.5 cells, noise smoothed at 0.2 of a cell.
-fn residue(y: &Gray, cp: f32, left: &mut Budget) -> Option<Gray> {
+fn residue(y: &Gray, cp: f32, left: &mut Budget) -> Option<Marked> {
     left.take(y.px.len() as u64 * (cp.ceil() as u64 + 1))?;
-    Some(y.whiten(1.5 * cp, if cp >= 2.0 { 0.2 * cp } else { 0.0 }))
+    let smooth = if cp >= 2.0 { 0.2 * cp } else { 0.0 };
+    Some(Marked(y.whiten(1.5 * cp, smooth)))
 }
 
 /// One way round the tile may lie, and where its pilot was found then.
@@ -690,7 +715,7 @@ fn patch_offset(
     let n = layout.n;
     let ni = n as i64;
     let half = ni / 2 * t;
-    let mut g = vec![0f32; n * n];
+    let mut g = Zeroizing::new(vec![0f32; n * n]);
     let mut cnt = vec![0u32; n * n];
     let mut filled = 0;
     for j in -half..half {
@@ -864,9 +889,9 @@ impl Weights {
 /// Undo the mixing of neighbouring cells (the reader's own filter, print
 /// and camera blur): the pilot, which is known, shows how one cell spreads
 /// over its 5 x 5 neighbours; then a regularised inverse filter.
-fn equalize(f: &[f32], pilot: &[f32], n: usize) -> Vec<f32> {
+fn equalize(f: &[f32], pilot: &[f32], n: usize) -> Zeroizing<Vec<f32>> {
     use fft::C;
-    let c = fft::xcorr(f, pilot, n);
+    let c = Zeroizing::new(fft::xcorr(f, pilot, n));
     let ni = n as i64;
     let mut k = vec![C::default(); n * n];
     for dv in -2i64..=2 {
@@ -880,7 +905,7 @@ fn equalize(f: &[f32], pilot: &[f32], n: usize) -> Vec<f32> {
     fft::fft2(&mut ff, n, n, false);
     let peak = k.iter().map(|v| v.norm2()).fold(0.0, f32::max);
     if peak <= 0.0 {
-        return f.to_vec();
+        return Zeroizing::new(f.to_vec());
     }
     let lambda = 0.05 * peak;
     for (a, kk) in ff.iter_mut().zip(&k) {
@@ -889,7 +914,12 @@ fn equalize(f: &[f32], pilot: &[f32], n: usize) -> Vec<f32> {
         *a = *a * C::new(g.re / d, g.im / d);
     }
     fft::fft2(&mut ff, n, n, true);
-    ff.iter().map(|v| v.re).collect()
+    let out = ff.iter().map(|v| v.re).collect();
+    for v in &mut ff {
+        v.re.zeroize();
+        v.im.zeroize();
+    }
+    Zeroizing::new(out)
 }
 
 /// The key under map `m`: `Some(None)` if its check fails, `None` when the
@@ -931,7 +961,7 @@ fn decode(
     for (v, p) in f.iter_mut().zip(&layout.pilot) {
         *v -= beta * p;
     }
-    let mut l = vec![0f32; CODED];
+    let mut l = Zeroizing::new(vec![0f32; CODED]);
     for i in 0..n * n {
         l[layout.bit[i] as usize] += layout.sign[i] * f[i];
     }
@@ -964,30 +994,34 @@ fn decode(
         );
     }
     // Each scramble in turn: its flipped bits change sign back.
-    let Some((key, bits, l)) = (0..SCRAMBLES).find_map(|s| {
-        let l: Vec<f32> = l
-            .iter()
-            .zip(scramble_mask(s))
-            .map(|(v, m)| if m == 1 { -*v } else { *v })
-            .collect();
-        let bits = conv::decode(&l);
-        key_of(&bits).map(|k| (k, bits, l))
-    }) else {
-        return Some(None);
-    };
-    let coded = conv::encode(&bits);
-    let ys: Vec<f32> = l
-        .iter()
-        .zip(&coded)
-        .map(|(v, &c)| if c == 1 { *v } else { -*v })
-        .collect();
-    let mean = ys.iter().sum::<f32>() / ys.len() as f32;
-    let sd = (ys.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / ys.len() as f32).sqrt();
-    Some(Some(Reading {
-        key,
-        snr: mean / sd.max(1e-9),
-        cell_px: cp,
-    }))
+    for s in 0..SCRAMBLES {
+        let mut l = l.clone();
+        for (v, m) in l.iter_mut().zip(scramble_mask(s)) {
+            if m == 1 {
+                *v = -*v;
+            }
+        }
+        let bits = Zeroizing::new(conv::decode(&l));
+        let Some(key) = key_of(&bits) else {
+            continue;
+        };
+        let coded = Zeroizing::new(conv::encode(&bits));
+        // Each soft value on its bit's side.
+        for (v, &c) in l.iter_mut().zip(coded.iter()) {
+            if c != 1 {
+                *v = -*v;
+            }
+        }
+        let ys = l;
+        let mean = ys.iter().sum::<f32>() / ys.len() as f32;
+        let var = ys.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / ys.len() as f32;
+        return Some(Some(Reading {
+            key: *key,
+            snr: mean / var.sqrt().max(1e-9),
+            cell_px: cp,
+        }));
+    }
+    Some(None)
 }
 
 /// A plane-to-plane perspective map, in normalised coordinates.

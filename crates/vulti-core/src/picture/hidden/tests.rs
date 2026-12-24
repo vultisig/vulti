@@ -662,3 +662,18 @@ fn a_picture_on_a_page_of_text_reads() {
     let r = read_gray(&page, &DEFAULT).expect("reads on a page");
     assert_eq!(r.key, k);
 }
+
+/// Printing a reading, in a log or a failed test, does not print the key.
+#[test]
+fn a_reading_prints_without_its_key() {
+    let r = Reading {
+        key: [0xc5; KEY],
+        snr: 2.5,
+        cell_px: 10.0,
+    };
+    let said = format!("{r:?} {r:#?}");
+    assert!(said.contains("snr: 2.5"), "{said}");
+    for part in ["197", "c5", "C5", "key"] {
+        assert!(!said.contains(part), "the key is printed");
+    }
+}
