@@ -1154,14 +1154,14 @@ enum Sites {
     }
 
     /// What stands before the first dot, dots at the start aside.
-    static func firstPart(_ host: String) -> String? {
+    private static func firstPart(_ host: String) -> String? {
         host.unicodeScalars.split(separator: ".").first.map(String.init)
     }
 
     /// "https://www.Bank.com:443/login" -> "www.bank.com". Keeps the
     /// hostname only; the quick tier reduces it to the registrable domain.
     static func clean(_ input: String) -> String {
-        RustCore.sites ? siteClean(address: input) : SitesBefore.clean(input)
+        siteClean(address: input)
     }
 
     /// `s` as the list compares, groups and searches text: in lower case, a
@@ -1222,14 +1222,14 @@ enum Sites {
     /// What a login's site is stored as: `clean`, without a leading
     /// "www." ("https://www.bank.com/login" -> "bank.com").
     static func site(_ input: String) -> String {
-        RustCore.sites ? siteToStore(address: input) : withoutWww(clean(input))
+        siteToStore(address: input)
     }
 
     /// A site without a leading "www." (what a new login is stored as, and
     /// what an import tells duplicates by). "www.com" and "www.gov.uk", which
     /// are other sites without it, stay as they are.
     static func withoutWww(_ host: String) -> String {
-        RustCore.sites ? siteWithoutWww(host: host) : SitesBefore.withoutWww(host)
+        siteWithoutWww(host: host)
     }
 
     private static let known = LabelCache()
@@ -1248,7 +1248,7 @@ enum Sites {
     /// the site's other logins. Anything that is not a domain (an address,
     /// "localhost") is shown without a leading "www.".
     static func shown(_ host: String) -> String {
-        RustCore.sites ? labels(host).shown : SitesBefore.shown(host)
+        labels(host).shown
     }
 
     /// What search matches a login's site by: its root name, the
@@ -1256,13 +1256,13 @@ enum Sites {
     /// -> "foreflight", "login.bbc.co.uk" -> "bbc"), so neither a subdomain
     /// nor ".com" finds it. An address or "localhost" is matched whole.
     static func rootName(_ host: String) -> String {
-        RustCore.sites ? labels(host).name : SitesBefore.rootName(host)
+        labels(host).name
     }
 
     /// The key site rows group logins by, and an import tells duplicates by:
     /// one registrable domain.
     static func rootKey(_ host: String) -> String {
-        RustCore.sites ? labels(host).key : lower(shown(host))
+        labels(host).key
     }
 
     /// True for a bare site name ("github"), false for a host or address.
@@ -1279,14 +1279,14 @@ enum Sites {
 
     /// The quick-tier lookup key, or nil if `input` is not a site.
     static func lookupHost(_ input: String) -> String? {
-        RustCore.sites ? siteLookup(address: input) : SitesBefore.lookupHost(input)
+        siteLookup(address: input)
     }
 
     /// The site of a login in the vault, by its host as stored. Not for a
     /// page's host: one an earlier version stored as "bank.com.." is
     /// bank.com's login, but a page there is not bank.com's.
     static func ofLogin(_ host: String) -> String? {
-        RustCore.sites ? siteOfLogin(host: host) : try? normalizeHost(host: host)
+        siteOfLogin(host: host)
     }
 
     /// The site a login or a passkey is found by.
@@ -1296,99 +1296,9 @@ enum Sites {
     }
 }
 
-/// Which code runs: the core's (`sites.rs`), or the one
-/// that was written here, kept until the core's has shipped. Chosen at build
-/// time: `VULTI_RUST` (Rust.xcconfig).
-enum RustCore {
-    #if VULTI_RUST
-    static let sites = true
-    #else
-    static let sites = false
-    #endif
-}
-
-/// The site rule as it was written here: what `Sites` answers with
-/// `RustCore.sites` off, and what the core's is compared with (SitesTest.swift).
-enum SitesBefore {
-    /// "https://www.Bank.com:443/login" -> "www.bank.com". Keeps the
-    /// hostname only; the quick tier reduces it to the registrable domain.
-    static func clean(_ input: String) -> String {
-        // By scalar, not by character: a mark after a "/" or an "@" does not hide it.
-        var s = Array(Sites.lower(Sites.trim(input)).unicodeScalars)[...]
-        if let i = s.indices.first(where: { s[$0...].starts(with: "://".unicodeScalars) }) { s = s[(i + 3)...] }
-        if let i = s.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) { s = s[..<i] }
-        if let at = s.lastIndex(of: "@") { s = s[(at + 1)...] }
-        func digits(_ p: ArraySlice<Unicode.Scalar>) -> Bool { p.allSatisfy { ("0"..."9").contains($0) } }
-        if s.first == "[" {
-            // An IPv6 address with a port: the brackets hold the address.
-            if let end = s.firstIndex(of: "]"), s[(end + 1)...].first == ":", digits(s[(end + 2)...]) { s = s[...end] }
-        } else if s.filter({ $0 == ":" }).count > 1,
-                  s.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) || $0 == ":" || $0 == "." }) {
-            // A bare IPv6 address: its last part is no port.
-        } else if let colon = s.lastIndex(of: ":"), digits(s[(colon + 1)...]) {
-            s = s[..<colon]
-        }
-        return Sites.string(s)
-    }
-
-    /// A site without a leading "www." (what a new login is stored as, and
-    /// what an import tells duplicates by). "www.com" stays as it is.
-    static func withoutWww(_ host: String) -> String {
-        let u = host.unicodeScalars, rest = u.dropFirst(4)
-        guard u.count > 4, u.prefix(3).allSatisfy({ $0 == "w" || $0 == "W" }), u.dropFirst(3).first == ".", rest.contains(".") else { return host }
-        return String(rest)
-    }
-
-    private static let roots = RootCache()
-
-    /// A stored site as the list names, sorts and groups it: its
-    /// registrable domain (the core's `normalizeHost`, by the public suffix
-    /// list), so "beta.foreflight.com" is "foreflight.com", under F, with
-    /// the site's other logins. Anything that is not a domain (an address,
-    /// "localhost") is shown without a leading "www.".
-    static func shown(_ host: String) -> String {
-        if host.isEmpty { return host }
-        if let r = roots.get(host) { return r }
-        let root = (try? normalizeHost(host: host)) ?? withoutWww(host)
-        roots.set(host, root)
-        return root
-    }
-
-    /// What search matches a login's site by: its root name, the
-    /// registrable domain without its public suffix ("beta.foreflight.com"
-    /// -> "foreflight", "login.bbc.co.uk" -> "bbc"), so neither a subdomain
-    /// nor ".com" finds it. An address or "localhost" is matched whole.
-    static func rootName(_ host: String) -> String {
-        let r = Sites.fold(shown(host))
-        return Sites.isAddress(r) ? r : Sites.firstPart(r) ?? r
-    }
-
-    /// The quick-tier lookup key, or nil if `input` is not a site.
-    static func lookupHost(_ input: String) -> String? {
-        let c = clean(input)
-        guard !c.isEmpty else { return nil }
-        return try? normalizeHost(host: c)
-    }
-}
-
-/// `SitesBefore.shown` answers, so sorting a long list asks the core once per site.
-/// By bytes: two Swift strings are equal when they only look the same, and
-/// one site would get the other's answer.
-private final class RootCache: @unchecked Sendable {
-    private let lock = NSLock()
-    private var map: [Data: String] = [:]
-    func get(_ k: String) -> String? { let k = Data(k.utf8); return lock.withLock { map[k] } }
-    func set(_ k: String, _ v: String) {
-        let k = Data(k.utf8)
-        lock.withLock {
-            if map.count > 50_000 { map.removeAll() }
-            map[k] = v
-        }
-    }
-}
-
 /// The core's answers, so sorting and searching a long list asks it once per
-/// site. By bytes, as `RootCache`.
+/// site. By bytes: two Swift strings are equal when they only look the same, and
+/// one site would get the other's answer.
 private final class LabelCache: @unchecked Sendable {
     private let lock = NSLock()
     private var map: [Data: SiteLabels] = [:]

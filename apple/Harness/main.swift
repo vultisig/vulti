@@ -8,8 +8,7 @@
 //   VultiHarness --card-scan    the Scan card parser and the scan camera's crop only
 //   VultiHarness --join-steps   the joining screens' steps only
 //   VultiHarness --fitted       passwords for a site's length limit only
-//   VultiHarness --sites        which site an address is on: the core's rule beside the Swift one, only
-//   VultiHarness --sites-time   what one of those calls costs
+//   VultiHarness --sites        which site an address is on: only
 //   VultiHarness --auto-lock    when an idle vault locks only
 //   VultiHarness --cosigner     Co-signers: added with no key change, help unlock and give a 2FA code
 //   VultiHarness --watch        a watch as a co-signer over its phone's link: joining, the number, unlock, codes, the nearby check
@@ -99,10 +98,6 @@ if CommandLine.arguments.contains("--join-steps") {
 // `--sites`: which site an address is on (no devices, no network).
 if CommandLine.arguments.contains("--sites") {
     SitesTest.run()
-    exit(0)
-}
-if CommandLine.arguments.contains("--sites-time") {
-    SitesTest.time()
     exit(0)
 }
 // `--fitted`: passwords for a site's length limit (no devices, no network).

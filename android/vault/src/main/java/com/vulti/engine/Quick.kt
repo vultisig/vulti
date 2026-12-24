@@ -19,7 +19,7 @@ class NotApprovedException : ProtocolException("not approved")
 class PasskeyExistsException : ProtocolException("passkey exists")
 
 /** "https://Login.Bank.com:443/x" -> "login.bank.com", or null if it is not a valid site. */
-fun siteToHost(input: String): String? = if (RustCore.sites) siteTypedHost(input) else SitesBefore.siteToHost(input)
+fun siteToHost(input: String): String? = siteTypedHost(input)
 
 /**
  * [siteToHost] of a login's own site, as the vault has it. Not for a page's: one an earlier version stored as
@@ -32,14 +32,14 @@ fun loginHost(host: String): String? = siteToHost(host.trim().trimEnd('.'))
  * address, some apps a title and then the address): the first https or http
  * address that names a site. Null when there is none.
  */
-fun sharedAddress(text: String): String? = if (RustCore.sites) siteFromText(text) else SitesBefore.sharedAddress(text)
+fun sharedAddress(text: String): String? = siteFromText(text)
 
 /**
  * What Get looks up for what was typed: a bare name as typed ("github",
  * "tax return", which can also name a file), otherwise the site's host.
  * Null when it is neither.
  */
-fun getQuery(input: String): String? = if (RustCore.sites) siteQuery(input) else SitesBefore.getQuery(input)
+fun getQuery(input: String): String? = siteQuery(input)
 
 /** True for a bare site name ("github"), false for a host ("github.com") or an address. */
 fun isBareName(asked: String): Boolean = asked.isNotEmpty() && '.' !in asked && ':' !in asked
@@ -60,7 +60,7 @@ fun byRecent(entries: List<Entry>, recent: Map<String, Long>): List<Entry> =
 fun siteKey(host: String): String? = try { normalizeHost(host) } catch (e: VultiException) { null }
 
 /** [siteKey] of a login's own site, as the vault has it (see [loginHost]). */
-fun loginSite(host: String): String? = if (RustCore.sites) siteOfLogin(host) else siteKey(host)
+fun loginSite(host: String): String? = siteOfLogin(host)
 
 /** A key that allows at most [uses] operations. */
 /** The item kinds a locked Get finds besides cards (SPEC.md 6.25). */

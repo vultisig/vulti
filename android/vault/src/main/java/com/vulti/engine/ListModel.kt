@@ -66,7 +66,7 @@ fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: sh
  * an import tells duplicates by). "www.com" and "www.gov.uk", which are
  * other sites without it, stay as they are.
  */
-fun withoutWww(host: String): String = if (RustCore.sites) siteWithoutWww(host) else SitesBefore.withoutWww(host)
+fun withoutWww(host: String): String = siteWithoutWww(host)
 
 /** What the core shows, finds and groups a login's site by, asked once per site. */
 private val known = java.util.concurrent.ConcurrentHashMap<String, SiteLabels>()
@@ -83,7 +83,7 @@ private fun labels(host: String): SiteLabels = known[host] ?: siteLabels(host).a
  * logins. Anything that is not a domain (an address, "localhost") is shown
  * without a leading "www.".
  */
-fun shownSite(host: String): String = if (RustCore.sites) labels(host).shown else SitesBefore.shownSite(host)
+fun shownSite(host: String): String = labels(host).shown
 
 /**
  * What search matches a login's site by: its root name, the registrable
@@ -92,10 +92,10 @@ fun shownSite(host: String): String = if (RustCore.sites) labels(host).shown els
  * An address or "localhost" is matched whole. A query with a dot also
  * matches the start of the registrable domain ("foreflight.com").
  */
-fun rootName(host: String): String = if (RustCore.sites) labels(host).name else SitesBefore.rootName(host)
+fun rootName(host: String): String = labels(host).name
 
 /** The key site rows group logins by, and an import tells duplicates by: one registrable domain. */
-fun rootSiteKey(host: String): String = if (RustCore.sites) labels(host).key else SitesBefore.rootSiteKey(host)
+fun rootSiteKey(host: String): String = labels(host).key
 
 /**
  * Entries of [kind] matching [query], in [sort] order. A login matches on its

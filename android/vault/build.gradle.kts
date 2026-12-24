@@ -97,11 +97,6 @@ android {
             // The languages (engine/Words.kt).
             resources.srcDir("../../i18n")
         }
-        // Where the core (Rust) has taken over from Kotlin (engine/SitesBefore.kt): a debug build has it, the
-        // others keep the Kotlin. -Pvulti.rust=on or off sets it for all.
-        for ((type, usual) in listOf("debug" to "on", "release" to "off", "profile" to "off")) {
-            getByName(type).kotlin.srcDir("src/rust/" + (findProperty("vulti.rust") ?: usual))
-        }
     }
 }
 

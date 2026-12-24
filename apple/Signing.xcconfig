@@ -1,4 +1,3 @@
 // Signing settings shared by every target. The team is yours, so it is
 // kept out of git: copy Local.xcconfig.example to Local.xcconfig.
-#include "Rust.xcconfig"
 #include? "Local.xcconfig"

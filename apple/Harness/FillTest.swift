@@ -22,13 +22,11 @@ enum FillTest {
         check(on("bank.com") == ["main", "sub"], "not the passkey, the note or the retired login with that username (\(on("bank.com")))")
         check(on("login.bank.com") == ["sub", "main"] && on("www.bank.com") == ["main", "sub"], "the login saved for this very host first, then the site's others")
         check(on("bank.com", nil) == ["main", "sub"] && on("bank.com", "nobody").isEmpty && on("").isEmpty, "any username, or none")
-        if RustCore.sites {
-            // An earlier version stored what was typed, dots and all: the login is bank.com's, a page there is not.
-            var typed = login("bank.com", "typed")
-            typed.host = "bank.com.."
-            check(BrowserLogins.on("www.bank.com", username: "me", [typed]).count == 1 && BrowserLogins.on("bank.com..", username: "me", [typed]).isEmpty,
-                  "a login stored with trailing dots is found on its site's pages, by the core's rule")
-        }
+        // An earlier version stored what was typed, dots and all: the login is bank.com's, a page there is not.
+        var typed = login("bank.com", "typed")
+        typed.host = "bank.com.."
+        check(BrowserLogins.on("www.bank.com", username: "me", [typed]).count == 1 && BrowserLogins.on("bank.com..", username: "me", [typed]).isEmpty,
+              "a login stored with trailing dots is found on its site's pages, by the core's rule")
         check(BrowserLogins.moved(to: "bank.com", from: "bank.com") == nil && BrowserLogins.moved(to: "https://Bank.com/x", from: "bank.com") == nil,
               "Site left as it was: the login stays")
         check(BrowserLogins.moved(to: "login.bank.com", from: "bank.com") == "login.bank.com" && BrowserLogins.moved(to: "new.com", from: "bank.com") == "new.com",

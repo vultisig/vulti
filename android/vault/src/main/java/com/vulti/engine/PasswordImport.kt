@@ -85,7 +85,7 @@ object Sites {
     fun fold(s: String): String = s.lowercase().replace('ς', 'σ')
 
     /** "https://www.Bank.com:443/login" -> "www.bank.com": the hostname only, not validated. */
-    fun clean(input: String): String = if (RustCore.sites) uniffi.vulti_ffi.siteClean(input) else SitesBefore.clean(input)
+    fun clean(input: String): String = uniffi.vulti_ffi.siteClean(input)
 }
 
 object PasswordImport {
