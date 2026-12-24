@@ -408,17 +408,25 @@ fn month_end(s: &str) -> Option<String> {
         4 => y.parse().ok()?,
         _ => return None,
     };
-    if !(1..=12).contains(&m) || !(1900..2200).contains(&y) {
-        return None;
-    }
+    ymd(y, m, last_day(y, m))
+}
+
+/// The last day of a month: 0 for a month that is not one.
+fn last_day(y: u32, m: u32) -> u32 {
     let leap = (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400);
-    let last = match m {
+    match m {
         2 if leap => 29,
         2 => 28,
         4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    Some(format!("{y:04}-{m:02}-{last:02}"))
+        1..=12 => 31,
+        _ => 0,
+    }
+}
+
+/// A date as YYYY-MM-DD, if it is a day of the calendar in the years 1900 to 2199.
+fn ymd(y: u32, m: u32, d: u32) -> Option<String> {
+    ((1900..2200).contains(&y) && (1..=last_day(y, m)).contains(&d))
+        .then(|| format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// The first value [read] finds after one of [labels]: on the label's line
@@ -522,10 +530,6 @@ fn all_dates(s: &str) -> Vec<String> {
         .split(|c: char| c.is_whitespace() || matches!(c, '-' | '/' | '.' | ','))
         .filter(|w| !w.is_empty())
         .collect();
-    let ymd = |y: u32, m: u32, d: u32| {
-        ((1900..2200).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&d))
-            .then(|| format!("{y:04}-{m:02}-{d:02}"))
-    };
     // A word's digits, ignoring what is stuck to them ("2031(A)" is 2031).
     let num = |w: &str| {
         let w = w.trim_matches(|c: char| !c.is_ascii_digit());
@@ -729,10 +733,7 @@ fn aamva_date(d: &str) -> Option<String> {
         return None;
     }
     let n = |r: std::ops::Range<usize>| d[r].parse::<u32>().ok();
-    let ymd = |y: u32, m: u32, day: u32| {
-        ((1900..2200).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&day))
-            .then(|| format!("{y:04}-{m:02}-{day:02}"))
-    };
+
     ymd(n(4..8)?, n(0..2)?, n(2..4)?).or_else(|| ymd(n(0..4)?, n(4..6)?, n(6..8)?))
 }
 
@@ -839,8 +840,7 @@ fn expiry(field: &str, digit: char) -> Option<String> {
     }
     let n = |r: std::ops::Range<usize>| field.get(r)?.parse::<u32>().ok();
     let (y, m, d) = (n(0..2)?, n(2..4)?, n(4..6)?);
-    ((1..=12).contains(&m) && (1..=31).contains(&d))
-        .then(|| format!("{:04}-{m:02}-{d:02}", 2000 + y))
+    ymd(2000 + y, m, d)
 }
 
 /// A birth date field (`YYMMDD` and its check digit), as YYYY-MM-DD: a year
@@ -862,11 +862,7 @@ fn birth(field: &str, digit: char) -> String {
     } else {
         2000 + y
     };
-    if (1..=12).contains(&m) && (1..=31).contains(&d) {
-        format!("{year:04}-{m:02}-{d:02}")
-    } else {
-        String::new()
-    }
+    ymd(year, m, d).unwrap_or_default()
 }
 
 /// The current year, from the clock (for a two-digit birth year's century).
@@ -1321,5 +1317,91 @@ mod tests {
             (id.field("number"), id.field("name")),
             ("1234", "Ana Muñoz")
         );
+    }
+
+    #[test]
+    fn an_impossible_date_is_not_read() {
+        // A barcode's, US and Canadian order: 30 February, a leap day in a
+        // year without one (1900 has none, 2000 has one), 31 April.
+        let date = |d: &str| {
+            let text = format!("ANSI 636014DLDAQ1\nDBA{d}\n");
+            from_aamva(&text).unwrap().field("expires").to_owned()
+        };
+        for (read, want) in [
+            ("02302030", ""),
+            ("20300230", ""),
+            ("02292027", ""),
+            ("02292028", "2028-02-29"),
+            ("20280229", "2028-02-29"),
+            ("02291900", ""),
+            ("02292000", "2000-02-29"),
+            ("02292100", ""),
+            ("04312030", ""),
+            ("04302030", "2030-04-30"),
+            ("12312030", "2030-12-31"),
+            ("12322030", ""),
+            ("00102030", ""),
+        ] {
+            assert_eq!(date(read), want, "{read}");
+        }
+        // Printed.
+        let printed = |d: &str| {
+            let lines = [
+                "DRIVER LICENCE",
+                "LICENCE NO 1234567",
+                &format!("EXPIRY {d}"),
+            ];
+            from_printed_text(&lines, &[])
+                .unwrap()
+                .field("expires")
+                .to_owned()
+        };
+        assert_eq!(printed("31/02/2030"), "");
+        assert_eq!(printed("29 FEB 2027"), "");
+        assert_eq!(printed("29 FEB 2028"), "2028-02-29");
+        assert_eq!(printed("2030-06-31"), "");
+        assert_eq!(printed("2030-06-30"), "2030-06-30");
+    }
+
+    /// A digit of a zone, as ICAO 9303 makes it (made here apart from `check`).
+    fn digit(field: &str) -> char {
+        let sum: u32 = field
+            .bytes()
+            .zip([7, 3, 1].iter().cycle())
+            .map(|(b, w)| w * (b as char).to_digit(36).unwrap_or(0))
+            .sum();
+        char::from_digit(sum % 10, 10).unwrap()
+    }
+
+    /// A field and its check digit.
+    fn with_digit(field: &str) -> String {
+        format!("{field}{}", digit(field))
+    }
+
+    /// A passport's second line, every check digit right.
+    fn td3_line(number: &str, born: &str, until: &str, optional: &str) -> String {
+        let number = with_digit(&format!("{number:<<9}"));
+        let (born, until) = (with_digit(born), with_digit(until));
+        let optional = with_digit(&format!("{optional:<<14}"));
+        let all = digit(&format!("{number}{born}{until}{optional}"));
+        format!("{number}UTO{born}F{until}{optional}{all}")
+    }
+
+    #[test]
+    fn an_impossible_date_in_a_zone_is_not_read() {
+        let zone = |born: &str, until: &str| {
+            let line = td3_line("L898902C3", born, until, "");
+            from_mrz_lines(&[TD3[0], line.as_str()])
+        };
+        assert_eq!(
+            zone("740430", "300228").unwrap().field("birth"),
+            "1974-04-30"
+        );
+        // Until 30 February: no expiry, so no ID.
+        assert!(zone("740430", "300230").is_none());
+        assert!(zone("740430", "270229").is_none());
+        assert!(zone("740430", "280229").is_some());
+        // Born on 31 April: the ID without its birth date.
+        assert_eq!(zone("740431", "300228").unwrap().field("birth"), "");
     }
 }
