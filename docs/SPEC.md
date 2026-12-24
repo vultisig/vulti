@@ -1889,14 +1889,31 @@ vault it is from to whoever has another of its backups. Sources:
 (the layout Apple Passwords and Safari export; Chrome, Firefox, 1Password and
 Bitwarden import it by column name), one row per login: every entry that is
 not a file, not deleted and has a site, a password or a one-time code (a
-note alone is left out). Title is the site, URL `https://<site>`, OTPAuth
-an `otpauth://totp/` URI. Fields with a comma, quote, line break or a
-leading or trailing space are quoted (RFC 4180), quotes doubled; lines end
-in CRLF; UTF-8 without a BOM. Formula-looking fields (`=`, `+`, `-`, `@`)
-are not altered, so passwords survive. The apps put it behind a warning
+note alone is left out). A retired login (6.28) is in it, unmarked, for a
+CSV has no place to say so: retiring deletes nothing, and a file made for
+leaving must not drop logins silently. Title is the site, URL `https://<site>`, OTPAuth
+an `otpauth://totp/` URI, only for a code that works on its own: a shared
+login whose owner has the code, one device's piece, a fixed value (6.24) or
+a secret that is no base32 key leaves the column empty, and
+`csv::export_logins` counts them (`codes_left_out`) for the app to say. A
+passkey cannot go into a CSV: one alone is left out, one on a login stays
+behind, and both are counted (`passkeys_left_out`). The bindings do not
+carry these counts yet. Every field with text in it is quoted (RFC 4180),
+quotes doubled; lines end in CRLF; UTF-8 without a BOM. Formula-looking
+fields (`=`, `+`, `-`, `@`) are not altered, so passwords survive: a `'` or
+a tab put before one would import as a wrong password. Quotes do not stop
+Excel from running a formula, so the file is not safe to open in a
+spreadsheet. Control characters are kept too, except NUL, which many
+importers stop at: it is written as U+FFFD, and `export_logins` counts the
+logins it was in (`nul_replaced`). The apps put it behind a warning
 that the file holds every password in plain text and then offer to delete
 it, as the CSV import does. The Apple CSV import reads it back unchanged
 (harness).
+
+The core wipes what it allocates for the CSV: the text as it grows, and
+what `export_logins` returns when it is dropped (`tests/csv_wipe.rs`). What
+the bindings copy out of it, the apps' strings and byte arrays, is not
+wiped.
 
 **No decrypted temporary files.** The CSV and the backup are built in
 memory (Apple) or streamed (Android) and written only where the user
