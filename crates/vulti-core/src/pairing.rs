@@ -208,6 +208,12 @@ pub struct Offer {
     pub secret: [u8; 16],
 }
 
+impl Drop for Offer {
+    fn drop(&mut self) {
+        self.secret.zeroize();
+    }
+}
+
 /// Everything but the secret.
 impl std::fmt::Debug for Offer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

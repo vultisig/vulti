@@ -104,3 +104,27 @@ fn a_code_leaves_no_copy_of_its_secret() {
     });
     assert_eq!(n, 0, "answering");
 }
+
+#[test]
+fn a_handshake_held_on_the_heap_is_wiped_when_dropped() {
+    // The bindings keep each side of a handshake in a heap object between
+    // its messages.
+    let me = SoftwareIdentity::generate(&mut OsRng);
+    let phone = SoftwareIdentity::generate(&mut OsRng);
+    let init = Box::new(Initiator::new(Purpose::Pair, &me, &mut OsRng).unwrap());
+    let secret = init.offer().secret;
+    let (_, waiting) = Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
+    let waiting = Box::new(waiting);
+    assert_eq!(freed_with(&secret, || drop(waiting)), 0, "responder");
+    assert_eq!(freed_with(&secret, || drop(init)), 0, "initiator");
+    let offer = Box::new(Offer::from_qr(&qr_of(&me)).unwrap());
+    let secret = offer.secret;
+    assert_eq!(freed_with(&secret, || drop(offer)), 0, "offer");
+}
+
+fn qr_of(me: &SoftwareIdentity) -> String {
+    Initiator::new(Purpose::Unlock, me, &mut OsRng)
+        .unwrap()
+        .offer()
+        .to_qr()
+}
