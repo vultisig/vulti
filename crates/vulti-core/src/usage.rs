@@ -38,7 +38,8 @@ pub const NO_DAY: u32 = u32::MAX;
 pub struct Record {
     /// The day this device started counting; [`NO_DAY`] when unreadable.
     pub since: u32,
-    /// Entry id to (its last use counted, Unix seconds; (day, count) oldest first).
+    /// Entry id to (its last use counted, Unix seconds; (day, count) oldest
+    /// first, each day once).
     pub uses: BTreeMap<String, (u64, Vec<(u32, u32)>)>,
 }
 
@@ -81,6 +82,14 @@ impl Record {
                 }
             }
             days.sort_unstable();
+            // A day listed twice is one day with both counts.
+            days.dedup_by(|b, a| {
+                let same = a.0 == b.0;
+                if same {
+                    a.1 = a.1.saturating_add(b.1);
+                }
+                same
+            });
             uses.insert(id.clone(), (last, days));
         }
         Some(Record { since, uses })
@@ -420,6 +429,28 @@ mod tests {
         ] {
             assert_eq!(Record::parse(notes), None, "{notes}");
         }
+    }
+
+    // A day listed twice stayed two cells: both counted towards the most a
+    // record keeps, and which of them the next use raised was not defined.
+    #[test]
+    fn a_day_listed_twice_is_one_day() {
+        let notes = format!(
+            r#"{{"v":1,"since":19000,"u":{{"a":[{},20000,1,19999,4,20000,2,20000,4294967295]}}}}"#,
+            NOW - 2 * 3_600
+        );
+        let r = Record::parse(&notes).unwrap();
+        assert_eq!(r.uses["a"].1, vec![(19_999, 4), (20_000, u32::MAX)]);
+        let notes = format!(
+            r#"{{"v":1,"since":19000,"u":{{"a":[{},20000,1,20000,2]}}}}"#,
+            NOW - 2 * 3_600
+        );
+        let r = add(Record::parse(&notes), &[("a".into(), NOW)], NOW).unwrap();
+        assert_eq!(r.uses["a"], (NOW, vec![(20_000, 4)]));
+        assert_eq!(
+            r.to_notes(),
+            format!(r#"{{"since":19000,"u":{{"a":[{NOW},20000,4]}},"v":1}}"#)
+        );
     }
 
     #[test]
