@@ -553,11 +553,15 @@ final class LoginAsks: @unchecked Sendable {
     }
 
     /// Lock: the asks waiting here leave (a locked device does not show them
-    /// in this version); grants and ends stay, to be passed on.
-    func locked(now: Date = Date()) {
+    /// in this version) and show again if still open after the unlock; grants and ends stay, to be passed on.
+    func locked() {
         let had: Bool = lock.withLock {
             let had = !pending.isEmpty
-            for id in Array(pending.keys) { _ = drop(id, now: now) }
+            // Not finished: the member says the same ask again on its next session, and the
+            // vault, open again, takes it then (and counts it once).
+            for p in pending.values { taken[p.memberId]?.removeAll { $0 == p.at } }
+            pending = [:]
+            holders = [:]
             return had
         }
         lock.withLock { vault = nil }

@@ -319,12 +319,21 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
                     (if (left.isEmpty()) "" else " Not allowed: ${left.joinToString()}.")
             }
             com.vulti.engine.MyLoginAsk.State.DECLINED -> "The owner declined. Do not ask again unless they tell you to."
-            com.vulti.engine.MyLoginAsk.State.ASKING -> "Still waiting for the owner (ask ${a.id}). The ask stays open: call vulti_need_logins " +
+            com.vulti.engine.MyLoginAsk.State.ASKING -> (if (agent.ownerUnlocked) "Still waiting for the owner (ask ${a.id}): the ask is on their device. "
+                else "The owner has not seen this yet (ask ${a.id}). ${unlockFirst(purpose, refs.size)} ") + "The ask stays open 10 minutes: call vulti_need_logins " +
                 "again with the same logins, purpose and reason, or vulti_status. Do not start a different ask unless the job changed."
-            else -> "No answer from the owner. Ask them in your chat: \"Open and unlock Vulti on one of your devices: I asked to " +
-                (if (purpose == "change") "change ${refs.size} passwords" else "use ${refs.size} logins") + ".\" Then call vulti_need_logins again."
+            else -> "No answer from the owner. ${unlockFirst(purpose, refs.size)} Then call vulti_need_logins again."
         }
     }
+
+    /**
+     * An ask for logins shows only while Vulti is open and unlocked: what to
+     * say to the owner. The same words whether no device answered or one did
+     * and could not show it, so they tell nothing about what is on a device.
+     */
+    private fun unlockFirst(purpose: String, n: Int): String =
+        "It shows only while Vulti is open and unlocked. Tell them in your chat now: \"Please open and unlock Vulti, and keep it on screen: I asked to " +
+            (if (purpose == "change") "change " + (if (n == 1) "1 password" else "$n passwords") else "use " + (if (n == 1) "1 login" else "$n logins")) + ".\""
 
     /** A batch call's `logins`: each an id, or site and username, with its own label if given. Null: not a batch call. */
     private fun logins(args: JsonObject): List<Pair<LoginRef, String?>>? {
@@ -388,7 +397,7 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
             }
             agent.pendingLoginAsk()?.let { a ->
                 append("\nWaiting for the owner to allow ${a.logins.size} login(s) to ${a.purpose} (ask ${a.id}): " +
-                    "call vulti_need_logins again with the same arguments.")
+                    (if (agent.ownerUnlocked) "" else unlockFirst(a.purpose, a.logins.size) + " Then ") + "call vulti_need_logins again with the same arguments.")
             }
             agent.pendingCodeAsk()?.let { a ->
                 append("\nWaiting for the owner to send the 2FA code for ${a.username} on ${a.host}: call vulti_need_code again.")
@@ -425,7 +434,7 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
             "use (to sign in) or change (to change their passwords) and a one-sentence reason the owner sees; the owner allows them " +
             "for a while, and you get their passwords from vulti_get until then. Secret keys (API keys, private keys) the owner shared " +
             "are always ask first the same way: ask by their ids from vulti_list; then vulti_get with the id gives the key, to keep in memory only. Each call waits up to 45 seconds; if the owner has not answered, " +
-            "the ask stays open: call again with the same arguments or check vulti_status. Ask again only for a new job. When you change a password on a site: make it with " +
+            "the ask stays open; if they have not seen it, tell them in your chat to open and unlock Vulti. Then call again with the same arguments or check vulti_status. Ask again only for a new job. When you change a password on a site: make it with " +
             "vulti_generate_password, save it with vulti_edit BEFORE you submit it on the site (so it is never lost), " +
             "then submit it. A new account goes in with vulti_add. When a site asks for a 2FA code, call " +
             "vulti_need_code: the owner approves on their device and it returns the code; if it cannot, ask the owner in your chat. When a site's 2FA goes by text message, email, " +

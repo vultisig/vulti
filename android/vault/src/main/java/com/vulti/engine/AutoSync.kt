@@ -358,6 +358,8 @@ class HomeSync internal constructor(
         refresh(restart = true)
         // Already ready (its first contents came before this): its upkeep now, not at its next change.
         if (unlocked?.ready == true) thread(name = "vulti-upkeep", isDaemon = true) { keepUp(); adoptGrants(unlocked) }
+        // An ask taken before a lock and still open: said again, now that its vault can answer it.
+        loginAsks().forEach { try { listener.onLoginAsk(it) } catch (_: Exception) {} }
     }
 
     /**
@@ -665,8 +667,8 @@ class HomeSync internal constructor(
                         }
                     }
                 }
-                val until = System.currentTimeMillis() + config.autoDialMs
-                while (System.currentTimeMillis() < until && running && round == dialRound && gen == generation) Thread.sleep(200)
+                val dialed = System.currentTimeMillis()
+                while (System.currentTimeMillis() < dialed + (if (askWaits()) minOf(config.askDialMs, config.autoDialMs) else config.autoDialMs) && running && round == dialRound && gen == generation) Thread.sleep(200)
             }
             // Nothing is tried any more: nothing to say of tries.
             if (!running) Connections.keepAttempts(vaults.home, emptySet())
@@ -2579,8 +2581,9 @@ class HomeSync internal constructor(
     /** How long an ask for logins stays open ([LOGIN_ASK_MS]; shorter in tests). */
     @Volatile internal var loginAskMs = LOGIN_ASK_MS
 
-    /** Owner: the asks for logins open here now, oldest first. */
-    fun loginAsks(): List<LoginAsk> = synchronized(loginLock) { loginAsks.values.map { it.ask } }
+    /** Owner: the asks for logins open here now, oldest first; none while this vault is locked (another may be open). */
+    fun loginAsks(): List<LoginAsk> =
+        if (session?.isLocked != false) emptyList() else synchronized(loginLock) { loginAsks.values.map { it.ask } }
 
     /** Owner: the Allows running now (member, logins, until), from this device or another of the vault. No passwords. */
     fun loginGrants(): List<RunningGrant> {
@@ -3046,6 +3049,21 @@ class HomeSync internal constructor(
         if (running) { seeAgain(); startDialing() }
         return a.id
     }
+
+    /** Member: an ask of its own, for logins or for a code, still waits on the owner. */
+    private fun askWaits(): Boolean {
+        val now = System.currentTimeMillis()
+        return synchronized(myLoginLock) { myLoginAsks.values.any { it.state == MyLoginAsk.State.ASKING && now - it.atMs < loginAskMs } } ||
+            synchronized(myAsks) { myAsks.values.any { it.state == MyAsk.State.ASKING && now - it.atMs < ASK_MS } }
+    }
+
+    /**
+     * Member: a session is open now with an owner device whose vault (the
+     * one shared with this member) is unlocked: only there does an ask for
+     * logins show. False says no more than that: no device answered, or one
+     * did and that vault is locked on it.
+     */
+    fun ownerUnlockedNow(): Boolean = memberConns.any { it.ownerUnlocked }
 
     /** Member: the ask for logins still waiting, or null. */
     fun pendingLoginAsk(): MyLoginAsk? = synchronized(myLoginLock) {
@@ -4362,6 +4380,7 @@ class AutoSync(
     fun notePendingChange(loginId: String, cred: Credential): Boolean = inFront?.notePendingChange(loginId, cred) ?: false
     fun pendingChange(loginId: String): Credential? = inFront?.pendingChange(loginId)
     fun pendingLoginAsk(): MyLoginAsk? = inFront?.pendingLoginAsk()
+    fun ownerUnlockedNow(): Boolean = inFront?.ownerUnlockedNow() ?: false
     fun pendingCodeAsk(): MyAsk? = inFront?.pendingCodeAsk()
     fun myGrants(): List<LoginGrant> = inFront?.myGrants() ?: emptyList()
     fun grantedLogin(loginId: String): GrantLogin? = inFront?.grantedLogin(loginId)

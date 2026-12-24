@@ -294,6 +294,9 @@ class RemoteAgent(
     /** The ask for logins still waiting on the owner, or null. */
     fun pendingLoginAsk(): com.vulti.engine.MyLoginAsk? = try { auto.pendingLoginAsk() } catch (_: Exception) { null }
 
+    /** Vulti is open and unlocked now on a device of the owner's, where an ask for logins shows. */
+    val ownerUnlocked: Boolean get() = try { auto.ownerUnlockedNow() } catch (_: Exception) { false }
+
     /** The ask for a 2FA code still waiting on the owner, or null. */
     fun pendingCodeAsk(): MyAsk? = try { auto.pendingCodeAsk() } catch (_: Exception) { null }
 
