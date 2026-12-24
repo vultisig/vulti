@@ -270,7 +270,9 @@ class RemoteAgentTest : LoopbackHarness() {
      */
     @Test fun askFirstNeedLoginsAndGet() {
         val (d, _, _) = newVault()
-        d.add("bank.example", "bot", "b4nk-pw", notes = "PIN in the safe")
+        val otp = uniffi.vulti_ffi.totpFromSecret("JBSWY3DPEHPK3PXP", "Bank", "bot")
+        d.model.saveEntry(null, "bank.example", "bot", "b4nk-pw", "PIN in the safe", true, otp)
+        d.await("saved") { login(it.entries, "bank.example") != null }
         d.add("open.example", "bot", "open-pw")
         val bank = login(d.state.entries, "bank.example")!!
         val open = login(d.state.entries, "open.example")!!
@@ -307,6 +309,13 @@ class RemoteAgentTest : LoopbackHarness() {
         assertTrue(d.model.auto.allowLogins(ask.id, listOf(bank.id), 1_440) != null)
         val reply = answer.poll(30, java.util.concurrent.TimeUnit.SECONDS) ?: error("no answer")
         assertTrue(reply.startsWith("Allowed until"), reply)
+        // The 2FA code came with the Allow: vulti_need_code gives it at once, and the owner is not asked again.
+        // (The grant's values can come a moment before the message with the codes.)
+        Thread.sleep(1_000)
+        val coded = call(mcp, "vulti_need_code", mapOf("site" to "bank.example")).first
+        val sec = System.currentTimeMillis() / 1000
+        assertTrue(listOf(sec - 1, sec, sec + 1).any { "\"code\":\"${uniffi.vulti_ffi.totpCode(otp, it.toULong()).code}\"" in coded }, coded)
+        assertTrue(d.state.memberAsk == null && agent.pendingCodeAsk() == null, "no second ask")
         val now = call(mcp, "vulti_get", mapOf("id" to bank.id)).first
         assertTrue("b4nk-pw" in now && "PIN in the safe" in now && "allowed_until" in now, now)
         assertTrue(eventually(20_000) { v.contents.activity.any { it.kind == "login_used" && it.site == "bank.example" && it.name == "Grok bot" } },

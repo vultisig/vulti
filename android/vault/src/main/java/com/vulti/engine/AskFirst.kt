@@ -6,7 +6,9 @@ package com.vulti.engine
 
 import uniffi.vulti_ffi.ActivityEvent
 import uniffi.vulti_ffi.AskFirstLogin
+import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.activityLine
+import uniffi.vulti_ffi.totpCode
 
 /** How long a bot's ask for logins stays open (SPEC.md 6.33). */
 const val LOGIN_ASK_MS = 600_000L
@@ -18,6 +20,10 @@ const val LOGIN_ASKS_PER_HOUR = 10
 val LOGIN_GRANT_MINUTES = listOf(1_440, 10_080, 43_200, 525_600)
 /** How long after an Allow a change grant answers the bot's 2FA code asks with no prompt; then the owner is asked. */
 const val CHANGE_CODES_SEC = 8 * 3600L
+/** How far ahead the 2FA codes sent with an Allow reach: the sign-in it was for, and no later one. */
+const val CODES_AHEAD_SEC = 300L
+/** At most this many codes for one login with an Allow. */
+internal const val CODES_AHEAD_MAX = 20
 /** The longest reason a bot may give, in characters. */
 const val LOGIN_ASK_REASON_MAX = 200
 /** Uses a member keeps to report, at most (the newest). */
@@ -64,6 +70,44 @@ data class RunningGrant(
     /** Unix seconds it was allowed. */
     val atSec: Long = 0,
 )
+
+/**
+ * The codes of one login sent with an Allow (`login_grant`'s `codes`): the
+ * first good until [untilSec], each after it [period] seconds more. The bot
+ * takes the one of the moment it types it. In memory only.
+ */
+internal data class CodesAhead(val untilSec: Long, val period: Long, val codes: List<String>) {
+    /** The code good at [nowSec] and the one after it ("" when it is the last), or null (run out). */
+    fun at(nowSec: Long): GivenCode? {
+        val i = if (nowSec < untilSec) 0 else ((nowSec - untilSec) / period + 1).coerceAtMost(codes.size.toLong()).toInt()
+        val code = codes.getOrNull(i) ?: return null
+        val end = untilSec + i * period
+        return GivenCode(code, codes.getOrElse(i + 1) { "" }, end, period, end - nowSec)
+    }
+
+    fun json(login: String): JsonObject = mapOf("id" to login, "until" to untilSec, "period" to period, "codes" to codes)
+
+    companion object {
+        /** The codes of [t] from [nowSec] on, for [CODES_AHEAD_SEC]; null: no code (a bad secret). */
+        fun of(t: Totp, nowSec: Long): CodesAhead? = try {
+            val first = totpCode(t, nowSec.toULong())
+            val period = first.period.toLong().coerceAtLeast(1)
+            val until = nowSec + first.secondsRemaining.toLong()
+            val more = ((nowSec + CODES_AHEAD_SEC - until + period - 1) / period).coerceIn(1, CODES_AHEAD_MAX - 1L)
+            CodesAhead(until, period, listOf(first.code) + (0 until more).map { totpCode(t, (until + it * period).toULong()).code })
+        } catch (_: Exception) { null }
+
+        /** A `login_grant`'s `codes`, by login id: only of [logins], and only well-formed ones. */
+        fun read(v: Any?, logins: Set<String>): Map<String, CodesAhead> = (v as? List<*>).orEmpty().take(LOGIN_ASK_MAX).mapNotNull { o ->
+            val m = o as? Map<*, *> ?: return@mapNotNull null
+            val id = (m["id"] as? String)?.takeIf { it in logins } ?: return@mapNotNull null
+            val codes = (m["codes"] as? List<*>).orEmpty().take(CODES_AHEAD_MAX).map { askCode(it) ?: return@mapNotNull null }
+            val until = (m["until"] as? Number)?.toLong() ?: return@mapNotNull null
+            val period = (m["period"] as? Number)?.toLong()?.takeIf { it in 1..3600 } ?: return@mapNotNull null
+            if (codes.isEmpty()) null else id to CodesAhead(until, period, codes)
+        }.toMap()
+    }
+}
 
 /** A member's own ask for logins and its answer (the bot's side). */
 data class MyLoginAsk(

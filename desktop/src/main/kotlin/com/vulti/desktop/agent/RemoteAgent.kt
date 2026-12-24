@@ -509,20 +509,25 @@ class RemoteAgent(
      * the shared login on [site] ([username] when there are several) and waits
      * up to [waitMs] for the answer, outside the agent's lock. The ask, with
      * the answer, or null when no shared login there has a code the owner keeps.
+     * A code that came with the owner's Allow (SPEC.md 6.33) is given at once,
+     * with nothing asked.
      */
     fun needCode(site: String, username: String?, waitMs: Long = NEED_CODE_MS, cancelled: () -> Boolean = { false }): MyAsk? {
-        val (host, user) = synchronized(lock) {
+        val (host, user, granted) = synchronized(lock) {
             val want = hostOf(site)
             val withCode = packageLogins().filter { hostOf(it.host) == want && it.ownerCode && (username == null || it.username == username) }
-                .map { it.host to it.username } +
+                .map { Triple(it.host, it.username, "") } +
                 askFirstLogins().filter { hostOf(it.host) == want && it.ownerCode && (username == null || it.username == username) }
-                    .map { it.host to it.username }
+                    .map { Triple(it.host, it.username, it.id) }
             when {
                 withCode.isEmpty() -> return null
                 withCode.size > 1 -> throw AgentException("Several logins on $site have a 2FA code: pass username (" +
                     withCode.joinToString { it.second } + ").")
                 else -> withCode.single()
             }
+        }
+        if (granted.isNotEmpty()) auto.grantedCode(granted)?.let { c ->
+            return MyAsk("", host, user, System.currentTimeMillis(), MyAsk.State.GIVEN, c.code, c.untilSec, c.next, c.period)
         }
         if (!syncing) startSync()
         val id = auto.askCode(host, user, agent = name) ?: return null

@@ -16,7 +16,7 @@
 // own devices, each of which does the same.
 //
 //   login_ask       {"t":"login_ask","id","logins":[id],"purpose":"use"|"change","reason","agent"}
-//   login_grant     {"t":"login_grant","id","grant":"<b64 sealed LoginGrant>"}
+//   login_grant     {"t":"login_grant","id","grant":"<b64 sealed LoginGrant>","codes"?:[{"id","until","period","codes":[code]}]}
 //   login_declined  {"t":"login_declined","id"}
 //
 // Each of the three may carry "mark", the mark of the vault it is about
@@ -48,6 +48,11 @@ final class LoginAsks: @unchecked Sendable {
     /// How long after an Allow a change grant answers the bot's 2FA code
     /// asks with no prompt; then the owner is asked.
     static let changeCodes: TimeInterval = 8 * 3600
+    /// How far ahead the 2FA codes sent with an Allow reach: the sign-in it
+    /// was for, and no later one.
+    static let codesAhead: UInt64 = 300
+    /// At most this many codes for one login with an Allow.
+    static let maxCodesAhead = 20
     /// Uses in one report, at most.
     static let maxUsed = 200
 
@@ -88,11 +93,13 @@ final class LoginAsks: @unchecked Sendable {
         var kind = ""
         var title = ""
         var keyType = ""
+        /// It has a 2FA code the owner keeps.
+        var ownerCode = false
         var isKey: Bool { kind == Self.secretKind }
         static let secretKind = "secret"
         /// The row: a login's site and username, or a key's title and type.
         var rowTitle: String { isKey ? say(LoginAsks.keyName(title)) : Sites.shown(host) }
-        var rowDetail: String { isKey ? (keyType.isEmpty ? tr("Secret key") : say(keyType)) : username }
+        var rowDetail: String { isKey ? (keyType.isEmpty ? tr("Secret key") : say(keyType)) : [username, ownerCode ? "2FA" : ""].filter { !$0.isEmpty }.joined(separator: " · ") }
     }
 
     /// An ask waiting on this device.
@@ -367,7 +374,7 @@ final class LoginAsks: @unchecked Sendable {
             var seen = Set<String>()
             let logins: [Login] = raw.compactMap { $0 as? String }.filter { seen.insert($0).inserted }.compactMap { lid in
                 askable[lid].map { Login(id: $0.id, host: $0.host, username: $0.username, health: $0.health,
-                                         kind: $0.kind, title: $0.title, keyType: $0.keyType) }
+                                         kind: $0.kind, title: $0.title, keyType: $0.keyType, ownerCode: $0.ownerCode) }
             }
             let reason = Self.clean(o["reason"] as? String, max: Self.maxReason)
             enum Step { case held, again(Peer, JSON), drop, taken }
@@ -474,7 +481,8 @@ final class LoginAsks: @unchecked Sendable {
 
     /// Allow: the ticked logins (`ids`, of those asked) read from `entries`
     /// (the unlocked vault), sealed to `memberKey` until `minutes` from now.
-    /// No box ticked is Decline. Returns the grant (nil: declined, or the
+    /// The 2FA codes of the next `codesAhead` go with it, for those whose
+    /// row said they have one. No box ticked is Decline. Returns the grant (nil: declined, or the
     /// ask is gone). Throws if sealing fails (the ask stays).
     @discardableResult
     func allow(_ id: String, ids: Set<String>, minutes: Int, entries: [Entry], memberKey: Data, now: Date = Date()) throws -> Grant? {
@@ -491,6 +499,15 @@ final class LoginAsks: @unchecked Sendable {
         let sealed = try sealLoginGrant(memberKey: memberKey, grant: grant)
         var msg: JSON = ["t": "login_grant", "id": id, "grant": Wire.b64(sealed)]
         if let mark = p.mark { msg["mark"] = mark }
+        let granted = Set(chosen.map(\.id))
+        // Only the codes the prompt named, of logins that still have one.
+        let coded = p.logins.filter { l in
+            l.ownerCode && granted.contains(l.id) && byId[l.id]?.totp.map { !$0.isPiece && !$0.fixed } == true
+        }.map(\.id)
+        let ahead = coded.compactMap { lid in
+            byId[lid]?.totp.flatMap { Self.ahead($0, login: lid, now: UInt64(now.timeIntervalSince1970)) }
+        }
+        if !ahead.isEmpty { msg["codes"] = ahead }
         for s in peers(holding: id) { s.send(msg) }
         let g = Grant(id: id, memberId: p.memberId, purpose: p.purpose, ids: chosen.map(\.id), until: until,
                       keys: chosen.filter { $0.kind == Login.secretKind }.count, mark: p.mark, at: now)
@@ -504,10 +521,31 @@ final class LoginAsks: @unchecked Sendable {
             own[id] = (done, now, max(until, now.addingTimeInterval(Self.lifetime)))
         }
         pieces.broadcast(done)
+        for a in ahead {
+            guard let lid = a["id"] as? String, let host = byId[lid]?.host else { continue }
+            record(Activity(kind: "code_given", site: host, name: p.member, mark: p.mark))
+        }
         record(Activity(kind: "login_allowed", site: String(mins), name: p.member, count: g.ids.count, mark: p.mark))
         later(until.timeIntervalSince(now) + 0.5)
         changed()
         return g
+    }
+
+    /// Login `login`'s codes from `now` on, for `codesAhead`, as a
+    /// `login_grant` carries them; nil: no code (a bad secret).
+    static func ahead(_ t: Totp, login: String, now: UInt64) -> JSON? {
+        guard let first = try? totpCode(totp: t, unixSeconds: now) else { return nil }
+        let period = max(UInt64(first.period), 1)
+        let until = now + UInt64(first.secondsRemaining)
+        let last = now + codesAhead
+        var codes = [first.code]
+        var at = until
+        while codes.count < 2 || (at < last && codes.count < maxCodesAhead) {
+            guard let c = try? totpCode(totp: t, unixSeconds: at) else { return nil }
+            codes.append(c.code)
+            at += period
+        }
+        return ["id": login, "until": Int(until), "period": Int(period), "codes": codes]
     }
 
     /// Decline: `login_declined` to the member, `login_ask_done` declined to
@@ -655,6 +693,13 @@ final class LoginAsks: @unchecked Sendable {
         let (n, k) = counts(a.logins)
         return k == 0 ? trn(n, "{1} wants {0} logins", a.member) : n == 0 ? trn(k, "{1} wants {0} secret keys", a.member)
             : tr("{0} wants {1} and {2}", a.member, logins(n), keys(k))
+    }
+
+    /// Under the rows: Allow with `ticked` covers 2FA codes too
+    /// (`codesAhead`; a change, `changeCodes`). Nil: none of them has one.
+    static func codesLine(_ a: Pending, ticked: Set<String>) -> String? {
+        guard a.logins.contains(where: { $0.ownerCode && ticked.contains($0.id) }) else { return nil }
+        return a.change ? tr("Includes 2FA codes for the next 8 hours.") : tr("Includes 2FA codes for the next 5 minutes.")
     }
 
     /// The user check of Allow: "Let <name> use 3 logins".

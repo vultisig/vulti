@@ -252,13 +252,16 @@ never shared, and neither are the photos kept with a card or an ID.
     and 1 secret key"); under it the bot's words, in quotes and italic:
     “pay the electricity bill”. Then one row per login: site and username
     (a secret key: its title and type, "OpenAI · API key"), and a tick box,
-    all ticked (no health lines: the bot already has them).
+    all ticked (no health lines: the bot already has them). A login with a
+    2FA code reads "samrivera · 2FA", and while one of those is ticked a line
+    under the rows says "Includes 2FA codes for the next 5 minutes." (a change:
+    "Includes 2FA codes for the next 8 hours."): Allow covers them, with no
+    second ask for that sign-in (SPEC.md 6.33).
     Then **For** **1 day** · 1 week · 1 month · 1 year, and **Allow** (biometrics /
     device passcode) and **Decline**. Allow with no box
     ticked is Decline. Allow closes the ask, on every device; the bot's page
     shows what it allowed, with End access. (A change grant also answers
-    the bot's 2FA code asks for those logins in its first 8 hours; the prompt
-    does not say so.)
+    the bot's 2FA code asks for those logins in its first 8 hours.)
   - **Remove** on the member's page (confirm: "Stop sharing with <name>? Their
     device deletes what you shared next time it connects to an unlocked
     device of yours. Anything they copied or saved stays, files too, so

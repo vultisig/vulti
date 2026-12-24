@@ -1285,6 +1285,20 @@ fun shareAnythingTest(net: LocalNet, a: Device, b: Device, m: Device) {
     shareWith(a, m, answer = null)
 }
 
+/** The 2FA codes sent with an Allow: each good in its own period, for five minutes and no longer, and nothing malformed taken. */
+private fun codesAheadTest(totp: Totp) {
+    val t0 = 1_800_000_007L
+    val ahead = CodesAhead.of(totp, t0)!!
+    fun at(sec: Long) = ahead.at(t0 + sec)
+    check((0L..CODES_AHEAD_SEC).all { s -> at(s)?.let { it.code == totpCode(totp, (t0 + s).toULong()).code && it.left in 1..it.period } == true },
+        "codes ahead: at each second of the five minutes, the code of that second")
+    check(at(0)!!.next == totpCode(totp, ahead.untilSec.toULong()).code && at(CODES_AHEAD_SEC + ahead.period) == null &&
+        ahead.at(ahead.untilSec + (ahead.codes.size - 1) * ahead.period - 1)!!.next.isEmpty(), "codes ahead: each with the next one, and none after the last")
+    val wire = listOf(ahead.json("x"), ahead.json("other"), mapOf("id" to "y", "until" to 1, "period" to 30, "codes" to listOf("12a456")))
+    check(CodesAhead.read(wire, setOf("x", "y")) == mapOf("x" to ahead) && CodesAhead.read(null, setOf("x")).isEmpty(),
+        "codes ahead: read back for the grant's own logins, and a malformed one is dropped")
+}
+
 /**
  * Ask first (SPEC.md 6.33; APP-PROTOCOL.md "A member asking for logins"): a
  * bot joins with `"agent":true` and starts on Ask first; its package has its
@@ -1295,6 +1309,7 @@ fun shareAnythingTest(net: LocalNet, a: Device, b: Device, m: Device) {
  * is unaffected. [a] and [b] are unlocked, [c] locked, [m] a phone member.
  */
 fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp: Totp) {
+    codesAheadTest(totp)
     val bank = a.vault!!.add("bank.example", "bot", "b4nk", "PIN in the safe", totp = totp)
     val mail = a.vault!!.add("mail.example", "bot", "b4nk", "")
     val always = a.vault!!.add("always.example", "bot", "4lw4ys-there-long-enough", "")
@@ -1347,6 +1362,11 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     val shown = a.auto.loginAsks().first { it.id == ask1 }
     check(shown.member == "Auto Bot" && shown.memberId == botId && shown.purpose == "use" && shown.reason == "Pay the electricity bill" &&
         shown.logins.map { it.id } == listOf(bank.id, mail.id), "ask first: with the bot's name, its reason, and only its ask-first logins")
+    check(LoginAskWords.rowDetail(shown.logins.first()) == "bot · 2FA" && LoginAskWords.rowDetail(shown.logins.last()) == "bot" &&
+        LoginAskWords.codesLine(shown, setOf(bank.id)) == "Includes 2FA codes for the next 5 minutes." && LoginAskWords.codesLine(shown, setOf(mail.id)) == null &&
+        LoginAskWords.codesLine(shown.copy(purpose = "change"), setOf(bank.id)) == "Includes 2FA codes for the next 8 hours.",
+        "ask first: the prompt says which login has a 2FA code, and for how long Allow covers it")
+    listOf(a, b).forEach { it.codeAsks.clear() }
     check(a.auto.allowLogins(ask1, listOf(bank.id), 1_440) != null, "ask first: A allows one of the two for 1 day")
     check(eventually { bot.auto.myLoginAsk(ask1)?.state == MyLoginAsk.State.ALLOWED }, "ask first: the bot gets the grant")
     check(bot.auto.grantedLogin(bank.id)?.let { it.password == "b4nk" && it.notes == "PIN in the safe" } == true && bot.auto.grantedLogin(mail.id) == null &&
@@ -1359,6 +1379,15 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     check(activityText(a.vault!!.contents.activity.first { it.kind == "login_allowed" }) == "1 login allowed for Auto Bot for 1 day" &&
         activityText(a.vault!!.contents.activity.first { it.kind == "login_ask" }) == "Auto Bot asked for 2 logins",
         "ask first: as the activity log says it")
+    // The 2FA code came with the Allow (SPEC.md 6.33): the one good now, for five minutes, and no prompt.
+    check(eventually { bot.auto.grantedCode(bank.id) != null } && nowSeconds().let { t -> bot.auto.grantedCode(bank.id)!!.code in listOf(t - 1, t, t + 1).map { totpCode(totp, it.toULong()).code } },
+        "ask first: the login's 2FA code comes with the Allow, the one good now")
+    check(bot.auto.grantedCode(mail.id) == null && listOf(a, b).all { it.codeAsks.isEmpty() }, "ask first: none for the other login, and no second prompt")
+    check(a.vault!!.contents.activity.any { it.kind == "code_given" && it.site == "bank.example" && it.name == "Auto Bot" }, "ask first: A's activity log says a code was sent")
+    // Later than that the owner is asked, though the grant still runs.
+    val later = bot.auto.askCode("bank.example", "bot", "Auto Bot")!!
+    check(eventually { listOf(a, b).all { d -> d.codeAsks.any { it.id == later } } }, "ask first: a code ask under a grant to use still asks the owner")
+    check(a.auto.declineAsk(later) && eventually { bot.auto.myAsk(later)?.state == MyAsk.State.DECLINED }, "ask first: who declines it")
     bot.auto.noteLoginUsed(bank.id)
     bot.auto.noteLoginUsed(mail.id) // not granted: not counted
     check(eventually { listOf(a, b).any { d -> d.vault!!.contents.activity.any { it.kind == "login_used" && it.site == "bank.example" && it.name == "Auto Bot" } } },
@@ -1369,6 +1398,7 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     check(b.auto.endLoginAccess(ask1), "ask first: End access on B")
     check(eventually { bot.auto.grantedLogin(bank.id) == null && bot.auto.myLoginAsk(ask1)?.state == MyLoginAsk.State.ENDED },
         "ask first: the bot drops the grant")
+    check(bot.auto.grantedCode(bank.id) == null, "ask first: and its 2FA codes")
     check(eventually { a.auto.loginGrants().none { it.id == ask1 } } && eventually { b.vault!!.contents.activity.any { it.kind == "login_ended" && it.name == "Auto Bot" } },
         "ask first: A no longer shows it running; B's activity log says access ended")
 

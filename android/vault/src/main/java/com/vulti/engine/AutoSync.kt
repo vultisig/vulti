@@ -2730,7 +2730,8 @@ class HomeSync internal constructor(
      * Allow, after one user check: [ids] (of the ask's logins, those ticked)
      * for [minutes] (one of [LOGIN_GRANT_MINUTES]). Their passwords and notes
      * are read from the unlocked vault, sealed to the member's key and sent
-     * on its session (or its next one within the ask's 10 minutes); the
+     * on its session (or its next one within the ask's 10 minutes), with the
+     * 2FA codes of the next [CODES_AHEAD_SEC] for those that have one; the
      * vault's other devices drop the ask and show the grant, which the
      * sharing record keeps until its end. Null: the ask is
      * no longer open, the vault is locked, or none of [ids] is still ask
@@ -2747,7 +2748,8 @@ class HomeSync internal constructor(
         val held = synchronized(loginLock) { loginAsks[askId] } ?: return null
         val ask = held.ask
         val member = s.sharedState().members.firstOrNull { it.id == ask.memberId && it.agent } ?: return null
-        val still = try { s.memberLoginsNow(member.id).askFirst.map { it.id }.toSet() } catch (_: Exception) { return null }
+        val askFirst = try { s.memberLoginsNow(member.id).askFirst } catch (_: Exception) { return null }
+        val still = askFirst.map { it.id }.toSet()
         val chosen = ids.distinct().filter { id -> id in still && ask.logins.any { it.id == id } }
         val byId = s.contents.entries.associateBy { it.id }
         val logins = chosen.mapNotNull { id ->
@@ -2756,8 +2758,13 @@ class HomeSync internal constructor(
         if (logins.isEmpty()) return null
         val sealed = try { B64.encode(sealLoginGrant(member.key, LoginGrant(askId, member.id, untilSec.toULong(), ask.purpose, logins))) }
             catch (_: Exception) { return null }
-        val msg: JsonObject = mapOf("t" to "login_grant", "id" to askId, "grant" to sealed) + sessionMarkField(held.conn)
         val now = System.currentTimeMillis()
+        // Only the codes the prompt named: a login that got its code since then is asked for as usual.
+        val named = ask.logins.filter { it.ownerCode }.map { it.id }.toSet()
+        val coded = askFirst.filter { it.ownerCode && it.id in named }.map { it.id }.toSet()
+        val ahead = logins.map { it.id }.filter { it in coded }.mapNotNull { id -> byId[id]?.totp?.let { CodesAhead.of(it, now / 1000) }?.let { id to it } }
+        val msg: JsonObject = mapOf("t" to "login_grant", "id" to askId, "grant" to sealed) + sessionMarkField(held.conn) +
+            (if (ahead.isEmpty()) emptyMap() else mapOf("codes" to ahead.map { (id, c) -> c.json(id) }))
         val grant = RunningGrant(askId, member.id, member.name, logins.map { it.id }, untilSec, ask.purpose, logins.count { it.kind == SECRET_KIND }, now / 1000)
         synchronized(loginLock) {
             if (loginAsks.remove(askId) == null) return null
@@ -2773,7 +2780,10 @@ class HomeSync internal constructor(
         // The sealed grant goes too: a device holding the member's session for the ask passes it on (it reads nothing).
         loginToOwnDevices("done:$askId", mapOf("t" to "login_ask_done", "id" to askId, "member" to member.id, "at" to grant.atSec, "until" to untilSec,
             "logins" to grant.ids, "keys" to grant.keys, "purpose" to ask.purpose, "grant" to sealed), maxOf(untilSec * 1000, ask.atMs + loginAskMs))
-        try { s.noteNow("login_allowed", member.name, logins.size, site = minutes.toString()) } catch (_: Exception) {}
+        try {
+            ahead.forEach { (id, _) -> s.note("code_given", member.name, site = byId.getValue(id).host) }
+            s.noteNow("login_allowed", member.name, logins.size, site = minutes.toString())
+        } catch (_: Exception) {}
         note("login ask allowed")
         try { listener.onLoginAskDone(askId) } catch (_: Exception) {}
         try { listener.onLoginGrants() } catch (_: Exception) {}
@@ -2913,6 +2923,8 @@ class HomeSync internal constructor(
     private val myLoginAsks = LinkedHashMap<String, MyLoginAsk>()
     /** Member: the grants it holds, by ask id, until each one's end; [grantStore] keeps them over a restart. */
     private val myGrants = LinkedHashMap<String, LoginGrant>()
+    /** Member: the 2FA codes that came with a grant, by ask id and login id, while the grant is held. In memory only. */
+    private val myCodes = HashMap<String, Map<String, CodesAhead>>()
     /** Member: when it asked, for [LOGIN_ASKS_PER_HOUR]. */
     private val myLoginRate = ArrayDeque<Long>()
     /**
@@ -2967,6 +2979,7 @@ class HomeSync internal constructor(
         myLoginAsks.replaceAll { _, a -> if (a.state == MyLoginAsk.State.ASKING && now - a.atMs >= loginAskMs) a.copy(state = MyLoginAsk.State.NO_ANSWER) else a }
         if (myGrants.values.removeIf { it.until.toLong() <= now / 1000 }) keepMyGrants()
         dropPendingUngranted()
+        myCodes.entries.removeIf { (id, codes) -> id !in myGrants || codes.values.none { it.at(now / 1000) != null } }
         // Kept a day for myLoginAsk, then forgotten.
         myLoginAsks.values.removeIf { now - it.atMs >= 86_400_000L }
     }
@@ -3070,6 +3083,17 @@ class HomeSync internal constructor(
         myGrants.values.firstNotNullOfOrNull { g -> g.logins.firstOrNull { it.id == loginId } }
     }
 
+    /**
+     * Member: login [loginId]'s 2FA code of now, from those that came with a
+     * grant it still holds. Null: none, or too few left to type one in: the
+     * owner's devices are asked ([askCode]).
+     */
+    fun grantedCode(loginId: String, nowSec: Long = nowSeconds()): GivenCode? = synchronized(myLoginLock) {
+        endOldLoginAsks()
+        myGrants.values.filter { g -> g.logins.any { it.id == loginId } }
+            .firstNotNullOfOrNull { g -> myCodes[g.id]?.get(loginId)?.at(nowSec)?.takeIf { it.next.isNotEmpty() || it.left > 10 } }
+    }
+
     /** Member: when the grant holding [loginId] ends (Unix seconds), or null. */
     fun grantedUntil(loginId: String): Long? = synchronized(myLoginLock) {
         endOldLoginAsks()
@@ -3153,7 +3177,13 @@ class HomeSync internal constructor(
         val id = m["id"] as? String ?: return
         val sealed = (m["grant"] as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } } ?: return
         val had = synchronized(myLoginLock) { endOldLoginAsks(); myGrants[id] }
-        if (had != null) { refreshGrant(had, sealed); return }
+        // The grant's values can come just before its answer, which has the codes: they are taken then.
+        fun keepCodes(g: LoginGrant) = CodesAhead.read(m["codes"], g.logins.map { it.id }.toSet()).let { if (it.isNotEmpty()) myCodes[id] = it }
+        if (had != null) {
+            synchronized(myLoginLock) { myGrants[id]?.let { keepCodes(it) } }
+            refreshGrant(had, sealed)
+            return
+        }
         fun waiting(a: MyLoginAsk) = a.state == MyLoginAsk.State.ASKING || a.state == MyLoginAsk.State.NO_ANSWER
         val ask = synchronized(myLoginLock) { myLoginAsks[id]?.takeIf(::waiting) } ?: return
         val opener = openGrant ?: return
@@ -3166,6 +3196,7 @@ class HomeSync internal constructor(
         val answered = synchronized(myLoginLock) {
             val a = myLoginAsks[id]?.takeIf(::waiting) ?: return
             myGrants[id] = grant
+            keepCodes(grant)
             keepMyGrants()
             a.copy(state = MyLoginAsk.State.ALLOWED, untilSec = until, allowed = grant.logins.map { it.id }).also { myLoginAsks[id] = it }
         }
@@ -3189,6 +3220,7 @@ class HomeSync internal constructor(
         val id = m["id"] as? String ?: return
         val ended = synchronized(myLoginLock) {
             myGrants.remove(id) ?: return
+            myCodes.remove(id)
             keepMyGrants()
             dropPendingUngranted()
             myLoginAsks[id]?.copy(state = MyLoginAsk.State.ENDED)?.also { myLoginAsks[id] = it }
@@ -3197,7 +3229,7 @@ class HomeSync internal constructor(
     }
 
     /** Leaving: every ask, grant and use goes. */
-    private fun dropMyLogins() = synchronized(myLoginLock) { myLoginAsks.clear(); myGrants.clear(); myPending.clear(); loginUses.clear(); keepMyGrants() }
+    private fun dropMyLogins() = synchronized(myLoginLock) { myLoginAsks.clear(); myGrants.clear(); myCodes.clear(); myPending.clear(); loginUses.clear(); keepMyGrants() }
 
     /** Host while locked, for another locked device of the vault: each carries the other's saves, and each sends the other the records it lacks. */
     private inner class LockedHost(ch: Channel, q: LinkedBlockingQueue<Any>) : Conn(ch, q) {
@@ -4365,6 +4397,7 @@ class AutoSync(
     fun myGrants(): List<LoginGrant> = inFront?.myGrants() ?: emptyList()
     fun grantedLogin(loginId: String): GrantLogin? = inFront?.grantedLogin(loginId)
     fun grantedUntil(loginId: String): Long? = inFront?.grantedUntil(loginId)
+    fun grantedCode(loginId: String): GivenCode? = inFront?.grantedCode(loginId)
     fun keepGrantsFor(askFirst: Set<String>) { inFront?.keepGrantsFor(askFirst) }
     fun noteLoginUsed(loginId: String) { inFront?.noteLoginUsed(loginId) }
     internal fun askOnScanOnly(m: JsonObject, waitMs: Long): JsonObject? = inFront?.askOnScanOnly(m, waitMs)

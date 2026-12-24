@@ -3332,7 +3332,15 @@ until: <Unix seconds>, purpose, logins: [grantItem(entry)]))`: a login's
 passphrase, public)`; and sends
 `{"t":"login_grant","id":"<ask id>","grant":"<b64 sealed>"}` on the
 member's session that brought the ask (if it has ended, on the next one
-that member opens within the ask's 10 minutes). It sends
+that member opens within the ask's 10 minutes). For each login allowed that
+has a code the owner keeps (`ownerCode`, when the prompt showed it and
+still), that message also carries its codes of the next five minutes:
+`"codes":[{"id":"<entry id>","until":<Unix seconds>,"period":<seconds>,"codes":["<6-8 digits>",...]}]`,
+the first good until `until`, each one after it `period` seconds more, at
+least 2 and at most 20 for a login; `code_given` is recorded for each. They
+go to the member only: `login_ask_done` has none, nor does a `login_grant`
+sent again with new values. An older member ignores `codes`; an older owner
+device sends none. It sends
 `{"t":"login_ask_done","id","member":"<member id>","at":<Unix seconds allowed>,"until":<Unix seconds>,"logins":["<id>",...],"keys":<how many are secret keys>,"purpose","grant":"<b64 sealed>"}`
 on every session and link with the vault's own devices, again on each that
 opens before `until`; a device that gets it drops the ask and its prompt
@@ -3362,7 +3370,11 @@ ask first for the member) and sends `login_grant` again, same `id` and
 **The member** opens the first `login_grant` for its open ask with its
 device key, checks `member`, `id` and that every login is one it asked for,
 and keeps it until `until`: over a restart too, stored only sealed to its
-own device key. An ask that ran out unanswered still takes its grant. A
+own device key. `codes` of the grant's own logins it keeps in memory only,
+while it holds the grant and until they run out; it uses the one good now
+and sends a `code_ask` when none is left (or only the last, with 10
+seconds or less). It takes them from the grant's first message that has them,
+as one with the same grant and no codes may come just before. An ask that ran out unanswered still takes its grant. A
 `login_grant` for a grant it holds, with the same `member` and `until`,
 replaces the values of the logins it holds and adds none. It sends
 `{"t":"login_ask_end","id"}` on its other owner sessions. A

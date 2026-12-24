@@ -32,6 +32,10 @@ struct LoginAskSheet: View {
             }
             Group {
                 list(a)
+                if let codes = LoginAsks.codesLine(a, ticked: ticked) {
+                    Text(codes).font(.caption).foregroundStyle(tones.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(tr("For")).font(.caption).foregroundStyle(tones.onSurfaceVariant)
                     Picker(tr("For"), selection: $minutes) {
