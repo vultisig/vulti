@@ -681,7 +681,8 @@ fn a_locked_save_never_goes_into_an_items_row() {
         item: Some(vulti_core::item::Item {
             kind: vulti_core::item::NOTE.into(),
             title: "router".into(),
-            ..Default::default()
+            folder: String::new(),
+            fields: Default::default(),
         }),
         ..Entry::default()
     };
