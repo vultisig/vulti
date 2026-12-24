@@ -24,7 +24,9 @@ Linux. Agent password changes (SPEC.md 6.22) come in through
   state (every screen as state, the actions, the UI strings), the store on
   disk, mDNS, the hosts of setup and rename (the engine does the rest), the
   emergency key after setup, the browser bridge, the folder shared between
-  accounts, password import, QR codes, the daily reminder.
+  accounts, the agent's password changes, QR codes, the daily reminder.
+- `agent/`: vulti-agent, the remote agent that runs without a window
+  ([REMOTE-AGENT.md](../docs/REMOTE-AGENT.md)).
 - `ui/`: the Compose screens, drawn from the UI state only, and the (?)
   help sheets.
 - `platform/`: the operating system behind one interface: `windows/` (NCrypt
@@ -33,8 +35,8 @@ Linux. Agent password changes (SPEC.md 6.22) come in through
   logind, V4L2 camera), `dev/` (software keys, for macOS and the tests), and
   `PlatformCheck` (a diagnostic for real machines).
 
-Compiled in place, not copied: the protocol engine
-(`../android/vault/src/main/java/com/vulti/engine/`) and the UniFFI
+Compiled in place, not copied: the protocol engine, with the password and
+code imports (`../android/vault/src/main/java/com/vulti/engine/`) and the UniFFI
 bindings (`../bindings/kotlin`). The browser's native-messaging host is the
 Rust `crates/vulti-relay`.
 
