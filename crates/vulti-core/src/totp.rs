@@ -434,8 +434,12 @@ fn decode_letters(letters: impl Iterator<Item = char>, most: usize) -> Result<Ze
 }
 
 /// Parse an `otpauth://totp/LABEL?secret=..&issuer=..&digits=..&period=..&algorithm=..`
-/// URI, as scanned from a QR. The LABEL is `Issuer:Account` or just `Account`;
-/// an explicit `issuer=` parameter wins over the label's issuer. HOTP URIs and
+/// URI, as scanned from a QR. The LABEL is `Issuer:Account` or just `Account`,
+/// and its first colon parts them, written as `:` or `%3A`: the Key URI format
+/// allows either, and a colon in neither name. White space around the two is
+/// passed over, as the format has it for the account. An explicit `issuer=`
+/// parameter wins over the label's issuer, and is taken exactly as it is. So
+/// the links the CSV export writes read back with the names they had. HOTP URIs and
 /// anything without a valid secret are rejected, and so is a link that asks for
 /// a code Vulti does not make ([`Error::CodeNotSupported`]): with another
 /// algorithm, length or period in its place every code would be wrong, and
@@ -478,7 +482,7 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
         }
         match key.as_str() {
             "secret" => secret = value,
-            "issuer" => issuer = value.trim().to_string(),
+            "issuer" => issuer = value.to_string(),
             "digits" => digits = number(&value, DEFAULT_DIGITS)?,
             "period" => period = number(&value, DEFAULT_PERIOD)?,
             "algorithm" => {
@@ -833,12 +837,9 @@ mod tests {
             "gezdgnbvgy3tqojq",
             "GEZD%20GNBV%20gy3tqojq%3D%3D",
         ] {
-            let link = format!("otpauth://totp/Shop:bob?secret={secret}&issuer=%20Shop%20");
+            let link = format!("otpauth://totp/Shop:bob?secret={secret}&issuer=Shop");
             assert_eq!(parse_otpauth(&link).unwrap(), typed, "{secret}");
         }
-        // A blank issuer is none: the label's stands.
-        let t = parse_otpauth("otpauth://totp/Shop:bob?secret=GEZDGNBVGY3TQOJQ&issuer=%20");
-        assert_eq!(t.unwrap(), typed);
         // One stored in another form gives the same code and stays as it is.
         let old: Totp = serde_json::from_str(
             r#"{"secret":"gezd gnbv gy3t qojq=","issuer":"Shop","account":"bob","digits":6,"period":30}"#,
@@ -909,5 +910,89 @@ mod tests {
         );
         assert_eq!(Totp::join(&a, &b), Err(Error::BadOtpauth));
         assert_eq!(Totp::join(&b, &a), Err(Error::BadOtpauth));
+    }
+
+    /// csv.rs's `otpauth_uri` and `percent`, as they write a link (harden-csv,
+    /// 4c4db3a).
+    fn exported(t: &Totp) -> String {
+        fn percent(s: &str) -> String {
+            let mut out = String::new();
+            for b in s.bytes() {
+                if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                    out.push(b as char);
+                } else {
+                    out.push_str(&format!("%{b:02X}"));
+                }
+            }
+            out
+        }
+        let label = if t.issuer.is_empty() && !t.account.contains(':') {
+            percent(&t.account)
+        } else {
+            format!(
+                "{}:{}",
+                percent(&t.issuer.replace(':', " ")),
+                percent(&t.account)
+            )
+        };
+        let mut uri = format!("otpauth://totp/{label}?secret={}", percent(&t.secret));
+        if !t.issuer.is_empty() {
+            uri.push_str(&format!("&issuer={}", percent(&t.issuer)));
+        }
+        uri.push_str(&format!(
+            "&algorithm=SHA1&digits={}&period={}",
+            t.digits, t.period
+        ));
+        uri
+    }
+
+    #[test]
+    fn an_exported_link_reads_back_with_its_names() {
+        // Every name of up to four of these: 781, and all pairs of them.
+        let parts = [":", " ", "%3A", "a", "\u{e9}&=?#/+"];
+        let mut names = vec![String::new()];
+        let mut from = 0;
+        for _ in 0..4 {
+            let to = names.len();
+            for i in from..to {
+                for part in parts {
+                    names.push(format!("{}{part}", names[i]));
+                }
+            }
+            from = to;
+        }
+        assert_eq!(names.len(), 781);
+        for issuer in &names {
+            for account in &names {
+                let t = Totp {
+                    issuer: issuer.clone(),
+                    account: account.clone(),
+                    ..Totp::from_secret("GEZDGNBVGY3TQOJQ", "", "").unwrap()
+                };
+                let back = parse_otpauth(&exported(&t)).unwrap();
+                // No account Vulti saves has white space around it, and in a
+                // link it is not part of the name.
+                let want = Totp {
+                    account: account.trim().into(),
+                    ..t
+                };
+                assert_eq!(back, want);
+            }
+        }
+    }
+
+    #[test]
+    fn other_apps_labels_read_as_before() {
+        for (label, issuer, account) in [
+            ("Shop:bob", "Shop", "bob"),
+            ("Shop%3Abob", "Shop", "bob"),
+            ("Shop%3a%20bob", "Shop", "bob"),
+            ("Shop:%20%20bob%20", "Shop", "bob"),
+            ("%20bob", "", "bob"),
+            ("a:b:c", "a", "b:c"),
+        ] {
+            let t = parse_otpauth(&format!("otpauth://totp/{label}?secret=MY")).unwrap();
+            assert_eq!((&*t.issuer, &*t.account), (issuer, account), "{label}");
+        }
     }
 }
