@@ -1222,9 +1222,10 @@ fn two_devices_taking_in_one_new_login_s_saves_each_make_one_login() {
         assert_eq!(got.entries.len(), 1, "{:?}", got.entries);
         let e = &got.entries[0];
         assert!(
-            e.totp.is_some() && e.password == "pw" && e.username == "aj" && e.updated_at == 20,
+            e.totp.is_some() && e.password == "pw" && e.username == "aj" && e.updated_at >= 20,
             "the newer save, with the code, wins: {e:?}"
         );
+        assert_eq!(e.created_at, 10, "added when the first of them was saved");
         assert!(got.pending.is_empty());
     }
 }

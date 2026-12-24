@@ -3533,8 +3533,11 @@ edit wrote its whole older copy, and the notes were gone.
   every device merging the same versions writes the same entry. So it is
   when the winner has every newest value but not all of the rest: a later
   change time of a value both have (else a change made between the two times
-  could win when it arrives), or a password another version had. The passwords of the merged versions that lose, and
-  their histories, go into the history (at most 10, newest first). A deleted
+  could win when it arrives), a password another version had, or an earlier
+  `created_at` (0 is none). The passwords of the merged versions that lose,
+  and their histories, go into the history (at most 10, newest first). A
+  record the app keeps for itself (its id begins `vulti-`; it is written anew
+  each time, `created_at` too) is merged only when a value differs. A deleted
   winner wins whole. (Up to 26.6 these were lost: a merge was written only
   when a value differed. An app from then that merges first still drops
   them; one that syncs with a newer app keeps what that wrote.)

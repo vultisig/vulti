@@ -76,3 +76,41 @@ fn the_last_change_counts_though_it_set_the_same_value() {
     assert_eq!(merged(&[&abc, &d]).label, "home");
     assert_eq!(merged(&[&a, &b, &c, &d]).label, "home");
 }
+
+/// The winner was made without the date the login was added: by an app
+/// from before it, or from another locked save of the same new login.
+#[test]
+fn the_earliest_date_added_is_kept_when_nothing_else_differs() {
+    let base = login();
+    let without = edit(&base, 300, |e| e.created_at = 0);
+    assert_eq!(merged(&[&without, &base]).created_at, 100);
+    let later = edit(&base, 300, |e| e.created_at = 200);
+    let got = merged(&[&later, &base]);
+    assert_eq!(got.created_at, 100);
+    assert_eq!(merge_versions(&got, &[base, later]), None, "only once");
+}
+
+/// Edits one after another on one device are never merged again, nor are
+/// the app's own records, written anew each time, `created_at` too.
+#[test]
+fn ordinary_saves_write_no_merge() {
+    let one = login();
+    let mut all = vec![one.clone()];
+    for i in 0..14u64 {
+        let next = edit(&all[0], 200 + i, |e| match i % 3 {
+            0 => e.notes = format!("note {i}"),
+            // Back to an earlier password now and then.
+            _ => e.password = format!("pw{}", i % 8),
+        });
+        assert_eq!(merge_versions(&next, &all), None, "edit {i}");
+        all.insert(0, next);
+    }
+    let uses = |at: u64| Entry {
+        id: "vulti-uses-2".into(),
+        notes: format!("[{at}]"),
+        created_at: at,
+        updated_at: at,
+        ..Entry::default()
+    };
+    assert_eq!(merge_versions(&uses(20), &[uses(10)]), None);
+}
