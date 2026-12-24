@@ -1,0 +1,144 @@
+//! What a session reads, saves and holds leaves no password, note, code or
+//! card behind: this binary's allocator looks into every block the test's
+//! thread frees, or leaves behind when it grows, for the marker the test's
+//! secrets hold. What a call hands out is the caller's to wipe.
+
+mod common;
+
+use common::setup;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use vulti_core::item::{Item, CARD};
+use vulti_core::rng::OsRng;
+use vulti_core::sync::VaultLog;
+use vulti_core::totp::Totp;
+use vulti_core::vault::{Entry, PastPassword};
+use zeroize::Zeroize;
+
+/// Digits, so that it can be a card's number, and letters of base32.
+/// Through [`mark`], or the compiler keeps it in a register, and so on the
+/// stack, from where it gets into the unused part of a value on the heap.
+const MARK: &str = "2345672345672345";
+
+fn mark() -> &'static str {
+    std::hint::black_box(MARK)
+}
+
+/// Whether a secret is in `block`; never inlined, for the same reason.
+#[inline(never)]
+fn found(block: &[u8]) -> bool {
+    let (mark, other) = (mark().as_bytes(), OTHER.with(Cell::get));
+    let is = |w: &[u8], s: &[u8]| w.iter().zip(s).all(|(a, b)| a == b);
+    block
+        .windows(16)
+        .any(|w| is(w, mark) || (other[0] != 0 && is(w, &other)))
+}
+
+thread_local! {
+    static LOOK: Cell<bool> = const { Cell::new(false) };
+    static LEFT: Cell<usize> = const { Cell::new(0) };
+    static OTHER: Cell<[u8; 16]> = const { Cell::new([0; 16]) };
+}
+
+struct Watch;
+
+// `realloc` is the trait's own: a new block, a copy, and `dealloc`.
+unsafe impl GlobalAlloc for Watch {
+    // Zeroed, so what is found was written by the block's owner.
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        unsafe { System.alloc_zeroed(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        if LOOK.try_with(Cell::get).unwrap_or(false) {
+            let block = unsafe { std::slice::from_raw_parts(p, l.size()) };
+            if found(block) {
+                LEFT.with(|n| n.set(n.get() + 1));
+            }
+        }
+        unsafe { System.dealloc(p, l) }
+    }
+}
+
+#[global_allocator]
+static WATCH: Watch = Watch;
+
+/// How many blocks `f` freed with a secret in them; what it gives back is
+/// handed on, not counted.
+fn left<T>(f: impl FnOnce() -> T) -> (usize, T) {
+    LEFT.with(|n| n.set(0));
+    LOOK.with(|l| l.set(true));
+    let out = f();
+    LOOK.with(|l| l.set(false));
+    (LEFT.with(Cell::get), out)
+}
+
+/// A one-time code with this secret.
+fn code(secret: &str) -> Totp {
+    let mut t = Totp::fixed_value("123").unwrap();
+    t.fixed = false;
+    t.secret = secret.into();
+    t
+}
+
+/// A login with a secret in every place one can be, and one that has
+/// escapes in its JSON when `escaped`.
+fn entry(id: &str, escaped: bool) -> Entry {
+    let mark = mark();
+    let text = |what: &str| match escaped {
+        true => format!("{what} \"{mark}\"\n\\{mark}\u{1}é"),
+        false => format!("{what} {mark}"),
+    };
+    Entry {
+        id: id.into(),
+        host: "example.com".into(),
+        username: text("user"),
+        password: text("password"),
+        notes: text("notes"),
+        note_line: text("line"),
+        totp: Some(code(mark)),
+        item: Some(Item {
+            kind: CARD.into(),
+            title: text("title"),
+            fields: ["number", "cvv", "pin"]
+                .map(|k| (k.to_string(), text(k)))
+                .into(),
+            folder: String::new(),
+        }),
+        password_history: (0..3)
+            .map(|i| PastPassword {
+                password: format!("{} {i}", text("past")),
+                replaced_at: i,
+            })
+            .collect(),
+        created_at: 10,
+        updated_at: 20,
+        ..Entry::default()
+    }
+}
+
+#[test]
+fn it_would_be_seen() {
+    assert!(left(|| drop(entry("a", false))).0 > 0);
+    let mut e = entry("a", true);
+    let (n, ()) = left(|| {
+        e.zeroize();
+        drop(e)
+    });
+    assert_eq!(n, 0, "an entry that is wiped");
+}
+
+#[test]
+fn locking_wipes_every_entry_the_session_read() {
+    let (vault, session) = setup();
+    let mut log = VaultLog::default();
+    for id in ["a", "b"] {
+        let r = session.seal_entry(&vault, &entry(id, false), &mut OsRng);
+        log.add(&r.unwrap());
+    }
+    let read = session
+        .reconcile(&vault, &mut log, 100, &mut OsRng)
+        .unwrap();
+    assert_eq!(read.entries.len(), 2);
+    std::mem::forget(read);
+    assert_eq!(left(|| drop(session)).0, 0);
+}

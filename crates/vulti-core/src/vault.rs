@@ -24,7 +24,7 @@ use hmac::{Hmac, Mac};
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
 
@@ -372,6 +372,68 @@ impl std::fmt::Debug for PastPassword {
     }
 }
 
+/// Overwrites every text of the entry, what says nothing secret too: whoever
+/// holds one that is no longer used wipes it with this.
+impl Zeroize for Entry {
+    fn zeroize(&mut self) {
+        for text in [
+            &mut self.id,
+            &mut self.host,
+            &mut self.username,
+            &mut self.password,
+            &mut self.notes,
+            &mut self.note_line,
+            &mut self.label,
+        ] {
+            text.zeroize();
+        }
+        for p in &mut self.password_history {
+            p.password.zeroize();
+        }
+        self.password_history.clear();
+        if let Some(t) = &mut self.totp {
+            t.secret.zeroize();
+            t.issuer.zeroize();
+            t.account.zeroize();
+        }
+        if let Some(p) = &mut self.passkey {
+            p.private_key.zeroize();
+            p.credential_id.zeroize();
+            p.user_handle.zeroize();
+            p.rp_id.zeroize();
+            p.user_name.zeroize();
+            p.user_display_name.zeroize();
+        }
+        if let Some(i) = &mut self.item {
+            i.title.zeroize();
+            i.folder.zeroize();
+            for (mut key, mut value) in std::mem::take(&mut i.fields) {
+                key.zeroize();
+                value.zeroize();
+            }
+        }
+        if let Some(f) = &mut self.file {
+            for text in [
+                &mut f.key,
+                &mut f.blob,
+                &mut f.label,
+                &mut f.name,
+                &mut f.mime,
+                &mut f.folder,
+            ] {
+                text.zeroize();
+            }
+        }
+        if let Some(s) = &mut self.second_factor {
+            s.detail.zeroize();
+        }
+        self.edit_of.zeroize();
+        self.login_url.zeroize();
+        self.alt_hosts.zeroize();
+        self.changes.zeroize();
+    }
+}
+
 impl Entry {
     /// Not deleted and not retired: in the list, Get, fill and health.
     pub fn is_live(&self) -> bool {
@@ -605,9 +667,11 @@ pub struct UnlockedVault {
     /// record id), with whether they were authenticated. A record never
     /// changes, so reading the vault again opens only the new ones: each
     /// open costs a hybrid open, which with a big vault made every save
-    /// slow.
-    opened: std::sync::Mutex<std::collections::HashMap<[u8; 32], (Entry, bool)>>,
+    /// slow. Wiped when forgotten, at the latest when the session ends.
+    opened: std::sync::Mutex<Opened>,
 }
+
+type Opened = std::collections::HashMap<[u8; 32], (Zeroizing<Entry>, bool)>;
 
 /// A retirement's signature: ECDSA P-384 and ML-DSA-65 over the same
 /// message.
@@ -751,7 +815,7 @@ impl UnlockedVault {
         self.cache()
             .values()
             .filter(|(e, authenticated)| *authenticated && e.id == id)
-            .map(|(e, _)| e)
+            .map(|(e, _)| &**e)
             .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
             .cloned()
     }
@@ -899,12 +963,13 @@ impl UnlockedVault {
     /// the records just read ([`Self::trim_opened`]).
     pub(crate) fn open_record_cached(&self, sealed: &[u8]) -> Result<(Entry, bool)> {
         let id: [u8; 32] = Sha256::digest(sealed).into();
-        if let Some(hit) = self.cache().get(&id) {
-            return Ok(hit.clone());
+        if let Some((entry, authenticated)) = self.cache().get(&id) {
+            return Ok((Entry::clone(entry), *authenticated));
         }
-        let opened = self.open_record(sealed)?;
-        self.cache().insert(id, opened.clone());
-        Ok(opened)
+        let (entry, authenticated) = self.open_record(sealed)?;
+        let kept = Zeroizing::new(entry.clone());
+        self.cache().insert(id, (kept, authenticated));
+        Ok((entry, authenticated))
     }
 
     /// Forget opened records that are no longer in the log (retired ones).
@@ -912,9 +977,7 @@ impl UnlockedVault {
         self.cache().retain(|id, _| live.contains(id));
     }
 
-    fn cache(
-        &self,
-    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<[u8; 32], (Entry, bool)>> {
+    fn cache(&self) -> std::sync::MutexGuard<'_, Opened> {
         self.opened.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -952,7 +1015,7 @@ impl UnlockedVault {
 
 impl Drop for UnlockedVault {
     fn drop(&mut self) {
-        // The keys wipe themselves (`vault3::Keys`).
+        // The keys wipe themselves (`vault3::Keys`), as do the entries.
         self.cache().clear();
     }
 }
