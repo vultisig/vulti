@@ -125,39 +125,47 @@ fn tiebreak(e: &Entry) -> (u64, String) {
     (e.updated_at, serde_json::to_string(e).unwrap_or_default())
 }
 
-/// The passwords `versions` held that `merged` does not, newest first, in
-/// its history: none is lost to a merge.
-fn merged_history(merged: &Entry, versions: &[&Entry]) -> Vec<PastPassword> {
-    let mut all: Vec<PastPassword> = Vec::new();
+/// Whether `id` is a record the app keeps for itself in the vault (a
+/// device's uses, its last sync): written anew each time, `created_at`
+/// too, so only its fields count.
+fn is_app_record(id: &str) -> bool {
+    id.starts_with("vulti-")
+}
+
+/// The passwords `versions` held that `password` is not, newest first: none
+/// is lost to a merge. One that was some version's own is dated when it was
+/// set there: no device saw it stop being the password. One in several
+/// histories has the latest of its dates.
+fn merged_history(password: &str, versions: &[&Entry]) -> Vec<PastPassword> {
+    let mut all: BTreeMap<&str, u64> = BTreeMap::new();
     for v in versions {
-        all.extend(v.password_history.iter().cloned());
-        if !v.password.is_empty() && v.password != merged.password {
-            all.push(PastPassword {
-                password: v.password.clone(),
-                replaced_at: stamp(merged, "password"),
-            });
+        let set = stamp(v, "password");
+        let past = v.password_history.iter();
+        // What a version replaced it replaced by the time it set its own.
+        let past = past.map(|p| (p.password.as_str(), p.replaced_at.min(set)));
+        for (p, at) in past.chain([(v.password.as_str(), set)]) {
+            let held = all.entry(p).or_default();
+            *held = at.max(*held);
         }
     }
-    all.sort_by(|a, b| {
-        b.replaced_at
-            .cmp(&a.replaced_at)
-            .then_with(|| a.password.cmp(&b.password))
-    });
-    let mut seen = std::collections::BTreeSet::new();
-    all.retain(|p| {
-        !p.password.is_empty() && p.password != merged.password && seen.insert(p.password.clone())
-    });
+    all.remove("");
+    all.remove(password);
+    let mut all: Vec<(&str, u64)> = all.into_iter().collect();
+    // Newest first; the order of the passwords themselves where dates tie.
+    all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     all.truncate(PASSWORD_HISTORY);
-    if merged.file.is_some() {
-        all.clear();
-    }
-    all
+    all.into_iter()
+        .map(|(password, replaced_at)| PastPassword {
+            password: password.to_owned(),
+            replaced_at,
+        })
+        .collect()
 }
 
 /// The merge of `newest` (the version that wins by date) with the other
-/// versions of the entry, field by field: `None` when every field of
-/// `newest` already is the newest change of it. A deleted `newest` wins whole; deleted others are older than
-/// it and lose. Every device merging the same versions gets the same
+/// versions of the entry, field by field: `None` when `newest` already
+/// holds all of it. A deleted `newest` wins whole; deleted others are older
+/// than it and lose. Every device merging the same versions gets the same
 /// entry, whatever order they arrived in.
 pub fn merge_versions(newest: &Entry, others: &[Entry]) -> Option<Entry> {
     if newest.deleted {
@@ -190,11 +198,13 @@ pub fn merge_versions(newest: &Entry, others: &[Entry]) -> Option<Entry> {
         .filter(|&c| c != 0)
         .min()
         .unwrap_or(0);
-    merged.password_history = merged_history(&merged, &versions);
-    // Written only when a field of `newest` is not the newest change of
-    // it: one version made from another (a later edit on the same device,
-    // a login taken in and then edited) is not merged again.
-    let unchanged = FIELDS.iter().all(|f| same(&merged, newest, f));
+    merged.password_history = merged_history(&merged.password, &versions);
+    // Written only when `newest` lacks something: one version made from
+    // another (a later edit on the same device, a login taken in and then
+    // edited) is not merged again.
+    let unchanged = FIELDS.iter().all(|f| same(&merged, newest, f))
+        && (is_app_record(&newest.id)
+            || merged.password_history == merged_history(&newest.password, &[newest]));
     (!unchanged).then_some(merged)
 }
 
@@ -253,6 +263,6 @@ pub fn combine(logins: &[Entry]) -> Entry {
     merged.id = keep.id.clone();
     merged.created_at = keep.created_at;
     merged.stamps = stamps;
-    merged.password_history = merged_history(&merged, &sorted);
+    merged.password_history = merged_history(&merged.password, &sorted);
     merged
 }

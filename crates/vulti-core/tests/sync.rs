@@ -1064,12 +1064,8 @@ fn version_only_grows_and_is_equal_on_synced_copies() {
     let (vault, unlocked) = setup();
     let (mut a, mut b) = (VaultLog::default(), VaultLog::default());
     assert_eq!(a.version(), 0);
-    save(
-        &vault,
-        &unlocked,
-        &mut a,
-        &entry("x", "bank.com", "alice", "one", 10),
-    );
+    let one = entry("x", "bank.com", "alice", "one", 10);
+    save(&vault, &unlocked, &mut a, &one);
     assert_eq!(a.version(), 1);
     // A copy that lacks a change is behind; once synced, both are equal.
     assert!(b.version() < a.version());
@@ -1081,7 +1077,7 @@ fn version_only_grows_and_is_equal_on_synced_copies() {
         &vault,
         &unlocked,
         &mut a,
-        &entry("x", "bank.com", "alice", "two", 20),
+        &common::repassword(&one, "two", 20),
     );
     let v = a.version();
     unlocked.reconcile(&vault, &mut a, NOW, &mut OsRng).unwrap();

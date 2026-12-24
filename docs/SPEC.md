@@ -1598,9 +1598,12 @@ with `Update` does the same for a locked save that is approved. A proposal
 `AddAsNew` drop any it has, and `Update` starts from the stored entry.
 
 **Sync.** The history travels and merges with the entry: the newest
-authenticated version wins (6.6). Two devices that each change the same
-login before they sync keep only the winner's edit and so only its history,
-as with any other field of the losing edit.
+authenticated version wins (6.6), and versions written apart merge (6.34):
+the merge has the passwords and the histories of them all, so a password
+that two devices each changed before they synced is kept from both, one of
+them here. Such a password is dated when it was set, since no device saw it
+stop being the password; the same password in two histories has the later
+date.
 
 **Delete.** `UnlockedVault::seal_entry` writes a deletion marker without
 history, whatever the app passes, since the marker stays in the log for
@@ -3527,9 +3530,13 @@ edit wrote its whole older copy, and the notes were gone.
   field takes the value of the version that changed it last (ties: the newer
   version, then its content, the same on every device). If that differs from
   the winner, the merge is written as a new version dated `winner + 1`, so
-  every device merging the same versions writes the same entry. A deleted
-  winner wins whole. The passwords of the merged versions that lose go into
-  the history.
+  every device merging the same versions writes the same entry. So it is
+  when the winner has the newest change of every field but lacks a password
+  another version had: the passwords of the merged versions that lose, and
+  their histories, go into the history (at most 10, newest first). A deleted
+  winner wins whole. (Up to 26.6 such a password was lost: a merge was
+  written only when a field differed. An app from then that merges first
+  still drops it; one that syncs with a newer app keeps what that wrote.)
 - **A login taken in early.** See 6.6 step 3: it folds back into the login
   as a locked Edit waiting for review, so a change made while locked is
   never applied unreviewed and never lost.
