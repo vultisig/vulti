@@ -36,6 +36,7 @@ use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::{Field, PrimeField};
 use p256::Scalar;
 use rand_core::CryptoRng;
+use sha2::block_api::compress256;
 use sha2::Sha256;
 use zeroize::Zeroize;
 
@@ -113,7 +114,7 @@ fn keyed_state(key: &[u8; 64], pad: u8) -> [u32; 8] {
     let mut block = [0u8; 64];
     block.iter_mut().zip(key).for_each(|(b, k)| *b = k ^ pad);
     let mut state = SHA256_IV;
-    sha2::compress256(&mut state, &[block.into()]);
+    compress256(&mut state, &[block]);
     block.zeroize();
     state
 }
@@ -126,7 +127,7 @@ fn finish(state: &[u32; 8], tail: &[u8; 32]) -> [u8; 32] {
     block[32] = 0x80;
     block[56..].copy_from_slice(&(96u64 * 8).to_be_bytes());
     let mut s = *state;
-    sha2::compress256(&mut s, &[block.into()]);
+    compress256(&mut s, &[block]);
     let mut out = [0u8; 32];
     out.as_chunks_mut::<4>()
         .0
@@ -148,8 +149,8 @@ fn stretch(passphrase: &[u8], salt: &[u8], log2_iterations: u8) -> [u8; 32] {
     }
     let inner = keyed_state(&key, 0x36);
     let outer = keyed_state(&key, 0x5c);
-    let mut first =
-        <Hmac<Sha256> as Mac>::new_from_slice(passphrase).expect("any key length is valid");
+    let mut first = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(passphrase)
+        .expect("any key length is valid");
     first.update(salt);
     first.update(&1u32.to_be_bytes());
     let mut u: [u8; 32] = first.finalize().into_bytes().into();
@@ -732,7 +733,7 @@ mod tests {
     #[test]
     fn stretch_is_pbkdf2_hmac_sha256() {
         fn slow(p: &[u8], salt: &[u8], n: u32) -> [u8; 32] {
-            let mac = || <Hmac<Sha256> as Mac>::new_from_slice(p).unwrap();
+            let mac = || <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(p).unwrap();
             let mut m = mac();
             m.update(salt);
             m.update(&1u32.to_be_bytes());
@@ -755,5 +756,58 @@ mod tests {
             hex::encode(stretch(b"passwd", b"salt", 0)),
             "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
         );
+    }
+
+    /// The compression function itself: what it makes of blocks that follow
+    /// one another, as words of the state, in the order and byte order the
+    /// loop counts on.
+    #[test]
+    fn compression_is_pinned() {
+        let key: [u8; 64] = std::array::from_fn(|i| (i * 5 + 1) as u8);
+        let words = |s: &[u32; 8]| s.map(|w| format!("{w:08x}")).join(" ");
+        let (inner, outer) = (keyed_state(&key, 0x36), keyed_state(&key, 0x5c));
+        assert_eq!(
+            words(&inner),
+            "460ed8d3 7b8a14cf ff390680 781afb93 15a8568e 4a7fedc1 b7e7b823 7b2e6f21"
+        );
+        assert_eq!(
+            words(&outer),
+            "ed1a686b 2b221250 9bb67a36 54a34f14 765aeece b4d4c56b 11ec2f97 4858c5b6"
+        );
+        // SHA-256 of a message of 64 + 32 bytes, by its two blocks.
+        let tail: [u8; 32] = std::array::from_fn(|i| 255 - i as u8);
+        let message = [&key.map(|b| b ^ 0x36)[..], &tail].concat();
+        let hash = finish(&inner, &tail);
+        assert_eq!(
+            hash,
+            <[u8; 32]>::from(<Sha256 as sha2::Digest>::digest(message))
+        );
+        assert_eq!(
+            hex::encode(hash),
+            "d965193fc45c813864b4b6f09d3db54708a0fe88baf20a301f53989f198d32d7"
+        );
+        // A chain of 200 more, each from the one before.
+        let last = (0..100).fold(hash, |u, _| finish(&outer, &finish(&inner, &u)));
+        assert_eq!(
+            hex::encode(last),
+            "9d22aabf8ca77d65e248188e387a3d69e7b829cb672d44d1a91acb6a25a58e58"
+        );
+        // The whole of PBKDF2, for a key below, at and above a block.
+        for (n, want) in [
+            (
+                8,
+                "e4335f9b37ae31fd24c67e65534a65b046bede324e6e7674e2fb535e689f834c",
+            ),
+            (
+                64,
+                "f8bac480a300f522b46ab9599f338cc10e7b651f431b6924594c80b6ae0ff3c0",
+            ),
+            (
+                65,
+                "faf626595c717b67f5235c78e160ce4ea7f99e6f42259567ad23432044f0327a",
+            ),
+        ] {
+            assert_eq!(hex::encode(stretch(&[b'k'; 80][..n], b"salt", 10)), want);
+        }
     }
 }

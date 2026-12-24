@@ -32,6 +32,9 @@ Direct dependencies of `vulti-core`:
 
 - Elliptic curves and hashing (RustCrypto): `p256` 0.14, `p384` 0.14,
   `sha2`, `sha1`, `hkdf`, `hmac`, `chacha20poly1305`
+  (`sha2` 0.11, `sha1` 0.11, `hkdf` 0.13 and `hmac` 0.13, which use the
+  processor's SHA instructions where it has them; `frost-ed25519` brings
+  `sha2` 0.10 for itself)
 - Post-quantum (Cryspen, formally verified): `libcrux-ml-kem` 0.0.12
   (ML-KEM-768), `libcrux-ml-dsa` 0.0.12 (ML-DSA-65)
 - Ed25519 for SSH keys two devices sign with (SPEC 6.31):
@@ -50,7 +53,7 @@ Kotlin bindings. Tests only: `ciborium`, RustCrypto's `ml-kem` and
 the FROST signatures as plain Ed25519.
 
 <details>
-<summary>All 137 crates the core depends on</summary>
+<summary>All 136 crates the core depends on</summary>
 
 This includes macro crates that run only in the compiler (`syn`, `quote`,
 `proc-macro2`, `serde_derive`, `thiserror-impl` and uniffi's macros with
@@ -114,8 +117,7 @@ in the binary.
 | `hashbrown` | 0.17.2 |
 | `heck` | 0.5.0 |
 | `hex` | 0.4.3 |
-| `hkdf` | 0.12.4 |
-| `hmac` | 0.12.1 |
+| `hkdf` | 0.13.0 |
 | `hmac` | 0.13.0 |
 | `hybrid-array` | 0.4.15 |
 | `indexmap` | 2.14.2 |
@@ -161,7 +163,7 @@ in the binary.
 | `serde_json` | 1.0.154 |
 | `serde_spanned` | 1.1.3 |
 | `serdect` | 0.4.3 |
-| `sha1` | 0.10.7 |
+| `sha1` | 0.11.0 |
 | `sha2` | 0.10.9 |
 | `sha2` | 0.11.3 |
 | `signature` | 3.0.0 |

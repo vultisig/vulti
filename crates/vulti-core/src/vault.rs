@@ -20,7 +20,7 @@ use crate::seal3::HybridPublic;
 use crate::sharing::PublicShares;
 use crate::unlock::{combine, PartialUnlock};
 use crate::{pq_share, seal3, vault3};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

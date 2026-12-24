@@ -32,7 +32,7 @@ use crate::quick::{normalize_host, site_name};
 use crate::seal3::{self, HybridPublic, HybridSecret};
 use crate::sync::VaultLog;
 use crate::vault::{Entry, UnlockedVault, VaultPublic};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rand_core::CryptoRng;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -462,7 +462,7 @@ impl ActivityBox {
         let seed = real.derived_key(b"vulti/activity/fill/v1");
         let mut i = 0u32;
         while marks.len() < MARKS {
-            let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&seed).expect("any key length");
+            let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&seed).expect("any key length");
             mac.update(&self.salt);
             mac.update(&i.to_be_bytes());
             marks.insert(mac.finalize().into_bytes().into());
@@ -653,7 +653,7 @@ pub fn add_to(
 }
 
 fn copy_tag(key: &[u8; 32], label: &[u8], data: &[u8]) -> [u8; 4] {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any key length");
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("any key length");
     mac.update(label);
     mac.update(data);
     mac.finalize().into_bytes()[..4]

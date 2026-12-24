@@ -12,12 +12,11 @@
 //! What this module makes of a secret on the way (the decoded key, its text,
 //! the hash's output) is wiped before its memory is given back. What it hands
 //! out is the caller's to wipe: a [`Totp`] with [`Zeroize`], a code with
-//! `String::zeroize`. The hash crates' own state on the stack is not wiped
-//! (sha1 and sha2 0.10 cannot).
+//! `String::zeroize`. The hash crates wipe their own state, but not every copy
+//! of the key they make on the stack.
 
 use crate::error::{Error, Result};
-use hmac::digest::KeyInit;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
@@ -307,7 +306,7 @@ fn encode_secret(bytes: &[u8]) -> String {
 }
 
 fn hmac<M: Mac + KeyInit>(key: &[u8], message: &[&[u8]]) -> Zeroizing<Vec<u8>> {
-    let mut m = <M as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+    let mut m = <M as KeyInit>::new_from_slice(key).expect("HMAC takes any key length");
     for part in message {
         m.update(part);
     }

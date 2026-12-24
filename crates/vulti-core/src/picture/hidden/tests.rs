@@ -677,3 +677,30 @@ fn a_reading_prints_without_its_key() {
         assert!(!said.contains(part), "the key is printed");
     }
 }
+
+/// SHA-256 decides the check, where each bit and the pilot sit, and what a
+/// scramble flips: a picture made with other values would not be read.
+#[test]
+fn check_layout_and_scrambles_are_pinned() {
+    assert_eq!(hex::encode(check(&[3; KEY])), "744fecee");
+    // The first 16 cells: their bits, and the signs as a number each.
+    let l = Layout::new(DEFAULT.cells);
+    assert_eq!(
+        l.bit[..16],
+        [71, 419, 359, 415, 491, 405, 35, 119, 221, 328, 225, 213, 320, 33, 14, 251]
+    );
+    let signs = |s: &[f32]| {
+        s[..32]
+            .iter()
+            .fold(0u32, |a, x| a << 1 | u32::from(*x > 0.0))
+    };
+    assert_eq!((signs(&l.sign), signs(&l.pilot)), (0x67a616f3, 0x7801659c));
+    let masks: Vec<u32> = (0..SCRAMBLES)
+        .map(|i| {
+            scramble_mask(i)[..32]
+                .iter()
+                .fold(0, |a, b| a << 1 | u32::from(*b))
+        })
+        .collect();
+    assert_eq!(masks, [0, 0x7361012e, 0x484c33c0, 0x0c363c64]);
+}
