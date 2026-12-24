@@ -75,7 +75,8 @@ fn note(id: &str, title: &str, text: &str) -> Entry {
         item: Some(Item {
             kind: NOTE.into(),
             title: title.into(),
-            ..Item::default()
+            fields: Default::default(),
+            folder: String::new(),
         }),
         created_at: 1,
         updated_at: 1,

@@ -1609,15 +1609,17 @@ a login, and needs no new message.
   | `identity` | ID | `document` (Passport, driver's licence...), `name`, `birth`, `number`, `issuer` (issuer or country), `issued`, `expires` (dates YYYY-MM-DD, `ItemField.date`: a date picker) |
   | `wifi` | Wi-Fi | `ssid` (network name), **`password`** (none: an open network) |
   | `note` | Secure note | none: the text is the entry's `notes` |
+  | `secret` | Secret key | `public` (public key or address), **`secret`** (private key or mnemonic, or an API key), **`passphrase`**; and `type`, picked on the tab bar and not a row |
   | `ssh` | SSH key | **`private_key`** (several lines), `public_key` (several lines), **`passphrase`** |
 
-  `title` is a note's title; the forms ask no other kind for one and save
-  it empty, so an older item's title goes at its next save. A row shows
+  `title` is a note's or a secret key's title; the forms ask no other kind
+  for one and save it empty, so an older item's title goes at its next save. A row shows
   `itemTitle(item)`: the title, else a name from the item's own fields (a
   card "ANZ Visa •• 4242", the network read from the number when none is
-  picked; an ID "AJ Passport AUS"; an SSH key its public key's comment or
-  "ed25519 key"; else the first non-secret field with a value), else the
-  kind's name. Every kind also has the entry's `notes`.
+  picked, both only from eight digits on; an ID "AJ Passport AUS"; an SSH
+  key its public key's comment or "ed25519 key", neither when the field
+  holds something else; a secret key its type; else the first non-secret
+  field of one line with a value), else the kind's name. Every kind also has the entry's `notes`.
 - **Writing one** (unlocked only): `host`, `username` and `password` empty,
   `quick = false`, no `file`, no `totp`; `createdAt = updatedAt = now`. Leave
   out empty fields.
@@ -1637,19 +1639,26 @@ a login, and needs no new message.
 - **Secrets** (the fields marked secret) are masked until revealed, copied
   as secrets (cleared from the clipboard after 60 s where the platform
   allows) and never searched. Search uses `itemSearchText(item)`: the
-  title, the kind's name and the non-secret fields.
+  title, the kind's name, the non-secret fields, a card's network read from
+  its number when none is picked, and a secret key's type. Make it for each
+  search; never store it.
 - **Wi-Fi**: `wifiQr(item)` gives the join code
   `WIFI:T:WPA;S:<ssid>;P:<password>;;` with `\ ; , : "` escaped, or
   `WIFI:T:nopass;S:<ssid>;;` for one with no password (an open network).
   No network type is kept: a password means WPA (WPA2 and WPA3 join from
   it). An older item's `security` field is kept as any unknown field and
   not read.
-- **Not while locked.** Items never go into the quick store
-  (`QuickStore.rebuild` skips them), are never offered by Get, Fill or a
-  locked Add, and a locked device's proposal that carries an `item` is
-  dropped at reconcile.
-- **Not shared**, but for a secure note marked one by one: `sharedLogins`
-  returns no other item, whatever `all` and `ids` say (see "Sharing").
+- **Reading one**: `wifiFromQr(text)` takes a scanned join code: fields
+  in any order, the first that is not empty counts, quotes around a value
+  dropped unless escaped, `nopass` (any case) an open network, any other
+  type kept as a password. Hidden networks and WPA2-EAP are not kept.
+- **While locked**, Get finds part of an item (SPEC 6.24, 6.25): never a
+  card's PIN or whole CVV, an SSH key's `private_key` or `passphrase`, or
+  anything of a secret key. Fill never offers one. A locked device may add
+  an item; its proposal to change or remove one is dropped at reconcile, but
+  for a note's Edit.
+- **Shared** like a login, cut down to what a locked Get shows (see
+  "Sharing"); a secret key never, except to a bot (SPEC 6.33).
 - **The decoy.** An item can be in the decoy like a login: its id goes into
   `DecoyState.ids` and `mirror` copies it, item included.
 

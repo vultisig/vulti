@@ -1093,12 +1093,14 @@ impl From<Item> for vulti_core::item::Item {
 }
 
 impl From<vulti_core::item::Item> for Item {
-    fn from(i: vulti_core::item::Item) -> Self {
+    fn from(mut i: vulti_core::item::Item) -> Self {
+        // Moved out, not copied. From here the core cannot wipe them: the
+        // app's copy is in Swift's or Kotlin's memory.
         Self {
-            kind: i.kind,
-            title: i.title,
-            fields: i.fields.into_iter().collect(),
-            folder: i.folder,
+            kind: std::mem::take(&mut i.kind),
+            title: std::mem::take(&mut i.title),
+            fields: std::mem::take(&mut i.fields).into_iter().collect(),
+            folder: std::mem::take(&mut i.folder),
         }
     }
 }

@@ -1773,10 +1773,11 @@ impl UnlockedVault {
                     },
                     // A note Edit's title; the note keeps its folder.
                     item: match (&current.item, &proposal.entry.item) {
-                        (Some(cur), Some(new)) if c.title => Some(crate::item::Item {
-                            title: new.title.clone(),
-                            ..cur.clone()
-                        }),
+                        (Some(cur), Some(new)) if c.title => {
+                            let mut item = cur.clone();
+                            item.title = new.title.clone();
+                            Some(item)
+                        }
                         _ => current.item.clone(),
                     },
                     updated_at: now.max(current.updated_at + 1),
