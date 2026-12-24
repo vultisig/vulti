@@ -320,11 +320,11 @@ fn both_notes(a: &str, b: &str) -> String {
 /// password added apart (the same file imported on two devices before they
 /// synced). The first (the oldest, the one kept) takes, field by field, the
 /// newest change of any; notes that differ are kept, both. Every device
-/// gets the same entry.
-pub fn combine(logins: &[Entry]) -> Entry {
+/// gets the same entry. `None` when there are no logins.
+pub fn combine(logins: &[Entry]) -> Option<Entry> {
     let mut sorted: Vec<&Entry> = logins.iter().collect();
     sorted.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-    let keep = sorted[0];
+    let keep = *sorted.first()?;
     let mut merged = keep.clone();
     take_newest(&mut merged, &sorted);
     let mut notes = String::new();
@@ -348,5 +348,5 @@ pub fn combine(logins: &[Entry]) -> Entry {
     merged.id = keep.id.clone();
     merged.created_at = keep.created_at;
     merged.password_history = merged_history(&merged.password, &sorted);
-    merged
+    Some(merged)
 }

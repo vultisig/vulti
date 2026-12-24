@@ -1622,9 +1622,12 @@ impl UnlockedVault {
         for (_, at) in same_login.into_iter().filter(|(_, at)| at.len() > 1) {
             let logins: Vec<Entry> = at.iter().map(|&i| live[i].clone()).collect();
             let newest = logins.iter().map(|e| e.updated_at).max().unwrap_or(0);
+            let Some(one) = crate::merge::combine(&logins) else {
+                continue;
+            };
             let one = Entry {
                 updated_at: newest + crate::merge::LATER,
-                ..crate::merge::combine(&logins)
+                ..one
             };
             self.seal_exact(vault, &one, rng).map(|s| log.add(&s))?;
             for e in logins.iter().filter(|e| e.id != one.id) {

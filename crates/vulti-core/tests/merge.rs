@@ -8,7 +8,7 @@ mod old;
 
 use vulti_core::blob::FileRef;
 use vulti_core::item::Item;
-use vulti_core::merge::{compact, merge_versions, normal, stamp, stamped, FIELDS};
+use vulti_core::merge::{combine, compact, merge_versions, normal, stamp, stamped, FIELDS};
 use vulti_core::passkey::Passkey;
 use vulti_core::totp::{Algorithm, Totp};
 use vulti_core::vault::{Entry, PastPassword, SecondFactor};
@@ -117,6 +117,13 @@ fn ordinary_saves_write_no_merge() {
         ..Entry::default()
     };
     assert_eq!(merge_versions(&uses(20), &[uses(10)]), None);
+}
+
+/// Nothing to put together is no login, not a crash.
+#[test]
+fn combining_no_logins_gives_none() {
+    assert_eq!(combine(&[]), None);
+    assert_eq!(combine(&[login()]).map(|e| e.id), Some("a".into()));
 }
 
 /// SplitMix64: a seeded generator, so a failure replays.

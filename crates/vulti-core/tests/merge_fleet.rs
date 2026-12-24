@@ -131,7 +131,7 @@ impl Device {
         if live.len() > 1 && live.iter().all(|e| e.password == live[0].password) {
             let newest = live.iter().map(|e| e.updated_at).max().unwrap();
             let (one, later) = match self.app {
-                New => (merge::combine(&live), merge::LATER),
+                New => (merge::combine(&live).unwrap(), merge::LATER),
                 Old => (old::combine(&live), 1),
                 Before => return,
             };
