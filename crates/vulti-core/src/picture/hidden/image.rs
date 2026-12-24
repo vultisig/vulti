@@ -213,7 +213,21 @@ impl Gray {
         }
     }
 
+    /// The `w x h` pixels from `(x0, y0)`; where they reach past the
+    /// picture's edge, only the part inside it (so a smaller picture, down
+    /// to an empty one).
     pub fn crop(&self, x0: usize, y0: usize, w: usize, h: usize) -> Gray {
+        let (w, h) = if w == 0 || h == 0 {
+            (w, h)
+        } else {
+            (
+                w.min(self.w.saturating_sub(x0)),
+                h.min(self.h.saturating_sub(y0)),
+            )
+        };
+        if w == 0 || h == 0 {
+            return Gray::new(w, h, 0.0);
+        }
         let mut out = Gray::new(w, h, 0.0);
         for y in 0..h {
             let s = (y0 + y) * self.w + x0;
@@ -278,5 +292,22 @@ mod tests {
         let mut long = Gray::new(w, 1, 0.0);
         long.px[w - 1] = 1.0;
         assert_eq!(long.sample_clamped(f32::MAX, 0.0), 1.0);
+    }
+
+    #[test]
+    fn crop_is_held_to_the_picture() {
+        let g = ramp(4, 4);
+        let c = g.crop(1, 2, 2, 2);
+        assert_eq!((size(&c), c.px), ((2, 2, 4), vec![9.0, 10.0, 13.0, 14.0]));
+        // Past the right edge: not on into the next row.
+        let c = g.crop(2, 1, 4, 2);
+        assert_eq!((size(&c), c.px), ((2, 2, 4), vec![6.0, 7.0, 10.0, 11.0]));
+        // Past the bottom, past both, and nothing of it inside.
+        assert_eq!(g.crop(0, 3, 4, 9).px, [12.0, 13.0, 14.0, 15.0]);
+        assert_eq!(g.crop(3, 3, usize::MAX, usize::MAX).px, [15.0]);
+        assert_eq!(size(&g.crop(4, 0, 1, 2)), (0, 2, 0));
+        assert_eq!(size(&g.crop(usize::MAX, usize::MAX, 1, 1)), (0, 0, 0));
+        // None of it asked for: as asked.
+        assert_eq!(size(&g.crop(9, 9, 0, 3)), (0, 3, 0));
     }
 }
