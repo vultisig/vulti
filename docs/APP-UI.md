@@ -1441,8 +1441,8 @@ device can only add an item, never change or delete one.
     machine-readable lines at the bottom of a passport's photo page or an
     ID card (core `idFromText` over the photo's text lines: Kind
     "Passport" / "ID card", Name as "Given Names Surname", Number, Issuer
-    as the printed country code, Expires; the number and expiry must pass
-    their check digits; Date of birth); else the card's printed text,
+    as the printed country code, Expires, Date of birth; every check digit
+    must pass); else the card's printed text,
     front and back (core `idFromPrintedText`; the name from the front
     only): a **Medicare card** (Kind "Medicare card", Number with the
     holder's reference number as "1234 56789 0, IRN 1", Name, Issuer

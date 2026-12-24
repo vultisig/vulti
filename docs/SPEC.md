@@ -1692,7 +1692,11 @@ it.
 live feed. The platform finds the text or barcode; the core reads an ID
 from it (`idscan.rs`: `from_aamva` for a US or Canadian licence's PDF417,
 `from_mrz_lines` for a passport's or ID card's machine-readable zone,
-TD1/TD2/TD3, whose number and expiry must pass their check digits,
+TD1/TD2/TD3, whose check digits must all pass (the number's, birth date's,
+expiry's, a passport's optional field's and the last, over all of them; a
+visa has the first three); a number that fails its digit is read only when
+the page also prints it, passing, and the two differ in letters and digits
+a reader confuses (O and 0),
 `from_printed_text` for a card's printed text, front and back: a Medicare
 card, a licence's labelled number and dates, any other card's labelled
 number and expiry, the name from the front only; FFI `id_from_barcode`,

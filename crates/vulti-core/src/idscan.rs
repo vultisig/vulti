@@ -6,8 +6,11 @@
 //! - **Machine-readable zone** (passports, most ID cards, ICAO 9303): the
 //!   two or three lines of capitals, digits and `<` at the bottom of the
 //!   photo page. TD3 (passport, 2 × 44), TD2 (2 × 36) and TD1 (ID card,
-//!   3 × 30). The document number and the expiry must pass their check
-//!   digits, so a misread line gives nothing rather than a wrong number.
+//!   3 × 30). Every check digit must pass (the number's, the birth date's,
+//!   the expiry's, the optional field's and the last, over all of them), so
+//!   a misread line gives nothing rather than a wrong number. Letters are
+//!   mended only where a zone has digits; a number that fails its digit is
+//!   read only as the page also prints it.
 //! - **AAMVA barcode** (the PDF417 on the back of a US or Canadian driver's
 //!   licence or state ID): its `DAQ` (number), names, `DBA` / `DBD` (expiry,
 //!   issue) and `DAJ` / `DCG` (state, country).
@@ -45,27 +48,82 @@ pub fn from_mrz_lines_at<S: AsRef<str>>(lines: &[S], now: u64) -> Option<Item> {
 
 fn from_mrz_lines_fields<S: AsRef<str>>(lines: &[S], today: Day) -> Option<Item> {
     // Each line as a zone line could be: capitals, digits and fillers only.
-    let cleaned: Vec<String> = lines
+    let zone: Vec<Vec<u8>> = lines
         .iter()
+        .filter(|l| l.as_ref().len() >= 25)
         .map(|l| clean_line(l.as_ref()))
         .filter(|l| l.len() >= 25)
         .collect();
-    for i in 0..cleaned.len() {
-        let rest = &cleaned[i..];
-        if rest.len() >= 2 {
-            if let Some(item) =
-                td3(&rest[0], &rest[1], today).or_else(|| td2(&rest[0], &rest[1], today))
-            {
+    if zone.len() < 2 {
+        return None;
+    }
+    let printed = printed_numbers(lines);
+    for i in 0..zone.len() - 1 {
+        let (l1, l2, l3) = (&zone[i], &zone[i + 1], zone.get(i + 2));
+        if let Some(item) = two_line_zone(l1, l2, today).or_else(|| td1(l1, l2, l3?, today)) {
+            // G and 6, L and 1 pass the same check digit: when the page has
+            // the number the other way, neither is known to be right.
+            let number = item.field("number").as_bytes();
+            let contradicted = printed_like(&printed, number)
+                .iter()
+                .any(|w| w != number && check_digit(w) == check_digit(number));
+            return (!contradicted).then_some(item);
+        }
+    }
+    // A number that fails its digit is read when the page also has it in
+    // print, passing that digit, and the two differ only in what a reader
+    // confuses. (A guess that passes would be a wrong number one time in ten.)
+    for i in 0..zone.len() - 1 {
+        let (l1, l2) = (&zone[i], &zone[i + 1]);
+        for number in printed_like(&printed, trim_fillers(&l2[..9])) {
+            let l2 = with_number(l2, 0, number);
+            if let Some(item) = two_line_zone(l1, &l2, today) {
                 return Some(item);
             }
         }
-        if rest.len() >= 3 {
-            if let Some(item) = td1(&rest[0], &rest[1], &rest[2], today) {
+        let Some(l3) = zone.get(i + 2) else { continue };
+        for number in printed_like(&printed, trim_fillers(&l1[5..14])) {
+            if let Some(item) = td1(&with_number(l1, 5, number), l2, l3, today) {
                 return Some(item);
             }
         }
     }
     None
+}
+
+/// The page's words that could be a document number (5 to 9 capitals and
+/// digits), by what they are with a reader's confusions evened out; at most
+/// four of each.
+type Printed = BTreeMap<Vec<u8>, Vec<Vec<u8>>>;
+
+fn printed_numbers<S: AsRef<str>>(lines: &[S]) -> Printed {
+    let mut out = Printed::new();
+    for word in lines.iter().flat_map(|l| l.as_ref().split_whitespace()) {
+        if !(5..=9).contains(&word.len()) {
+            continue;
+        }
+        let word = clean_line(word);
+        if word.len() >= 5 && !word.contains(&b'<') {
+            let same = out.entry(digits(&word)).or_default();
+            if same.len() < 4 && !same.contains(&word) {
+                same.push(word);
+            }
+        }
+    }
+    out
+}
+
+/// The printed words that a reader could have taken for `number`, or it for one of them.
+fn printed_like<'a>(printed: &'a Printed, number: &[u8]) -> &'a [Vec<u8>] {
+    printed.get(&digits(number)).map_or(&[], Vec::as_slice)
+}
+
+/// `line` with `number` in the nine places from `at`.
+fn with_number(line: &[u8], at: usize, number: &[u8]) -> Vec<u8> {
+    let mut line = line.to_vec();
+    line[at..at + 9].fill(b'<');
+    line[at..at + number.len()].copy_from_slice(number);
+    line
 }
 
 /// The ID fields in a driver's licence barcode's text (AAMVA, starting
@@ -757,91 +815,150 @@ fn put(fields: &mut BTreeMap<String, String>, key: &str, value: String) {
 
 /// A text reader's line as a zone line: capitals, digits and `<`, with the
 /// usual misreadings of `<` mended and spaces dropped.
-fn clean_line(line: &str) -> String {
-    line.chars()
-        .filter(|c| !c.is_whitespace())
-        .map(|c| match c {
-            '«' | '‹' | '〈' | '(' | '[' | '{' => '<',
-            c => c.to_ascii_uppercase(),
-        })
-        .filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '<')
-        .collect()
+fn clean_line(line: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(line.len());
+    out.extend(line.chars().filter_map(|c| {
+        match c {
+            '«' | '‹' | '〈' | '(' | '[' | '{' | '<' => Some(b'<'),
+            c => c
+                .is_ascii_alphanumeric()
+                .then(|| c.to_ascii_uppercase() as u8),
+        }
+    }));
+    out
 }
 
 /// `line` made exactly `len` long: cut, or filled with `<` (a reader often
 /// drops the fillers at the end).
-fn fit(line: &str, len: usize) -> Option<String> {
+fn fit(line: &[u8], len: usize) -> Option<Vec<u8>> {
     if line.len() + 3 < len || line.len() > len + 2 {
         return None;
     }
-    let mut s: String = line.chars().take(len).collect();
-    while s.len() < len {
-        s.push('<');
-    }
+    let mut s = Vec::with_capacity(len);
+    s.extend_from_slice(&line[..line.len().min(len)]);
+    s.resize(len, b'<');
     Some(s)
 }
 
-fn value(c: char) -> Option<u32> {
-    match c {
-        '0'..='9' => Some(c as u32 - '0' as u32),
-        'A'..='Z' => Some(c as u32 - 'A' as u32 + 10),
-        '<' => Some(0),
-        _ => None,
+/// What a line that ends in a check digit can have been, `len` long: itself;
+/// or cut; or with the fillers a reader lost or added put right in one run
+/// of them, from `from` on. Its digits say which.
+fn fits(line: &[u8], len: usize, from: usize) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    if line.len() + 3 < len || line.len() > len + 2 {
+        return out;
     }
-}
-
-/// ICAO 9303 check digit: weights 7, 3, 1.
-fn check(field: &str, digit: char) -> bool {
-    let want = match digit {
-        '<' => 0,
-        d => match d.to_digit(10) {
-            Some(d) => d,
-            None => return false,
-        },
-    };
-    let mut sum = 0;
-    for (i, c) in field.chars().enumerate() {
-        match value(c) {
-            Some(v) => sum += v * [7, 3, 1][i % 3],
-            None => return false,
+    if line.len() >= len {
+        out.push(line[..len].to_vec());
+    }
+    let mut at = from;
+    while line.len() != len && at < line.len() {
+        let run = line[at..].iter().take_while(|&&c| c == b'<').count();
+        let rest = line.len() - run;
+        if run > 0 && rest <= len {
+            let mut s = Vec::with_capacity(len);
+            s.extend_from_slice(&line[..at]);
+            s.resize(at + len - rest, b'<');
+            s.extend_from_slice(&line[at + run..]);
+            out.push(s);
         }
+        at += run.max(1);
     }
-    sum % 10 == want
+    out
 }
 
-/// A numeric field as read: letters a reader confuses with digits mended.
-fn digits(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'O' | 'D' | 'Q' => '0',
-            'I' | 'L' => '1',
-            'Z' => '2',
-            'S' => '5',
-            'G' => '6',
-            'B' => '8',
-            c => c,
-        })
-        .collect()
+fn value(c: u8) -> u32 {
+    match c {
+        b'0'..=b'9' => (c - b'0') as u32,
+        b'A'..=b'Z' => (c - b'A') as u32 + 10,
+        _ => 0,
+    }
 }
 
-/// A document number and its check digit; the number as printed (fillers
-/// dropped). A number is letters and digits, so only the check digit is
-/// mended.
-fn number(field: &str, digit: char) -> Option<String> {
-    let digit = digits(&digit.to_string()).chars().next()?;
-    if check(field, digit) {
-        return Some(field.trim_end_matches('<').to_owned());
+/// The check digit ICAO 9303 gives a field: weights 7, 3, 1.
+fn check_digit<'a>(field: impl IntoIterator<Item = &'a u8>) -> u8 {
+    let sum: u32 = field
+        .into_iter()
+        .zip([7, 3, 1].iter().cycle())
+        .map(|(&c, w)| value(c) * w)
+        .sum();
+    b'0' + (sum % 10) as u8
+}
+
+/// A letter a reader confuses with a digit, as that digit.
+fn digit_of(c: u8) -> u8 {
+    match c {
+        b'O' | b'D' | b'Q' => b'0',
+        b'I' | b'L' => b'1',
+        b'Z' => b'2',
+        b'S' => b'5',
+        b'G' => b'6',
+        b'B' => b'8',
+        c => c,
     }
-    // A reader that took a 0 for an O (or back) in the number itself.
-    let swapped: String = field
-        .chars()
-        .map(|c| match c {
-            'O' => '0',
-            '0' => 'O',
-            c => c,
-        })
-        .collect();
-    (swapped != field && check(&swapped, digit)).then(|| swapped.trim_end_matches('<').to_owned())
+}
+
+fn digits(s: &[u8]) -> Vec<u8> {
+    s.iter().map(|&c| digit_of(c)).collect()
+}
+
+/// Mends letters where a zone has only digits (dates and check digits).
+fn mend(s: &mut [u8]) {
+    for c in s {
+        *c = digit_of(*c);
+    }
+}
+
+fn trim_fillers(s: &[u8]) -> &[u8] {
+    let end = s.iter().rposition(|&c| c != b'<').map_or(0, |i| i + 1);
+    &s[..end]
+}
+
+/// Whether a date (`YYMMDD`, a part not known left as fillers) passes the
+/// check digit after it.
+fn date_checks(field: &[u8]) -> bool {
+    field[..6].iter().all(|c| c.is_ascii_digit() || *c == b'<')
+        && check_digit(&field[..6]) == field[6]
+}
+
+/// Whether a passport's optional field passes the check digit after it,
+/// which can be a filler when the field is empty.
+fn optional_checks(field: &[u8]) -> bool {
+    let (field, digit) = (&field[..14], field[14]);
+    check_digit(field) == digit || (digit == b'<' && trim_fillers(field).is_empty())
+}
+
+/// A number over nine characters goes on in the optional field `more`, up to
+/// a filler: the last character there is the check digit of all of it.
+fn long_number(more: &[u8]) -> &[u8] {
+    more.split(|&c| c == b'<').next().unwrap_or(&[])
+}
+
+/// A document number, its fillers dropped, when it passes its check digit:
+/// nine places and the digit after them, or a filler there and the rest in
+/// `more`. (So a filler never stands for the digit 0: that would read a long
+/// number's first nine as all of it.) Its letters are not mended.
+fn number(field: &[u8], more: &[u8]) -> Option<String> {
+    let mut whole = trim_fillers(&field[..9]).to_vec();
+    let mut digit = field[9];
+    if digit == b'<' {
+        let (last, rest) = long_number(more).split_last()?;
+        whole = [&field[..9], rest].concat();
+        digit = *last;
+    }
+    if whole.is_empty() || check_digit(&whole) != digit {
+        return None;
+    }
+    String::from_utf8(whole).ok()
+}
+
+/// A date's numbers.
+fn two_digits(field: &[u8]) -> Option<Day> {
+    let n = |i: usize| {
+        let (a, b) = (field[i], field[i + 1]);
+        (a.is_ascii_digit() && b.is_ascii_digit()).then(|| value(a) * 10 + value(b))
+    };
+    Some((n(0)?, n(2)?, n(4)?))
 }
 
 /// The year of a zone's date, which gives its last two digits only and
@@ -856,35 +973,21 @@ fn century(y: u32, m: u32, d: u32, limit: Day) -> u32 {
     }
 }
 
-/// An expiry `YYMMDD` and its check digit, as YYYY-MM-DD: at most 50 years
-/// ahead (documents last ten years, some ID cards for longer), so a later
-/// one is a document that ran out last century.
-fn expiry(field: &str, digit: char, today: Day) -> Option<String> {
-    let (field, digit) = (digits(field), digits(&digit.to_string()).chars().next()?);
-    if !check(&field, digit) {
-        return None;
-    }
-    let n = |r: std::ops::Range<usize>| field.get(r)?.parse::<u32>().ok();
-    let (y, m, d) = (n(0..2)?, n(2..4)?, n(4..6)?);
+/// An expiry `YYMMDD` as YYYY-MM-DD: at most 50 years ahead (documents last
+/// ten years, some ID cards for longer), so a later one is a document that
+/// ran out last century.
+fn expiry(field: &[u8], today: Day) -> Option<String> {
+    let (y, m, d) = two_digits(field)?;
     ymd(century(y, m, d, (today.0 + 50, 12, 31)), m, d)
 }
 
-/// A birth date field (`YYMMDD` and its check digit), as YYYY-MM-DD: a day
-/// that would be in the future is last century's (so someone over a hundred
-/// reads as a child: the zone does not say). Empty when it doesn't check.
-fn birth(field: &str, digit: char, today: Day) -> String {
-    let field = digits(field);
-    let Some(digit) = digits(&digit.to_string()).chars().next() else {
-        return String::new();
-    };
-    if !check(&field, digit) {
-        return String::new();
-    }
-    let n = |r: std::ops::Range<usize>| field.get(r)?.parse::<u32>().ok();
-    let (Some(y), Some(m), Some(d)) = (n(0..2), n(2..4), n(4..6)) else {
-        return String::new();
-    };
-    ymd(century(y, m, d, today), m, d).unwrap_or_default()
+/// A birth date `YYMMDD` as YYYY-MM-DD: a day that would be in the future is
+/// last century's (so someone over a hundred reads as a child: the zone does
+/// not say). Empty when a part is not known or it is not a date.
+fn birth(field: &[u8], today: Day) -> String {
+    two_digits(field)
+        .and_then(|(y, m, d)| ymd(century(y, m, d, today), m, d))
+        .unwrap_or_default()
 }
 
 /// A day of the calendar: year, month, day.
@@ -909,21 +1012,26 @@ fn civil(secs: u64) -> Day {
 }
 
 /// The name field: `SURNAME<<GIVEN<NAMES`, as "Given Names Surname".
-fn mrz_name(field: &str) -> String {
-    let field = field.trim_end_matches('<');
-    let (surname, given) = field.split_once("<<").unwrap_or((field, ""));
-    let words = |s: &str| {
-        s.split('<')
-            .filter(|w| !w.is_empty())
-            .map(name_case)
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    [words(given), words(surname)]
-        .into_iter()
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+fn mrz_name(field: &[u8]) -> String {
+    let field = trim_fillers(field);
+    let at = field
+        .windows(2)
+        .position(|w| w == b"<<")
+        .unwrap_or(field.len());
+    let (surname, given) = field.split_at(at);
+    let mut out = String::with_capacity(field.len());
+    for word in [given, surname]
+        .iter()
+        .flat_map(|s| s.split(|&c| c == b'<'))
+    {
+        if let Some(word) = std::str::from_utf8(word).ok().filter(|w| !w.is_empty()) {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(&name_case(word));
+        }
+    }
+    out
 }
 
 fn title_case(word: &str) -> String {
@@ -939,36 +1047,30 @@ fn title_case(word: &str) -> String {
         .join(" ")
 }
 
-fn document(code: &str) -> &'static str {
-    match code.chars().next() {
-        Some('P') => "Passport",
-        Some('V') => "Visa",
+fn document(code: u8) -> &'static str {
+    match code {
+        b'P' => "Passport",
+        b'V' => "Visa",
         _ => "ID card",
     }
 }
 
 /// The issuing state: the code as printed (`GBR`, `USA`; Germany's `D`).
-fn issuer(code: &str) -> String {
-    match code.trim_end_matches('<') {
-        "D" => "DEU".to_owned(),
-        c => c.to_owned(),
+fn issuer(code: &[u8]) -> String {
+    match trim_fillers(code) {
+        b"D" => "DEU".to_owned(),
+        c => String::from_utf8_lossy(c).into_owned(),
     }
 }
 
-fn identity(
-    doc: &str,
-    issuing: &str,
-    name: String,
-    born: String,
-    number: String,
-    expires: String,
-) -> Item {
+/// The item of a zone whose first line is `l1`.
+fn identity(l1: &[u8], name: &[u8], born: String, number: String, expires: String) -> Item {
     let mut fields = BTreeMap::new();
-    fields.insert("document".to_owned(), document(doc).to_owned());
-    put(&mut fields, "name", name);
+    fields.insert("document".to_owned(), document(l1[0]).to_owned());
+    put(&mut fields, "name", mrz_name(name));
     put(&mut fields, "birth", born);
     put(&mut fields, "number", number);
-    put(&mut fields, "issuer", issuer(issuing));
+    put(&mut fields, "issuer", issuer(&l1[2..5]));
     put(&mut fields, "expires", expires);
     Item {
         kind: IDENTITY.to_owned(),
@@ -978,75 +1080,91 @@ fn identity(
     }
 }
 
-fn is_doc_code(line: &str) -> bool {
-    matches!(line.chars().next(), Some('P' | 'I' | 'A' | 'C' | 'V'))
+fn is_doc_code(line: &[u8]) -> bool {
+    matches!(line[0], b'P' | b'I' | b'A' | b'C' | b'V')
 }
 
-fn at(s: &str, i: usize) -> char {
-    s.as_bytes()[i] as char
-}
-
-/// Passport: 2 × 44.
-fn td3(l1: &str, l2: &str, today: Day) -> Option<Item> {
-    let (l1, l2) = (fit(l1, 44)?, fit(l2, 44)?);
-    if !is_doc_code(&l1) || !l1.contains("<<") {
-        return None;
-    }
-    let number = number(&l2[0..9], at(&l2, 9))?;
-    let expires = expiry(&l2[21..27], at(&l2, 27), today)?;
-    Some(identity(
-        &l1[0..2],
-        &l1[2..5],
-        mrz_name(&l1[5..44]),
-        birth(&l2[13..19], at(&l2, 19), today),
-        number,
-        expires,
-    ))
-}
-
-/// 2 × 36 (older ID cards, visas).
-fn td2(l1: &str, l2: &str, today: Day) -> Option<Item> {
-    let (l1, l2) = (fit(l1, 36)?, fit(l2, 36)?);
-    if !is_doc_code(&l1) || !l1.contains("<<") {
-        return None;
-    }
-    let number = number(&l2[0..9], at(&l2, 9))?;
-    let expires = expiry(&l2[21..27], at(&l2, 27), today)?;
-    Some(identity(
-        &l1[0..2],
-        &l1[2..5],
-        mrz_name(&l1[5..36]),
-        birth(&l2[13..19], at(&l2, 19), today),
-        number,
-        expires,
-    ))
-}
-
-/// ID card: 3 × 30.
-fn td1(l1: &str, l2: &str, l3: &str, today: Day) -> Option<Item> {
-    let (l1, l2, l3) = (fit(l1, 30)?, fit(l2, 30)?, fit(l3, 30)?);
-    if !is_doc_code(&l1) || !l3.contains('<') {
-        return None;
-    }
-    // A number over 9 characters goes on into the optional field, after a
-    // `<` where its check digit would be.
-    let number = if at(&l1, 14) == '<' {
-        let more = l1[15..30].split('<').next().unwrap_or("");
-        let (rest, digit) = more.split_at(more.len().checked_sub(1)?);
-        let full = format!("{}{}", &l1[5..14], rest);
-        self::number(&full, digit.chars().next()?)?
-    } else {
-        number(&l1[5..14], at(&l1, 14))?
+/// A passport (TD3: 2 × 44), an older ID card (TD2: 2 × 36) or a visa of
+/// either size. Every check digit must pass: the number's, the birth date's
+/// and the expiry's; a passport's optional field's; and the last one, over
+/// all of those and the optional field. A visa has the first three only.
+fn two_line_zone(l1: &[u8], l2: &[u8], today: Day) -> Option<Item> {
+    let len = match l2.len() {
+        41..=46 => 44,
+        33..=38 => 36,
+        _ => return None,
     };
-    let expires = expiry(&l2[8..14], at(&l2, 14), today)?;
-    Some(identity(
-        &l1[0..2],
-        &l1[2..5],
-        mrz_name(&l3),
-        birth(&l2[0..6], at(&l2, 6), today),
-        number,
-        expires,
-    ))
+    let l1 = fit(l1, len)?;
+    if !is_doc_code(&l1) || !l1.windows(2).any(|w| w == b"<<") {
+        return None;
+    }
+    let visa = l1[0] == b'V';
+    let read = if visa {
+        vec![fit(l2, len)?]
+    } else {
+        fits(l2, len, 28)
+    };
+    read.into_iter().find_map(|mut l| {
+        let last = len - 1;
+        mend(&mut l[9..10]);
+        mend(&mut l[13..20]);
+        mend(&mut l[21..28]);
+        let mut more = 28..28;
+        if !visa {
+            mend(&mut l[last..]);
+            if len == 44 {
+                mend(&mut l[42..43]);
+            } else {
+                more = 28..last;
+                if l[9] == b'<' {
+                    let end = 28 + long_number(&l[more.clone()]).len();
+                    mend(&mut l[end - 1..end]);
+                }
+            }
+        }
+        let number = number(&l[..10], &l[more])?;
+        let all = l[..10].iter().chain(&l[13..20]).chain(&l[21..last]);
+        let passes = date_checks(&l[13..20])
+            && date_checks(&l[21..28])
+            && (visa || check_digit(all) == l[last])
+            && (visa || len == 36 || optional_checks(&l[28..43]));
+        if !passes {
+            return None;
+        }
+        let expires = expiry(&l[21..27], today)?;
+        let born = birth(&l[13..19], today);
+        Some(identity(&l1, &l1[5..], born, number, expires))
+    })
+}
+
+/// ID card (TD1): 3 × 30. Its last check digit is over the number and the
+/// optional fields of both lines, the birth date and the expiry.
+fn td1(l1: &[u8], l2: &[u8], l3: &[u8], today: Day) -> Option<Item> {
+    let (mut l1, l3) = (fit(l1, 30)?, fit(l3, 30)?);
+    if !is_doc_code(&l1) || !l3.contains(&b'<') {
+        return None;
+    }
+    mend(&mut l1[14..15]);
+    if l1[14] == b'<' {
+        let end = 15 + long_number(&l1[15..]).len();
+        mend(&mut l1[end - 1..end]);
+    }
+    let number = number(&l1[5..15], &l1[15..])?;
+    fits(l2, 30, 18).into_iter().find_map(|mut l| {
+        mend(&mut l[..7]);
+        mend(&mut l[8..15]);
+        mend(&mut l[29..]);
+        let all = l1[5..].iter().chain(&l[..7]).chain(&l[8..15]);
+        let passes = date_checks(&l[..7])
+            && date_checks(&l[8..15])
+            && check_digit(all.chain(&l[18..29])) == l[29];
+        if !passes {
+            return None;
+        }
+        let expires = expiry(&l[8..14], today)?;
+        let born = birth(&l[..6], today);
+        Some(identity(&l1, &l3, born, number.clone(), expires))
+    })
 }
 
 #[cfg(test)]
@@ -1530,5 +1648,143 @@ mod tests {
         // A clock not set (1970) is taken as this version's first year.
         assert_eq!(read("740812", "300228", 0), read("740812", "300228", NOW));
         assert_eq!(born("050812", 0), "2005-08-12");
+    }
+
+    const TD2: [&str; 2] = [
+        "I<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<",
+        "D231458907UTO7408122F1204159<<<<<<<6",
+    ];
+
+    /// The number, birth date and expiry of a zone.
+    fn read(lines: &[&str]) -> Option<[String; 3]> {
+        from_mrz_lines(lines).map(|id| ["number", "birth", "expires"].map(|k| id.field(k).into()))
+    }
+
+    #[test]
+    fn every_check_digit_is_verified() {
+        // Any one character misread in what the digits cover: nothing is
+        // read, or the same number and dates (a letter mended). Only what no
+        // check digit tells apart gives another: values ten or twenty apart.
+        for (zone, line, covered) in [
+            (&TD3[..], 1, vec![0..10, 13..20, 21..44]),
+            (&TD2[..], 1, vec![0..10, 13..20, 21..36]),
+            (&TD1[..], 0, vec![5..30]),
+            (&TD1[..], 1, vec![0..7, 8..15, 18..30]),
+        ] {
+            let right = read(zone).unwrap();
+            for at in covered.into_iter().flatten() {
+                for c in ('0'..='9').chain('A'..='Z').chain(['<']) {
+                    let mut wrong = zone[line].to_owned();
+                    let old = value(wrong.as_bytes()[at]);
+                    wrong.replace_range(at..=at, c.encode_utf8(&mut [0; 4]));
+                    let mut lines = zone.to_vec();
+                    lines[line] = &wrong;
+                    if (old + 40 - value(c as u8)) % 10 != 0 {
+                        let got = read(&lines);
+                        assert!(
+                            got.as_ref().is_none_or(|got| *got == right),
+                            "{wrong}: {got:?}"
+                        );
+                    }
+                }
+            }
+        }
+        // The last digit of each, and a passport's optional field's.
+        assert!(read(&[TD3[0], "L898902C36UTO7408122F1204159ZE184226B<<<<<11"]).is_none());
+        assert!(read(&[TD3[0], "L898902C36UTO7408122F1204159ZE184226B<<<<<20"]).is_none());
+        assert!(read(&[TD2[0], "D231458907UTO7408122F1204159<<<<<<<7"]).is_none());
+        assert!(read(&[TD1[0], "7408122F1204159UTO<<<<<<<<<<<7", TD1[2]]).is_none());
+        // A birth date that fails its own.
+        assert!(read(&[TD3[0], "L898902C36UTO7408123F1204159ZE184226B<<<<<10"]).is_none());
+    }
+
+    #[test]
+    fn an_empty_optional_field_and_an_unknown_birth_date() {
+        // The optional field's digit is 0 or a filler when the field is empty.
+        let zero = td3_line("L898902C3", "740812", "120415", "");
+        let filler = format!("{}<{}", &zero[..42], &zero[43..]);
+        assert_eq!(&zero[42..43], "0");
+        assert_eq!(read(&[TD3[0], &zero]), read(&TD3));
+        assert_eq!(read(&[TD3[0], &filler]), read(&TD3));
+        // Nothing known of the birth date, or its year only.
+        for born in ["<<<<<<", "74<<<<"] {
+            let line = td3_line("L898902C3", born, "120415", "");
+            assert_eq!(read(&[TD3[0], &line]).unwrap()[1], "");
+        }
+        // A visa has the first three digits only.
+        let visa = |l: &str| read(&["V<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", l]);
+        assert!(visa("L898902C36UTO7408122F1204159FREE<TEXT<HERE<7").is_some());
+        assert!(visa("L898902C36UTO7408122F1204158FREE<TEXT<HERE<7").is_none());
+    }
+
+    #[test]
+    fn a_long_number_is_read_whole_or_not_at_all() {
+        // Its first nine characters, a filler, the rest and its digit.
+        let digit_line = |l: String| {
+            format!(
+                "{l}{}",
+                digit(&format!("{}{}{}", &l[..10], &l[13..20], &l[21..]))
+            )
+        };
+        let line = digit_line("D23145890<UTO7408122F12041597349<<<".to_owned());
+        assert_eq!(read(&[TD2[0], &line]).unwrap()[0], "D23145890734");
+        // Nine characters whose digit would be 0, and nothing after: once
+        // read as the whole number.
+        assert_eq!(digit("D23145862"), '0');
+        let cut = digit_line("D23145862<UTO7408122F1204159<<<<<<<".to_owned());
+        assert!(read(&[TD2[0], &cut]).is_none());
+        let line = td3_line("D23145862", "740812", "120415", "").replacen("0UTO", "<UTO", 1);
+        assert!(read(&[TD3[0], &line]).is_none());
+        // No number at all.
+        let line = td3_line("", "740812", "120415", "");
+        assert!(read(&[TD3[0], &line]).is_none());
+    }
+
+    #[test]
+    fn a_misread_number_is_mended_only_from_the_page() {
+        // An O for a 0: the digit fails, and nothing says which it was.
+        let zone = [TD3[0], "L8989O2C36UTO7408122F1204159ZE184226B<<<<<10"];
+        assert!(read(&zone).is_none());
+        // The number is also printed on the page.
+        let page = |printed: &str| read(&["Passport No.", printed, zone[0], zone[1]]);
+        assert_eq!(page("L898902C3"), read(&TD3));
+        assert_eq!(page("UTO L898902C3 F"), read(&TD3));
+        // A printed number with the same digit that is not the same number.
+        assert!(page("L898902C4").is_none());
+        assert!(page("L8989O2C3").is_none());
+        // An ID card's.
+        let card = ["I<UTOD2314589O7<<<<<<<<<<<<<<<", TD1[1], TD1[2]];
+        assert!(read(&card).is_none());
+        let with = [card[0], card[1], card[2], "D23145890"];
+        assert_eq!(read(&with), read(&TD1));
+    }
+
+    #[test]
+    fn a_number_the_page_contradicts_is_not_read() {
+        // No check digit tells G from 6 or L from 1: the zone and the
+        // printed number both pass, and one of them is wrong.
+        let with = |printed: &str| read(&[TD3[0], TD3[1], printed]);
+        assert_eq!(with("L898902C3"), read(&TD3));
+        assert!(with("1898902C3").is_none());
+        // One that fails the digit is only itself misread.
+        assert_eq!(with("L8989O2C3"), read(&TD3));
+    }
+
+    #[test]
+    fn fillers_lost_or_added_inside_a_line_are_put_right() {
+        let l2 = TD3[1];
+        for (from, to) in [
+            ("B<<<<<10", "B<<<<10"),
+            ("B<<<<<10", "B<<10"),
+            ("B<<<<<10", "B<<<<<<<10"),
+            ("B<<<<<10", "B<<<<<10<<"),
+            ("B<<<<<10", "B<<<<<10KK"),
+        ] {
+            assert_eq!(read(&[TD3[0], &l2.replace(from, to)]), read(&TD3), "{to}");
+        }
+        let short = TD1[1].replace("<<<6", "6");
+        assert_eq!(read(&[TD1[0], &short, TD1[2]]), read(&TD1));
+        // The last digits not read: they cannot be verified.
+        assert!(read(&[TD3[0], &l2[..42]]).is_none());
     }
 }
