@@ -15,7 +15,7 @@
 //! of the device's history. Nothing out of range is ever cut down to a
 //! smaller number.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Uses of one entry closer than this count once.
 pub const USE_GAP_SECS: u64 = 3_600;
@@ -24,7 +24,10 @@ pub const USE_GAP_SECS: u64 = 3_600;
 pub const CLOCK_SLACK_SECS: u64 = 3_600;
 /// Days of history kept: two years.
 pub const KEEP_DAYS: u32 = 730;
-/// The most (entry, day) counts one record keeps; the oldest days go first.
+/// The most (entry, day) counts one record keeps. Over it, days yet to come
+/// (after tomorrow) go first, the farthest first, then the oldest days; of
+/// one day's counts, the entries' in the order of their ids. Exactly as many
+/// go as are over.
 pub const MAX_CELLS: usize = 20_000;
 /// The detail's chart: this many months, the current one last.
 pub const MONTHS: usize = 12;
@@ -117,8 +120,8 @@ impl Record {
 
 /// `prev` with this device's own uses (`own`: entry id, Unix seconds) added
 /// at `now`: each use newer than the last counted for its entry counts once,
-/// on its day. Days over two years old go, and the oldest past
-/// [`MAX_CELLS`]. `None` when nothing new was counted.
+/// on its day. Days over two years old go, and what is over [`MAX_CELLS`]
+/// (as said there). `None` when nothing new was counted.
 ///
 /// A last use later than `now` by more than [`CLOCK_SLACK_SECS`] (the clock
 /// was wrong when it was counted) does not hold the entry's next use back:
@@ -167,15 +170,22 @@ pub fn add(prev: Option<Record>, own: &[(String, u64)], now: u64) -> Option<Reco
     }
     let cells: usize = r.uses.values().map(|(_, d)| d.len()).sum();
     if cells > MAX_CELLS {
-        let mut all: Vec<u32> = r
-            .uses
-            .values()
-            .flat_map(|(_, d)| d.iter().map(|(x, _)| *x))
-            .collect();
+        // The order they go in: (yet to come, then how far; or how old), then
+        // the entry's place among the ids. A day that never comes would hold
+        // its place for ever, so those go before anything that was counted.
+        let tomorrow = today.saturating_add(1);
+        let mut all: Vec<(bool, u32, usize, u32)> = Vec::with_capacity(cells);
+        for (i, (_, days)) in r.uses.values().enumerate() {
+            for (d, _) in days {
+                let coming = *d > tomorrow;
+                all.push((!coming, if coming { u32::MAX - *d } else { *d }, i, *d));
+            }
+        }
         all.sort_unstable();
-        let cut = all[cells - MAX_CELLS];
-        for (_, days) in r.uses.values_mut() {
-            days.retain(|(d, _)| *d > cut);
+        all.truncate(cells - MAX_CELLS);
+        let gone: BTreeSet<(usize, u32)> = all.into_iter().map(|(_, _, i, d)| (i, d)).collect();
+        for (i, (_, days)) in r.uses.values_mut().enumerate() {
+            days.retain(|(d, _)| !gone.contains(&(i, *d)));
         }
     }
     r.uses.retain(|_, (_, d)| !d.is_empty());
@@ -492,6 +502,67 @@ mod tests {
             r.to_notes(),
             format!(r#"{{"since":19000,"u":{{"a":[{NOW},20000,4]}},"v":1}}"#)
         );
+    }
+
+    fn cells(r: &Record) -> usize {
+        r.uses.values().map(|(_, d)| d.len()).sum()
+    }
+
+    /// `n` entries (`e00000`...) each used once on `day`.
+    fn many(n: usize, day: u32) -> Record {
+        let mut r = Record {
+            since: 19_000,
+            uses: BTreeMap::new(),
+        };
+        for i in 0..n {
+            r.uses
+                .insert(format!("e{i:05}"), (day as u64 * D, vec![(day, 1)]));
+        }
+        r
+    }
+
+    // Over the most a record keeps, every count of the day the cut fell on
+    // went, however many that was: with more entries used on one day than a
+    // record keeps, all of them, the use just counted too.
+    #[test]
+    fn over_the_most_only_as_many_go_as_are_over() {
+        // One over, all on the same day as the new use: one goes, the first by id.
+        let r = add(Some(many(MAX_CELLS, 20_000)), &[("x".into(), NOW)], NOW).unwrap();
+        assert_eq!(cells(&r), MAX_CELLS);
+        assert!(r.uses.get("e00000").is_none_or(|u| u.1.is_empty()));
+        assert_eq!(r.uses["e00001"].1, vec![(20_000, 1)]);
+        assert_eq!(r.uses["x"], (NOW, vec![(20_000, 1)]));
+        // Three over, on two old days: the oldest day's first, then by id.
+        let mut prev = many(MAX_CELLS, 19_500);
+        prev.uses.get_mut("e00007").unwrap().1 = vec![(19_400, 1), (19_500, 1)];
+        prev.uses.get_mut("e00003").unwrap().1 = vec![(19_400, 2), (19_500, 1)];
+        let r = add(Some(prev), &[("x".into(), NOW)], NOW).unwrap();
+        assert_eq!(cells(&r), MAX_CELLS);
+        assert_eq!(r.uses["e00003"].1, vec![(19_500, 1)]);
+        assert_eq!(r.uses["e00007"].1, vec![(19_500, 1)]);
+        assert!(r.uses.get("e00000").is_none_or(|u| u.1.is_empty()));
+        assert_eq!(r.uses["e00001"].1, vec![(19_500, 1)]);
+    }
+
+    // Days yet to come were never the oldest, so they kept their places
+    // among the most a record keeps while the days counted went.
+    #[test]
+    fn over_the_most_days_yet_to_come_go_first() {
+        let mut prev = many(MAX_CELLS - 4, 19_500);
+        let ahead = vec![(19_500, 1), (20_002, 5), (20_700, 5), (u32::MAX, 5)];
+        prev.uses.insert("a".into(), (NOW - D, ahead));
+        // Tomorrow is not yet to come: a clock may be a little ahead.
+        prev.uses.get_mut("e00000").unwrap().1 = vec![(19_500, 1), (20_001, 1)];
+        // Two over: the two farthest go, and no day that was counted.
+        let r = add(Some(prev), &[("x".into(), NOW)], NOW).unwrap();
+        assert_eq!(cells(&r), MAX_CELLS);
+        assert_eq!(r.uses["a"].1, vec![(19_500, 1), (20_002, 5)]);
+        assert_eq!(r.uses["e00000"].1, vec![(19_500, 1), (20_001, 1)]);
+        assert_eq!(r.uses["e00001"].1, vec![(19_500, 1)]);
+        // Under the most, nothing goes on the clock's word.
+        let prev = record(19_000, "a", NOW - D, vec![(20_700, 5), (u32::MAX, 5)]);
+        let r = add(Some(prev), &[("a".into(), NOW)], NOW).unwrap();
+        assert_eq!(r.uses["a"].1, vec![(20_000, 1), (20_700, 5), (u32::MAX, 5)]);
     }
 
     #[test]
