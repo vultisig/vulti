@@ -4,7 +4,7 @@ none is left out, skipped or cut short without anyone noticing.
 
     scripts/check-suites.py                    every test is run by something, and the coverage list names real ones
     scripts/check-suites.py ran rust LOG...    a run's output: all of it ran (rust: cargo test, android: LoopbackTest)
-    scripts/check-suites.py ran desktop DIR    the same, from Gradle's build/test-results/test
+    scripts/check-suites.py ran desktop DIR    the same, from Gradle's test results (android-app: the Android app's unit tests)
 
 LEAST is how many checks each had when it was last raised. Fewer fails: take a
 test away and lower it in the same change, where a reviewer sees it.
@@ -15,16 +15,18 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LEAST = {"rust": 386, "desktop": 383, "android": 1825}
+LEAST = {"rust": 386, "desktop": 383, "android": 2167, "android-app": 54}
 
 # Not run by the whole suite, and why.
 ALONE = {
     "apple": {
         "InteropTest": "scripts/interop-inbox.sh, with the Kotlin engine",
+        "InteropCoupleTest": "with the Kotlin engine, in a process of its own (interop-couple)",
         "BenchTest": "times an unlock, checks nothing",
     },
     "android": {
         "interopTest": "scripts/interop-inbox.sh, with the Swift engine",
+        "interopCoupleTest": "with the Swift engine, in a process of its own (--interop-couple)",
         "tailcatTest": "needs the internet", "irohTest": "needs the internet",
         "benchTest": "times an unlock, checks nothing",
     },
@@ -133,7 +135,7 @@ def coverage():
 
 
 def ran(suite, paths):
-    if suite == "desktop":
+    if suite in ("desktop", "android-app"):
         cases = [t for p in paths for f in Path(p).glob("*.xml") for t in ET.parse(f).iter("testcase")]
         skipped = [f"{t.get('classname')}.{t.get('name')}" for t in cases if t.find("skipped") is not None]
         n = len(cases) - len(skipped)
