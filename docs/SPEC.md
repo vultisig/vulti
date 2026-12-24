@@ -3320,6 +3320,8 @@ A full vault session alone cannot produce both devices' signature shares.
   (RFC 4252, and OpenSSH's `publickey-hostbound-v00@openssh.com`, which
   also carries the server's key), and an `SSHSIG` blob (what `ssh-keygen
   -Y sign` and git make) with a namespace and a SHA-256 or SHA-512 hash.
+  A user name or namespace with a space, a control character or one that is
+  not seen (zero-width, or turning the text around) is refused.
   **Both devices parse the bytes they sign**, and each shows the user
   what they are ("Sign in as git", "Sign a git commit"), so a compromised
   asking device cannot get a signature over anything the other device did

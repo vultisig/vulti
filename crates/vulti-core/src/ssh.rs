@@ -247,12 +247,26 @@ pub struct Signable {
     key: Option<Vec<u8>>,
 }
 
-/// Text to show a user: printable, and short.
+/// Characters that draw nothing, or that turn the text around them: with one
+/// in it, a name on an approval sheet is not what it looks like (Unicode's
+/// Default_Ignorable_Code_Point, and the line and paragraph separators).
+fn hidden(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+        | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}'
+        | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Text to show a user: printable, all of it seen, and short.
 fn shown(bytes: &[u8], max: usize) -> Option<String> {
     let text = std::str::from_utf8(bytes).ok()?;
     let ok = !text.is_empty()
         && text.chars().count() <= max
-        && !text.chars().any(|c| c.is_control() || c.is_whitespace());
+        && !text
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || hidden(c));
     ok.then(|| text.to_string())
 }
 
@@ -474,6 +488,44 @@ mod tests {
                 host_key: Some(other.clone())
             }
         );
+    }
+
+    /// What is shown for approval is all there is: a name with characters
+    /// that draw nothing, or that turn the text around, is refused.
+    #[test]
+    fn a_name_that_does_not_show_what_it_is_is_not_signable() {
+        let key = ed25519_blob(&[1u8; 32]);
+        for c in [
+            '\u{ad}',
+            '\u{61c}',
+            '\u{180e}',
+            '\u{200b}',
+            '\u{200d}',
+            '\u{200f}',
+            '\u{202e}',
+            '\u{2066}',
+            '\u{3164}',
+            '\u{fe0f}',
+            '\u{feff}',
+            '\u{e0041}',
+        ] {
+            let name = format!("ro{c}ot");
+            for data in [
+                login(&name, b"publickey", ED25519, &key, None),
+                sshsig(&name, "sha256", 32),
+            ] {
+                assert_eq!(
+                    Signable::parse(&data, &key),
+                    Err(Error::NotSignable),
+                    "{:x}",
+                    c as u32
+                );
+            }
+        }
+        for name in ["jürgen", "ольга", "由美", "svc_git-1.x"] {
+            let data = login(name, b"publickey", ED25519, &key, None);
+            assert!(Signable::parse(&data, &key).is_ok(), "{name}");
+        }
     }
 
     #[test]
