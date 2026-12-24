@@ -106,6 +106,11 @@ fn parse(address: &str) -> Option<Parts> {
     };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (authority, after) = rest.split_at(end);
+    // Without a scheme, "mailto:jo@example.com" is not a host with
+    // credentials, and "jo@example.com" is an email address.
+    if typed_bare && authority.contains('@') {
+        return None;
+    }
     // Credentials in the address are dropped.
     let hostport = authority.rsplit('@').next()?;
     let (host, port) = if hostport.starts_with('[') {
@@ -127,7 +132,7 @@ fn parse(address: &str) -> Option<Parts> {
     };
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     normalize_host(&host).ok()?;
-    // Without a scheme, "tel:123" or "mailto:x" must not read as a host.
+    // Nor must "tel:123" or "login" read as a host.
     if typed_bare && !host.contains('.') && !host.starts_with('[') {
         return None;
     }
@@ -359,6 +364,12 @@ mod tests {
             "javascript://example.com/%0aalert(1)",
             "data:text/html,<p>",
             "mailto:jo@example.com",
+            "MAILTO:jo@example.com",
+            "mailto:jo@example.com?subject=x",
+            "sip:jo@example.com",
+            "ssh:22@example.com/x",
+            "jo@example.com",
+            "jo:secret@example.com/login",
             "tel:123",
             "otpauth://totp/x?secret=abc",
             "vulti://example.com/x",
@@ -377,6 +388,8 @@ mod tests {
             "//example.com/login",
         ] {
             assert_eq!(n(bad), None, "{bad:?}");
+            // Not only because what is left is the login's own site.
+            assert_eq!(normalize_login_url(bad, "a.example"), None, "{bad:?}");
         }
         assert_eq!(
             n(&format!("https://example.com/{}", "a".repeat(MAX_LEN))),

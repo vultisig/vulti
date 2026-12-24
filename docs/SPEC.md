@@ -2328,7 +2328,8 @@ or one of login, logon, signin, sign_in, sign-in, auth and account alone
 and any credentials in the address are always dropped, so a session token,
 an email or a password in a shared link never reaches the vault. Only `https` and `http`
 are taken; an address typed without a scheme is read as `https`. Anything
-else gives nothing: another scheme, a host that is not a host name or an IP
+else gives nothing: another scheme (`mailto:jo@example.com` too), an email
+address, a host that is not a host name or an IP
 address, anything but printable ASCII, a backslash, more than 2,048
 characters. `https://<site>/` alone also gives nothing, since it says no
 more than the site does.
