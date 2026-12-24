@@ -21,7 +21,7 @@ import com.vulti.desktop.core.DeviceRow
 import com.vulti.desktop.core.Found
 import com.vulti.desktop.core.GenStyle
 import com.vulti.desktop.core.Help
-import com.vulti.engine.ImportPlan
+import com.vulti.engine.PasswordImport
 import com.vulti.desktop.core.ImportSheet
 import com.vulti.desktop.core.Pill
 import com.vulti.desktop.core.Screen
@@ -139,7 +139,9 @@ object Fixtures {
             "pay the example bill", logins, NOW))
     }
 
-    val importSheet = ImportSheet("passwords-example.csv", ImportPlan(entries.take(4), duplicates = 2, unusable = 1),
+    val importSheet = ImportSheet("passwords-example.csv", PasswordImport.plan(
+        ("url,username,password\n" + (entries.take(5) + entries[4]).joinToString("") { "${it.host},${it.username},\"${it.password}\"\n" } + ",,\n").toByteArray(),
+        listOf(entries[4])),
         file = Path.of("passwords-example.csv"))
 
     /** A card and a Wi-Fi network, made up. */

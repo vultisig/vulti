@@ -6,7 +6,6 @@ package com.vulti.engine
 
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.LoginImport
-import uniffi.vulti_ffi.LoginImportCounts
 import uniffi.vulti_ffi.LoginImportException
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.importNotIn
@@ -27,41 +26,32 @@ class ImportException(message: String) : ProtocolException(message) {
  * What the import sheet shows before anything is saved. The logins themselves stay in the core (Rust) until
  * [toSave]; [wipe] drops them there.
  */
-class ImportPlan private constructor(
-    private val core: LoginImport?,
-    private val before: List<Entry>,
-    /** New logins, ready to save. */
-    val count: Int,
-    /** Rows already in the vault (same site, username and password). */
-    val duplicates: Int,
-    /** Rows with no site, password, notes or code ("Empty rows skipped"). */
-    val unusable: Int,
-    /** Rows repeating an earlier row of the same file, imported once. */
-    val repeated: Int,
-    /** Not one row of the file has a password: the sheet says so (the column may have a name Vulti does not know). */
-    val noPasswords: Boolean,
-    /** The first [LISTED] new logins, as (site, username): no sheet lists more. */
-    val listed: List<Pair<String, String>>,
-) {
-    constructor(entries: List<Entry>, duplicates: Int, unusable: Int, repeated: Int = 0, noPasswords: Boolean = false) :
-        this(null, entries, entries.size, duplicates, unusable, repeated, noPasswords, entries.take(LISTED).map { it.host to it.username })
+class ImportPlan(private val core: LoginImport) {
+    private val counts = core.counts()
 
-    internal constructor(core: LoginImport, c: LoginImportCounts = core.counts()) :
-        this(core, emptyList(), c.new.toInt(), c.duplicates.toInt(), c.unusable.toInt(), c.repeated.toInt(), c.noPasswords,
-            core.listed(LISTED.toUInt()).map { it.host to it.username })
+    /** New logins, ready to save. */
+    val count: Int = counts.new.toInt()
+    /** Rows already in the vault (same site, username and password). */
+    val duplicates: Int = counts.duplicates.toInt()
+    /** Rows with no site, password, notes or code ("Empty rows skipped"). */
+    val unusable: Int = counts.unusable.toInt()
+    /** Rows repeating an earlier row of the same file, imported once. */
+    val repeated: Int = counts.repeated.toInt()
+    /** Not one row of the file has a password: the sheet says so (the column may have a name Vulti does not know). */
+    val noPasswords: Boolean = counts.noPasswords
+    /** The first 500 new logins, as (site, username): no sheet lists more. */
+    val listed: List<Pair<String, String>> = core.listed(500u).map { it.host to it.username }
 
     /** The new entries, with their passwords. */
-    val entries: List<Entry> get() = core?.toSave(emptyList()) ?: before
+    val entries: List<Entry> get() = toSave(emptyList())
 
     /** The new entries but for those already in [existing] (logins that reached the vault since the sheet opened). Throws after [wipe]. */
-    fun toSave(existing: List<Entry>): List<Entry> = core?.toSave(existing) ?: PasswordImport.notIn(existing, before)
+    fun toSave(existing: List<Entry>): List<Entry> = core.toSave(existing)
 
     /** The logins are saved, or will not be. */
-    fun wipe() { core?.wipe() }
+    fun wipe() = core.wipe()
 
     override fun toString() = "ImportPlan"
-
-    companion object { const val LISTED = 500 }
 }
 
 /**
@@ -104,7 +94,6 @@ object PasswordImport {
 
     /** The CSV file's rows as new entries, minus duplicates of [existing] and of each other. */
     fun plan(data: ByteArray, existing: List<Entry>, now: Long = nowSeconds()): ImportPlan {
-        if (!RustCore.imports) return PasswordImportBefore.plan(data, existing, now)
         // Not worth carrying across to be refused there.
         if (data.size > MAX_BYTES) throw ImportException.tooLarge
         return try {
@@ -121,11 +110,10 @@ object PasswordImport {
 
     /** [entries] without those an import takes for one of [existing]. */
     fun notIn(existing: List<Entry>, entries: List<Entry>): List<Entry> =
-        if (RustCore.imports) importNotIn(existing, entries).map { entries[it.toInt()] } else PasswordImportBefore.notIn(existing, entries)
+        importNotIn(existing, entries).map { entries[it.toInt()] }
 
     /** A new entry as the + form makes it: new id, added now, the site cleaned, the username trimmed, [loginPage] as the core keeps it (SPEC.md 6.20). */
     fun newEntry(site: String, username: String, password: String, notes: String = "", quick: Boolean = true,
                  totp: Totp? = null, loginPage: String = "", now: Long = nowSeconds()): Entry =
-        if (RustCore.imports) newLogin(site, username, password, notes, quick, totp, loginPage, now.toULong())
-        else PasswordImportBefore.newEntry(site, username, password, notes, quick, totp, loginPage, now)
+        newLogin(site, username, password, notes, quick, totp, loginPage, now.toULong())
 }

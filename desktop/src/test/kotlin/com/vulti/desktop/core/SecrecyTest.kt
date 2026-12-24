@@ -2,7 +2,7 @@
 package com.vulti.desktop.core
 
 import com.vulti.desktop.platform.linux.SecretText
-import com.vulti.engine.ImportPlan
+import com.vulti.engine.PasswordImport
 import com.vulti.engine.Json
 import com.vulti.engine.MyAsk
 import java.awt.datatransfer.DataFlavor
@@ -19,7 +19,7 @@ class SecrecyTest {
         val p = "hunter2-secret"
         val held = listOf(
             Screen.AddLocked("example.com", "ann", p), Screen.Edit(null, password = p), Screen.ShowCode("t", p),
-            Screen.EditSharedNote("1", "t", p), UiState(Screen.AddLocked(password = p)), ImportPlan(listOf(com.vulti.engine.PasswordImport.newEntry("example.com", "ann", p)), 0, 0),
+            Screen.EditSharedNote("1", "t", p), UiState(Screen.AddLocked(password = p)), PasswordImport.plan("url,username,password\nexample.com,ann,$p\n".toByteArray(), emptyList()),
             AgentFill("r", "f", "u", p, p, p), BrowserGenerated(p, 4, true, true),
             MyAsk("1", "example.com", "ann", 0, MyAsk.State.GIVEN, p, 0, p), SecretText(p),
         )

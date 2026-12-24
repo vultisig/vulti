@@ -7,6 +7,4 @@ package com.vulti.engine
 object RustCore {
     /** The site rule (`sites.rs`). */
     const val sites = true
-    /** The importer, and how a new login is made (`password_import.rs`). */
-    const val imports = true
 }

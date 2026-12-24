@@ -222,7 +222,7 @@ class PasswordImportTest {
         assertEquals(all.drop(3), p.toSave(all.take(3)), "logins that reached the vault meanwhile")
         p.wipe()
         assertEquals(500, p.listed.size)
-        if (com.vulti.engine.RustCore.imports) assertFailsWith<VultiException.NotFound> { p.toSave(emptyList()) }
+        assertFailsWith<VultiException.NotFound> { p.toSave(emptyList()) }
     }
 
     @Test fun dashlane() {

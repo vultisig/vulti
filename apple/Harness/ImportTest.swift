@@ -4,80 +4,7 @@ import AuthenticationServices
 import Foundation
 
 enum ImportTest {
-    /// The core's importer (`password_import.rs`) beside the one that was
-    /// written in Swift: the same plan for every file. With both rules off,
-    /// that the app's is the one there was.
-    static func before() throws {
-        print("== import: the core's rule and the Swift one")
-        // All but the id, which is random. As bytes: Swift strings are equal when they only look the same.
-        func says(_ e: Entry) -> [[UInt8]] {
-            var e = e
-            e.id = ""
-            return [e.host, e.username, e.password, e.notes, e.loginUrl ?? "-", e.totp?.secret ?? "-", "\(e)"].map { Array($0.utf8) }
-        }
-        func says(_ p: ImportPlan) -> [[[UInt8]]] {
-            [[Array("\(p.count) \(p.duplicates) \(p.repeated) \(p.unusable) \(p.noPasswords)".utf8)]]
-                + p.listed.map { [Array($0.host.utf8), Array($0.username.utf8)] } + p.entries.map(says)
-        }
-        func answer(_ f: () throws -> ImportPlan) -> [[[UInt8]]] {
-            do { return says(try f()) } catch { return [[Array("\(error)".utf8)]] }
-        }
-        func core(_ csv: Data, _ existing: [Entry]) throws -> ImportPlan {
-            do { return ImportPlan(try planPasswordImport(data: csv, existing: existing, now: 5)) } catch let e as LoginImportError {
-                switch e {
-                case .NotText: throw ImportError.notText
-                case .NoColumns: throw ImportError.noColumns
-                case .Empty: throw ImportError.empty
-                case .TooLarge: throw ImportError.tooLarge
-                }
-            }
-        }
-        let headers = [
-            "Title,URL,Username,Password,Notes,OTPAuth", "name,url,username,password,note", "url,username,password,httpRealm,formActionOrigin",
-            "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp",
-            "username,username2,username3,title,password,note,url,category,otpUrl", "Name,Url,MatchUrl,Login,Pwd,Note,Folder",
-            "url,url,username,email,password,pwd,notes", "a,b,c,d,e,f", "url,username", "", "\u{FEFF}Web Site,User Name,Password,Comments",
-        ]
-        let cells = [
-            "", "", " ", "https://www.bank.com/login?x=1", "https://a.bank.com", "bank.com", "shop.example", "Router admin", "me", " ME ", "\u{3C2}", "\u{3A3}",
-            "\u{1C5}", "\u{1C6}", "caf\u{E9}", "cafe\u{301}", "pw", " pw ", "\"p\"\"w,\"", "\"line\none\"", "\"pw\r\n\"", "GEZDGNBVGY3TQOJQ", "gezd gnbv gy3t qojq",
-            "otpauth://totp/Bank:me?secret=GEZDGNBV", "otpauth://hotp/x?secret=GEZDGNBV", "\"GEZDGNBV\nnot a key!\"", "TFC:Keeper", "\"open", "a\"b", "\u{200B}",
-        ]
-        var random = Seeded(state: 1)
-        var differ = 0, planned = 0
-        for i in 0..<4_000 {
-            let header = headers[i % headers.count], n = max(6, header.split(separator: ",").count)
-            var csv = header + (header.isEmpty ? "" : "\n")
-            for _ in 0..<Int.random(in: 0..<6, using: &random) {
-                csv += (0..<Int.random(in: n - 1...n + 2, using: &random)).map { _ in cells.randomElement(using: &random)! }.joined(separator: ",")
-                csv += ["\n", "\r\n", "\r"].randomElement(using: &random)!
-            }
-            let data = Data(csv.utf8) + (i % 50 == 0 ? Data([0xFF]) : Data())
-            let first = (try? PasswordImportBefore.plan(data, existing: [], now: 5))?.entries ?? []
-            planned += first.count
-            let existing = Array(first.prefix(i % 3))
-            let was = answer({ ImportPlan(try PasswordImportBefore.plan(data, existing: existing, now: 5)) })
-            if was != answer({ try PasswordImport.plan(data, existing: existing, now: 5) }) { differ += 1 }
-            // Read by the site rule there was, a few files have other sites (SitesTest.swift).
-            guard RustCore.sites else { continue }
-            if was != answer({ try core(data, existing) })
-                || importNotIn(existing: existing, entries: first).map({ first[Int($0)].id }) != PasswordImportBefore.notIn(existing, first).map(\.id) { differ += 1 }
-            let row = ImportRow(title: cells.randomElement(using: &random)!, url: cells.randomElement(using: &random)!, username: cells.randomElement(using: &random)!,
-                                password: cells.randomElement(using: &random)!, notes: cells.randomElement(using: &random)!, otp: cells.randomElement(using: &random)!)
-            let sent = LoginImportRow(title: row.title, url: row.url, username: row.username, password: row.password, notes: row.notes, otp: row.otp)
-            let both = (says(ImportPlan(planImportRows(rows: [sent, sent], existing: existing, now: 5))),
-                        says(ImportPlan(PasswordImportBefore.plan([row, row], existing: existing, now: 5))))
-            if both.0 != both.1 { differ += 1 }
-            let made = newLogin(site: row.url, username: row.username, password: row.password, notes: row.notes, quick: i % 2 == 0, totp: nil, loginPage: row.url, now: 5)
-            let old = PasswordImportBefore.newEntry(site: row.url, username: row.username, password: row.password, notes: row.notes, quick: i % 2 == 0,
-                                                    loginPage: row.url, now: 5)
-            if says(made) != says(old) || made.id.count != 32 { differ += 1 }
-        }
-        check(differ == 0 && planned > 2_000, "4,000 files and rows: the same plan from \(RustCore.sites ? "both" : "the app and the Swift") (\(differ) differ, \(planned) logins)")
-        check(UInt64(PasswordImport.maxBytes) == maxPasswordImport(), "one size limit")
-    }
-
-    /// What the sheet and the save take from a plan, by the rule built in.
+    /// What the sheet and the save take from a plan.
     static func held() throws {
         let csv = Data(("url,username,password\n" + (0..<250).map { "https://s\($0).com,me,pw\($0)\n" }.joined()).utf8)
         let plan = try PasswordImport.plan(csv, existing: [])
@@ -87,23 +14,11 @@ enum ImportTest {
         check(all.count == 250 && all[249].password == "pw249" && left.map(\.id) == all.dropFirst(3).map(\.id),
               "import: a login that reached the vault meanwhile is not saved again")
         plan.wipe()
-        check(plan.count == 250 && plan.listed.count == 200 && ((try? plan.toSave([])) == nil) == RustCore.imports, "import: a plan let go of has no passwords")
-    }
-
-    private struct Seeded: RandomNumberGenerator {
-        var state: UInt64
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-            return z ^ (z >> 31)
-        }
+        check(plan.count == 250 && plan.listed.count == 200 && (try? plan.toSave([])) == nil, "import: a plan let go of has no passwords")
     }
 
     static func run(_ second: SetupHost.Result) async throws {
         print("-- password import")
-        try before()
         try held()
         let csv = "\u{FEFF}Title,URL,Username,Password,Notes,OTPAuth\r\n"
             + "Bank,https://www.Bank.example/login,alice,\"p,w\"\"1\",\"line one\nline two\",\r\n"

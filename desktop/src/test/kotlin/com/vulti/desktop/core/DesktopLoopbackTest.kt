@@ -263,7 +263,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertEquals(1, sheet.plan.unusable)
         d.model.confirmImport()
         assertEquals(2, d.await("imported") { it.importSheet?.imported != null }.importSheet!!.imported)
-        if (com.vulti.engine.RustCore.imports) assertFailsWith<uniffi.vulti_ffi.VultiException.NotFound>("saved, the plan is let go of") { sheet.plan.entries }
+        assertFailsWith<uniffi.vulti_ffi.VultiException.NotFound>("saved, the plan is let go of") { sheet.plan.entries }
         assertEquals("p,w\"1", login(d.state.entries, "shop.example.com")!!.password)
         assertTrue(eventually { login(a.entries(), "shop.example.com") != null }, "imported logins sync")
         d.model.discardImportFile()
