@@ -162,13 +162,13 @@ internal fun ImportScreen(sheet: ImportView?, a: Actions) {
                 }
                 if (sheet.rows.isNotEmpty()) SectionHeader(tr("To import"))
             }
-            itemsIndexed(sheet.rows.take(500)) { _, (site, username) ->
+            itemsIndexed(sheet.rows) { _, (site, username) ->
                 ListItem(headlineContent = { Text(site.ifEmpty { tr("Note") }) },
                     supportingContent = if (username.isEmpty()) null else ({ Text(username) }),
                     modifier = Modifier.padding(horizontal = 8.dp))
             }
-            if (sheet.rows.size > 500) item {
-                ListItem(headlineContent = { Text(tr("and {0} more", sheet.rows.size - 500), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            if (sheet.new > sheet.rows.size) item {
+                ListItem(headlineContent = { Text(tr("and {0} more", sheet.new - sheet.rows.size), color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     modifier = Modifier.padding(horizontal = 8.dp))
             }
         }

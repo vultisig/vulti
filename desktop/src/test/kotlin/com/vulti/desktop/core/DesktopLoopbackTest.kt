@@ -9,6 +9,7 @@ import com.vulti.engine.GetThrottle
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -257,11 +258,12 @@ class DesktopLoopbackTest : LoopbackHarness() {
             "Wifi code,,,,the code is 1234,\n")
         d.model.importPicked(csv)
         val sheet = d.await("import sheet") { it.importSheet != null }.importSheet!!
-        assertEquals(2, sheet.plan.entries.size)
+        assertEquals(2, sheet.plan.count)
         assertEquals(1, sheet.plan.duplicates)
         assertEquals(1, sheet.plan.unusable)
         d.model.confirmImport()
         assertEquals(2, d.await("imported") { it.importSheet?.imported != null }.importSheet!!.imported)
+        if (com.vulti.engine.RustCore.imports) assertFailsWith<uniffi.vulti_ffi.VultiException.NotFound>("saved, the plan is let go of") { sheet.plan.entries }
         assertEquals("p,w\"1", login(d.state.entries, "shop.example.com")!!.password)
         assertTrue(eventually { login(a.entries(), "shop.example.com") != null }, "imported logins sync")
         d.model.discardImportFile()

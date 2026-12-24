@@ -609,8 +609,8 @@ data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val i
 /**
  * The import page (APP-UI.md "Importing passwords"): [source] (the CSV's
  * name), the counts New, Already in Vulti, Repeated in the file, Empty rows
- * skipped, then the new logins as (site, username); nothing is saved before
- * Import. After it, [imported] is the number saved and the page offers
+ * skipped, then the new logins as (site, username), the first 500 of them;
+ * nothing is saved before Import. After it, [imported] is the number saved and the page offers
  * Delete CSV; [discarded] once it is gone. [error]: the file could not be
  * imported, and why. Not a data class: the logins must never be logged.
  */

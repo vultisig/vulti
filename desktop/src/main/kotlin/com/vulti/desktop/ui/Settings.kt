@@ -390,20 +390,20 @@ fun ImportSheetView(sheet: ImportSheet, a: DesktopActions) = Overlay({ a.closeIm
         } else {
             Text(sheet.source, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             VCard {
-                SettingRow(tr("New")) { TrailingValue(trn(plan.entries.size, "{0} logins")) }
+                SettingRow(tr("New")) { TrailingValue(trn(plan.count, "{0} logins")) }
                 if (plan.duplicates > 0) { CardDivider(); SettingRow(tr("Already in Vulti")) { TrailingValue("${plan.duplicates}") } }
                 if (plan.repeated > 0) { CardDivider(); SettingRow(tr("Repeated in the file")) { TrailingValue("${plan.repeated}") } }
                 if (plan.unusable > 0) { CardDivider(); SettingRow(tr("Empty rows skipped")) { TrailingValue("${plan.unusable}") } }
             }
             if (plan.noPasswords) Text(tr("No row of this file has a password. If it should have them, export it again."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            if (plan.entries.isNotEmpty()) {
+            if (plan.count > 0) {
                 SectionHeader(tr("To import"))
                 VCard {
-                    plan.entries.take(200).forEachIndexed { i, e ->
+                    plan.listed.take(200).forEachIndexed { i, (site, username) ->
                         if (i > 0) CardDivider()
-                        SettingRow(e.host.ifEmpty { tr("Note") }, e.username.ifEmpty { null })
+                        SettingRow(site.ifEmpty { tr("Note") }, username.ifEmpty { null })
                     }
-                    if (plan.entries.size > 200) { CardDivider(); SettingRow(tr("and {0} more", plan.entries.size - 200)) }
+                    if (plan.count > 200) { CardDivider(); SettingRow(tr("and {0} more", plan.count - 200)) }
                 }
             }
         }
@@ -413,7 +413,7 @@ fun ImportSheetView(sheet: ImportSheet, a: DesktopActions) = Overlay({ a.closeIm
             Small(tr("Done"), { a.closeImport() })
         } else {
             Small(tr("Cancel"), { a.closeImport() })
-            Small(tr("Import"), { a.confirmImport() }, enabled = plan.entries.isNotEmpty())
+            Small(tr("Import"), { a.confirmImport() }, enabled = plan.count > 0)
         }
     }
 }

@@ -7,4 +7,5 @@ package com.vulti.engine
 object RustCore {
     /** Off, but the desktop's tests can turn it on without another build. */
     val sites: Boolean = System.getProperty("vulti.test") == "1" && System.getProperty("vulti.rust") == "on"
+    val imports: Boolean = sites
 }

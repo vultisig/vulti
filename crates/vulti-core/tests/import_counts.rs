@@ -3,8 +3,8 @@
 //! Guards net-vault-bugs b2-05 (import into an empty vault said "already in
 //! Vulti: 23"), b3-06/b5-22 (a 1500-login import), and b7-22 ("iPhone says
 //! 135 changes, Android 68": late changes counted from the wrong time, or
-//! twice). The import plan itself (which rows are new) is the apps'; here
-//! is what the core does with the saves an import makes.
+//! twice). Which rows are new is planned by `password_import.rs` (its own
+//! tests); here is what the core does with the saves an import makes.
 
 mod common;
 

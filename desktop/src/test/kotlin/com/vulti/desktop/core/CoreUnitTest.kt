@@ -165,8 +165,9 @@ class DesktopStoreTest {
 
 class PasswordImportTest {
     @Test fun csv() {
-        val rows = PasswordImport.parseCsv("﻿a,\"b,c\",\"d\"\"e\"\r\n\"line\nbreak\",x,\n\n")
-        assertEquals(listOf(listOf("a", "b,c", "d\"e"), listOf("line\nbreak", "x", "")), rows)
+        val p = PasswordImport.plan("﻿url,\"username\",password,notes\r\n\"a.com\",\"b,c\",\"d\"\"e\",\"line\nbreak\"\r\rb.com,x,\n\n".toByteArray(), emptyList())
+        assertEquals(listOf(listOf("a.com", "b,c", "d\"e", "line\nbreak"), listOf("b.com", "x", "", "")),
+            p.entries.map { listOf(it.host, it.username, it.password, it.notes) })
     }
 
     @Test fun plan() {
@@ -207,6 +208,21 @@ class PasswordImportTest {
         val already: List<Entry> = listOf(two.entries[0])
         assertEquals(listOf("b.com"), PasswordImport.notIn(already, two.entries).map { it.host })
         assertEquals("bank.com", Sites.clean("HTTPS://user@Bank.com:8443/x?y#z"))
+    }
+
+    /** What the sheet lists, and what is saved from a plan that waited; once let go of, the core has none of it. */
+    @Test fun whatAPlanHolds() {
+        val csv = ("url,username,password\n" + (0 until 600).joinToString("") { "https://s$it.com,me,pw$it\n" }).toByteArray()
+        val p = PasswordImport.plan(csv, emptyList())
+        assertEquals(600, p.count)
+        assertEquals(500, p.listed.size)
+        assertEquals("s7.com" to "me", p.listed[7])
+        val all = p.toSave(emptyList())
+        assertEquals("pw599", all.last().password)
+        assertEquals(all.drop(3), p.toSave(all.take(3)), "logins that reached the vault meanwhile")
+        p.wipe()
+        assertEquals(500, p.listed.size)
+        if (com.vulti.engine.RustCore.imports) assertFailsWith<VultiException.NotFound> { p.toSave(emptyList()) }
     }
 
     @Test fun dashlane() {

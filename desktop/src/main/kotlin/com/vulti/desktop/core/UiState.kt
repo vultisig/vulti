@@ -477,7 +477,7 @@ enum class Help {
 
 /**
  * The import sheet: [source] (the CSV's file name), the counts New
- * (`plan.entries.size`), Already in Vulti, Repeated in the file, Empty rows skipped, then the new
+ * (`plan.count`), Already in Vulti, Repeated in the file, Empty rows skipped, then the new
  * logins; "Import". After it, [imported] is the number saved and the sheet
  * offers "Move CSV to Trash" with [CSV_WARNING]; [discarded] once it is gone.
  */

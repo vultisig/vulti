@@ -733,7 +733,7 @@ class Controller private constructor(context: Context) {
         // A decrypted preview and a picked file live only as long as their screen.
         if (s !is Screen.Preview) dropPreview()
         if (s !is Screen.AddFile) picked = null
-        if (s != Screen.ImportPage) planned = null
+        if (s != Screen.ImportPage) dropImport()
         if (s != Screen.CodeImportPage) codeImport = null
         if (s !is Screen.Edit) saveToMain = false
         if ((screen is Screen.EmergencyKeyCode || screen is Screen.KeyPicture) && s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) {
@@ -4363,16 +4363,19 @@ class Controller private constructor(context: Context) {
                     while (out.size() <= max) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }
                     out.toByteArray()
                 } ?: throw IllegalStateException("no stream")
-                val plan = com.vulti.engine.PasswordImport.plan(bytes, existing)
-                PlannedImport(uri, plan, ImportView(name, plan.entries.size, plan.duplicates, plan.repeated, plan.unusable,
-                    plan.entries.map { it.host to it.username }, noPasswords = plan.noPasswords))
+                val plan = try { com.vulti.engine.PasswordImport.plan(bytes, existing) } finally { bytes.fill(0) }
+                PlannedImport(uri, plan, ImportView(name, plan.count, plan.duplicates, plan.repeated, plan.unusable,
+                    plan.listed, noPasswords = plan.noPasswords))
             } catch (e: com.vulti.engine.ImportException) {
                 PlannedImport(uri, null, ImportView(name, error = e.message?.let(::say)))
             } catch (e: Exception) {
                 Log.w(TAG, "import: ${e::class.java.simpleName}")
                 PlannedImport(uri, null, ImportView(name, error = tr("That file could not be read.")))
             }
-            onMain { if (vault === v) { planned = result; if (screen == Screen.ImportPage) data() else push(Screen.ImportPage) } }
+            onMain {
+                if (vault === v) { dropImport(); planned = result; if (screen == Screen.ImportPage) data() else push(Screen.ImportPage) }
+                else result.plan?.wipe()
+            }
         }
     }
 
@@ -4386,8 +4389,9 @@ class Controller private constructor(context: Context) {
         data()
         io.execute {
             val done = try {
-                val fresh = com.vulti.engine.PasswordImport.notIn(v.contents.entries, plan.entries)
+                val fresh = plan.toSave(v.contents.entries)
                 v.addAll(fresh)
+                plan.wipe()
                 p.view.copy(imported = fresh.size)
             } catch (e: Exception) {
                 Log.w(TAG, "import: ${e::class.java.simpleName}")
@@ -4395,6 +4399,13 @@ class Controller private constructor(context: Context) {
             }
             onMain { if (planned?.uri == p.uri) { planned = PlannedImport(p.uri, plan, done); data() } }
         }
+    }
+
+    /** The import page is gone, and with it the logins planned; one being saved is saved first ([io] does one thing at a time). */
+    private fun dropImport() {
+        val plan = planned?.plan
+        planned = null
+        if (plan != null) io.execute { plan.wipe() }
     }
 
     /** After an import: Delete CSV, since it holds every password in plain text. */
@@ -4636,7 +4647,7 @@ class Controller private constructor(context: Context) {
         pendingExport = null; restoring = false; exportNote = null; savedCsv = null
         main.removeCallbacks(autoBackupTick)
         choosingFolder = false; autoBackupAgain = false; autoBackupFailed = false; autoBackupFolder = null
-        importing = false; planned = null
+        importing = false; dropImport()
         // The search, and lists kept to save time: from this vault, so they go with it.
         query = ""
         foldersMemo = null; activityMemo = null

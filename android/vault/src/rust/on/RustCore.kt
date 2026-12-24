@@ -6,4 +6,5 @@ package com.vulti.engine
  */
 object RustCore {
     const val sites = true
+    const val imports = true
 }

@@ -3309,7 +3309,7 @@ class DesktopModel(
         held = emptySet()
         preview = null
         picked = null
-        importSheet = null
+        dropImport()
         codeImportSheet = null
         query = ""
         answerBrowser(false)
@@ -3770,7 +3770,9 @@ class DesktopModel(
         io.execute {
             val sheet = try {
                 if (Files.size(file) > PasswordImport.MAX_BYTES) throw ImportException.tooLarge
-                ImportSheet(file.fileName.toString(), PasswordImport.plan(Files.readAllBytes(file), existing), file = file)
+                ImportSheet(file.fileName.toString(), Files.readAllBytes(file).let { csv ->
+                    try { PasswordImport.plan(csv, existing) } finally { csv.fill(0) }
+                }, file = file)
             } catch (e: ImportException) {
                 onMain { error = e.message?.let(::say); publish() }
                 return@execute
@@ -3779,7 +3781,7 @@ class DesktopModel(
                 onMain { error = tr("That file could not be read"); publish() }
                 return@execute
             }
-            onMain { if (vault === v) { importSheet = sheet; publish() } }
+            onMain { if (vault === v) { dropImport(); importSheet = sheet; publish() } else sheet.plan.wipe() }
         }
     }
 
@@ -3790,8 +3792,9 @@ class DesktopModel(
         if (sheet.imported != null) return@onMain
         io.execute {
             try {
-                val fresh = PasswordImport.notIn(v.contents.entries, sheet.plan.entries)
+                val fresh = sheet.plan.toSave(v.contents.entries)
                 v.addAll(fresh)
+                sheet.plan.wipe()
                 onMain { if (importSheet === sheet) { importSheet = sheet.copy(imported = fresh.size); publish() } }
             } catch (e: Exception) {
                 warn("import", e)
@@ -3818,7 +3821,14 @@ class DesktopModel(
         }
     }
 
-    override fun closeImport() = onMain { importSheet = null; publish() }
+    override fun closeImport() = onMain { dropImport(); publish() }
+
+    /** The sheet is gone, and with it the logins planned; one being saved is saved first ([io] does one thing at a time). */
+    private fun dropImport() {
+        val plan = importSheet?.plan
+        importSheet = null
+        if (plan != null) io.execute { plan.wipe() }
+    }
 
     // --------------------------------------------- importing one-time codes
 
