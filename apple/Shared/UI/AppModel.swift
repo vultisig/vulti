@@ -827,7 +827,10 @@ final class AppModel: ObservableObject {
         guard let quick = home(ofAsk: ask.mark).flatMap({ quick(of: $0) }) else { return }
         do {
             let t = try await quick.codeWith(site: ask.host, username: ask.username, theirs: ask.theirs)
-            guard codeAsk?.id == ask.id else { return }
+            // The same piece may have come again during the check (a second Get there): the approval
+            // still counts. Another login's, another vault's or a changed code's piece is not it.
+            guard let now = codeAsk, now.host == ask.host, now.username == ask.username,
+                  now.mark == ask.mark, now.theirs == ask.theirs else { return }
             if let t { if share { sendCodeBack(ask, t) } else { showHere(ask, t) } } else { codeAsk?.failed = true }
         } catch is AuthCancelled {
         } catch {
@@ -842,7 +845,8 @@ final class AppModel: ObservableObject {
         CodePieces.shared.showThere(t, theirs: ask.theirs)
         if ask.back, let id = ask.wireId, CodePieces.shared.giveBack(id: id, totp: t) {
             // It has the code: only Done is left, and closing declines nothing.
-            codeAsk?.back = false
+            // (Not for another field that waits there by now: nothing was sent to that one.)
+            if codeAsk?.wireId == id { codeAsk?.back = false }
         }
         codeAsk?.code = t
     }
@@ -855,10 +859,11 @@ final class AppModel: ObservableObject {
     }
 
     private func sendCodeBack(_ ask: CodeAsk, _ t: Totp) {
-        guard ask.back, let id = ask.wireId, codeAsk?.id == ask.id else { return }
+        guard ask.back, let id = ask.wireId else { return }
         if CodePieces.shared.giveBack(id: id, totp: t) {
             Haptics.success()
-            codeAsk = nil
+            // (Another field waits there by now: nothing was sent to that one, so its ask stays.)
+            if codeAsk?.wireId == id { codeAsk = nil }
         } else {
             codeAsk?.code = t
         }

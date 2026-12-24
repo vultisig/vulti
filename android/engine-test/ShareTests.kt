@@ -1402,6 +1402,8 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     check(eventually { bot.auto.myAsk(codeAsk)?.state == MyAsk.State.GIVEN } && bot.auto.myAsk(codeAsk)!!.current()?.first.let { c ->
         c == totpCode(totp, nowSeconds().toULong()).code || c == totpCode(totp, (nowSeconds() - 1).toULong()).code },
         "ask first: while the change grant runs, the bot's code ask is answered at once")
+    // Both phones may take the ask at the same moment: the one that answers second has nothing to ask either.
+    Thread.sleep(1_000)
     check(listOf(a, b).none { d -> d.codeAsks.any { it.id == codeAsk } }, "ask first: with no prompt on either owner phone")
     bot.auto.keepGrantsFor(setOf(mail.id))
     check(bot.auto.grantedLogin(bank.id) == null, "ask first: a package in which the login is no longer ask first drops its grant")
