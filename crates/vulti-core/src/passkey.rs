@@ -124,10 +124,15 @@ pub struct Identity {
 }
 
 /// A relying party id as WebAuthn allows it: a domain name (not an IP
-/// address), lowercased, without a trailing dot.
+/// address in any form a browser reads: `127.1`, `0x7f.1`), lowercased,
+/// without a trailing dot.
 pub(crate) fn check_rp_id(rp_id: &str) -> Result<String> {
     let r = rp_id.trim().trim_end_matches('.').to_ascii_lowercase();
-    if r.is_empty() || r.starts_with('[') || r.parse::<std::net::IpAddr>().is_ok() {
+    if r.is_empty()
+        || r.starts_with('[')
+        || r.parse::<std::net::IpAddr>().is_ok()
+        || crate::quick::ends_in_number(&r)
+    {
         return Err(Error::BadPasskey);
     }
     crate::quick::normalize_host(&r).map_err(|_| Error::BadPasskey)?;

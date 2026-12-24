@@ -332,3 +332,16 @@ fn a_passkey_is_shown_with_its_login() {
     };
     assert!(folds(&[gone, exact]).is_empty());
 }
+
+/// WebAuthn takes a domain name for an rpId, never an address, however a
+/// browser would let it be written.
+#[test]
+fn an_address_in_any_form_is_no_rp_id() {
+    for bad in ["127.1", "10.0.0.01", "0x7f.1", "2130706433", "site.123"] {
+        assert!(
+            Passkey::create(bad, b"u", "jo", "", 0, &mut OsRng).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(Passkey::create("163.com", b"u", "jo", "", 0, &mut OsRng).is_ok());
+}
