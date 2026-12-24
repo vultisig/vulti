@@ -198,6 +198,9 @@ extension AppModel {
                 makeSetupKey(.picture)
                 for _ in 0..<50 where screen != .emergencyPicture { await pause(0.2) }
                 await snap("key-picture")
+                hideInGallery(0)
+                for _ in 0..<150 where keyPicture == nil { await pause(0.2) }
+                await snap("key-made")
                 keySavedElsewhere()
             }
             guard let device else { return }

@@ -60,10 +60,10 @@ for m in light dark; do
   cp $work/mac/detail-$m-win0.png $work/mac/login-detail-$m.png 2>/dev/null || true
   cp $work/mac/settings-$m-win0.png $work/mac/settings-$m.png 2>/dev/null || true
 done
-# Site: iPhone at 690 x 1500, Mac as captured. ios-key / ios-keypick are not
-# in this run (see README).
+# Site: iPhone at 690 x 1500, Mac as captured.
 for p in "list vault" "detail login" "locked locked" "settings settings" "vault-name unlock" \
-         "files files" "health health" "card card" "code code"; do
+         "files files" "health health" "card card" "code code" \
+         "key-made key" "key-picture keypick"; do
   set -- ${=p}
   for m in light dark; do sips -z 1500 690 $work/run/ios/$1-$m.png --out site/img/ios-$2-$m.png >/dev/null; done
 done
@@ -71,6 +71,8 @@ for m in light dark; do
   cp $work/mac/list-$m-win0.png site/img/vault-$m.png
   cp $work/mac/setup-qr-$m-win0.png site/img/setup-$m.png
 done
+# The link preview shows the new locked home and list.
+swift scripts/shots/render-html.swift scripts/og-image.html site/og.png 1200 630
 fi
 
 # App Store, in listing order. 6.3 is the size App Store Connect requires

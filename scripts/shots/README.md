@@ -16,8 +16,8 @@ settings of `apple/project.yml` (VultiFFI, tailcat, vulti-net): update it
 when those change. When app code moves, a `patch.py` anchor can stop
 matching; its assert names the file and the text to re-anchor.
 
-Not in the run: `site/img/ios-key-*` and `ios-keypick-*` (the picture-key
-screens) were taken separately on 4 Dec.
+It also renders `site/og.png`, the link preview, from `scripts/og-image.html`
+with the new pictures.
 
 `sheet.swift` lays PNGs side by side to review a run:
 `swift scripts/shots/sheet.swift out.jpg a.png b.png …`.
