@@ -167,6 +167,63 @@ pub const MARGIN: f32 = 2.0;
 /// The first boost step [`hide`] retries with the other scrambles.
 const STRONG: usize = 5;
 
+/// The most pixels a picture to read or to hide a key in may have, 2^26
+/// (8192 x 8192): what the smallest device can hold ([`image::MAX_PIXELS`]
+/// of a 32-bit one), so that every device takes the same pictures. The apps
+/// shrink a picture to 4096 on its long side first.
+pub const MAX_PIXELS: usize = 1 << 26;
+
+/// Whether a picture whose short side is `short` as read can show a tile of
+/// `cells` repeating: `read::find_lattice` looks for repeats from 1.2 tiles
+/// (at least 12 px) to 0.45 of the short side apart, and wants 1.2 between
+/// the two. For the default tile, 103 px.
+fn shows(short: usize, cells: usize) -> bool {
+    0.45 * short as f32 >= (1.2 * cells as f32).max(12.0) * 1.2
+}
+
+/// The size [`attack::suite`] shrinks a picture to: the smallest a hidden
+/// key must survive.
+const SHRUNK: usize = 800;
+
+/// The short side of a `w x h` picture scaled to `side` on its long one.
+fn short_at(w: usize, h: usize, side: usize) -> usize {
+    scaled(w.min(h), side as f32 / w.max(h) as f32)
+}
+
+/// Whether a `w x h` picture is one [`find`] looks in: at least 103 px on
+/// its short side as read (at most [`SIDE`] on the long one, so no longer
+/// than about 20 times its height), at most [`MAX_PIXELS`]. No key can be
+/// read from any other, and saying so takes no time.
+pub fn can_read(w: usize, h: usize) -> bool {
+    can_show(w, h, DEFAULT.cells)
+}
+
+/// [`can_read`] for a tile of `cells`.
+fn can_show(w: usize, h: usize, cells: usize) -> bool {
+    fits(w, h) && shows(w.min(h), cells) && (w.max(h) <= SIDE || shows(short_at(w, h, SIDE), cells))
+}
+
+/// Whether a `w x h` picture is one [`hide`] tries: from 16 x 16 (it is
+/// scaled up) to [`MAX_PIXELS`], and no longer than about 7.7 times its
+/// height, past which the picture shrunk to 800 px cannot be read.
+pub fn can_hold(w: usize, h: usize) -> bool {
+    fits(w, h)
+        && w.min(h) >= 16
+        && shows(
+            scaled(short_at(w, h, SIDE), SHRUNK as f32 / SIDE as f32),
+            DEFAULT.cells,
+        )
+}
+
+fn fits(w: usize, h: usize) -> bool {
+    image::fits(w, h) && w * h <= MAX_PIXELS
+}
+
+/// `x * f` to the nearest whole number, at least 1.
+fn scaled(x: usize, f: f32) -> usize {
+    ((x as f32 * f).round() as usize).max(1)
+}
+
 /// A picture with a key hidden in it, `width x height` RGBA.
 pub struct Hidden {
     pub rgba: Vec<u8>,
@@ -179,10 +236,7 @@ pub struct Hidden {
 /// `rgba` scaled so its long side is [`SIDE`].
 fn to_side(rgba: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
     let f = SIDE as f32 / w.max(h) as f32;
-    let (nw, nh) = (
-        ((w as f32 * f).round() as usize).max(1),
-        ((h as f32 * f).round() as usize).max(1),
-    );
+    let (nw, nh) = (scaled(w, f), scaled(h, f));
     if (nw, nh) == (w, h) {
         return (rgba.to_vec(), w, h);
     }
@@ -211,9 +265,10 @@ fn to_side(rgba: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
 /// other scramble ([`SCRAMBLES`]): a key's tile can clash with a picture
 /// (about 1 key in 25 for some gallery pictures) where another tile
 /// doesn't. `None`: nothing survives (a dark picture of fine repeating
-/// lines, say); offer the gallery.
+/// lines, say), or its shape is not one a key fits in ([`can_hold`]); offer
+/// the gallery.
 pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> {
-    if w < 16 || h < 16 || rgba.len() != w * h * 4 {
+    if !can_hold(w, h) || rgba.len() != w * h * 4 {
         return None;
     }
     let (src, w, h) = to_side(rgba, w, h);
@@ -250,9 +305,10 @@ pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> 
     None
 }
 
-/// The key hidden in `rgba` (`w x h`), if any.
+/// The key hidden in `rgba` (`w x h`), if any. `None` at once for a shape
+/// no key can be read from ([`can_read`]).
 pub fn find(rgba: &[u8], w: usize, h: usize) -> Option<[u8; KEY]> {
-    if rgba.len() != w * h * 4 || w < 16 || h < 16 {
+    if !can_read(w, h) || rgba.len() != w * h * 4 {
         return None;
     }
     read(rgba, w, h, &DEFAULT).map(|r| r.key)

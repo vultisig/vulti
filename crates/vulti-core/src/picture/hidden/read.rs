@@ -1,7 +1,10 @@
 //! Reading the hidden key from any image: the saved picture, a
 //! screenshot, a shrunk copy, or a photo of a print.
 
-use super::{conv, fft, image::Gray, key_of, scramble_mask, Layout, Params, CODED, KEY, SCRAMBLES};
+use super::{
+    can_show, conv, fft, image::Gray, key_of, scaled, scramble_mask, Layout, Params, CODED, KEY,
+    SCRAMBLES,
+};
 
 /// Images are read at most this size (long side).
 const WORK: usize = 2048;
@@ -20,17 +23,20 @@ pub struct Reading {
 }
 
 pub fn read(rgba: &[u8], w: usize, h: usize, p: &Params) -> Option<Reading> {
+    if !can_show(w, h, p.cells) {
+        return None;
+    }
     read_gray(&Gray::from_rgba(rgba, w, h), p)
 }
 
 pub fn read_gray(g: &Gray, p: &Params) -> Option<Reading> {
+    if !can_show(g.w, g.h, p.cells) {
+        return None;
+    }
     let long = g.w.max(g.h);
     let y = if long > WORK {
         let f = WORK as f32 / long as f32;
-        g.resize(
-            ((g.w as f32 * f).round() as usize).max(1),
-            ((g.h as f32 * f).round() as usize).max(1),
-        )
+        g.resize(scaled(g.w, f), scaled(g.h, f))
     } else {
         g.clone()
     };
@@ -78,10 +84,7 @@ fn lattices(y: &Gray, n: usize) -> Vec<Lattice> {
     let long = y.w.max(y.h);
     if long > COARSE {
         let f = COARSE as f32 / long as f32;
-        let small = y.resize(
-            ((y.w as f32 * f).round() as usize).max(1),
-            ((y.h as f32 * f).round() as usize).max(1),
-        );
+        let small = y.resize(scaled(y.w, f), scaled(y.h, f));
         let (fx, fy) = (y.w as f32 / small.w as f32, y.h as f32 / small.h as f32);
         for l in find_lattice(&small, n) {
             out.push(Lattice {

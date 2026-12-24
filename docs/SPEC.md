@@ -2121,10 +2121,16 @@ share. A one-device vault's two keys represent different shares.
   picture's own structure in a photo of a print taken from far away
   (about 1 key in 25 for some busy pictures),
   where another tile does not. If still none does, the picture is refused
-  (the gallery is offered). Seconds on a Mac; run off the main thread.
+  (the gallery is offered), and so, at once, is a picture under 16 px on a
+  side, over 2^26 pixels, or longer than about 7.7 times its height, which
+  could not be read once shrunk (`hidden::can_hold`). Seconds on a Mac; run
+  off the main thread.
 - **Reading (upload, not scan).** There is no camera reader for the key.
   The user chooses an image: the saved picture, a screenshot of it, or a
-  photo of a print. With time to spend on one image the reader whitens it
+  photo of a print. An image that is under 103 px on its short side when
+  scaled to at most 2048 on its long one shows the tile too few times: it
+  holds no key, and is not searched (`hidden::can_read`). With time to
+  spend on one image the reader whitens it
   (removes the picture, keeps the fine texture), finds the tile's
   repetition in the image's autocorrelation (its size, rotation and
   stretch; in a tilted photo that repetition spreads into a run of peaks

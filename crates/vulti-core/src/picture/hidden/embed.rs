@@ -1,7 +1,10 @@
 //! Hiding the key in a picture, and the boost ladder that adds what a
 //! flat picture lacks.
 
-use super::{attack, coded_of, image::Gray, read::read_gray, Layout, Params, KEY};
+use super::{
+    attack, can_show, coded_of, image::Gray, read::read_gray, short_at, shows, Layout, Params, KEY,
+    SHRUNK,
+};
 
 /// How strongly the mark is drawn, in luminance (0..1).
 #[derive(Clone, Copy, Debug)]
@@ -186,7 +189,8 @@ pub fn embed_scrambled(
 
 /// The weakest boost step whose picture reads after every damage in
 /// [`attack::suite`] with at least `margin` soft-bit SNR. The picture,
-/// the step, and the worst SNR seen; `None` if even the strongest fails.
+/// the step, and the worst SNR seen; `None` if even the strongest fails, or
+/// for a shape no key could be read from, shrunk to 800 px.
 pub fn embed_checked(
     rgba: &[u8],
     w: usize,
@@ -195,6 +199,9 @@ pub fn embed_checked(
     p: &Params,
     margin: f32,
 ) -> Option<(Vec<u8>, usize, f32)> {
+    if w.min(h) < 64 || !can_show(w, h, p.cells) || !shows(short_at(w, h, SHRUNK), p.cells) {
+        return None;
+    }
     for (step, s) in BOOST.iter().enumerate() {
         let out = embed(rgba, w, h, key, p, s);
         let g = Gray::from_rgba(&out, w, h);

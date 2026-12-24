@@ -470,3 +470,71 @@ fn every_gallery_picture_holds_a_key() {
         );
     }
 }
+
+/// A plain grey `w x h` picture.
+fn grey(w: usize, h: usize) -> Vec<u8> {
+    [128u8, 128, 128, 255].repeat(w * h)
+}
+
+/// Shapes no key can be in or read from: a thin one scaled to a side of 1
+/// used to be a crash, and a long one took minutes to say no.
+#[test]
+fn thin_long_and_tiny_pictures_are_refused_at_once() {
+    let t = std::time::Instant::now();
+    for (w, h) in [
+        (0, 0),
+        (1, 1),
+        (16, 16),
+        (102, 102),
+        (2048, 102),
+        (4096, 16),
+        (4096, 204),
+        (16, 21_846),
+        (16, 1 << 18),
+    ] {
+        for (w, h) in [(w, h), (h, w)] {
+            let pic = grey(w, h);
+            assert!(!can_read(w, h), "{w} x {h}");
+            assert_eq!(find(&pic, w, h), None, "{w} x {h}");
+            let g = Gray::from_rgba(&pic, w, h);
+            assert!(read_gray(&g, &DEFAULT).is_none(), "{w} x {h}");
+            if w != h || w < 16 {
+                assert!(hide(&pic, w, h, &key(1)).is_none(), "{w} x {h}");
+            }
+        }
+    }
+    // More pixels than any device takes; not one of them is looked at.
+    assert!(!can_read(8193, 8192) && !can_hold(8193, 8192));
+    assert!(can_read(8192, 8192) && can_hold(8192, 8192));
+    assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
+}
+
+/// The apps shrink a picture to 4096 on its long side, so a strip like this
+/// one reaches `hide`: it took 25 s to be refused.
+#[test]
+fn a_strip_an_app_can_send_is_refused_at_once() {
+    let pic = grey(4096, 16);
+    let t = std::time::Instant::now();
+    assert!(hide(&pic, 4096, 16, &key(1)).is_none());
+    assert!(t.elapsed().as_millis() < 500, "{:?}", t.elapsed());
+}
+
+/// Every shape taken gets an answer, the thinnest and the smallest too, and
+/// what is given back reads.
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn the_thinnest_pictures_taken_are_answered() {
+    assert!(can_hold(2048, 264) && !can_hold(2048, 262));
+    assert!(can_read(2048, 103) && can_read(103, 103));
+    let k = key(12);
+    for (w, h) in [(2048, 264), (264, 2048), (124, 16), (16, 16)] {
+        let pic = gallery::gallery(1, w, h);
+        let held = hide(&pic, w, h, &k);
+        if let Some(m) = &held {
+            assert_eq!(find(&m.rgba, m.width, m.height), Some(k), "{w} x {h}");
+        }
+        println!("{w} x {h}: {:?}", held.map(|m| m.step));
+    }
+    let one = grey(103, 103);
+    assert_eq!(find(&one, 103, 103), None);
+}
