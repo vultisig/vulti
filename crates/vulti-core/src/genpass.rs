@@ -16,6 +16,7 @@
 
 use crate::error::{Error, Result};
 use rand_core::CryptoRng;
+use zeroize::Zeroizing;
 
 const WORDS: &str = include_str!("words/bip39-english.txt");
 const WORD_COUNT: usize = 2048;
@@ -46,6 +47,9 @@ pub const SPECIALS: &[u8] = b"!@#$%&*?";
 pub const MIN_WORDS: u8 = 2;
 pub const MAX_WORDS: u8 = 5;
 pub const DEFAULT_WORDS: u8 = 3;
+
+/// The longest word of the list.
+const LONGEST_WORD: usize = 8;
 
 /// What a generated password is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,35 +82,41 @@ pub(crate) fn word_list() -> Vec<&'static str> {
     (0..WORD_COUNT).map(word).collect()
 }
 
-/// A uniform integer in `0..n` (rejection sampling, so no bias).
-fn below(rng: &mut impl CryptoRng, n: u32) -> u32 {
+/// A uniform integer in `0..n` (rejection sampling, so no bias). The draw
+/// is part of the password: it is wiped when dropped.
+fn below(rng: &mut impl CryptoRng, n: u32) -> Zeroizing<u32> {
     let zone = u32::MAX - (u32::MAX % n);
     loop {
-        let x = rng.next_u32();
-        if x < zone {
-            return x % n;
+        let x = Zeroizing::new(rng.next_u32());
+        if *x < zone {
+            return Zeroizing::new(*x % n);
         }
     }
 }
 
+/// A new password. THE CALLER WIPES IT: it is a plain `String`, because
+/// that is what the apps' binding hands on. It is written once, into an
+/// allocation that has room for the longest password of its style and so
+/// never moves, and nothing else of it stays in memory.
 pub fn generate_password(style: PasswordStyle, rng: &mut impl CryptoRng) -> Result<String> {
     if !(MIN_WORDS..=MAX_WORDS).contains(&style.words) {
         return Err(Error::Malformed);
     }
-    let mut out = String::new();
+    let mut out = String::with_capacity(style.words as usize * LONGEST_WORD + 4);
     for _ in 0..style.words {
-        let w = word(below(rng, WORD_COUNT as u32) as usize);
-        let mut chars = w.chars();
-        if let Some(first) = chars.next() {
-            out.extend(first.to_uppercase());
-            out.push_str(chars.as_str());
-        }
+        // The list is a-z only (STARTS sees to it).
+        let w = word(*below(rng, WORD_COUNT as u32) as usize);
+        out.push(w.as_bytes()[0].to_ascii_uppercase() as char);
+        out.push_str(&w[1..]);
     }
     if style.digits {
-        out.push_str(&format!("{:03}", below(rng, 1000)));
+        let d = below(rng, 1000);
+        for place in [100, 10, 1] {
+            out.push((b'0' + (*d / place % 10) as u8) as char);
+        }
     }
     if style.special {
-        out.push(SPECIALS[below(rng, SPECIALS.len() as u32) as usize] as char);
+        out.push(SPECIALS[*below(rng, SPECIALS.len() as u32) as usize] as char);
     }
     Ok(out)
 }

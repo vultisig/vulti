@@ -4,7 +4,8 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
-use vulti_core::genpass::{crack_times, password_bits, PasswordStyle};
+use vulti_core::genpass::{crack_times, generate_password, password_bits, PasswordStyle};
+use vulti_core::rng::OsRng;
 
 thread_local! {
     static WATCHING: Cell<bool> = const { Cell::new(false) };
@@ -50,4 +51,24 @@ fn the_strength_of_a_style_takes_no_memory() {
     let style = PasswordStyle::default();
     let (_, taken, _) = watch(|| (password_bits(style), crack_times(style)));
     assert_eq!(taken, 0);
+}
+
+#[test]
+fn a_new_password_is_the_only_copy() {
+    for words in 2..=5 {
+        for (digits, special) in [(false, false), (true, false), (false, true), (true, true)] {
+            let style = PasswordStyle {
+                words,
+                digits,
+                special,
+            };
+            for _ in 0..200 {
+                let (p, taken, given_back) =
+                    watch(|| generate_password(style, &mut OsRng).unwrap());
+                // One block, never moved: no part of it in a freed one.
+                assert_eq!((taken, given_back.len()), (1, 0));
+                assert!(p.capacity() >= p.len());
+            }
+        }
+    }
 }
