@@ -600,3 +600,65 @@ fn hide_returns_only_pictures_the_key_reads_from() {
         }
     }
 }
+
+/// `coded` drawn all over a grey picture at `cell` pixels a cell.
+fn drawn(w: usize, h: usize, cell: f32, coded: &[u8]) -> Gray {
+    let n = 32usize;
+    let t = Layout::new(n).tile(coded, 0.3);
+    let mut g = Gray::new(w, h, 0.0);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = (x as f32 / cell, y as f32 / cell);
+            let (i, j, fu, fv) = (u as usize % n, v as usize % n, u.fract(), v.fract());
+            let at = |i: usize, j: usize| t[(j % n) * n + i % n];
+            let a = at(i, j) * (1.0 - fu) + at(i + 1, j) * fu;
+            let b = at(i, j + 1) * (1.0 - fu) + at(i + 1, j + 1) * fu;
+            g.px[y * w + x] = 0.5 + 0.1 * (a * (1.0 - fv) + b * fv);
+        }
+    }
+    g
+}
+
+/// A made picture with a perfect pilot and no key under it: every lattice,
+/// way and map was tried to the end, 15 s at 1.25 px a cell on a Mac.
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn a_picture_made_to_be_slow_is_given_up_on() {
+    let mut rng = Rng::new(8);
+    let coded: Vec<u8> = (0..CODED).map(|_| (rng.next() & 1) as u8).collect();
+    for cell in [1.25f32, 1.6, 2.5, 5.0, 10.0] {
+        let g = drawn(2048, 2048, cell, &coded);
+        let t = std::time::Instant::now();
+        assert!(read_gray(&g, &DEFAULT).is_none());
+        println!("cell {cell} px: {:.2} s", t.elapsed().as_secs_f32());
+        assert!(t.elapsed().as_secs() < 8, "{cell}: {:?}", t.elapsed());
+    }
+}
+
+/// The picture key on a page of text: the lines repeat too, and make false
+/// lattices of tiny cells. The true one is tried first and not last.
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn a_picture_on_a_page_of_text_reads() {
+    let (w, h) = (2048, 1536);
+    let k = key(31);
+    let pic = gallery::gallery(1, w, h);
+    let g = Gray::from_rgba(&embed(&pic, w, h, &k, &DEFAULT, &BOOST[2]), w, h);
+    let q = g.resize(w * 3 / 5, h * 3 / 5);
+    let mut page = Gray::new(w, h, 0.85);
+    for y in 0..h {
+        for x in 0..w {
+            if (y / 14) % 2 == 0 && (x * 7919 + y / 14 * 104_729) % 97 < 30 {
+                page.px[y * w + x] = 0.2;
+            }
+        }
+    }
+    let (a, b) = ((w - q.w) / 3, (h - q.h) / 2);
+    for y in 0..q.h {
+        for x in 0..q.w {
+            page.px[(y + b) * w + x + a] = q.get(x, y);
+        }
+    }
+    let r = read_gray(&page, &DEFAULT).expect("reads on a page");
+    assert_eq!(r.key, k);
+}

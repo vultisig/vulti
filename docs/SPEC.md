@@ -2144,7 +2144,11 @@ share. A one-device vault's two keys represent different shares.
   how strongly the pilot shows in each patch (so a shadow the print
   filled in does not drown the rest), undoes the blur between
   neighbouring cells (measured from the pilot), and decodes the soft bits
-  with Viterbi; the check decides. Then, per vault on the device, it tries to open that
+  with Viterbi; the check decides. Tile sizes at which the pilot stands
+  out are tried first, those of very small cells last (lines of text
+  around the picture repeat too), and the search ends after a fixed count
+  of work (`read::WORK_LIMIT`, not a clock), so that a picture made to be
+  slow is given up on, at the same point on every device. Then, per vault on the device, it tries to open that
   vault's sealed share with `K`; one that opens gives the share, and
   `share_for` and the rest are as for the QR code.
 - **Decoy.** The decoy vault shows a picture with a random `K` and seals
