@@ -3165,8 +3165,20 @@ notes are `{"v":1,"since":<day>,"u":{<id>:[<last use, Unix seconds>,
 <day>,<count>,...]}}`, days counted from 1970-01-01 UTC. A use is what
 Recent counts (a detail opened, a Copy on a locked Get, a fill), at most
 one an hour for an entry. Days older than 730 are dropped, and at most
-20,000 day cells are kept, oldest first. `since` is the first day the
-device counted. The device rewrites the record only from its own uses;
+20,000 day cells are kept: over that, exactly as many go as are over,
+days after tomorrow first (the farthest first), then the oldest, and of
+one day's cells the entries' in the order of their ids; an entry left
+with no cell keeps its last use (`<id>:[<last use>]`) until that is 730
+days old, so the use is not counted a second time. `since` is the first day the
+device counted. A record is read tolerantly: a day, a count or a time
+that is not a whole number in its range (days and counts up to 2^32 - 1)
+is left out alone, never cut down to a smaller number, and the rest of
+the record still counts; a `since` that cannot be read is no day (the
+record does not say since when it counted) until the device next
+counts a use, which sets it to the oldest day it keeps. A last use more than an hour after the
+reader's clock (a clock that was once ahead) is no last use: it is not
+shown, and the device counts the entry's next use and makes it the
+last. The device rewrites the record only from its own uses;
 every device's records are merged when read (`entry_usage`): the total,
 the last 90 days, a count for each of the last 12 months and each
 device's share ("Used 23 times · mostly on iPhone", the device named when
