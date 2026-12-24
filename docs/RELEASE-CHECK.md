@@ -6,6 +6,13 @@ and once the release is live. Record each run at the end.
 A check that could not be run is written down as not checked, never as
 passed. What only a real device can show says so.
 
+The site waits for the release. Once main holds the new version's changelog
+entry, `pages.yml` publishes nothing until that version is the latest release,
+and then the release runs it. So merge the changelog with, or before, the
+features it describes: without the entry, a merge publishes their help early.
+A fix to the site or the policies that can't wait is published from a branch
+(the top of `pages.yml` says how).
+
 ## Before the tag
 
 `python3 scripts/release-check.py before v26.N` covers the first group. CI
