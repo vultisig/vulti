@@ -1455,7 +1455,7 @@ fn with_past_of(login: &Entry, copy: &Entry) -> Option<Entry> {
         return None;
     }
     one.password_history
-        .sort_by(|a, b| b.replaced_at.cmp(&a.replaced_at));
+        .sort_by_key(|p| std::cmp::Reverse(p.replaced_at));
     one.updated_at += 1;
     Some(one)
 }
