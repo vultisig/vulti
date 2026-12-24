@@ -167,7 +167,8 @@ impl DeviceKey for SoftwareDeviceKey {
 /// without the one trailing dot of a full name (`bank.com..` is no host),
 /// then the registrable domain per the Public Suffix List
 /// (`login.bank.co.uk` → `bank.co.uk`). Hosts with no registrable domain
-/// (`localhost`, IP addresses) are kept whole. Internationalised names must
+/// (`localhost`, IP addresses) are kept whole, and so is a customer's name
+/// under a domain of [`SHARED_HOSTING`]. Internationalised names must
 /// already be in punycode, which is what browsers report.
 ///
 /// A name of several labels whose last one is a number is an IPv4 address,
@@ -202,7 +203,52 @@ pub fn normalize_host(host: &str) -> Result<String> {
     if h.contains('.') && ends_in_number(&h) {
         return Ok(ipv4(&h).map_or(h, |ip| ip.to_string()));
     }
-    Ok(psl::domain_str(&h).map(str::to_owned).unwrap_or(h))
+    let Some(site) = psl::domain_str(&h) else {
+        return Ok(h);
+    };
+    // The list knows no deeper suffix here, so a customer's name is whole.
+    let whole = SHARED_HOSTING.contains(&site) && h.strip_suffix(site) != Some("www.");
+    Ok(if whole { h } else { site.to_owned() })
+}
+
+/// Domains that give each customer a name of their own (`acme.okta.com`) and
+/// that the Public Suffix List (`psl` 2.1.265) does not have, or has only
+/// some deeper names of (`amazonaws.com`, `windows.net`). Every host under
+/// one is a site of its own, whole: some have two owners' names more than one
+/// label deep (`acme.eu.auth0.com`). The domain itself, with or without
+/// `www.`, is one site too: people sign in there.
+///
+/// Every device must have the same table, like the list: it decides where a
+/// login is kept. Take a domain out once the list has it (a test says so).
+pub const SHARED_HOSTING: &[&str] = &[
+    "amazonaws.com",
+    "atlassian.net",
+    "auth0.com",
+    "glitch.me",
+    "okta.com",
+    "sharepoint.com",
+    "squarespace.com",
+    "tumblr.com",
+    "weebly.com",
+    "windows.net",
+    "wordpress.com",
+    "zendesk.com",
+];
+
+/// The site of `host` as versions released before [`SHARED_HOSTING`] read it
+/// (`acme.okta.com` was `okta.com`). Never for finding a login: only to know
+/// which login a locked Edit from such a version is for, since it can name
+/// its login's site this way. `None` for what they took for no host.
+pub fn released_site(host: &str) -> Option<String> {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let bare = h.strip_prefix('[').and_then(|s| s.strip_suffix(']'));
+    if let Ok(ip) = bare.unwrap_or(&h).parse::<std::net::IpAddr>() {
+        return Some(ip.to_string());
+    }
+    let label =
+        |l: &str| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    (h.len() <= 253 && h.split('.').all(label))
+        .then(|| psl::domain_str(&h).map_or_else(|| h.clone(), str::to_owned))
 }
 
 /// Whether browsers take `host` (lowercase, no trailing dot) for an IPv4

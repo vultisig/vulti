@@ -760,6 +760,17 @@ browser opens, is kept whole, as is a number alone (`163`, a name a person
 types). For every other name the result is the registrable domain from the
 Public Suffix List (`psl` crate 2.1.265), or the whole host if it has none
 (`localhost`).
+
+Some domains give each customer a name of their own (`acme.okta.com`) and are
+not in that list, or only in part: `amazonaws.com`, `atlassian.net`,
+`auth0.com`, `glitch.me`, `okta.com`, `sharepoint.com`, `squarespace.com`,
+`tumblr.com`, `weebly.com`, `windows.net`, `wordpress.com`, `zendesk.com`
+(`SHARED_HOSTING`). Every host under one is a site of its own, whole, unless
+the list has a deeper suffix for it (`s3.amazonaws.com`). The domain itself,
+with or without `www.`, is one site. A company that signs in with one account
+on several of its names links them as alternate sites (6.32). Tests:
+`tests/shared_hosting.rs`.
+
 Internationalised names must already be punycode. Ports are not accepted, so
 callers pass the hostname only. Every platform must use this function, because
 a blind lookup cannot fuzzy-match.
@@ -4488,8 +4499,8 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
 - **15. Fill applies a registrable domain's logins to every subdomain.**
     (`quick.rs` `normalize_host`, `extension/background.js`.) A login for
     `example.com` is offered on any `*.example.com` page, including subdomains
-    that serve other parties' content when the domain is not listed in the
-    Public Suffix List's private section. Ports are dropped, so all
+    that serve other parties' content when the domain is neither in the
+    Public Suffix List's private section nor in `SHARED_HOSTING` (6.7). Ports are dropped, so all
     `localhost` ports share one slot. This is a design property to confirm
     (decision 10) more than a bug.
 - **16. The background worker's in-memory hold of several logins may not
