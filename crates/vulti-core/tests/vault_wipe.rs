@@ -158,3 +158,22 @@ fn opening_a_record_leaves_no_copy() {
         }
     }
 }
+
+#[test]
+fn saving_an_entry_leaves_no_copy() {
+    let (vault, session) = setup();
+    for escaped in [false, true] {
+        let e = entry("a", escaped);
+        let (n, _) = left(|| vault.seal_entry(&e, &mut OsRng).unwrap());
+        assert_eq!(n, 0, "a locked save, escaped {escaped}");
+        let (n, _) = left(|| session.seal_entry(&vault, &e, &mut OsRng).unwrap());
+        assert_eq!(n, 0, "a save, escaped {escaped}");
+        let gone = Entry {
+            deleted: true,
+            ..entry("a", escaped)
+        };
+        let (n, r) = left(|| session.seal_entry(&vault, &gone, &mut OsRng).unwrap());
+        assert_eq!(n, 0, "a deletion, escaped {escaped}");
+        assert!(session.open_entry(&r).unwrap().password_history.is_empty());
+    }
+}

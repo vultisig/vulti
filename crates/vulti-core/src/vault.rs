@@ -535,6 +535,26 @@ fn from_json<T: serde::de::DeserializeOwned>(json: &[u8]) -> Result<T> {
     Ok(value)
 }
 
+/// `serde_json::to_vec`, for a value that holds secrets: into one buffer of
+/// its full size, as one that grows leaves its old self behind unwiped.
+fn to_json<T: Serialize>(value: &T) -> Result<Zeroizing<Vec<u8>>> {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut size = Count(0);
+    serde_json::to_writer(&mut size, value).map_err(|_| Error::Malformed)?;
+    let mut out = Zeroizing::new(Vec::with_capacity(size.0));
+    serde_json::to_writer(&mut *out, value).map_err(|_| Error::Malformed)?;
+    Ok(out)
+}
+
 fn tag(author: &[u8; 32], body: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(author).expect("any key length is valid");
     mac.update(body.as_bytes());
@@ -542,7 +562,7 @@ fn tag(author: &[u8; 32], body: &str) -> String {
 }
 
 /// Seal a [`Record`] holding `body` to `to`'s entry key under `aad`, tagged
-/// when an author key is given.
+/// when an author key is given. `body` is wiped.
 fn seal_body(
     to: &VaultPublic,
     body: String,
@@ -551,10 +571,7 @@ fn seal_body(
     rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
     let auth = author.map(|key| tag(key, &body));
-    let mut json = serde_json::to_vec(&Record { body, auth }).map_err(|_| Error::Malformed)?;
-    let out = to.seal_to(&json, aad, rng);
-    json.zeroize();
-    out
+    to.seal_to(&to_json(&Record { body, auth })?, aad, rng)
 }
 
 fn seal_record(
@@ -563,7 +580,8 @@ fn seal_record(
     author: Option<&[u8; 32]>,
     rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
-    let body = serde_json::to_string(entry).map_err(|_| Error::Malformed)?;
+    let body =
+        String::from_utf8(std::mem::take(&mut *to_json(entry)?)).map_err(|_| Error::Malformed)?;
     seal_body(vault, body, author, ENTRY_AAD, rng)
 }
 
@@ -852,12 +870,13 @@ impl UnlockedVault {
     ) -> Result<Vec<u8>> {
         // The fields it changes from this session's newest version of the
         // entry are stamped with its time; the rest keep theirs.
-        self.seal_exact(vault, &self.stamped(entry), rng)
+        self.seal_exact(vault, &Zeroizing::new(self.stamped(entry)), rng)
     }
 
     /// `entry` with its change times, as [`Self::seal_entry`] seals it.
     pub(crate) fn stamped(&self, entry: &Entry) -> Entry {
-        crate::merge::stamped(entry, self.cached_version(&entry.id).as_ref())
+        let previous = self.cached_version(&entry.id).map(Zeroizing::new);
+        crate::merge::stamped(entry, previous.as_deref())
     }
 
     /// This session's newest authenticated version of entry `id`, among
@@ -879,8 +898,7 @@ impl UnlockedVault {
         entry: &Entry,
         rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
-        let compacted = crate::merge::compact(entry.clone());
-        let entry = &compacted;
+        let mut entry = Zeroizing::new(crate::merge::compact(entry.clone()));
         // A quick store's piece of a code is never the code: writing one
         // would lose the secret (SPEC.md 6.23).
         if entry.totp.as_ref().is_some_and(|t| t.piece != 0) {
@@ -889,14 +907,14 @@ impl UnlockedVault {
         if entry.deleted && (!entry.password_history.is_empty() || entry.login_url.is_some()) {
             // A deletion marker stays in the log for ever: it carries no
             // earlier passwords and no login page.
-            let marker = Entry {
-                password_history: Vec::new(),
-                login_url: None,
-                ..entry.clone()
-            };
-            return seal_record(vault, &marker, Some(&self.keys.author), rng);
+            for p in &mut entry.password_history {
+                p.password.zeroize();
+            }
+            entry.password_history.clear();
+            entry.login_url.zeroize();
+            entry.login_url = None;
         }
-        seal_record(vault, entry, Some(&self.keys.author), rng)
+        seal_record(vault, &entry, Some(&self.keys.author), rng)
     }
 
     fn open_body(&self, sealed: &[u8], aad: &[u8]) -> Result<Record> {
