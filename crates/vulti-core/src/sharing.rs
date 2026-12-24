@@ -416,6 +416,11 @@ pub fn reshare_finalize<C: VaultCurve>(
     dealings: &[Dealing<C>],
     shares_for_me: &BTreeMap<DeviceId, C::Scalar>,
 ) -> Result<KeyShare<C>> {
+    // From the host: the last epoch must not wrap to setup's.
+    let epoch = old_public
+        .epoch
+        .checked_add(1)
+        .ok_or(Error::EpochMismatch)?;
     if participants.len() < old_public.threshold as usize {
         return Err(Error::NotEnoughDevices {
             need: old_public.threshold as usize,
@@ -456,7 +461,7 @@ pub fn reshare_finalize<C: VaultCurve>(
         pq: None,
         sign: None,
         public: PublicShares {
-            epoch: old_public.epoch + 1,
+            epoch,
             threshold: new_threshold,
             group_public: old_public.group_public,
             verification_shares: got.verification_shares,

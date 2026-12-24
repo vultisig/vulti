@@ -217,3 +217,23 @@ fn key_share_round_trips_through_storage() {
         entry("bank.com")
     );
 }
+
+#[test]
+fn a_reshare_from_the_last_epoch_is_refused_not_wrapped() {
+    // The old public shares come from the host; one claiming the last
+    // epoch must not make a key share at epoch 0, as at setup.
+    let old = shares();
+    let dealt = [&old[0], &old[1]].map(|s| reshare_deal(s, &[1, 2], 2, &mut OsRng).unwrap());
+    let dealings = dealt.each_ref().map(|(_, d)| d.clone());
+    let mine: BTreeMap<u8, Scalar> = dealt
+        .iter()
+        .map(|(s, d)| (d.dealer, s.share_for(3).unwrap()))
+        .collect();
+    let mut public = old[0].public.clone();
+    public.epoch = u32::MAX;
+    let got = reshare_finalize(3, &public, &[1, 2], 2, &MEMBERS, &dealings, &mine);
+    assert!(matches!(got, Err(Error::EpochMismatch)));
+    public.epoch = u32::MAX - 1;
+    let got = reshare_finalize(3, &public, &[1, 2], 2, &MEMBERS, &dealings, &mine).unwrap();
+    assert_eq!(got.public.epoch, u32::MAX);
+}
