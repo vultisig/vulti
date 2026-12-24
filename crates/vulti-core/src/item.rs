@@ -483,10 +483,12 @@ impl Item {
         }
     }
 
-    /// What search looks in, lowercased: the title, the kind's name and
-    /// every non-secret field. Secrets (a card number, a key) are never
-    /// searched. Unknown fields are not searched either, since this version
-    /// cannot tell whether they are secret.
+    /// What search looks in, lowercased: the title, the kind's name, every
+    /// non-secret field, and the words a row is named by that are none of
+    /// these: the network read from a card's number, a secret key's type.
+    /// Secrets (a card number or its last digits, a key) are never searched.
+    /// Unknown fields are not searched either, since this version cannot
+    /// tell whether they are secret. Made for each search: never stored.
     pub fn search_text(&self) -> String {
         let mut parts = vec![self.title.clone()];
         if let Some(k) = kind(&self.kind) {
@@ -497,6 +499,13 @@ impl Item {
                     .filter(|f| !f.secret)
                     .map(|f| self.field(f.key).to_owned()),
             );
+        }
+        match self.kind.as_str() {
+            CARD if self.field("network").trim().is_empty() => {
+                parts.push(self.network().to_owned())
+            }
+            SECRET => parts.push(self.field("type").to_owned()),
+            _ => {}
         }
         parts.retain(|p| !p.trim().is_empty());
         parts.join("\n").to_lowercase()
@@ -1029,6 +1038,18 @@ mod tests {
         // A secret key of no known type: not its public key, which may be long.
         let secret = item(SECRET, "", &[("public", "0xAB\nCD"), ("secret", "s")]);
         assert_eq!(secret.display_title(), "Secret key");
+    }
+
+    #[test]
+    fn a_row_is_found_by_the_name_it_shows() {
+        let number = ("number", "4111 1111 1111 4242");
+        let card = item(CARD, "", &[("issuer", "ANZ"), number]);
+        assert_eq!(card.display_title(), "ANZ Visa •• 4242");
+        assert_eq!(card.search_text(), "card\nanz\nvisa");
+        let picked = item(CARD, "", &[("network", "Amex"), number]);
+        assert_eq!(picked.search_text(), "card\namex");
+        let key = item(SECRET, "", &[("type", "API key"), ("secret", "s3cr3t")]);
+        assert_eq!(key.search_text(), "secret key\napi key");
     }
 
     #[test]
