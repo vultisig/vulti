@@ -3,8 +3,9 @@
 
 /// The most pixels a picture may have, 2^29: more than an app can hand over
 /// (its RGBA bytes are counted in an i32), and few enough that no size
-/// worked out from it overflows.
-pub const MAX_PIXELS: usize = 1 << 29;
+/// worked out from it overflows. 2^26 on a 32-bit device (a watch), which
+/// cannot allocate that much.
+pub const MAX_PIXELS: usize = if usize::BITS >= 64 { 1 << 29 } else { 1 << 26 };
 
 /// Whether a `w x h` picture is within [`MAX_PIXELS`]. What takes a size
 /// from outside asks before it works: a [`Gray`] that does not fit is made
