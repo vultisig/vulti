@@ -125,6 +125,16 @@ def built_pages():
                 bad(f"{cmd[0]}: {out.splitlines()[-1] if out else 'failed'}")
 
 
+def lists():
+    """Pictures of the app as it is, claims the code backs, and no test left out."""
+    for script in ("pictures.py", "claims.py", "check-suites.py"):
+        code, out = run(sys.executable, f"scripts/{script}")
+        if code:
+            found = [line.removeprefix("✗ ") for line in out.splitlines() if line.startswith("✗ ")]
+            for line in found or [out.splitlines()[-1] if out else "failed"]:
+                bad(f"{script}: {line}")
+
+
 def store_copy():
     """Each `text` [limit] of the store listings fits."""
     for limit, text in re.findall(r"\*\* \[(\d+)\]:\s*`([^`]+)`", read("docs/store/store-listing.md")):
@@ -247,6 +257,7 @@ def main():
         versions(ver)
         policy()
         built_pages()
+        lists()
         store_copy()
         local_links()
         advisories()

@@ -99,6 +99,13 @@ Three findings below also describe behaviour that has since changed:
 - **F13 and V-10.** The Android app no longer asks for location.
 - **H1.** The owner picks 1 hour, 1 day or 1 week for a local agent, not 15 minutes to 2 hours.
 
+Four more, found when the code was read again on 24 December 2026:
+
+- **V-12, in part.** The test that hides a key, damages the picture and reads the key back now runs on every change. The damage is still simulated: no real printer or camera is in the tests.
+- **V-16 is fixed.** Android no longer writes the emergency key's picture to its cache. It goes straight to the phone's pictures or to the file the person chose. A copy an older version left goes when a key screen next closes.
+- **V-28 is fixed.** The spec and `docs/PQ-HYBRID.md` describe the hybrid format as it is used.
+- **The extension** fills a 2FA code sent by the owner. The fault noted under the table below is gone.
+
 The fixes were written by the same reviewer and have not been reviewed by anyone else. The rest of release 0.1.10 (one-device vaults, PDFs, the camera and Wi-Fi on Windows and Linux, 2FA codes filling while unlocked, `vulti-agent` for Mac and Windows) and the new Notes page were not reviewed; findings outside the list above stand as first written, and their file and line references are from `848b35b`.
 
 ## Archive · Original review scope
