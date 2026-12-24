@@ -2769,7 +2769,8 @@ quick login to show the code independently after approval.
 **Pieces.** The code's secret is split per device: a degree-1 Shamir share
 over GF(2^8) (the AES polynomial), byte by byte over the base32-decoded
 secret. Device `x` (its roster id, 1 to 255) holds `f(x)`; any two pieces
-give `f(0)`, the secret; one piece gives nothing about it. The line's
+give `f(0)`, the secret; one piece gives its length and, for each byte,
+the one value of 256 it is not, a tenth of a bit of a 160-bit secret. The line's
 coefficients are HMAC-SHA256 under a key derived from `m`
 (`vulti/code-piece-key/v3`), with `vulti/code-piece/v1`, the block and
 the secret, kept nonzero: every unlocked device makes the same pieces, so
