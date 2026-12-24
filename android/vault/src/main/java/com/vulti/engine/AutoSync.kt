@@ -2239,13 +2239,21 @@ class HomeSync internal constructor(
     /** Owner: ids answered, declined or ended here, with when ([ASK_MS]): never shown again. */
     private val asksDone = HashMap<String, Long>()
     /**
-     * Owner: the answer given for each ask answered (by id: the member
-     * that asked, and the message), sent again when that member asks again:
-     * its session may have ended before the answer went ([ASK_MS] kept, a
-     * code only while it is good). The member is empty when the answer came
-     * before the member's own ask: whoever brings the id then is that member.
+     * Owner: the answer given for each ask answered, by id, sent again when
+     * its member asks again for the same login: its session may have ended
+     * before the answer went ([ASK_MS] kept, a code only while it is good).
      */
-    private val asksAnswered = HashMap<String, Pair<String, JsonObject>>()
+    private val asksAnswered = HashMap<String, Answer>()
+
+    /**
+     * [memberId]: empty when the answer came before the member's own ask: whoever brings the id, for that
+     * login, then is that member. [ask]: null when the ask itself never came here.
+     */
+    private class Answer(val memberId: String, val ask: MemberAsk?, val msg: JsonObject)
+
+    /** Whether [ask] is for [username] on [norm] (a site as [siteToHost] writes it). */
+    private fun sameLogin(ask: MemberAsk, norm: String, username: String): Boolean =
+        ask.username == username && (try { siteToHost(ask.host) } catch (_: Exception) { null } ?: ask.host) == norm
     /** Owner: when each member asked, for [ASKS_PER_HOUR]. */
     private val asksRate = HashMap<String, ArrayDeque<Long>>()
 
@@ -2262,9 +2270,10 @@ class HomeSync internal constructor(
 
     /**
      * An ask from the member [memberId] ([name]) on [conn]; [unlocked]: the
-     * unlocked vault, else this device is locked. Taken only for a shared
-     * login with a code, one open per member and login, [ASKS_PER_HOUR];
-     * anything else is dropped unanswered. Returns its id when this session
+     * unlocked vault, else this device is locked. Taken, and answered again,
+     * only for a login with a code shared with that member (locked: with any
+     * member, all it can tell), one open per member and login,
+     * [ASKS_PER_HOUR]; anything else is dropped unanswered. Returns its id when this session
      * now holds it (new, or the same ask again).
      */
     private fun takeAsk(o: Any?, memberId: String, name: String, conn: Conn, unlocked: VaultSession?): String? {
@@ -2277,7 +2286,7 @@ class HomeSync internal constructor(
         // The site as the member's package has it, or the same site written another way.
         val norm = try { siteToHost(host) } catch (_: Exception) { null } ?: host
         val shared = try {
-            if (unlocked != null) unlocked.sharedCodeLogins().any { (h, u) ->
+            if (unlocked != null) unlocked.sharedCodeLogins(memberId).any { (h, u) ->
                 u == username && (h == host || (try { siteToHost(h) } catch (_: Exception) { null } ?: h) == norm)
             } else vaults.codeLoginKnown(host, username) || vaults.codeLoginKnown(norm, username)
         } catch (_: Exception) { false }
@@ -2287,15 +2296,16 @@ class HomeSync internal constructor(
             asksAnswered.keys.retainAll(asksDone.keys)
             if (id in asksDone) {
                 // Answered while the member was away: the answer again, on this session.
-                asksAnswered[id]?.takeIf { (it.first == memberId || it.first.isEmpty()) && stillGood(it.second, now) }?.let {
-                    asksAnswered[id] = memberId to it.second
-                    conn.sendCode(CodePiece(it.second))
+                asksAnswered[id]?.takeIf { (it.memberId == memberId || it.memberId.isEmpty()) &&
+                    (it.ask == null || sameLogin(it.ask, norm, username)) && stillGood(it.msg, now) }?.let {
+                    asksAnswered[id] = Answer(memberId, it.ask, it.msg)
+                    conn.sendCode(CodePiece(it.msg))
                 }
                 return null
             }
             val held = asksHeld[id]
             if (held != null) {
-                if (held.memberId != memberId && held.memberId.isNotEmpty()) return null
+                if (held.memberId != memberId && held.memberId.isNotEmpty() || !sameLogin(held.ask, norm, username)) return null
                 held.memberId = memberId
                 held.conn = conn
                 return id
@@ -2320,7 +2330,11 @@ class HomeSync internal constructor(
     private fun stillGood(msg: JsonObject, nowMs: Long): Boolean = msg["t"] != "code_give" || number(msg["until"]) * 1000 > nowMs
 
     /** Under asksHeld's lock: ask [id]'s answer [msg], to send when the member asks again, or asks here for the first time. */
-    private fun keepAnswer(id: String, held: HeldAsk?, msg: JsonObject) { asksAnswered[id] = (held?.memberId ?: "") to msg }
+    private fun keepAnswer(id: String, held: HeldAsk?, msg: JsonObject) {
+        // Which login a code is for is not known here without the ask: only a decline is kept then.
+        if (held == null && msg["t"] == "code_give") return
+        asksAnswered[id] = Answer(held?.memberId ?: "", held?.ask, msg)
+    }
 
     /** `code_ask_end` from the member: answered by another device, or it gave up. */
     private fun askEnded(id: String?, memberId: String) {
@@ -2483,7 +2497,10 @@ class HomeSync internal constructor(
      * waits; the owner devices are dialed now. The same login asked again
      * while waiting gives the same ask. Null without a membership.
      */
-    fun askCode(host: String, username: String, agent: String = ""): String? {
+    fun askCode(host: String, username: String, agent: String = ""): String? = askCode(host, username, agent, java.util.UUID.randomUUID().toString())
+
+    /** [askCode] under the id [id] (tests: one another ask has). */
+    internal fun askCode(host: String, username: String, agent: String, id: String): String? {
         if (vaults.membership() == null) return null
         val a = synchronized(myAsks) {
             endOldAsks()
@@ -2491,7 +2508,7 @@ class HomeSync internal constructor(
                 if (running) { seeAgain(); startDialing() }
                 return it.id
             }
-            val a = MyAsk(java.util.UUID.randomUUID().toString(), host, username, System.currentTimeMillis())
+            val a = MyAsk(id, host, username, System.currentTimeMillis())
             myAsks[a.id] = a
             askAgents[a.id] = agent.trim().take(64)
             a

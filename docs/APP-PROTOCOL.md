@@ -3245,6 +3245,9 @@ member brings that `id` again. That holds too when the member has not
 brought it there yet: the ask was answered there, or heard answered
 (`code_ask_done`), while only another device of the vault had passed it
 on. The first member to bring the `id` then is the one that gets the answer.
+It goes only for the same `host` and `username`, and only if the login is
+still shared with that member (a locked device can tell only that it is
+shared). A device the ask itself never reached keeps a decline, not a code.
 
 The device shows the ask first, over anything, until answered: "<member>
 asks for the 2FA code · site · username" (with "<member>'s agent (<agent>)"
