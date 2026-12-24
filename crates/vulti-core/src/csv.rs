@@ -57,6 +57,7 @@ impl core::fmt::Debug for LoginsCsv {
 /// The text as it is written. A `String` that grows leaves its old block, with
 /// every password so far, to whoever gets that memory next; this one wipes
 /// it. Everything secret is written straight into it, with no copy between.
+#[derive(Default)]
 pub(crate) struct Text(Zeroizing<String>);
 
 impl Text {

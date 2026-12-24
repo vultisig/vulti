@@ -21,9 +21,10 @@
 //! them still) and the constants below, so the order never changes with a
 //! device's system.
 
+use crate::csv;
 use crate::item::{self, Item};
 use crate::sites::{self, fold, trim};
-use crate::vault::{Entry, LABELS};
+use crate::vault::{label_menu, Entry, LABELS};
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -356,39 +357,32 @@ impl Drop for Site {
 /// Searchable text, a piece after another, each ended by a NUL.
 #[derive(Default)]
 struct Text {
-    all: Zeroizing<String>,
+    all: csv::Text,
     /// Where each piece starts, and the end.
     starts: Vec<usize>,
 }
 
 impl Text {
     fn piece(&mut self, fields: &[&str]) {
-        self.starts.push(self.all.len());
+        self.end();
         for f in fields {
-            // Not `extend`: a buffer that grows leaves its old text behind.
-            let f = Zeroizing::new(fold(f));
-            if self.all.capacity() < self.all.len() + f.len() + 1 {
-                let mut more = String::with_capacity((self.all.len() + f.len() + 1).max(1024) * 2);
-                more.push_str(&self.all);
-                self.all = Zeroizing::new(more);
-            }
-            self.all.push_str(&f);
+            self.all.push_str(&Zeroizing::new(fold(f)));
             self.all.push('\0');
         }
     }
 
     fn end(&mut self) {
-        self.starts.push(self.all.len());
+        self.starts.push(self.all.as_str().len());
     }
 
     fn get(&self, i: usize) -> &str {
-        &self.all[self.starts[i]..self.starts[i + 1]]
+        &self.all.as_str()[self.starts[i]..self.starts[i + 1]]
     }
 
     /// Calls `hit` with each piece that `q`, which has no NUL, is in.
     fn find(&self, q: &str, mut hit: impl FnMut(usize)) {
         let (mut from, mut i) = (0, 0);
-        while let Some(at) = self.all[from..].find(q) {
+        while let Some(at) = self.all.as_str()[from..].find(q) {
             i += self.starts[i + 1..].partition_point(|s| *s <= from + at);
             hit(i);
             from = self.starts[i + 1];
@@ -583,15 +577,14 @@ impl Index {
             by_unit(&titles[a], &titles[b]).then(by_username[a].cmp(&by_username[b]))
         });
 
-        // The labels: the built-in ones as they stand, the user's own
-        // between them whatever their case, as `vault::label_menu` has them.
-        let own: BTreeSet<String> = all
-            .iter()
-            .filter(|r| r.login() && !r.label.is_empty() && !LABELS.contains(&r.label.as_str()))
-            .map(|r| r.label.to_lowercase())
+        // The labels in the menu's order: a built-in one as it stands, the
+        // user's own whatever its case.
+        let menu = label_menu(all.iter().filter(|r| r.login()).map(|r| r.label.as_str()));
+        let other = menu.len() as u32 - 1;
+        let own: HashMap<String, u32> = (0..other)
+            .skip(LABELS.len() - 1)
+            .map(|p| (menu[p as usize].to_lowercase(), p))
             .collect();
-        let own: BTreeMap<String, u32> = own.into_iter().zip(LABELS.len() as u32 - 1..).collect();
-        let other = (LABELS.len() - 1 + own.len()) as u32;
         let label_group = all
             .iter()
             .map(|r| {
@@ -996,7 +989,7 @@ impl Index {
     /// A site's page: its logins, those opened on this device first, the
     /// last one first, then by username. Not the retired ones.
     pub fn site(&self, host: &str, used: &[(String, u64)]) -> Vec<u32> {
-        let key = sites::labels(host).key;
+        let key = sites::key(host);
         let Some(site) = self
             .site_of
             .iter()
