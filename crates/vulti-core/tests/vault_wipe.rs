@@ -177,3 +177,45 @@ fn saving_an_entry_leaves_no_copy() {
         assert!(session.open_entry(&r).unwrap().password_history.is_empty());
     }
 }
+
+#[test]
+fn a_quick_store_s_pieces_leave_no_code_cvv_or_pin() {
+    let (_, session) = setup();
+    let card = |cvv: &str, pin: &str| Entry {
+        item: Some(Item {
+            kind: CARD.into(),
+            fields: [("cvv", cvv), ("pin", pin)]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into(),
+            title: String::new(),
+            folder: String::new(),
+        }),
+        ..Entry::default()
+    };
+    let login = Entry {
+        totp: Some(code(mark())),
+        ..Entry::default()
+    };
+    // What `totp` itself leaves is not this module's: made here the same
+    // way, wiping what `vault` holds of it.
+    let own = |mut whole: Totp| {
+        left(|| {
+            let piece = whole.piece_for(2, &[7; 32]).unwrap();
+            whole.secret.zeroize();
+            piece
+        })
+        .0
+    };
+    let cvv = own(Totp::fixed_value(mark()).unwrap());
+    let secret = own(code(mark()));
+    for (what, e, others) in [
+        ("a pin", card("123", mark()), 0),
+        ("a cvv", card(mark(), "1234"), cvv),
+        ("a code", login, secret),
+    ] {
+        let entries = [e];
+        let (n, pieces) = left(|| session.code_pieces(&entries, 2).unwrap());
+        assert!(pieces[0].totp.as_ref().is_some_and(|t| t.piece == 2));
+        assert_eq!(n, others, "{what}");
+    }
+}

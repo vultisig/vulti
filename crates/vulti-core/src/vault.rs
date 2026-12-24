@@ -792,8 +792,8 @@ impl UnlockedVault {
             .filter_map(|e| {
                 let t = e.totp.as_ref().filter(|t| !t.alone && !t.fixed)?;
                 let mut piece = t.piece_for(id, &self.keys.codes).ok()?;
-                piece.issuer.clear();
-                piece.account.clear();
+                piece.issuer.zeroize();
+                piece.account.zeroize();
                 Some((e.id.clone(), piece))
             })
             .collect())
@@ -812,22 +812,27 @@ impl UnlockedVault {
             .iter()
             .map(|e| {
                 let mut e = e.clone();
-                if let Some(t) = &e.totp {
-                    if !t.alone {
-                        e.totp = t.piece_for(me, &self.keys.codes).ok();
-                    }
+                if let Some(t) = e.totp.take() {
+                    e.totp = if t.alone { Some(t) } else { self.piece(t, me) };
                 }
                 // A card: its CVV goes in as this device's piece, like a
                 // code, and its PIN not at all (SPEC.md 6.24).
                 if let Some(item) = e.item.as_mut().filter(|i| i.kind == crate::item::CARD) {
-                    let cvv = item.fields.remove("cvv").unwrap_or_default();
-                    item.fields.remove("pin");
-                    e.totp = crate::totp::Totp::fixed_value(&cvv)
-                        .and_then(|t| t.piece_for(me, &self.keys.codes).ok());
+                    let mut cvv = item.fields.remove("cvv").unwrap_or_default();
+                    item.fields.remove("pin").zeroize();
+                    e.totp = crate::totp::Totp::fixed_value(&cvv).and_then(|t| self.piece(t, me));
+                    cvv.zeroize();
                 }
                 e
             })
             .collect())
+    }
+
+    /// Device [me]'s piece of `code`, whose own secret is wiped.
+    fn piece(&self, mut code: crate::totp::Totp, me: u8) -> Option<crate::totp::Totp> {
+        let piece = code.piece_for(me, &self.keys.codes).ok();
+        code.secret.zeroize();
+        piece
     }
 
     /// A session of `vault` from `keys`, if they are its keys.
