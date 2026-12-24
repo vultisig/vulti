@@ -106,7 +106,9 @@ pub fn shrink(g: &Gray, long: usize) -> Gray {
 pub fn screenshot(g: &Gray) -> Gray {
     let (sw, sh) = (1170usize, 2532usize);
     let f = sw as f32 / g.w as f32;
-    let pic = g.resize(sw, ((g.h as f32 * f).round() as usize).min(sh - 600));
+    // at least a line of it, however wide, unless there is no picture
+    let ph = ((g.h as f32 * f).round() as usize).clamp(1, sh - 600);
+    let pic = g.resize(sw, if g.px.is_empty() { 0 } else { ph });
     let mut out = Gray::new(sw, sh, 0.97);
     let top = 420;
     for y in 0..pic.h {
@@ -317,4 +319,39 @@ pub fn suite() -> Vec<(&'static str, Damage)> {
             Box::new(|g: &Gray| print_photo(g, Printer::Inkjet, 1100.0, 0.3, 8.0, 3)),
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn size(g: &Gray) -> (usize, usize, usize) {
+        (g.w, g.h, g.px.len())
+    }
+
+    /// `w x h`, a texture of 0..1.
+    fn picture(w: usize, h: usize) -> Gray {
+        let mut g = Gray::new(w, h, 0.0);
+        for (i, v) in g.px.iter_mut().enumerate() {
+            *v = (i as f32 * 0.37).fract();
+        }
+        g
+    }
+
+    #[test]
+    fn a_screenshot_of_any_shape_has_a_result() {
+        // So wide that its height comes to nothing, so tall that it is cut,
+        // one pixel wide or high, and nothing at all.
+        for (w, h) in [(4681, 2), (50_000, 1), (1, 50_000), (1, 1), (0, 0), (0, 5)] {
+            let shot = screenshot(&picture(w, h));
+            assert_eq!(size(&shot), (1170, 2532, 1170 * 2532), "{w} x {h}");
+        }
+        // A line of the picture shows; of nothing, only the app around it.
+        let row = |g: &Gray| g.px[420 * 1170..421 * 1170].to_vec();
+        let app = screenshot(&Gray::new(0, 0, 0.0)).px[1000 * 1170];
+        assert!(row(&screenshot(&picture(4681, 2)))
+            .iter()
+            .any(|v| *v != app));
+        assert!(row(&screenshot(&picture(0, 0))).iter().all(|v| *v == app));
+    }
 }
