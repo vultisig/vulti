@@ -177,7 +177,7 @@ fun main() {
     macLog.apply(vault, phoneLog.deltaFor(macLog.summary()))
     check(phoneLog.toBytes().contentEquals(macLog.toBytes()), "logs converge")
     val rebuilt = QuickStore.rebuild(key, contents.entries, 2u)
-    check(rebuilt.count() == 6uL && rebuilt.get(key, "bank.com")[0].password == "new-pw", "quick store rebuilt from the vault")
+    check(rebuilt.count() == 16uL && rebuilt.get(key, "bank.com")[0].password == "new-pw", "quick store rebuilt from the vault")
     check(normalizeHost("A.B.Bank.co.uk") == "bank.co.uk", "host normalisation matches the core")
 
     // A file: sealed into a blob, its entry saved by the unlocked session.
