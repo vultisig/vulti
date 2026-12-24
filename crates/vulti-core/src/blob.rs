@@ -33,7 +33,7 @@ pub const MAX_FILE: usize = 16 * 1024 * 1024;
 pub const MAX_BLOB: usize = MAX_FILE + NONCE_LEN + AEAD_TAG;
 
 /// What a vault entry says about its file.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileRef {
     /// What the user calls it. Shown in the list.
     pub label: String,
@@ -53,6 +53,20 @@ pub struct FileRef {
     /// the top level; a version without the field shows every file there.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub folder: String,
+}
+
+/// All but the key, which opens the file for whoever has the blob.
+impl std::fmt::Debug for FileRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileRef")
+            .field("label", &self.label)
+            .field("name", &self.name)
+            .field("mime", &self.mime)
+            .field("size", &self.size)
+            .field("blob", &self.blob)
+            .field("folder", &self.folder)
+            .finish_non_exhaustive()
+    }
 }
 
 /// `folder` made into a clean path: each name trimmed, empty names and
