@@ -115,7 +115,8 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<crate::item::Item>,
     /// The login page: the true sign-in address, when the user gave one
-    /// (see [`crate::login_page`]). Scheme, host and path only. Opened by
+    /// (see [`crate::login_page`]). Scheme, host, path and the query
+    /// parameters that only pick a page, without tokens. Opened by
     /// "Open site" in place of `https://<host>/`. Kept only in the vault:
     /// never copied into the quick tier or a sharing package. Absent on
     /// older records, which open unchanged.

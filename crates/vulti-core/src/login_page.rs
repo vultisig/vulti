@@ -4,8 +4,11 @@
 //! Only what the user gives is ever stored: typed, shared from a browser,
 //! a CSV row's URL, or the address a browser hands over with a save. It is
 //! cut down to scheme, host, path and the query parameters that only say
-//! which page it is (`?action=login`) before it is stored, so no token,
-//! other query, fragment or credentials in the address reach the vault.
+//! which page it is (`?action=login`) before it is stored, so no other
+//! query, fragment or credentials in the address reach the vault, nor what
+//! may be a token in the path or in those parameters. What cannot be told
+//! from a page's name is kept: a token made only of short words, one under
+//! 22 characters in the path, or a UUID there.
 
 use crate::health::change_password_url;
 use crate::quick::normalize_host;
@@ -69,21 +72,70 @@ const PAGE_WORDS: &[&str] = &[
     "account", "auth", "login", "logon", "signin", "sign_in", "sign-in",
 ];
 
+/// Parts of the words sign-in pages are named by: a page name longer than
+/// ten letters has one of them.
+const PAGE_NAME_PARTS: &[&str] = &[
+    "account", "admin", "anmeld", "auth", "autent", "bank", "conne", "customer", "ident", "kunde",
+    "log", "member", "page", "pass", "portal", "regis", "sesion", "session", "sign", "user",
+    "verif",
+];
+
+/// More than four capitals among small letters: not how names are written.
+fn odd_case(s: &str) -> bool {
+    s.bytes().any(|b| b.is_ascii_lowercase())
+        && s.bytes().filter(u8::is_ascii_uppercase).count() > 4
+}
+
+/// Whether `value` reads as a page's name or number (`login`, `UserLogin2`,
+/// `account/login`, `com_users`, `b2b`, `1024`) and not as a token: at most
+/// four words of letters between `_./-`, each ten letters at most, or 20
+/// with a sign-in word in it; at most four digits, at the end of a word or
+/// in one short word; at most four capitals unless all are.
+fn page_name(value: &str) -> bool {
+    let digits = value.bytes().filter(u8::is_ascii_digit).count();
+    if value.is_empty() || value.len() > 32 || digits > 4 || odd_case(value) {
+        return false;
+    }
+    let (mut words, mut mixed) = (0, 0);
+    value.split(['_', '.', '/', '-']).all(|word| {
+        words += !word.is_empty() as usize;
+        let letters = word.trim_end_matches(|c: char| c.is_ascii_digit());
+        if letters.bytes().all(|b| b.is_ascii_alphabetic()) {
+            let lower = letters.to_ascii_lowercase();
+            let named = PAGE_NAME_PARTS.iter().any(|p| lower.contains(p));
+            words <= 4 && letters.len() <= if named { 20 } else { 10 }
+        } else {
+            mixed += 1;
+            words <= 4
+                && mixed == 1
+                && word.len() <= 4
+                && word.bytes().all(|b| b.is_ascii_alphanumeric())
+        }
+    })
+}
+
+/// Any short plain value: what released versions kept.
+fn plain(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b))
+}
+
 /// The parameters of `query` (after `?`, before `#`) that only pick a page:
-/// a key in [`PAGE_KEYS`] with a short plain value, or a word in
+/// a key in [`PAGE_KEYS`] with a page's name ([`page_name`]), or a word in
 /// [`PAGE_WORDS`] alone. Anything else (a token, an email, a return
 /// address) is dropped.
-fn kept_query(query: &str) -> String {
-    let plain = |v: &str| {
-        !v.is_empty()
-            && v.len() <= 32
-            && v.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b))
+fn kept_query(query: &str, source: Source) -> String {
+    let value = match source {
+        Source::Given => page_name,
+        Source::Stored => plain,
     };
     let kept: Vec<&str> = query
         .split('&')
         .filter(|kv| match kv.split_once('=') {
-            Some((k, v)) => PAGE_KEYS.contains(&k.to_ascii_lowercase().as_str()) && plain(v),
+            Some((k, v)) => PAGE_KEYS.contains(&k.to_ascii_lowercase().as_str()) && value(v),
             None => PAGE_WORDS.contains(&kv.to_ascii_lowercase().as_str()),
         })
         .collect();
@@ -92,6 +144,67 @@ fn kept_query(query: &str) -> String {
     } else {
         format!("?{}", kept.join("&"))
     }
+}
+
+/// `path` without what may be a token: the parameters of its parts
+/// (`;jsessionid=...`), a session in a part of its own (ASP.NET's
+/// `(S(...))`), and a part with a long random run in it ([`random`]) with
+/// all that follows.
+fn kept_path(path: &str) -> String {
+    let mut kept = String::with_capacity(path.len());
+    for part in path.split('/').skip(1) {
+        let lower = part.to_ascii_lowercase();
+        let end = [";", "%3b"].iter().filter_map(|s| lower.find(s)).min();
+        let part = &part[..end.unwrap_or(part.len())];
+        let b = part.as_bytes();
+        if b.len() > 3
+            && b[0] == b'('
+            && b[1].is_ascii_alphabetic()
+            && b[2] == b'('
+            && b.ends_with(b")")
+        {
+            continue;
+        }
+        kept.push('/');
+        if random(part) {
+            break;
+        }
+        kept.push_str(part);
+    }
+    kept
+}
+
+/// Whether a part of a path looks random and has room for a 128-bit token:
+/// 22 characters or more, where what mixes letters and digits, is a long
+/// number or has an odd case is 22 characters or half of it, or there is
+/// any and the part as a whole has an odd case. A UUID (a tenant's, in many
+/// addresses) and a word with a number after it do not count.
+fn random(part: &str) -> bool {
+    let uuid = part.len() == 36
+        && part.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        });
+    if part.len() < 22 || uuid {
+        return false;
+    }
+    let mut sum = 0;
+    for (i, piece) in part.split('%').enumerate() {
+        // The two digits of a percent-encoding are not part of a run.
+        let piece = if i == 0 {
+            piece
+        } else {
+            piece.get(2..).unwrap_or("")
+        };
+        for run in piece.split(|c: char| !c.is_ascii_alphanumeric()) {
+            let letters = run.trim_end_matches(|c: char| c.is_ascii_digit());
+            let word = letters.bytes().all(|b| b.is_ascii_alphabetic());
+            if !word || run.len() - letters.len() > 4 || odd_case(letters) {
+                sum += run.len();
+            }
+        }
+    }
+    sum >= 22 || sum * 2 >= part.len() || (sum > 0 && odd_case(part))
 }
 
 /// `host` as an address holds it: an IPv6 address in brackets, an IPv4 one
@@ -221,17 +334,22 @@ fn parse(address: &str, source: Source) -> Option<Parts> {
         .find('?')
         .filter(|q| after.find('#').is_none_or(|f| *q < f))
     {
-        Some(q) => kept_query(&after[q + 1..after.find('#').unwrap_or(after.len())]),
+        Some(q) => kept_query(
+            &after[q + 1..after.find('#').unwrap_or(after.len())],
+            source,
+        ),
         None => String::new(),
     };
     if path.contains(['"', '<', '>', '^', '`', '{', '|', '}']) {
         return None;
     }
-    let path = if path.is_empty() {
-        "/".to_owned()
-    } else {
-        path.to_owned()
+    let mut path = match source {
+        Source::Given => kept_path(path),
+        Source::Stored => path.to_owned(),
     };
+    if path.is_empty() {
+        path.push('/');
+    }
     let port = port.filter(|p| *p != if https { 443 } else { 80 });
     Some(Parts {
         https,
@@ -254,9 +372,10 @@ impl Parts {
 
 /// The login page to store for an address the user gave, for a login whose
 /// site is `site`. Keeps scheme, host (with a port that is not the scheme's
-/// own), path, and the query parameters that only pick a page
-/// (`?action=login`, [`kept_query`]). Any other query, the fragment and any
-/// credentials are dropped.
+/// own), path without session parameters and tokens ([`kept_path`]), and
+/// the query parameters that only pick a page (`?action=login`,
+/// [`kept_query`]). Any other query, the fragment and any credentials are
+/// dropped.
 /// Only `https` and `http` are taken; a typed address without a scheme is
 /// read as `https`. `None` for anything else, and for `https://<site>/`
 /// alone, which says nothing the site does not.
@@ -276,6 +395,8 @@ pub fn normalize_login_url(address: &str, site: &str) -> Option<String> {
 
 /// What "Open site" and "Change password on site" open: the login page if
 /// the login has one, otherwise `https://<host>/`. `None` without either.
+/// A page a released version stored opens as it did, with anything newer
+/// versions would not store; it is cleaned when the login is next edited.
 pub fn open_url(host: &str, login_url: Option<&str>) -> Option<String> {
     login_url
         .and_then(|u| parse(u, Source::Stored))
@@ -669,5 +790,156 @@ mod tests {
         // One a released version stored so opens now.
         let old = format!("https://{typed}");
         assert_eq!(open_url("a.com", Some(&old)), Some(old));
+    }
+
+    /// Sign-in pages as sites have them: each is kept whole.
+    const REAL_PAGES: &[&str] = &[
+        "https://accounts.google.com/v3/signin/identifier",
+        "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        "https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47/oauth2/v2.0/authorize",
+        "https://contoso.b2clogin.com/contoso.onmicrosoft.com/b2c_1a_signup_signin/oauth2/v2.0/authorize",
+        "https://www.amazon.com/ap/signin",
+        "https://signin.aws.amazon.com/console",
+        "https://d-9067a1b2c3.awsapps.com/start/",
+        "https://acme.okta.com/app/acme_portal_1/exk1fcia6d6EMsf331d8/sso/saml",
+        "https://appleid.apple.com/sign-in",
+        "https://github.com/login",
+        "https://www.facebook.com/login/device-based/regular/login/",
+        "https://id.atlassian.com/login",
+        "https://sso.example.org/realms/main/protocol/openid-connect/auth",
+        "https://sso.example.org/adfs/ls/",
+        "https://sso.example.org/cas/login",
+        "https://sso.example.org/idp/profile/SAML2/Redirect/SSO",
+        "https://forum.example.org/index.php?action=login2",
+        "https://forum.example.org/ucp.php?mode=login",
+        "https://forum.example.org/member.php?do=login",
+        "https://site.example.org/index.php?option=com_users&view=login",
+        "https://shop.example.org/index.php?controller=authentication",
+        "https://shop.example.org/index.php?route=account/login",
+        "https://crm.example.org/index.php?module=Users&action=Login",
+        "https://app.example.org/index.php?p=user/login&type=b2b",
+        "https://app.example.org/?page=UserLogin&step=1&tab=2fa",
+        "https://app.example.org/?page=1024&section=personalbanking",
+        "https://app.example.org/?view=forgotpassword&a=sign-in",
+        "https://app.example.org/?login",
+        "https://medium.com/@someone/a-post-from-2024-12-24",
+    ];
+
+    #[test]
+    fn real_sign_in_pages_are_kept() {
+        for page in REAL_PAGES {
+            assert_eq!(n(page).as_deref(), Some(*page));
+            assert_eq!(open_url("a.com", Some(page)).as_deref(), Some(*page));
+        }
+    }
+
+    #[test]
+    fn tokens_are_not_stored() {
+        for (given, kept) in [
+            // Parameters of the path.
+            ("/x;jsessionid=1A2B?a=b", "/x?a=b"),
+            ("/a;v=1/b;jsessionid=1A2B.node1/", "/a/b/"),
+            ("/x%3Bjsessionid=1A2B", "/x"),
+            ("/x%3bjsessionid=1A2B/y", "/x/y"),
+            ("/;jsessionid=1A2B", "/"),
+            // ASP.NET keeps a session in a folder of its own.
+            (
+                "/app/(S(4kq2j5vqszqytt45ivxsrn45))/login.aspx",
+                "/app/login.aspx",
+            ),
+            (
+                "/(X(1)S(4kq2j5vqszqytt45ivxsrn45)F(ab12))/login.aspx",
+                "/login.aspx",
+            ),
+            // A long random part of the path, and what is after it.
+            ("/reset/9f8e7d6c5b4a39281706f5e4d3c2b1a0", "/reset/"),
+            (
+                "/reset/9f8e7d6c5b4a39281706f5e4d3c2b1a0/new?a=b",
+                "/reset/?a=b",
+            ),
+            (
+                "/magic/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmNHl0w5N",
+                "/magic/",
+            ),
+            ("/l/Zm9v-YmFyMTIz_NDU2Nzg5-MGFiY2Rl", "/l/"),
+            ("/l/1234567890123456789012", "/l/"),
+            ("/l/a1b2c3d4%2Bg5h6i7j8%2Fk9l0m1", "/l/"),
+            // A page key with what may be a token.
+            ("/i?flow=9f8e7d6c5b4a39281706f5e4d3c2b1a0", "/i"),
+            ("/i?p=X7K2M9QA&action=login", "/i?action=login"),
+            ("/i?a=dGhpcyBpcyBh&m=123456", "/i"),
+            ("/i?flow=550e8400-e29b-41d4-a716-446655440000", "/i"),
+            ("/i?step=XK4F-9QRT-M2PL", "/i"),
+            ("/i?type=qwjzkxvbnmrt&view=", "/i"),
+        ] {
+            let kept = format!("https://example.com{kept}");
+            let kept = Some(kept).filter(|k| k != "https://example.com/");
+            let given = format!("https://example.com{given}");
+            assert_eq!(n(&given), kept, "{given}");
+            let locked = Entry {
+                host: "example.com".into(),
+                login_url: Some(given.clone()),
+                ..Default::default()
+            };
+            assert_eq!(of_proposal(&locked), kept, "{given}");
+            if let Some(k) = kept {
+                assert_eq!(n(&k).as_deref(), Some(k.as_str()));
+            }
+        }
+    }
+
+    #[test]
+    fn what_a_released_version_stored_still_opens_the_same_page() {
+        for old in [
+            "https://example.com/x;jsessionid=1?a=b",
+            "https://example.com/i?flow=9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "https://example.com/app/9f8e7d6c5b4a39281706f5e4d3c2b1a0/login",
+            "https://example.com/(S(4kq2j5vqszqytt45ivxsrn45))/login.aspx",
+        ] {
+            assert_eq!(open_url("example.com", Some(old)).as_deref(), Some(old));
+        }
+    }
+
+    /// Random tokens of the usual kinds, as a page key's value and as a
+    /// part of the path: how many are kept. The rules go by looks, so this
+    /// holds what they miss to a bound.
+    #[test]
+    fn random_tokens_are_seldom_kept() {
+        const RUNS: usize = 10_000;
+        const ALL: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
+        let mut state = 1u64;
+        let mut below = |n: usize| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as usize % n
+        };
+        for (kind, set) in [
+            ("hex", &ALL[..16]),
+            ("base36", &ALL[..36]),
+            ("base62", &ALL[..62]),
+            ("base64url", ALL),
+        ] {
+            for len in [16, 22, 32, 43] {
+                let (mut query, mut path) = (0, 0);
+                for _ in 0..RUNS {
+                    let token: String = (0..len).map(|_| set[below(set.len())] as char).collect();
+                    let kept = |a: String| n(&a).is_some_and(|k| k.contains(&token));
+                    query += kept(format!("https://example.com/?flow={token}")) as usize;
+                    path += kept(format!("https://example.com/l/{token}")) as usize;
+                }
+                println!("{kind} {len}: {query} in the query, {path} in the path, of {RUNS}");
+                assert!(
+                    query <= if len == 16 { 50 } else { 5 },
+                    "{kind} {len}: {query}"
+                );
+                if len >= 22 {
+                    assert!(
+                        path <= if len == 22 { 100 } else { 5 },
+                        "{kind} {len}: {path}"
+                    );
+                }
+            }
+        }
     }
 }
