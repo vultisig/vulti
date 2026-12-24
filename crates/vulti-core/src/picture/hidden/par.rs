@@ -16,8 +16,11 @@ fn threads(len: usize) -> usize {
         .min(MAX)
 }
 
-/// `f(y, row)` for each `w`-long row of `data`.
+/// `f(y, row)` for each `w`-long row of `data`; of no width, no rows.
 pub fn rows<T: Send>(data: &mut [T], w: usize, f: impl Fn(usize, &mut [T]) + Sync) {
+    if w == 0 {
+        return;
+    }
     let h = data.len() / w.max(1);
     let t = threads(data.len()).min(h.max(1));
     if t <= 1 {
@@ -59,4 +62,16 @@ pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
             .collect();
         parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_of_no_width_are_none() {
+        rows(&mut [1u8, 2, 3], 0, |_, _| panic!("a row"));
+        rows(&mut vec![0u8; 1 << 17], 0, |_, _| panic!("a row"));
+        rows::<u8>(&mut [], 0, |_, _| panic!("a row"));
+    }
 }
