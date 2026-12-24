@@ -370,6 +370,14 @@ enum AgentTest {
         c4 = await session.contents
         check(undo["retired"] as? Bool == true && c4.entries.first { $0.id == cleared["entry_id"] as? String }?.retiredAt != 0,
               "retire entry_id: an entry the agent made is retired")
+        let two = EntryList.new(site: "two.example", username: "me PIN 4471", password: "pw-two")
+        try await session.save(two)
+        w.answer = AgentChoice(ids: [weak.id, twofa.id, wallet.id, pwUser.id, two.id], minutes: 30)
+        _ = try await agent.requestAccess(reason: "Clean up")
+        let some = try await agent.moveSecret(loginId: two.id, type: "Secure note", from: "username", part: "PIN 4471", title: nil, retire: false)
+        let twoLeft = await session.contents.entries.first { $0.id == two.id }?.username
+        check(twoLeft == "me" && some["username_cleared"] as? Bool == false && some["notes_left"] as? Bool == false,
+              "move part of a username: the answer says some is left there, and that there are no notes")
         check(await failure { _ = try await agent.retireMade(entryId: pwUser.id) }?.hasPrefix("Only an entry you made") == true,
               "retire entry_id: refused for one it did not make")
         w.answer = AgentChoice(ids: [weak.id], minutes: 30)
@@ -530,6 +538,9 @@ enum AgentTest {
         let blind = await call("n2", "vulti_note", ["login_id": weak.id, "replace": "new"])?["isError"] as? Bool == true
         let stale = await call("n3", "vulti_note", ["login_id": weak.id, "replace": "new", "was": notesBefore])?["isError"] as? Bool == true
         check(blind && stale, "mcp: replace needs the notes as they are")
+        let mixed = await call("n5", "vulti_note", ["login_id": weak.id, "add": 5, "replace": "gone", "was": noted?.notes ?? ""])
+        let unchanged = await session.contents.entries.first { $0.id == weak.id }?.notes == noted?.notes
+        check(mixed?["isError"] as? Bool == true && unchanged, "mcp: an add that is no text is refused, and the notes stay")
         let replaced = await call("n4", "vulti_note", ["login_id": weak.id, "replace": notesBefore, "was": noted?.notes ?? ""])?["isError"] as? Bool == false
         let back = await session.contents.entries.first { $0.id == weak.id }?.notes
         check(replaced && back == notesBefore, "mcp: replace with the notes read")

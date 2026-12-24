@@ -154,6 +154,12 @@ class RemoteAgentTest : LoopbackHarness() {
         assertEquals(listOf(before.password, before.username, "work"), listOf(after.password, after.username, after.label),
             "nothing else changes")
 
+        // An add that is no text beside a replace: refused, not taken for a replace and called an added line.
+        val (mixed, mixedErr) = call(mcp, "vulti_note", mapOf("site" to "mail.example", "username" to "bot@mail.example",
+            "add" to 5L, "replace" to "gone", "was" to after.notes))
+        assertEquals("add is text" to true, mixed to mixedErr)
+        assertEquals(0, agent.unsynced(), "nothing was saved")
+
         // Where its 2FA goes, on its own: an edit that keeps the password; the owner keeps it.
         assertTrue(call(mcp, "vulti_set_second_factor", mapOf("site" to "mail.example", "username" to "bot@mail.example")).second,
             "a second factor is needed")
@@ -633,6 +639,22 @@ class RemoteAgentTest : LoopbackHarness() {
         assertFalse(cancelErr, cancelled)
         assertTrue("pw-b\"" in call(mcp, "vulti_get", mapOf("id" to ids[1])).first, "the owner's password again")
         assertTrue(call(mcp, "vulti_cancel", mapOf("save" to listed[0].first)).second, "only once")
+        assertEquals(3, agent.unsynced())
+
+        // Each reply says what was saved, and no more: an edit may keep the password.
+        fun edited(id: String, vararg more: Pair<String, Any>): String {
+            val (said, err) = call(mcp, "vulti_edit", mapOf("id" to id) + more)
+            assertFalse(err, said)
+            assertFalse(call(mcp, "vulti_cancel", mapOf("save" to statusSaves(mcp)[0].first)).second)
+            return said
+        }
+        val rest = " The owner keeps it or not; until then Get here gives the change (4 not yet delivered)."
+        assertEquals("Saved how it gets its 2FA for carol on c.example. The owner keeps it or not (4 not yet delivered).",
+            edited(ids[2], "password" to "pw-c", "second_factor" to "sms"))
+        assertEquals("Saved the new username carol2 for carol on c.example.$rest", edited(ids[2], "password" to "pw-c", "new_username" to "carol2"))
+        assertEquals("Saved the new password for carol on c.example.$rest", edited(ids[2], "password" to "pw-c2"))
+        val none = call(mcp, "vulti_retire", mapOf("logins" to listOf("nope"))).first
+        assertTrue(none.startsWith("Asked the owner to retire 0 of 1") && "waits" !in none, none)
         assertEquals(3, agent.unsynced())
 
         // Delivered: the labels apply with nothing to review; then an edit the owner keeps shows as kept.

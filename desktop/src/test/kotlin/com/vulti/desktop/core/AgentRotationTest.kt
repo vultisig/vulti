@@ -226,6 +226,14 @@ class AgentRotationTest : LoopbackHarness() {
         assertEquals("wallet.example", key.item?.title)
         assertEquals("Site: wallet.example\n\nwords in the safe", key.notes)
 
+        // Part of a username: the answer says what is left there, and that there are no notes.
+        d.add("two.example", "me PIN 4471", "pw-two")
+        requestAccess(d) { ask -> ask.logins.map { it.id }.toSet() }
+        val two = login(d.state.entries, "two.example")!!
+        val some = tool(d, "vulti_move_secret", mapOf("login_id" to two.id, "type" to "Secure note", "from" to "username", "part" to "PIN 4471"))
+        assertEquals("me", d.await("part moved") { s -> login(s.entries, "two.example")?.username == "me" }.let { login(it.entries, "two.example")!!.username })
+        assertEquals(listOf<Any?>(false, false), listOf(some["username_cleared"], some["notes_left"]))
+
         // A password saved as the username: a secure note, the username cleared.
         val cleared = tool(d, "vulti_move_secret", mapOf("login_id" to pwUser.id, "type" to "Secure note", "from" to "username"))
         assertEquals(true, cleared["username_cleared"])
@@ -248,6 +256,9 @@ class AgentRotationTest : LoopbackHarness() {
         val bank = login(d.state.entries, "bank.example")!!
         tool(d, "vulti_note", mapOf("login_id" to weak.id, "add" to "seed: alpha beta gamma"))
         tool(d, "vulti_note", mapOf("login_id" to weak.id, "add" to "api key: K-123"))
+        val notes = login(d.state.entries, "weak.example")!!.notes
+        assertEquals("add is text.", toolError(d, "vulti_note", mapOf("login_id" to weak.id, "add" to 5L, "replace" to "gone", "was" to notes)))
+        assertEquals(notes, login(d.state.entries, "weak.example")!!.notes, "and the notes stay")
 
         assertTrue(toolError(d, "vulti_move_secret", mapOf("login_id" to bank.id, "type" to "Private key")).startsWith("That login is not one"))
         assertTrue(toolError(d, "vulti_move_secret", mapOf("login_id" to weak.id, "type" to "Password")).startsWith("type is one of"))

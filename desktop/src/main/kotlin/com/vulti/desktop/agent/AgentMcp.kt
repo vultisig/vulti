@@ -148,37 +148,37 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
                 "Saved ${it.username} on ${it.site}, queued for the owner (${agent.unsynced()} not yet delivered)."
             }
             "vulti_edit" -> agent.edit(ref(args), arg(args, "password"),
-                args["new_username"] as? String, secondFactor(args)).let {
-                "Saved the new password for ${it.username} on ${it.site}. The owner keeps it or not; " +
-                    "until then Get here gives the new one (${agent.unsynced()} not yet delivered)."
-            }
+                args["new_username"] as? String, secondFactor(args)).let { editReply(it) }
             "vulti_set_second_factor" -> agent.setSecondFactor(ref(args),
                 secondFactor(args) ?: throw AgentException("second_factor is one of " + uniffi.vulti_ffi.secondFactorMethods().joinToString())).let {
                 "Recorded how ${it.username} on ${it.site} gets its 2FA. The owner keeps it or not (${agent.unsynced()} not yet delivered)."
             }
             "vulti_retire" -> logins(args)?.let { refs ->
-                batchReply("Asked the owner to retire", agent.retireAll(refs.map { it.first })) +
-                    " Each waits under their pending saves until they Retire it or not; nothing is deleted."
+                batchReply("Asked the owner to retire", agent.retireAll(refs.map { it.first }),
+                    "Each waits under their pending saves until they Retire it or not; nothing is deleted.")
             } ?: agent.retire(ref(args)).let {
                 "Asked the owner to retire ${it.username} on ${it.site}. It waits under their pending saves until they " +
                     "Retire it or not; nothing is deleted (${agent.unsynced()} not yet delivered)."
             }
             "vulti_label" -> logins(args)?.let { items ->
                 val all = opt(args, "label")
-                batchReply("Labelled", agent.labelAll(items.map { (r, l) -> r to (l ?: all ?: throw AgentException("each login needs a label, or give label for all")) })) +
-                    " The owner's Vulti applies them as they arrive, with nothing to review."
+                batchReply("Labelled", agent.labelAll(items.map { (r, l) -> r to (l ?: all ?: throw AgentException("each login needs a label, or give label for all")) }),
+                    "The owner's Vulti applies them as they arrive, with nothing to review.")
             } ?: arg(args, "label").let { l -> agent.label(ref(args), l).let {
                 "Labelled ${it.username} on ${it.site} ${uniffi.vulti_ffi.loginLabelName(l)}. The owner's Vulti applies it " +
                     "when it next hears from you (${agent.unsynced()} not yet delivered)."
             } }
             "vulti_cancel" -> agent.cancel(arg(args, "save")).let {
                 "Cancelled: ${it.what} for ${it.username} on ${it.site}; it will not reach the owner." +
-                    (if (it.kind == "edit") " Get here gives the owner's password again." else "") +
-                    (if (it.kind == "add") " Get here may still find it until the owner's next update." else "")
+                    when (it.kind) {
+                        "edit" -> " Get here gives the login as the owner last shared it, for an ask-first one once this allowance ends."
+                        "add" -> " Get here may still find it until the owner's next update."
+                        "note" -> " Get here may still show the note until the owner's next update."
+                        else -> ""
+                    }
             }
-            "vulti_note" -> agent.note(ref(args),
-                args["add"] as? String, args["replace"] as? String, args["was"] as? String).let {
-                (if (args["add"] != null) "Added the line to the notes of ${it.username} on ${it.site}."
+            "vulti_note" -> agent.note(ref(args), line(args, "add"), line(args, "replace"), line(args, "was")).let {
+                (if (line(args, "add") != null) "Added the line to the notes of ${it.username} on ${it.site}."
                 else "Replaced the notes of ${it.username} on ${it.site}.") +
                     " The owner keeps it or not (${agent.unsynced()} not yet delivered)."
             }
@@ -345,10 +345,26 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
         }
     }
 
-    private fun batchReply(done: String, results: List<BatchResult>): String {
+    /** What an edit really changed: it may keep the password, and give only a username or how the login gets its 2FA. */
+    private fun editReply(e: AgentEdit): String {
+        val saved = listOfNotNull("the new password".takeIf { "password" in e.changes },
+            "the new username ${e.login.username}".takeIf { "username" in e.changes },
+            "how it gets its 2FA".takeIf { "second_factor" in e.changes })
+        val get = if (saved.size == 1 && "second_factor" in e.changes) "" else
+            "; until then Get here gives the change" + (if (e.login.until > 0) ", while the owner allows this login" else "")
+        return "Saved ${saved.joinToString(" and ")} for ${e.before.username} on ${e.before.site}. " +
+            "The owner keeps it or not$get (${agent.unsynced()} not yet delivered)."
+    }
+
+    /** Text the tool takes under [key]: absent (null), or a string. Anything else is refused, never read as absent. */
+    private fun line(args: JsonObject, key: String): String? =
+        args[key]?.let { it as? String ?: throw AgentException("$key is text") }
+
+    /** [then]: what follows for those done, if any was. */
+    private fun batchReply(done: String, results: List<BatchResult>, then: String): String {
         val ok = results.count { it.error == null }
         val failed = results.filter { it.error != null }
-        return "$done $ok of ${results.size} (${agent.unsynced()} not yet delivered)." +
+        return "$done $ok of ${results.size} (${agent.unsynced()} not yet delivered)." + (if (ok > 0) " $then" else "") +
             (if (failed.isEmpty()) "" else " Not done:\n" + failed.joinToString("\n") { "- ${it.ref}: ${it.error}" })
     }
 

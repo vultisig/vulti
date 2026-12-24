@@ -45,7 +45,7 @@
 //   VultiHarness --mcp-helper <path to vulti-mcp>   also test the agents'
 //                           MCP relay end to end through the real helper
 //   VultiHarness --helpers <vulti-mcp> <vulti-native-host>   the helpers'
-//                           own rules only
+//                           ids, size limits and update in a burst only
 //
 // The parts run in order on the shared devices below, each starting from
 // the state the one before left; EmergencyTest and TwoDeviceTest make their

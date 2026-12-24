@@ -53,6 +53,9 @@ data class AgentLogin(val site: String, val username: String, val password: Stri
                       /** An allowed ask-first login with a change of this agent's own (in memory only), waiting for the owner. */
                       val pending: Boolean = false)
 
+/** An edit as it was saved: the login [before] and after, and which of password, username and second_factor it [changes]. */
+data class AgentEdit(val before: AgentLogin, val login: AgentLogin, val changes: List<String>)
+
 /** An ask-first login as vulti_list shows it: what it is, its health line, and the end of a grant running for it (0: none). */
 data class AskFirstView(val login: uniffi.vulti_ffi.AskFirstLogin, val until: Long)
 
@@ -317,7 +320,7 @@ class RemoteAgent(
 
     /** A new password (or username) for a shared login; the owner keeps it or not. */
     fun edit(ref: LoginRef, password: String, newUsername: String? = null,
-             secondFactor: SecondFactor? = null): AgentLogin = synchronized(lock) {
+             secondFactor: SecondFactor? = null): AgentEdit = synchronized(lock) {
         requireMember()
         if (password.isEmpty()) throw AgentException("empty password")
         val found = locate(ref, ", vulti_add adds one")
@@ -337,7 +340,7 @@ class RemoteAgent(
             keepPending(found, uniffi.vulti_ffi.Credential(user, password, notes = found.notes))
         }
         sendNow()
-        AgentLogin(found.site, user, password, found.notes, found.id)
+        AgentEdit(found, found.copy(username = user, password = password), changes)
     }
 
     /**
@@ -347,7 +350,7 @@ class RemoteAgent(
      */
     fun setSecondFactor(ref: LoginRef, secondFactor: SecondFactor): AgentLogin = synchronized(lock) {
         requireMember()
-        edit(ref, locate(ref, ", vulti_add adds one").password, null, secondFactor)
+        edit(ref, locate(ref, ", vulti_add adds one").password, null, secondFactor).login
     }
 
     /**
