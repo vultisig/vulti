@@ -531,7 +531,7 @@
     "use": [
      {
       "ul": [
-       "On the locked screen, choose **+** beside the logo, then **Add vault** for a new one or **Scan** to join one. Pick its colour first.",
+       "On the locked screen, choose **+** beside the logo, then **Add vault** for a new one or **Scan** to join one. You pick its colour before the setup or the camera.",
        "The large logo is the vault in front. Tap the small one to switch.",
        "Everything acts on the vault in front: Get, Add and Unlock, and AutoFill, passkeys, sharing from other apps and the browser extension outside Vulti.",
        "One vault is open at a time. Unlocking the other locks the first.",
