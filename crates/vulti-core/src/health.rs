@@ -60,20 +60,19 @@ fn guess_times(password: &str) -> genpass::CrackTimes {
     }
 }
 
-/// The detail's line for a weak password.
-fn weak_line(password: &str) -> String {
-    let t = guess_times(password);
-    let d = genpass::human_duration(t.proper_secs);
+/// The detail's line for `password` if it is weak.
+fn weak_line(password: &str) -> Option<String> {
+    let secs = guess_times(password).proper_secs;
+    if secs >= WEAK_BELOW_SECS {
+        return None;
+    }
+    let d = genpass::human_duration(secs);
     let d = if d.starts_with("under") {
         d
     } else {
         format!("about {d}")
     };
-    format!("If the site's password list leaks, guessing it takes {d}, even where the site stored it properly.")
-}
-
-fn is_weak(password: &str) -> bool {
-    guess_times(password).proper_secs < WEAK_BELOW_SECS
+    Some(format!("If the site's password list leaks, guessing it takes {d}, even where the site stored it properly."))
 }
 
 /// The generator's shape: capitalised BIP-39 words, then optionally three
@@ -302,9 +301,15 @@ fn capitalised(piece: &[char]) -> bool {
 /// Longer than any row in `KEYBOARD_ROWS`.
 const KEYBOARD_ROW_MAX: usize = 32;
 
-/// Bits of the cheapest way to build `pw` from the pieces above.
+/// Only this many characters are scored: the work grows with the square of
+/// the length, and a login someone else shares can have a password of any.
+/// What is weak this far is called weak, whatever follows.
+const MAX_SCORED: usize = 256;
+
+/// Bits of the cheapest way to build `pw` (its first [`MAX_SCORED`]
+/// characters) from the pieces above.
 fn estimate_bits(pw: &str) -> f64 {
-    let chars: Vec<char> = pw.chars().collect();
+    let chars: Vec<char> = pw.chars().take(MAX_SCORED).collect();
     let n = chars.len();
     if n == 0 {
         return 0.0;
@@ -539,7 +544,7 @@ pub fn analyze_with_usage(
         let n = uses[e.password.as_str()];
         let weak = weak_cache
             .entry(e.password.as_str())
-            .or_insert_with(|| is_weak(&e.password).then(|| weak_line(&e.password)))
+            .or_insert_with(|| weak_line(&e.password))
             .clone();
         let breaches = ranges
             .get(&breach_prefix(&e.password))
@@ -616,6 +621,10 @@ mod tests {
     use super::*;
     use crate::totp::Totp;
 
+    fn is_weak(pw: &str) -> bool {
+        weak_line(pw).is_some()
+    }
+
     #[test]
     fn passwords_outside_ascii_are_scored_not_crashed_on() {
         for pw in [
@@ -632,7 +641,6 @@ mod tests {
             "e\u{301}cole\u{301}",
         ] {
             assert!(estimate_bits(pw).is_finite(), "{pw}");
-            let _ = is_weak(pw);
             let _ = weak_line(pw);
         }
         assert!(capitalised(&['Ö', 'l', 'k']));
@@ -640,12 +648,44 @@ mod tests {
         assert!(!capitalised(&['ö', 'l', 'k']));
     }
 
+    /// What is slowest to score, `n` characters of each.
+    fn slow_patterns(n: usize) -> Vec<String> {
+        [
+            "a",
+            "\u{1F511}",
+            "ab",
+            "aB1!",
+            "abcdefghijklmnopqrstuvwxyz",
+            "qwertyuiop-Zx9",
+            "1qaz2wsx3edc",
+            "passwordmonkeydragon",
+            "BridgeOrbitTiger",
+            "P@ssw0rd",
+        ]
+        .iter()
+        .map(|p| p.chars().cycle().take(n).collect())
+        .collect()
+    }
+
+    // A login shared or imported from someone else can have any password:
+    // 20,000 of one character took 6 seconds, on every change of the vault.
     #[test]
     fn a_very_long_password_is_scored_quickly() {
-        let pw: String = "qwertyuiop-Zx9".chars().cycle().take(20_000).collect();
-        let start = std::time::Instant::now();
-        assert!(estimate_bits(&pw) > 100.0);
-        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        for pw in slow_patterns(100_000) {
+            let entries = [login("a", "a.com", &pw, NOW)];
+            let start = std::time::Instant::now();
+            analyze(&entries, NOW, &HashMap::new());
+            let took = start.elapsed();
+            assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        }
+    }
+
+    #[test]
+    fn a_password_past_the_limit_is_scored_by_its_start() {
+        for pw in slow_patterns(MAX_SCORED + 50) {
+            let start: String = pw.chars().take(MAX_SCORED).collect();
+            assert_eq!(estimate_bits(&pw), estimate_bits(&start));
+        }
     }
 
     fn login(id: &str, host: &str, password: &str, updated_at: u64) -> Entry {
@@ -681,9 +721,9 @@ mod tests {
 
     #[test]
     fn the_least_that_passes() {
-        assert!(!is_weak("BridgeOrbit4!"), "{}", weak_line("BridgeOrbit4!"));
+        assert!(!is_weak("BridgeOrbit4!"));
         for pw in ["bridgeorbit4!", "BridgeOrbit4", "BridgeOrbit!", "Bridge4!"] {
-            assert!(is_weak(pw), "{pw} should be weak: {}", weak_line(pw));
+            assert!(is_weak(pw), "{pw} should be weak");
         }
     }
 
@@ -709,7 +749,7 @@ mod tests {
             "abc",
             "",
         ] {
-            assert!(is_weak(pw), "{pw} should be weak: {}", weak_line(pw));
+            assert!(is_weak(pw), "{pw} should be weak");
         }
     }
 
@@ -728,11 +768,7 @@ mod tests {
                 estimate_bits(pw)
             );
         }
-        assert!(
-            weak_line("password").contains("under a second"),
-            "{}",
-            weak_line("password")
-        );
+        assert!(weak_line("password").unwrap().contains("under a second"));
     }
 
     #[test]

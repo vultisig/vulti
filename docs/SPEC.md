@@ -1527,7 +1527,9 @@ measured exactly as the generator measures it (default: about 11 years;
 three bare words: about 12 hours; neither is weak). Any other password is
 measured by the cheapest way to build it from what attackers try first:
 BIP-39 and common-password words (capitalised or with digits for letters),
-years, runs, sequences and keyboard rows, then single characters. The
+years, runs, sequences and keyboard rows, then single characters. Only its
+first 256 characters are measured, so that a login someone shares cannot
+hold up the report with a very long one. The
 bar is set by the least that should pass: two capitalised words, a digit and
 a special character (`BridgeOrbit4!`, about 7.7 hours). It is low: a
 password just over it falls within a day of a leak.
