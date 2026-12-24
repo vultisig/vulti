@@ -1,6 +1,11 @@
 //! Grey images for the hidden key: luminance in 0..1, row-major. Integer
 //! coordinates are pixel centres.
 
+/// The widest blur, so that a kernel stays under 400 KB. Twice what the
+/// reader's own shrinking can ask for, which grows with the picture's long
+/// side: 8192 for the longest picture that fits ([`fits`]) and is 16 high.
+const MAX_SIGMA: f32 = 16384.0;
+
 #[derive(Clone)]
 pub struct Gray {
     pub w: usize,
@@ -80,11 +85,14 @@ impl Gray {
         a * (1.0 - fy) + b * fy
     }
 
-    /// Separable Gaussian blur, edges extended.
+    /// Separable Gaussian blur, edges extended. Past `MAX_SIGMA`, infinity
+    /// too, it is the blur at `MAX_SIGMA`.
     pub fn blur(&self, sigma: f32) -> Gray {
-        if sigma < 0.3 {
+        if sigma < 0.3 || self.px.is_empty() {
             return self.clone();
         }
+        // Not `min`, which would make a number of a NaN.
+        let sigma = if sigma > MAX_SIGMA { MAX_SIGMA } else { sigma };
         let r = (3.0 * sigma).ceil() as isize;
         let k: Vec<f32> = (-r..=r)
             .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
@@ -132,8 +140,13 @@ impl Gray {
         }
     }
 
-    /// Resize to `nw x nh`, low-passing first when shrinking.
+    /// Resize to `nw x nh`, low-passing first when shrinking. Of an empty
+    /// picture, zeros.
     pub fn resize(&self, nw: usize, nh: usize) -> Gray {
+        let mut out = Gray::new(nw, nh, 0.0);
+        if out.px.is_empty() || self.px.is_empty() {
+            return out;
+        }
         let fx = self.w as f32 / nw as f32;
         let fy = self.h as f32 / nh as f32;
         let f = fx.max(fy);
@@ -142,7 +155,6 @@ impl Gray {
         } else {
             self.clone()
         };
-        let mut out = Gray::new(nw, nh, 0.0);
         for y in 0..nh {
             let sy = (y as f32 + 0.5) * fy - 0.5;
             for x in 0..nw {
@@ -156,13 +168,16 @@ impl Gray {
     /// Smooth value noise with features about `scale` pixels apart, zero
     /// mean, unit standard deviation.
     pub fn noise(w: usize, h: usize, scale: f32, seed: u64) -> Gray {
+        let mut out = Gray::new(w, h, 0.0);
+        if out.px.is_empty() {
+            return out;
+        }
         let mut rng = crate::picture::Rng::new(seed);
         let scale = scale.max(1.0);
         let gw = (w as f32 / scale) as usize + 3;
         let gh = (h as f32 / scale) as usize + 3;
         let grid: Vec<f32> = (0..gw * gh).map(|_| rng.f() - 0.5).collect();
         let s = |t: f32| t * t * (3.0 - 2.0 * t);
-        let mut out = Gray::new(w, h, 0.0);
         for y in 0..h {
             let gy = y as f32 / scale;
             let (j, fy) = (gy as usize, s(gy.fract()));
@@ -309,5 +324,30 @@ mod tests {
         assert_eq!(size(&g.crop(usize::MAX, usize::MAX, 1, 1)), (0, 0, 0));
         // None of it asked for: as asked.
         assert_eq!(size(&g.crop(9, 9, 0, 3)), (0, 3, 0));
+    }
+
+    #[test]
+    fn degenerate_blurs_and_sizes_are_defined() {
+        let g = ramp(5, 4);
+        // As wide as it goes: every pixel about the mean of the edges.
+        let far = g.blur(f32::INFINITY);
+        assert_eq!(size(&far), (5, 4, 20));
+        assert_eq!(far.px, g.blur(16384.0).px);
+        assert_eq!(far.px, g.blur(f32::MAX).px);
+        assert!(far.px.iter().all(|v| (v - 9.5).abs() < 0.1), "{:?}", far.px);
+        // Not a number: no number (as it was).
+        assert!(g.blur(f32::NAN).px.iter().all(|v| v.is_nan()));
+        assert_eq!(g.blur(f32::NEG_INFINITY).px, g.px);
+        // Nothing to blur; nothing to resize to, or from.
+        for (w, h) in [(0, 4), (4, 0), (0, 0)] {
+            assert_eq!(size(&ramp(w, h).blur(2.0)), (w, h, 0));
+            assert_eq!(size(&g.resize(w, h)), (w, h, 0));
+            assert_eq!(ramp(w, h).resize(2, 1).px, [0.0, 0.0]);
+        }
+        assert_eq!(size(&g.resize(0, usize::MAX)), (0, usize::MAX, 0));
+        for (w, h) in [(usize::MAX, 0), (0, usize::MAX)] {
+            assert_eq!(size(&Gray::noise(w, h, 3.0, 1)), (w, h, 0));
+            assert_eq!(size(&Gray::fbm(w, h, 3.0, 2, 1)), (w, h, 0));
+        }
     }
 }
