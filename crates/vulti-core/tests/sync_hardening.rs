@@ -429,3 +429,36 @@ fn a_locked_save_dated_ahead_does_not_make_another_vanish() {
     assert_eq!(e.updated_at, NOW);
     assert!(e.password_history.iter().all(|p| p.replaced_at <= NOW));
 }
+
+/// "Keep both" of a login first saved while locked: its id is that of an
+/// early copy, but the other login is newer than it, and nothing folds.
+#[test]
+fn keep_both_keeps_both() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    locked_save(&v, &mut log, &login("x", "bank.com", "al", "one", 20));
+    let first = read(&v, &u, &mut log, NOW).entries.remove(0);
+    let mut used = first.clone();
+    used.password = "changed since".into();
+    used.updated_at = NOW + 1;
+    used.carry_password_history(&first, NOW + 1);
+    save(&v, &u, &mut log, &used);
+    locked_save(&v, &mut log, &login("y", "bank.com", "al", "two", NOW + 5));
+    let got = read(&v, &u, &mut log, NOW + 9);
+    let record = &got.pending[0].record;
+    u.resolve(
+        &v,
+        &mut log,
+        record,
+        Resolution::AddAsNew,
+        NOW + 10,
+        &mut OsRng,
+    )
+    .unwrap();
+    for i in 11..14 {
+        let got = read(&v, &u, &mut log, NOW + i);
+        assert_eq!((got.entries.len(), got.pending.len()), (2, 0));
+        let old = got.entries.iter().find(|e| e.id == first.id).unwrap();
+        assert_eq!(old.password_history[0].password, "one");
+    }
+}

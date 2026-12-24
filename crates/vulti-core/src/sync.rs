@@ -1424,6 +1424,10 @@ impl UnlockedVault {
     /// does not becomes a locked edit of the login, which waits for the user
     /// as it would have had it come in order. A login never changes here
     /// without the user's say.
+    ///
+    /// The login was there before the save that was meant for it. One made
+    /// later is another login, which the user may have chosen to keep beside
+    /// the first ([`Resolution::AddAsNew`]): both stay.
     fn fold_early_logins(
         &self,
         vault: &VaultPublic,
@@ -1458,6 +1462,9 @@ impl UnlockedVault {
                 continue;
             };
             let (copy, to) = (&live[early], &live[login]);
+            if to.created_at > copy.created_at {
+                continue;
+            }
             if copy.updated_at == u64::MAX {
                 // Nothing can be later than it, not its deletion either.
                 continue;

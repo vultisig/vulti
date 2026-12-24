@@ -706,9 +706,11 @@ coded:
      timestamp, and the ids of the matching entries) and left in the log.
    - A login taken in this way while the login it was for had not reached
      the device yet (its id is the accepted-login id above), once another
-     live entry for that site and username is here: it is deleted, and what
-     it holds that the other does not (password, notes, code, second factor,
-     label) is written back as a locked Edit of that login (6.34).
+     live entry for that site and username is here that was created no later
+     than it: it is deleted, and what it holds that the other does not
+     (password, notes, code, second factor, label) is written back as a
+     locked Edit of that login (6.34). One created later is a login of its
+     own (Keep both), and both stay.
    - Live logins with the same site, username and password but different
      ids (the same file imported on two devices before they synced) become
      one, the oldest (6.34).
