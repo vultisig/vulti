@@ -1,5 +1,11 @@
 # Screenshots for the site and the stores
 
+`pictures.json` lists every picture, the code that draws its screen, and how
+to retake it. `python3 scripts/pictures.py` names the ones whose screen has
+changed. After retaking some: look at them, then
+`python3 scripts/pictures.py taken NAME...`. If the code changed but the
+picture still shows it: `python3 scripts/pictures.py same NAME "why"`.
+
 ## iPhone and Mac (automatic)
 
 `zsh scripts/shots/take.sh` builds "VultiShot", a throwaway copy of the

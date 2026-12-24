@@ -1,0 +1,299 @@
+{
+  "about": "What the public pages say, and the code that makes it true, for scripts/claims.py. `says` is text on the page; `because` is a pattern found in the code or in the test that proves it. Add a claim here when you write one with a number, a limit, a cipher or a promise in it.",
+  "claims": [
+    {
+      "claim": "Auto-lock",
+      "says": {
+        "site/docs.html": "locks after 15 minutes idle"
+      },
+      "because": {
+        "apple/Shared/UI/AppModel.swift": "autoLockAfter: TimeInterval = 15 \\* 60",
+        "android/vault/src/main/java/com/vulti/app/Controller.kt": "AUTO_LOCK_MS = 15 \\* 60_000L",
+        "desktop/src/main/kotlin/com/vulti/desktop/core/ModelConfig.kt": "AUTO_LOCK_MS = 15 \\* 60_000L"
+      }
+    },
+    {
+      "claim": "How long an agent's access lasts",
+      "says": {
+        "site/index.html": "1 hour, 1 day or 1 week",
+        "site/docs.html": "1 hour, 1 day or 1 week"
+      },
+      "because": {
+        "apple/Shared/UI/AgentViews.swift": "\"1 hour\"\\)\\)\\.tag\\(60\\)\\s*Text\\(tr\\(\"1 day\"\\)\\)\\.tag\\(1440\\)\\s*Text\\(tr\\(\"1 week\"\\)\\)\\.tag\\(10080\\)\\s*\\}",
+        "desktop/src/main/kotlin/com/vulti/desktop/ui/Agent.kt": "AGENT_TIMES get\\(\\) = listOf\\(tr\\(\"1 hour\"\\), tr\\(\"1 day\"\\), tr\\(\"1 week\"\\)\\)"
+      }
+    },
+    {
+      "claim": "How long a bot's access lasts",
+      "says": {
+        "site/docs.html": "pick 1 day, 1 week, 1 month or 1 year"
+      },
+      "because": {
+        "android/vault/src/main/java/com/vulti/engine/AskFirst.kt": "LOGIN_GRANT_MINUTES = listOf\\(1_440, 10_080, 43_200, 525_600\\)"
+      }
+    },
+    {
+      "claim": "Activity keeps 100",
+      "says": {
+        "site/index.html": "The last 100 unlocks",
+        "site/docs.html": "last 100 events"
+      },
+      "because": {
+        "crates/vulti-core/src/activity.rs": "MAX_SHOWN: usize = 100;"
+      }
+    },
+    {
+      "claim": "The breach check sends five characters",
+      "says": {
+        "site/index.html": "first 5 characters of a password's hash",
+        "site/docs.html": "first 5 hex characters",
+        "site/privacy.html": "5 characters"
+      },
+      "because": {
+        "crates/vulti-core/src/health.rs": "sha1_hex\\(password\\)\\[\\.\\.5\\]"
+      }
+    },
+    {
+      "claim": "Weak and old passwords",
+      "says": {
+        "site/docs.html": "under 7 hours to crack at 100,000 guesses a second"
+      },
+      "because": {
+        "crates/vulti-core/src/health.rs": "WEAK_BELOW_SECS: f64 = 7\\.0 \\* 3600\\.0;[\\s\\S]*OLD_AFTER_SECS: u64 = 365 \\* 86_400;",
+        "crates/vulti-core/src/genpass.rs": "PROPER_GUESSES_PER_SEC: f64 = 1e5;"
+      }
+    },
+    {
+      "claim": "Unused for six months",
+      "says": {
+        "site/index.html": "haven't used in six months",
+        "site/docs.html": "not used in six months"
+      },
+      "because": {
+        "crates/vulti-core/src/usage.rs": "UNUSED_AFTER_SECS: u64 = 180 \\* 86_400;"
+      }
+    },
+    {
+      "claim": "Uses kept for two years",
+      "says": {
+        "site/docs.html": "per entry per day, for two years"
+      },
+      "because": {
+        "crates/vulti-core/src/usage.rs": "KEEP_DAYS: u32 = 730;"
+      }
+    },
+    {
+      "claim": "File size",
+      "says": {
+        "site/docs.html": "up to 16 MB each"
+      },
+      "because": {
+        "crates/vulti-core/src/blob.rs": "MAX_FILE: usize = 16 \\* 1024 \\* 1024;"
+      }
+    },
+    {
+      "claim": "Password history",
+      "says": {
+        "site/docs.html": "last 10 passwords"
+      },
+      "because": {
+        "crates/vulti-core/src/vault.rs": "PASSWORD_HISTORY: usize = 10;"
+      }
+    },
+    {
+      "claim": "Guessing with Get is slowed",
+      "says": {
+        "site/docs.html": "After 5 misses, one try every 10 minutes; after 30 hits, one every 2 minutes"
+      },
+      "because": {
+        "apple/Shared/Core/GetThrottle.swift": "missCap = 5\\.0, missEvery = 600\\.0\\s*static let findCap = 30\\.0, findEvery = 120\\.0",
+        "android/vault/src/main/java/com/vulti/engine/GetThrottle.kt": "MISS_CAP = 5\\.0\\s*const val MISS_EVERY = 600\\.0\\s*const val FIND_CAP = 30\\.0\\s*const val FIND_EVERY = 120\\.0"
+      }
+    },
+    {
+      "claim": "The clipboard clears",
+      "says": {
+        "site/docs.html": "clear after 60 seconds"
+      },
+      "because": {
+        "apple/Shared/Core/Clipboard.swift": "addingTimeInterval\\(60\\)"
+      }
+    },
+    {
+      "claim": "The emergency passphrase",
+      "says": {
+        "site/docs.html": "passphrase of 8 or more characters"
+      },
+      "because": {
+        "crates/vulti-core/src/emergency.rs": "MIN_PASSPHRASE: usize = 8;"
+      }
+    },
+    {
+      "claim": "The vault name",
+      "says": {
+        "site/docs.html": "1 to 64 characters"
+      },
+      "because": {
+        "crates/vulti-core/src/vaults.rs": "MAX_NAME: usize = 64;"
+      }
+    },
+    {
+      "claim": "Hybrid encryption",
+      "says": {
+        "site/index.html": "P-384 and ML-KEM-768 together",
+        "site/docs.html": "P-384 with ML-KEM-768"
+      },
+      "because": {
+        "crates/vulti-core/src/seal3.rs": "libcrux_ml_kem::mlkem768"
+      }
+    },
+    {
+      "claim": "Hybrid signatures",
+      "says": {
+        "site/index.html": "ECDSA and ML-DSA-65",
+        "site/docs.html": "ML-DSA-65"
+      },
+      "because": {
+        "crates/vulti-core/src/pq_identity.rs": "libcrux_ml_dsa::ml_dsa_65"
+      }
+    },
+    {
+      "claim": "Stored data's cipher",
+      "says": {
+        "site/index.html": "ChaCha20-Poly1305 with 256-bit keys"
+      },
+      "because": {
+        "crates/vulti-core/src/seal3.rs": "chacha20poly1305::\\{ChaCha20Poly1305",
+        "crates/vulti-core/src/vault3.rs": "chacha20poly1305::\\{ChaCha20Poly1305"
+      }
+    },
+    {
+      "claim": "System versions",
+      "says": {
+        "site/index.html": "Mac (macOS 14+), iPhone (iOS 17+), Android 12+",
+        "site/docs.html": "Mac (macOS 14+), iPhone (iOS 17+), Android 12+"
+      },
+      "because": {
+        "apple/project.yml": "macOS: \"14\\.0\"\\s*iOS: \"17\\.0\"",
+        "android/vault/build.gradle.kts": "minSdk = 31"
+      }
+    },
+    {
+      "claim": "Passkeys on Android",
+      "says": {
+        "site/index.html": "Android 14 or later",
+        "site/docs.html": "Android 14+"
+      },
+      "because": {
+        "android/vault/src/main/java/com/vulti/app/Passkeys.kt": "@RequiresApi\\(34\\)"
+      }
+    },
+    {
+      "claim": "The extension's shortcut",
+      "says": {
+        "site/docs.html": "Ctrl+Shift+L (Cmd+Shift+L on a Mac)",
+        "docs/store/store-listing.md": "Ctrl+Shift+L (Cmd+Shift+L on Mac)"
+      },
+      "because": {
+        "extension/manifest.json": "\"Ctrl\\+Shift\\+L\",\\s*\"mac\": \"Command\\+Shift\\+L\""
+      }
+    },
+    {
+      "claim": "The extension forgets a pending save",
+      "says": {
+        "docs/store/store-listing.md": "Pending saves expire after five minutes"
+      },
+      "because": {
+        "extension/background.js": "PENDING_TTL_MS = 5 \\* 60 \\* 1000;"
+      }
+    },
+    {
+      "claim": "Firefox",
+      "says": {
+        "docs/store/store-listing.md": "Firefox 128 or later"
+      },
+      "because": {
+        "scripts/build-extension.sh": "FIREFOX_MIN=\"128\\.0\""
+      }
+    },
+    {
+      "claim": "A member's code asks",
+      "says": {
+        "site/docs.html": "at most 10 an hour, each gone after 2 minutes"
+      },
+      "because": {
+        "apple/Shared/Core/CodeAsks.swift": "perHour = 10",
+        "android/vault/src/main/java/com/vulti/engine/AutoSync.kt": "ASK_MS = 120_000L"
+      }
+    },
+    {
+      "claim": "vulti-agent's limits",
+      "says": {
+        "site/docs.html": "up to 2,000 logins in one call"
+      },
+      "because": {
+        "desktop/src/main/kotlin/com/vulti/desktop/agent/RemoteAgent.kt": "NEED_CODE_MS = 90_000L[\\s\\S]*MAX_BATCH = 2_000"
+      }
+    },
+    {
+      "claim": "Photos lose their details",
+      "says": {
+        "site/docs.html": "at most 4,096 pixels"
+      },
+      "because": {
+        "android/vault/src/main/java/com/vulti/app/PictureCodec.kt": "4096\\.0 / long"
+      }
+    },
+    {
+      "claim": "Items added while locked",
+      "says": {
+        "site/docs.html": "can be added while locked too"
+      },
+      "because": {
+        "apple/Shared/UI/RootView.swift": "ItemForm\\(model: model, kind: k\\.kind, editing: nil, locked: true",
+        "android/engine-test/LockedItemTests.kt": "locked item: one approval per save"
+      }
+    },
+    {
+      "claim": "Items can be shared",
+      "says": {
+        "site/docs.html": "can be <a href=\"#sharing\">shared</a> to view",
+        "site/index.html": "cards, IDs, Wi‑Fi networks, SSH keys and files they can view"
+      },
+      "because": {
+        "android/engine-test/ShareTests.kt": "fun shareAnythingTest"
+      }
+    }
+  ],
+  "tools": {
+    "site/index.html": [
+      "desktop/src/main",
+      "apple"
+    ],
+    "site/docs.html": [
+      "desktop/src/main",
+      "apple"
+    ]
+  },
+  "never": {
+    "about": "Not in any app's dependencies: the pages say no tracking, analytics or crash reports, and no Google Play services.",
+    "files": [
+      "android/vault/build.gradle.kts",
+      "android/watch/build.gradle.kts",
+      "desktop/build.gradle.kts",
+      "Cargo.lock",
+      "apple/project.yml"
+    ],
+    "names": [
+      "firebase",
+      "crashlytics",
+      "sentry",
+      "amplitude",
+      "mixpanel",
+      "google-analytics",
+      "com.google.android.gms:play-services",
+      "bugsnag",
+      "datadog"
+    ]
+  }
+}
