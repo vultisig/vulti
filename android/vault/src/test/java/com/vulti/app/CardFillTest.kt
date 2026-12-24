@@ -14,6 +14,17 @@ class CardFillTest {
         assertNull(CardForm.monthYear("soon"))
     }
 
+    /** A label tells a card by its last four digits, and never shows a whole number. */
+    @Test fun aLabelNeverHasAWholeNumber() {
+        fun label(number: String) = CardForm.label(uniffi.vulti_ffi.Entry("c", "", "", "", "", false, 1u, 1u, false,
+            item = uniffi.vulti_ffi.Item("card", " Gym ", mapOf("number" to number), "")))
+        assertEquals("Gym ending 1111", label("4111 1111 1111 1111"))
+        assertEquals("Gym ending 5678", label("12345678"))
+        assertEquals("Gym", label("1234567"))
+        assertEquals("Gym", label("4321"))
+        assertEquals("Gym", label(""))
+    }
+
     /** A bank's payment page: cardholderName, creditCardNumber, expiryDateMonth, expiryDateYear, cvn. */
     @Test fun aBanksFieldNamesAreKnown() {
         fun kind(vararg names: String) = CardForm.byName(names.map { it.lowercase() })

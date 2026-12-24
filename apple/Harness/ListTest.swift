@@ -38,6 +38,8 @@ enum ListTest {
             check(AgentRotations.logins([paged(page)], now: Date(timeIntervalSince1970: 1_000)).first?.changeUrl == "https://bank.example/",
                   "an agent starts on the login's own site (\(page ?? "no page"))")
         }
+        check(Items.lastFour("4111 1111 1111 1111") == "1111" && Items.lastFour("4321") == "" && Items.lastFour("12345678") == "5678",
+              "a card is told by its last four digits, never by a whole number")
         // Which labels are one is the core's to say: the same cases as the
         // Android engine test's (Units.kt).
         func groups(_ labels: String...) -> [[String]] {

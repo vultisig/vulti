@@ -26,6 +26,12 @@ object Items {
 
     fun kind(name: String): ItemKind? = kinds.firstOrNull { it.kind == name }
 
+    /** The last four digits of a card's [number], to tell it by; none of a number under eight digits, where four would be most of it. */
+    fun lastFour(number: String): String = number.filter { it.isDigit() }.let { if (it.length < 8) "" else it.takeLast(4) }
+
+    /** "Card ending 4242", or "Card". */
+    fun cardLine(number: String): String = lastFour(number).let { if (it.isEmpty()) tr("Card") else tr("Card ending {0}", it) }
+
     /** What a row and the detail are called. */
     fun title(item: Item): String {
         val t = itemTitle(item)

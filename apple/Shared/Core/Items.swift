@@ -9,6 +9,19 @@ enum Items {
 
     static func kind(_ name: String) -> ItemKind? { kinds.first { $0.kind == name } }
 
+    /// The last four digits of a card's number, to tell it by; none of a
+    /// number under eight digits, where four would be most of it.
+    static func lastFour(_ number: String) -> String {
+        let d = number.filter(\.isNumber)
+        return d.count < 8 ? "" : String(d.suffix(4))
+    }
+
+    /// "Card ending 4242", or "Card".
+    static func cardLine(_ number: String) -> String {
+        let last = lastFour(number)
+        return last.isEmpty ? tr("Card") : tr("Card ending {0}", last)
+    }
+
     /// What a row and the detail are called.
     static func title(_ item: Item) -> String { itemTitle(item: item) }
 

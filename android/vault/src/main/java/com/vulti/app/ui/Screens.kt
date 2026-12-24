@@ -1321,7 +1321,7 @@ private fun FoundCard(logins: List<FoundLogin>, shown: List<Int>, sites: Boolean
                     }
                     if (item != null) Text(com.vulti.engine.Items.kind(item.kind)?.name?.let(::say) ?: tr("Item"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else if (card != null) Text(tr("Card ending {0}", card.number.filter { it.isDigit() }.takeLast(4)),
+                    else if (card != null) Text(com.vulti.engine.Items.cardLine(card.number),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else if (sites) Text(c.site, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // A 2FA code is never shown in the list; one held in pieces is on the other device (APP-UI.md "Locked home").
