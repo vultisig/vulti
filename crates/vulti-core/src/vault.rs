@@ -28,7 +28,8 @@ use zeroize::Zeroize;
 
 const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Its `Debug` shows nothing of it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credential {
     pub username: String,
     pub password: String,
@@ -56,7 +57,8 @@ pub struct Credential {
     pub home: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Its `Debug` shows only which entry and version it is.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// Random unique id, stable across edits. Used to merge on sync.
     pub id: String,
@@ -338,12 +340,36 @@ pub fn label_menu<'a>(in_use: impl IntoIterator<Item = &'a str>) -> Vec<String> 
 /// How many earlier passwords a login keeps.
 pub const PASSWORD_HISTORY: usize = 10;
 
-/// One earlier password of a login.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One earlier password of a login. Its `Debug` does not show it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PastPassword {
     pub password: String,
     /// Unix seconds when it stopped being the login's password.
     pub replaced_at: u64,
+}
+
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credential").finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Entry")
+            .field("id", &self.id)
+            .field("updated_at", &self.updated_at)
+            .field("deleted", &self.deleted)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for PastPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PastPassword")
+            .field("replaced_at", &self.replaced_at)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Entry {

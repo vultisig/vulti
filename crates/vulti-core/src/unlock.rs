@@ -24,7 +24,7 @@ use zeroize::Zeroize;
 const DLEQ_DST: &[u8] = b"vulti/unlock-dleq/v1";
 
 /// Chaum-Pedersen proof that the partial used the device's real share.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(bound = "")]
 pub struct DleqProof<C: VaultCurve = NistP384> {
     pub a1: C::Public,
@@ -32,13 +32,30 @@ pub struct DleqProof<C: VaultCurve = NistP384> {
     pub s: C::Scalar,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// One device's contribution to an unlock, not tied to a session: its
+/// `Debug` shows only whose it is.
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(bound = "")]
 pub struct PartialUnlock<C: VaultCurve = NistP384> {
     pub id: DeviceId,
     pub epoch: u32,
     pub point: C::Public,
     pub proof: DleqProof<C>,
+}
+
+impl<C: VaultCurve> std::fmt::Debug for DleqProof<C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DleqProof").finish_non_exhaustive()
+    }
+}
+
+impl<C: VaultCurve> std::fmt::Debug for PartialUnlock<C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PartialUnlock")
+            .field("id", &self.id)
+            .field("epoch", &self.epoch)
+            .finish_non_exhaustive()
+    }
 }
 
 fn challenge<C: VaultCurve>(
