@@ -1,6 +1,18 @@
 //! Grey images for the hidden key: luminance in 0..1, row-major. Integer
 //! coordinates are pixel centres.
 
+/// The most pixels a picture may have, 2^29: more than an app can hand over
+/// (its RGBA bytes are counted in an i32), and few enough that no size
+/// worked out from it overflows.
+pub const MAX_PIXELS: usize = 1 << 29;
+
+/// Whether a `w x h` picture is within [`MAX_PIXELS`]. What takes a size
+/// from outside asks before it works: a [`Gray`] that does not fit is made
+/// empty.
+pub fn fits(w: usize, h: usize) -> bool {
+    w.checked_mul(h).is_some_and(|n| n <= MAX_PIXELS)
+}
+
 /// The widest blur, so that a kernel stays under 400 KB. Twice what the
 /// reader's own shrinking can ask for, which grows with the picture's long
 /// side: 8192 for the longest picture that fits ([`fits`]) and is 16 high.
@@ -14,7 +26,9 @@ pub struct Gray {
 }
 
 impl Gray {
+    /// `w x h`, every pixel `v`; `0 x 0` when that does not [`fits`].
     pub fn new(w: usize, h: usize, v: f32) -> Self {
+        let (w, h) = if fits(w, h) { (w, h) } else { (0, 0) };
         Gray {
             w,
             h,
@@ -358,5 +372,26 @@ mod tests {
         for more in [33, 40, u32::MAX] {
             assert_eq!(Gray::fbm(64, 64, 9.0, more, 5).px, all.px);
         }
+    }
+
+    #[test]
+    fn pictures_too_large_are_empty() {
+        let none = (0, 0, 0);
+        assert_eq!(size(&Gray::new(1 << 15, (1 << 14) + 1, 0.0)), none);
+        // Sizes whose product is past the end of a usize.
+        for (w, h) in [
+            (1 << 40, 1 << 40),
+            (usize::MAX, 2),
+            (usize::MAX, usize::MAX),
+        ] {
+            assert_eq!(size(&Gray::new(w, h, 0.0)), none);
+            assert_eq!(size(&Gray::from_rgba(&[], w, h)), none);
+            assert_eq!(size(&ramp(2, 2).resize(w, h)), none);
+            assert_eq!(size(&Gray::noise(w, h, 3.0, 1)), none);
+            assert_eq!(size(&Gray::fbm(w, h, 3.0, 2, 1)), none);
+        }
+        assert_eq!(size(&Gray::new(usize::MAX, 0, 0.0)), (usize::MAX, 0, 0));
+        assert!(fits(1 << 15, 1 << 14) && fits(MAX_PIXELS, 1) && fits(usize::MAX, 0));
+        assert!(!fits(1 << 15, (1 << 14) + 1) && !fits(1 << 32, 1 << 32));
     }
 }
