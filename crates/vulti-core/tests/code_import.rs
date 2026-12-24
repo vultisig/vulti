@@ -467,3 +467,44 @@ fn a_setting_that_does_not_read_is_never_the_usual_one() {
     let google = parse_migration(&transfer(&[param(&[(5, 3)])], &[]));
     assert_eq!(read(google.unwrap()), Err(SkipReason::Unreadable));
 }
+
+#[test]
+fn an_algorithm_is_known_by_its_name_or_the_code_is_skipped() {
+    use Algorithm::{Sha1, Sha256, Sha512};
+    for (name, algorithm) in [
+        ("SHA1", Sha1),
+        ("SHA-1", Sha1),
+        ("sha1", Sha1),
+        ("SHA256", Sha256),
+        ("sha-256", Sha256),
+        ("SHA512", Sha512),
+        ("Sha-512", Sha512),
+    ] {
+        assert_eq!(
+            params(&format!("&algorithm={name}")).unwrap().algorithm,
+            algorithm
+        );
+        for c in in_json("", &format!("\"{name}\""), "", "") {
+            assert_eq!(read(c).unwrap().algorithm, algorithm);
+        }
+    }
+    for name in ["MD5", "SHA224", "SHA384", "SHA3", "S-H-A-1", "SHA2-56", "-"] {
+        assert_eq!(
+            params(&format!("&algorithm={name}")),
+            Err(SkipReason::Unreadable),
+            "{name}"
+        );
+        for c in in_json("", &format!("\"{name}\""), "", "") {
+            assert_eq!(read(c), Err(SkipReason::Unreadable), "{name}");
+        }
+    }
+    let google = |n: u8| read(parse_migration(&transfer(&[param(&[(4, n)])], &[])).unwrap());
+    assert_eq!(
+        [0, 1, 2, 3].map(|n| google(n).unwrap().algorithm),
+        [Sha1, Sha1, Sha256, Sha512]
+    );
+    assert_eq!(
+        [4, 5].map(google),
+        [Err(SkipReason::Unreadable), Err(SkipReason::Unreadable)]
+    );
+}

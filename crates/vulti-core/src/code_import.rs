@@ -130,17 +130,23 @@ impl<'a> Setting<'a> {
         }
     }
 
+    /// SHA-1, SHA-256 or SHA-512, in the two spellings apps write
+    /// ("SHA256", "SHA-256"), in any case.
     fn algorithm(self) -> Option<Algorithm> {
         let name = match self {
             Self::Absent => return Some(Algorithm::Sha1),
             Self::Text(s) => s,
             _ => return None,
         };
-        match name.to_ascii_uppercase().replace('-', "").as_str() {
-            "" | "SHA1" => Some(Algorithm::Sha1),
-            "SHA256" => Some(Algorithm::Sha256),
-            "SHA512" => Some(Algorithm::Sha512),
-            _ => None,
+        let is = |known: &[&str]| known.iter().any(|k| k.eq_ignore_ascii_case(name));
+        if is(&["SHA1", "SHA-1"]) {
+            Some(Algorithm::Sha1)
+        } else if is(&["SHA256", "SHA-256"]) {
+            Some(Algorithm::Sha256)
+        } else if is(&["SHA512", "SHA-512"]) {
+            Some(Algorithm::Sha512)
+        } else {
+            None
         }
     }
 }
