@@ -75,19 +75,19 @@ fn from_aamva_fields(text: &str) -> Option<Item> {
         // The header line ("ANSI 636014…DL00410288…DLDAQ…"): the last subfile
         // marker followed by an element starts the first element.
         let header = line.contains("ANSI") || line.contains("AAMVA");
-        if let Some(i) = (0..line.len().saturating_sub(4))
-            .rev()
+        // Compared as bytes: a letter beyond ASCII is two or more of them.
+        if let Some(i) = line
+            .as_bytes()
+            .windows(5)
+            .rposition(|w| matches!(&w[..2], b"DL" | b"ID") && is_element(&w[2..]))
             .filter(|_| header)
-            .find(|&i| {
-                line.is_char_boundary(i)
-                    && line.is_char_boundary(i + 5)
-                    && matches!(&line[i..i + 2], "DL" | "ID")
-                    && is_element(&line[i + 2..i + 5])
-            })
         {
             line = &line[i + 2..];
         }
-        if let Some(key) = line.get(..3).filter(|k| line.len() > 3 && is_element(k)) {
+        if let Some(key) = line
+            .get(..3)
+            .filter(|k| line.len() > 3 && is_element(k.as_bytes()))
+        {
             let value = line[3..].trim();
             if !value.is_empty() && !value.eq_ignore_ascii_case("NONE") {
                 data.entry(key).or_insert_with(|| value.to_owned());
@@ -718,9 +718,8 @@ fn named(mut item: Item) -> Item {
     item
 }
 
-fn is_element(id: &str) -> bool {
-    let b = id.as_bytes();
-    b.len() == 3 && b[0] == b'D' && b.iter().all(|c| c.is_ascii_uppercase())
+fn is_element(id: &[u8]) -> bool {
+    id.len() == 3 && id[0] == b'D' && id.iter().all(u8::is_ascii_uppercase)
 }
 
 /// An AAMVA date: `MMDDCCYY` (US) or `CCYYMMDD` (Canada), as YYYY-MM-DD.
@@ -1303,6 +1302,24 @@ mod tests {
         assert_eq!(
             from_printed_text(&medicare, &[]).unwrap().title,
             "Sam Medicare card AUS"
+        );
+    }
+
+    #[test]
+    fn a_letter_beyond_ascii_after_the_marker_does_not_crash() {
+        // "Ñ" is two bytes, and the marker search looked two bytes at a time.
+        for text in [
+            "ANSI 636014090102DL00410288DLDCSMUÑOZ\nDAQ1234\n",
+            "ANSI 636014090102DL00410288DLDAQÑ12345\n",
+            "ANSI ÑDLÑDLDAQ1234ÑÑ\n",
+            "ANSI \u{1f600}DL\u{1f600}DAQ1\n",
+        ] {
+            let _ = from_aamva(text);
+        }
+        let id = from_aamva("ANSI 636014090102DL00410288DLDCSMUÑOZ\nDACANA\nDAQ1234\n").unwrap();
+        assert_eq!(
+            (id.field("number"), id.field("name")),
+            ("1234", "Ana Muñoz")
         );
     }
 }
