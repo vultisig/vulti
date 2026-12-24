@@ -1556,7 +1556,10 @@ similar size); the core compares the remaining 35 characters locally. So:
 - An unsalted SHA-1 prefix narrows an offline guess at that password by 20
   bits for whoever holds the prefix. That is why the check is opt-in.
 - Requests carry no cookies, no cache and no identifier beyond the
-  connection. A failed fetch leaves that prefix without a reply: its
+  connection. No redirect is followed, so the prefix goes to that one host.
+  A reply over 1 MiB, one with 15 seconds of silence and one not whole
+  after 60 seconds are failed fetches, read no further.
+  A failed fetch leaves that prefix without a reply: its
   passwords count as not breached, but Health says the check is incomplete
   ("Breach check incomplete…", with Try again) until every reply has come,
   and the prefix is asked again at the next change or Try again. The

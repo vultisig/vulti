@@ -4,6 +4,7 @@
 // switched on, quiet failures, everything gone at lock.
 import CryptoKit
 import Foundation
+import Network
 
 enum HealthTest {
     /// A fetch that answers from a table and records what it was asked.
@@ -71,6 +72,8 @@ enum HealthTest {
         let r2 = passwordHealth(entries: entries, now: now, ranges: got)
         check(r2.breached == 1 && r2.logins.first { $0.id == weak.id }?.breaches == 1234, "breached: the suffix found in its range")
 
+        try await replies()
+
         // The app's model.
         let defaults = UserDefaults(suiteName: "vulti-harness-health-\(UUID().uuidString)")!
         fake.reset()
@@ -104,5 +107,51 @@ enum HealthTest {
         model.breachCheck = false
         check(model.ranges.isEmpty, "switched off: nothing kept")
     }
-}
 
+    /// The real request, to a server on this computer (never the network):
+    /// what it says, and which replies are refused.
+    static func replies() async throws {
+        let asked = Box<[String]>()
+        asked.value = []
+        let server = try NWListener(using: .tcp, on: .any)
+        let max = BreachCheck.maxReply
+        let ready = OneShot<Void>()
+        server.stateUpdateHandler = { if case .ready = $0 { ready.resolve(()) } }
+        server.newConnectionHandler = { c in
+            c.start(queue: .global())
+            c.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { d, _, _, _ in
+                let head = String(decoding: d ?? Data(), as: UTF8.self)
+                asked.value = (asked.value ?? []) + [head]
+                func answer(_ status: String, _ extra: String, _ n: Int) {
+                    c.send(content: Data("HTTP/1.1 \(status)\r\n\(extra)Connection: close\r\n\r\n".utf8) + Data(repeating: 65, count: n),
+                           contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
+                }
+                switch head.split(separator: " ").dropFirst().first ?? "" {
+                case "/full": answer("200 OK", "Content-Length: \(max)\r\n", max)
+                case "/said": answer("200 OK", "Content-Length: \(max + 1)\r\n", max + 1)
+                // No length said: it ends when the connection does.
+                case "/long": answer("200 OK", "", max + 1)
+                case "/away": answer("302 Found", "Location: http://localhost:\(server.port!.rawValue)/full\r\nContent-Length: 0\r\n", 0)
+                default: answer("503 Busy", "Content-Length: 0\r\n", 0)
+                }
+            }
+        }
+        server.start(queue: .global())
+        defer { server.cancel() }
+        try await ready.wait()
+        func get(_ path: String) async -> Int? {
+            try? await BreachCheck.get(URL(string: "http://127.0.0.1:\(server.port!.rawValue)/\(path)")!).utf8.count
+        }
+        let full = await get("full")
+        check(full == max, "breach check: a reply of 1 MiB is read (\(full ?? -1))")
+        check(asked.value?.first?.lowercased().contains("add-padding: true") == true, "breach check: asks for a padded reply")
+        for path in ["said", "long", "busy"] {
+            let n = await get(path)
+            check(n == nil, "breach check: refused: \(path) (\(n ?? -1))")
+        }
+        asked.value = []
+        let away = await get("away")
+        check(away == nil && asked.value?.count == 1, "breach check: a redirect is not followed (\(asked.value?.count ?? 0) requests)")
+        check(!BreachCheck.isPrefix("ＡＢＣＤＥ"), "breach check: a prefix is plain hex")
+    }
+}
