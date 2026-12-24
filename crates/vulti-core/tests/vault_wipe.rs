@@ -219,3 +219,15 @@ fn a_quick_store_s_pieces_leave_no_code_cvv_or_pin() {
         assert_eq!(n, others, "{what}");
     }
 }
+
+#[test]
+fn carrying_a_history_leaves_no_earlier_password() {
+    let previous = entry("a", false);
+    let mut next = Entry {
+        password: "new".into(),
+        ..previous.clone()
+    };
+    let (n, ()) = left(|| next.carry_password_history(&previous, 99));
+    assert_eq!(next.password_history.len(), 4);
+    assert_eq!(n, 0);
+}

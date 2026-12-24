@@ -448,25 +448,34 @@ impl Entry {
     /// newest first without repeats, and at most [`PASSWORD_HISTORY`] long.
     /// A file or a deletion marker has no history.
     pub fn carry_password_history(&mut self, previous: &Entry, now: u64) {
-        let mut history = previous.password_history.clone();
-        if !previous.password.is_empty() && previous.password != self.password {
-            history.insert(
-                0,
-                PastPassword {
-                    password: previous.password.clone(),
-                    replaced_at: now,
-                },
-            );
+        // Only what is kept is copied, and what `self` had is wiped.
+        for p in &mut self.password_history {
+            p.password.zeroize();
         }
-        let mut seen = std::collections::BTreeSet::new();
-        history.retain(|p| {
-            !p.password.is_empty() && p.password != self.password && seen.insert(p.password.clone())
-        });
-        history.truncate(PASSWORD_HISTORY);
+        self.password_history.clear();
         if self.deleted || self.file.is_some() {
-            history.clear();
+            return;
         }
-        self.password_history = history;
+        let earlier = previous.password_history.iter();
+        for (password, replaced_at) in std::iter::once((&previous.password, now))
+            .chain(earlier.map(|p| (&p.password, p.replaced_at)))
+        {
+            if self.password_history.len() == PASSWORD_HISTORY {
+                break;
+            }
+            if !password.is_empty()
+                && *password != self.password
+                && self
+                    .password_history
+                    .iter()
+                    .all(|k| k.password != *password)
+            {
+                self.password_history.push(PastPassword {
+                    password: password.clone(),
+                    replaced_at,
+                });
+            }
+        }
     }
 }
 
