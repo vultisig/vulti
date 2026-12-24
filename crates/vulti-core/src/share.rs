@@ -109,6 +109,14 @@ struct UnsyncedPlain {
     by: String,
 }
 
+impl Drop for UnsyncedPlain {
+    fn drop(&mut self) {
+        self.site.zeroize();
+        self.username.zeroize();
+        self.by.zeroize();
+    }
+}
+
 impl UnsyncedNote {
     /// Seal to this device's own key (`recipient`: its public half).
     pub fn seal(&self, recipient: &PublicKey, rng: &mut impl CryptoRng) -> Result<Vec<u8>> {
@@ -121,10 +129,19 @@ impl UnsyncedNote {
             at: self.at,
             by: self.by.clone(),
         };
-        let mut bytes = serde_json::to_vec(&plain).map_err(|_| Error::Malformed)?;
+        // Room for the longest it can be (a letter is six at most, `\u0001`),
+        // so that it never moves and leaves a copy.
+        let texts = plain.site.len() + plain.username.len() + plain.kind.len() + plain.by.len();
+        let mut bytes = Vec::with_capacity(6 * texts + 2 * UNSYNCED_PAD);
+        let written = serde_json::to_writer(&mut bytes, &plain);
         // JSON ignores trailing spaces.
         bytes.resize(bytes.len().div_ceil(UNSYNCED_PAD) * UNSYNCED_PAD, b' ');
-        seal_to_device(recipient, &bytes, rng)
+        let sealed = match written {
+            Ok(()) => seal_to_device(recipient, &bytes, rng),
+            Err(_) => Err(Error::Malformed),
+        };
+        bytes.zeroize();
+        sealed
     }
 
     /// Open a note sealed to this device's key: one hardware-key operation.
@@ -133,17 +150,19 @@ impl UnsyncedNote {
         own_public: &PublicKey,
         sealed: &[u8],
     ) -> Result<UnsyncedNote> {
-        let bytes = open_with_device(device, own_public, sealed)?;
-        let plain: UnsyncedPlain = serde_json::from_slice(&bytes).map_err(|_| Error::Malformed)?;
+        let mut bytes = open_with_device(device, own_public, sealed)?;
+        let read = serde_json::from_slice::<UnsyncedPlain>(&bytes);
+        bytes.zeroize();
+        let mut plain = read.map_err(|_| Error::Malformed)?;
         if plain.t != UNSYNCED_TAG || plain.v != 1 {
             return Err(Error::Malformed);
         }
         Ok(UnsyncedNote {
-            site: plain.site,
-            username: plain.username,
-            kind: plain.kind,
+            site: std::mem::take(&mut plain.site),
+            username: std::mem::take(&mut plain.username),
+            kind: std::mem::take(&mut plain.kind),
             at: plain.at,
-            by: plain.by,
+            by: std::mem::take(&mut plain.by),
         })
     }
 }

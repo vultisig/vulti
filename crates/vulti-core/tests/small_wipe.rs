@@ -1,4 +1,4 @@
-//! Files and vault slots free no memory that still has what they
+//! Files, notes and vault slots free no memory that still has what they
 //! hold in it: what they hand back is the caller's.
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -6,6 +6,7 @@ use std::cell::Cell;
 use vulti_core::blob::{open_file, seal_file, FileRef};
 use vulti_core::quick::SoftwareDeviceKey;
 use vulti_core::rng::OsRng;
+use vulti_core::share::{seal_to_device, UnsyncedNote};
 use vulti_core::vaults::VaultSlot;
 use vulti_core::Error;
 
@@ -64,6 +65,46 @@ fn a_file_of_another_length_is_not_left_decrypted() {
     let other = FileRef { size: 1, ..file };
     assert_eq!(
         left(|| assert_eq!(open_file(&other, &blob), Err(Error::Decrypt))),
+        0
+    );
+}
+
+#[test]
+fn a_saved_changes_note_is_not_left_behind() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let own = device.public_key().unwrap();
+    // Short and long, and with letters JSON escapes: its text then grows.
+    // (Reading an escape, serde_json keeps the text in a buffer of its own,
+    // which nothing here can reach: only sealing is looked at with those.)
+    for more in ["", "\"\n\u{1}", &"\"x".repeat(400)] {
+        let note = UnsyncedNote {
+            site: format!("SECRET site{more}"),
+            username: format!("SECRET{more} name"),
+            kind: "add".into(),
+            at: 7,
+            by: format!("SECRET Mac{more}"),
+        };
+        let mut sealed = Vec::new();
+        assert_eq!(
+            left(|| sealed = note.seal(&own, &mut OsRng).unwrap()),
+            0,
+            "sealing"
+        );
+        assert_eq!(UnsyncedNote::open(&device, &own, &sealed).unwrap(), note);
+        if !more.contains('"') {
+            assert_eq!(
+                left(|| UnsyncedNote::open(&device, &own, &sealed).unwrap()),
+                0,
+                "opening"
+            );
+        }
+    }
+    // One of a later version, which is refused after it is read.
+    let later =
+        br#"{"t":"vulti/unsynced","v":2,"site":"SECRET","username":"","kind":"add","at":1}"#;
+    let sealed = seal_to_device(&own, later, &mut OsRng).unwrap();
+    assert_eq!(
+        left(|| assert!(UnsyncedNote::open(&device, &own, &sealed).is_err())),
         0
     );
 }
