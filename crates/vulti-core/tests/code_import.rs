@@ -548,7 +548,10 @@ fn a_scanned_steam_link_is_refused() {
     // Steam shows five letters: any digits would be wrong.
     for encoder in ["steam", "Steam", "%73team", "other"] {
         let got = scan(&format!("&encoder={encoder}"));
-        assert!(got.is_err(), "{encoder}");
+        assert!(
+            matches!(got, Err(vulti_core::Error::CodeNotSupported)),
+            "{encoder}"
+        );
         assert!(scan(&format!("&digits=5&Encoder={encoder}")).is_err());
     }
     assert_eq!(scan("&encoder=").unwrap(), scan("").unwrap());
