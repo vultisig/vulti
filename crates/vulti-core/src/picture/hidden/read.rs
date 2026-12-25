@@ -662,7 +662,7 @@ fn orientations(res: &Gray, layout: &Layout, lat: &Lattice, left: &mut Budget) -
     );
     let mut best: Vec<Way> = vec![];
     for c in cands {
-        if !(c.z >= 3.0) || best.len() == 3 {
+        if c.z.is_nan() || c.z < 3.0 || best.len() == 3 {
             break;
         }
         if !best.iter().any(|w| (w.u, w.v) == (c.u, c.v)) {

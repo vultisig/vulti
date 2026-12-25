@@ -1719,7 +1719,7 @@ mod tests {
         for (zone, line, covered) in [
             (&TD3[..], 1, vec![0..10, 13..20, 21..44]),
             (&TD2[..], 1, vec![0..10, 13..20, 21..36]),
-            (&TD1[..], 0, vec![5..30]),
+            (&TD1[..], 0, vec![5..15, 15..30]),
             (&TD1[..], 1, vec![0..7, 8..15, 18..30]),
         ] {
             let right = read(zone).unwrap();
@@ -1730,7 +1730,7 @@ mod tests {
                     wrong.replace_range(at..=at, c.encode_utf8(&mut [0; 4]));
                     let mut lines = zone.to_vec();
                     lines[line] = &wrong;
-                    if (old + 40 - value(c as u8)) % 10 != 0 {
+                    if !(old + 40 - value(c as u8)).is_multiple_of(10) {
                         let got = read(&lines);
                         assert!(
                             got.as_ref().is_none_or(|got| *got == right),

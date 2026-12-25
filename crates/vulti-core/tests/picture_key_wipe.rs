@@ -26,8 +26,8 @@ const NAMES: [&str; 5] = ["key", "bits", "coded bits", "tile", "soft values"];
 /// sqrt(0.3).
 fn is_tile(b: &[u8]) -> bool {
     b.len() == 4096
-        && b.chunks_exact(4).all(|c| {
-            let v = f32::from_le_bytes(c.try_into().expect("4")).abs();
+        && b.as_chunks::<4>().0.iter().all(|c| {
+            let v = f32::from_le_bytes(*c).abs();
             (v - 1.384_38).abs() < 1e-3 || (v - 0.288_94).abs() < 1e-3
         })
 }

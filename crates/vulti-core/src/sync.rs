@@ -1735,7 +1735,10 @@ impl UnlockedVault {
         by_login: &BTreeMap<(String, String), Vec<usize>>,
         live: &[Entry],
     ) -> Vec<((String, String), Vec<Version>)> {
-        let mut by_released: Option<BTreeMap<(String, &str), &(String, String)>> = None;
+        /// By site as a released version reads it, and username.
+        type ByReleased<'a, T> = BTreeMap<(String, &'a str), T>;
+        type Login = (String, String);
+        let mut by_released: Option<ByReleased<&Login>> = None;
         let mut out = Vec::new();
         for (key, group) in groups.iter_mut() {
             let names_site = |v: &Version| names_released_site(&v.entry).is_some();
@@ -1743,8 +1746,7 @@ impl UnlockedVault {
                 continue;
             }
             let logins = by_released.get_or_insert_with(|| {
-                let mut newest: BTreeMap<(String, &str), (&Entry, &(String, String))> =
-                    BTreeMap::new();
+                let mut newest: ByReleased<(&Entry, &Login)> = BTreeMap::new();
                 for (k, at) in by_login {
                     for e in at.iter().map(|&i| &live[i]) {
                         let Some(site) = released_site(&e.host) else {
