@@ -4,7 +4,6 @@ import uniffi.vulti_ffi.JoinDetail
 import uniffi.vulti_ffi.JoinParts
 import uniffi.vulti_ffi.JoinRun
 import uniffi.vulti_ffi.JoinState
-import uniffi.vulti_ffi.JoinStep
 import uniffi.vulti_ffi.JoinTitle
 import uniffi.vulti_ffi.deviceName
 import uniffi.vulti_ffi.deviceNames
@@ -76,7 +75,7 @@ data class JoinProgress(
         fun bytes(ids: Collection<Int>) = ids.map { it.toByte() }.toByteArray()
         val run = JoinRun(bytes(joined.keys), bytes(known.keys), newcomer?.toUByte(), complete, bytes(members), devices.toUByte(),
             received?.let { JoinParts(it.first.toUInt(), it.second.toUInt()) })
-        return (if (RustCore.joins) joinSteps(run) else JoinBefore.steps(run)).map { s ->
+        return joinSteps(run).map { s ->
             val id = s.device.toInt()
             val title = when (val t = s.title) {
                 is JoinTitle.Name -> shownDevice(joined[id] ?: known[id] ?: roleName(id))
@@ -118,52 +117,11 @@ data class JoinProgress(
         /** Ids 1 to 3 only, each name trimmed; anything else is dropped. */
         fun parse(any: Any?): Map<Int, String> {
             val m = any as? Map<*, *> ?: return emptyMap()
-            if (RustCore.joins) {
-                val sent = m.entries.mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap()
-                return deviceNames(sent).mapKeys { it.key.toInt() }
-            }
-            val out = mutableMapOf<Int, String>()
-            for ((k, v) in m) {
-                val id = (k as? String)?.toIntOrNull() ?: continue
-                if (id !in 1..3) continue
-                out[id] = clean(v as? String) ?: continue
-            }
-            return out
+            val sent = m.entries.mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap()
+            return deviceNames(sent).mapKeys { it.key.toInt() }
         }
 
         /** Trimmed and capped, like the Mac's `DeviceNames.clean`; null if empty. */
-        fun clean(s: String?): String? = if (RustCore.joins) s?.let(::deviceName) else JoinBefore.clean(s)
-    }
-}
-
-/** The same as it was written here, for [RustCore.joins] off. */
-object JoinBefore {
-    fun clean(s: String?): String? = s?.trim()?.takeIf { it.isNotEmpty() }?.take(64)
-
-    fun steps(run: JoinRun): List<JoinStep> {
-        val newcomer = run.newcomer
-        fun ids(b: ByteArray) = b.map { it.toUByte() }
-        val joined = ids(run.joined)
-        val known = ids(run.known)
-        val order = ids(run.members).ifEmpty { (1..run.devices.toInt()).map { it.toUByte() } }.filter { it != newcomer } + listOfNotNull(newcomer)
-        var current = false
-        return order.mapIndexed { i, id ->
-            val isNew = id == newcomer
-            val done = id in joined && (!isNew || run.complete)
-            val state = if (done) JoinState.DONE else if (current) JoinState.NEXT else JoinState.NOW
-            if (!done) current = true
-            val title = if (id in joined || id in known) JoinTitle.Name else if (isNew) JoinTitle.New else JoinTitle.Place(minOf(i, 2).toUByte())
-            val r = run.received
-            val detail = when (state) {
-                JoinState.DONE -> if (isNew) JoinDetail.Added else JoinDetail.Joined
-                JoinState.NOW -> when {
-                    id !in joined -> JoinDetail.Waiting
-                    isNew && r != null -> JoinDetail.Receiving(r.got, r.of)
-                    else -> JoinDetail.KeyPieces
-                }
-                JoinState.NEXT -> JoinDetail.Nothing
-            }
-            JoinStep(id, state, title, detail)
-        }
+        fun clean(s: String?): String? = s?.let(::deviceName)
     }
 }

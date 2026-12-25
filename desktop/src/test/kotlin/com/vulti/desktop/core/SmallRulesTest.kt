@@ -21,21 +21,11 @@ class SmallRulesTest {
     }
 
     // joins
-    @Test fun aRunHasTheSameSteps() {
-        val r = Random(2)
-        fun ids() = (1..3).filter { r.nextBoolean() }.map { it.toByte() }.toByteArray()
-        repeat(5_000) {
-            val run = JoinRun(ids(), ids(), if (r.nextBoolean()) null else r.nextInt(1, 4).toUByte(), r.nextBoolean(), ids(),
-                r.nextInt(2, 4).toUByte(), if (r.nextBoolean()) null else JoinParts(1u, 4u))
-            assertEquals(JoinBefore.steps(run), joinSteps(run))
-        }
-    }
-
     @Test fun aSentNameIsCutBetweenCharacters() {
-        for (n in listOf(" Mac\n", "", "  ", "Pixel 9", "x".repeat(70))) assertEquals(JoinBefore.clean(n), deviceName(n))
         val key = "a".repeat(63) + "\uD83D\uDD11" // its 64th character is two of Kotlin's
-        assertEquals(key, deviceName(key))
-        assertTrue(JoinBefore.clean(key)!!.last().isHighSurrogate(), "as it was: cut in half")
+        assertEquals(key, JoinProgress.clean(key))
+        assertEquals("x".repeat(64), JoinProgress.clean("x".repeat(70)))
+        assertNull(JoinProgress.clean("  "))
         assertEquals(mapOf(1 to "Mac"), JoinProgress.parse(mapOf("1" to " Mac ", "4" to "x", "2" to "", "3" to 5)))
     }
 

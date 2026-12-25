@@ -1311,8 +1311,6 @@ enum RustCore {
     static let imports = sites
     /// What items are called and saved as (Items.swift).
     static let items = sites
-    /// The joining screens' steps, and the names in them (JoinProgress.swift).
-    static let joins = sites
     /// When a device's pin may change (Refresh.swift).
     static let roster = sites
     /// Scan card (CardScan.swift).

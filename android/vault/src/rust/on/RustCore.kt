@@ -13,8 +13,6 @@ object RustCore {
     const val list = true
     /** What items are called and saved as (`item.rs`). */
     const val items = true
-    /** The joining screens' steps, and the names in them (`join_steps.rs`). */
-    const val joins = true
     /** When a device's pin may change (`roster.rs`). */
     const val roster = true
     /** Scan card (`card_scan.rs`). */
