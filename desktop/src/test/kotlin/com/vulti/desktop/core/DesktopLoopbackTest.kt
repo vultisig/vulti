@@ -521,29 +521,29 @@ class DesktopLoopbackTest : LoopbackHarness() {
             second.listeners.add(object : com.vulti.engine.VaultSession.Listener {
                 override fun onContents(contents: uniffi.vulti_ffi.VaultContents) { io.execute { loop.keep(second) } }
             })
-            /** Both have written at least [least] packages and none for two seconds; the counts. */
-            fun rest(least: Int, what: String): Pair<Int, Int> {
+            /** Each has written more packages than [before] and none for two seconds; the counts. */
+            fun rest(before: Pair<Int, Int>, what: String): Pair<Int, Int> {
                 var last = one.written.get() to two.written.get()
                 var since = System.currentTimeMillis()
                 val ok = eventually(20_000) {
                     val now = one.written.get() to two.written.get()
                     if (now != last) { last = now; since = System.currentTimeMillis() }
-                    now.first >= least && now.second >= least && System.currentTimeMillis() - since > 2_000
+                    now.first > before.first && now.second > before.second && System.currentTimeMillis() - since > 2_000
                 }
-                assertTrue(ok, "$what: no rest, or no package: $last packages written")
+                assertTrue(ok, "$what: no rest, or no package: $last packages written, $before before")
                 return last
             }
             val key = com.vulti.desktop.platform.dev.SoftwareDeviceKey.ephemeral().publicKey
             val member = uniffi.vulti_ffi.SharedMember("m1", "Member Account", "mac", key, ByteArray(0), 7002u, com.vulti.engine.nowSeconds().toULong())
             second.addMember(member)
-            val first = rest(1, "a new member")
+            val first = rest(0 to 0, "a new member")
             assertTrue(first.first <= 2 && first.second <= 2, "one package a folder, or two when both start at once: $first")
 
             // A change on one: the package in the other's folder is made again too.
             val mark = com.vulti.engine.vaultMark(second.vaultBytes)
             val was = listOf(one, two).map { Files.readAllBytes(it.folder.packageFile(7002, mark)) }
             d.model.setShared(login(d.state.entries, "share-b.example")!!.id, true)
-            val changed = rest(first.first + 1, "a change")
+            val changed = rest(first, "a change") // Each its own count: one may have started with two, the other with one.
             for ((c, old) in listOf(one, two).zip(was))
                 assertFalse(Files.readAllBytes(c.folder.packageFile(7002, mark)).contentEquals(old), "a change reaches both folders")
             assertTrue(changed.first - first.first <= 2 && changed.second - first.second <= 2, "and is not written again and again: $first, $changed")
