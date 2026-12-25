@@ -1392,6 +1392,12 @@ fn accepted_together(id: String, saves: &[Version], now: u64) -> Entry {
     one
 }
 
+/// The id of the locked Edit that the early copy `copy` leaves when its
+/// version dated `at` is folded into its login.
+fn fold_edit_id(copy: &str, at: u64) -> String {
+    accepted_id(&format!("fold:{copy}:{at}"))
+}
+
 /// The site and username `entry` is a login for, as released versions read
 /// them.
 fn released_key(entry: &Entry) -> Option<(String, String)> {
@@ -1676,7 +1682,7 @@ impl UnlockedVault {
             }
             if !changes.is_empty() {
                 let edit = Entry {
-                    id: accepted_id(&format!("fold:{}:{}", copy.id, copy.updated_at)),
+                    id: fold_edit_id(&copy.id, copy.updated_at),
                     edit_of: Some(to.username.clone()),
                     keeps_password: !changes.iter().any(|c| c == "password"),
                     changes,
@@ -1939,12 +1945,20 @@ impl UnlockedVault {
         // When the logins whose deletion is read here for the first time were
         // deleted: the marker does not say which login it was, the version
         // it beat does.
-        let mut deletions: BTreeMap<(String, String), u64> = BTreeMap::new();
+        let mut deletions: BTreeMap<(String, String), Vec<&Entry>> = BTreeMap::new();
         for e in &dead {
-            for beaten in rivals.get(&e.id).into_iter().flat_map(|r| &r.0) {
+            let beaten = || rivals.get(&e.id).into_iter().flat_map(|r| &r.0);
+            // A deletion one second after the version it beat is a fold's or
+            // a join's: the login went on as another entry. (Or a user's, of
+            // a login changed that very second: then what waited for it is
+            // shown once more.)
+            let last = beaten().filter(|b| !b.deleted).map(|b| b.updated_at).max();
+            if last.is_some_and(|at| e.updated_at == later(0, at)) {
+                continue;
+            }
+            for beaten in beaten() {
                 if let Some(k) = login_key(beaten).filter(|_| !beaten.deleted) {
-                    let at = deletions.entry(k).or_default();
-                    *at = e.updated_at.max(*at);
+                    deletions.entry(k).or_default().push(e);
                 }
             }
         }
@@ -1990,12 +2004,20 @@ impl UnlockedVault {
                 // nor an agent's new password for it: never a login of its own.
                 // Nor has an Edit no newer than the deletion of its login: a
                 // locked change is no stronger than an unlocked one.
-                let gone = match key.0.as_str() {
-                    "\u{1}note" => deleted.get(key.1.as_str()).copied(),
-                    _ => deletions.get(&key).copied(),
-                };
+                // But one that a fold made of an early copy is not for the
+                // copy, whose deletion is the fold's own: only that of the
+                // login itself takes it along.
                 let went = |v: &Version| {
-                    v.entry.edit_of.is_some() && gone.is_some_and(|at| v.entry.updated_at <= at)
+                    let e = &v.entry;
+                    let of_login = |d: &&&Entry| e.id != fold_edit_id(&d.id, e.updated_at);
+                    let gone = match key.0.as_str() {
+                        "\u{1}note" => deleted.get(key.1.as_str()).copied(),
+                        _ => deletions.get(&key).and_then(|all| {
+                            let all = all.iter().filter(of_login);
+                            all.map(|d| d.updated_at).max()
+                        }),
+                    };
+                    e.edit_of.is_some() && gone.is_some_and(|at| e.updated_at <= at)
                 };
                 let (retires, rest): (Vec<Version>, Vec<Version>) = group
                     .into_iter()
@@ -2028,7 +2050,11 @@ impl UnlockedVault {
                         if by_id.contains_key(&id) || deleted == Some(u64::MAX) {
                             // (Nor can it be newer than a deletion dated at
                             // the end of time.)
-                            accepted(&chosen.record, &chosen.entry, now)
+                            Entry {
+                                created_at: now,
+                                updated_at: now,
+                                ..accepted_together(accepted_id(&chosen.record), &group, now)
+                            }
                         } else {
                             let at = chosen.entry.updated_at.min(now);
                             let at = match deleted {
@@ -2196,6 +2222,9 @@ impl UnlockedVault {
                 ..filled_in(one, &logins)
             };
             self.seal_exact(vault, &one, rng).map(|s| log.add(&s))?;
+            // Each deletion is dated by what it deletes, not by the newest of
+            // them all: a change made to that login on another device
+            // meanwhile is newer, and stays.
             for e in logins.iter().filter(|e| e.id != one.id) {
                 self.write(
                     vault,
@@ -2203,13 +2232,13 @@ impl UnlockedVault {
                     &Entry {
                         id: e.id.clone(),
                         created_at: e.created_at,
-                        updated_at: newest.saturating_add(1),
+                        updated_at: later(0, e.updated_at),
                         deleted: true,
                         ..Entry::default()
                     },
                     rng,
                 )?;
-                out.deleted.insert(e.id.clone(), newest.saturating_add(1));
+                out.deleted.insert(e.id.clone(), later(0, e.updated_at));
                 gone.insert(e.id.clone());
             }
             gone.insert(one.id.clone());
