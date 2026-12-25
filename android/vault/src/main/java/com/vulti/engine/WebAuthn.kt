@@ -27,9 +27,19 @@ object WebAuthn {
         val rp = rpId.lowercase()
         if (!origin.startsWith("https://")) return false
         val host = siteToHost(origin) ?: return false
-        val site = siteKey(rp) ?: return false
-        if (siteKey(host) != site) return false
+        val site = browserSite(rp) ?: return false
+        if (browserSite(host) != site) return false
         return host == rp || host.endsWith(".$rp")
+    }
+
+    /**
+     * The site of [host] as a browser tells it, by the Public Suffix List alone: okta.com for acme.okta.com, whose
+     * [siteKey] is the customer's own name (the core's SHARED_HOSTING). It is the longest end of [host] that
+     * "www." adds nothing to. A name with none (an address, a public suffix) is its [siteKey].
+     */
+    private fun browserSite(host: String): String? {
+        val whole = siteKey(host) ?: return null
+        return generateSequence(host) { it.substringAfter('.', "").ifEmpty { null } }.firstOrNull { siteKey("www.$it") == it } ?: whole
     }
 
     /** The host of an https origin, for a request that names no rpId. */

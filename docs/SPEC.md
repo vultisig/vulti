@@ -1513,8 +1513,10 @@ services. Browsers only: the caller's origin comes from
 `CallingAppInfo.getOrigin` against `res/raw/privileged_browsers.json`
 (Vanadium, Chrome, Chrome Beta, Firefox and Brave, fingerprints from
 Google's privileged-apps list), and the rpId must be that https origin's
-host or a parent of it within the same site. An app calling for its own
-passkeys is refused, as with Fill. The system's sign-in sheet is answered
+host or a parent of it within the same site, as a browser tells sites: by
+the Public Suffix List alone, so one for `okta.com` is used on
+`acme.okta.com` (unlike a login: `SHARED_HOSTING`, 6.7). An app calling for
+its own passkeys is refused, as with Fill. The system's sign-in sheet is answered
 before any approval from `passkeys.json` beside the quick store (the
 identities, never a key), written at every rebuild, added to at a locked
 save and removed with the main vault. Picking one opens `PasskeyActivity`:

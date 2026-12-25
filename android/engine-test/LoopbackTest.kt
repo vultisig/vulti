@@ -515,6 +515,25 @@ fun webAuthnTest(pk: Passkey, found: Passkey) {
         !WebAuthn.rpMatchesOrigin("co.uk", "https://bank.co.uk") &&
         !WebAuthn.rpMatchesOrigin("other.example", "https://shop.example"),
         "a site's passkey only for its own https origin or a subdomain, never a public suffix")
+    // A domain that gives each customer a name of their own (the core's SHARED_HOSTING) is a site to a browser like any other.
+    check(WebAuthn.rpMatchesOrigin("okta.com", "https://acme.okta.com") &&
+        WebAuthn.rpMatchesOrigin("okta.com", "https://okta.com") &&
+        WebAuthn.rpMatchesOrigin("acme.okta.com", "https://acme.okta.com") &&
+        WebAuthn.rpMatchesOrigin("acme.okta.com", "https://login.acme.okta.com") &&
+        !WebAuthn.rpMatchesOrigin("acme.okta.com", "https://evil.okta.com") &&
+        !WebAuthn.rpMatchesOrigin("acme.okta.com", "https://okta.com") &&
+        !WebAuthn.rpMatchesOrigin("okta.com", "https://evilokta.com") &&
+        !WebAuthn.rpMatchesOrigin("com", "https://acme.okta.com"),
+        "a passkey for okta.com is used on acme.okta.com, as browsers allow; one for acme.okta.com on no other customer's")
+    // A bucket's address has its own public suffix (s3.amazonaws.com) under a site.
+    check(!WebAuthn.rpMatchesOrigin("amazonaws.com", "https://bucket.s3.amazonaws.com") &&
+        !WebAuthn.rpMatchesOrigin("s3.amazonaws.com", "https://bucket.s3.amazonaws.com") &&
+        WebAuthn.rpMatchesOrigin("bucket.s3.amazonaws.com", "https://bucket.s3.amazonaws.com") &&
+        !WebAuthn.rpMatchesOrigin("github.io", "https://acme.github.io") &&
+        !WebAuthn.rpMatchesOrigin("0.0.1", "https://10.0.0.1") &&
+        !WebAuthn.rpMatchesOrigin("shop.example ", "https://shop.example") &&
+        !WebAuthn.rpMatchesOrigin("shop.example .", "https://shop.example"),
+        "a passkey's site: never a public suffix below another site, part of an address or a name with a space")
     val createJson = """{"rp":{"id":"Shop.Example","name":"Shop"},"user":{"id":"${WebAuthn.b64url(byteArrayOf(7, 8))}","name":"bob@shop","displayName":"Bob"},
         "challenge":"${WebAuthn.b64url(byteArrayOf(1, 2, 3, 4))}","pubKeyCredParams":[{"type":"public-key","alg":-8},{"type":"public-key","alg":-7}],
         "excludeCredentials":[{"type":"public-key","id":"${WebAuthn.b64url(pk.credentialId)}"}]}"""
