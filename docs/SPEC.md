@@ -3261,7 +3261,10 @@ next period's code, and picks the one still good when it is typed in
 (an agent is told both); never the secret or a piece, kept in memory
 until they expire.
 Each code sent is in the activity log ("2FA code for site sent to
-<member>"). Only shared logins with a code, only from current members; one
+<member>"). The code is that of the login asked for: an ask for
+accounts.google.com never gets the code of admin.google.com, even with the
+same username, and one that names only the site is answered only when one
+shared login fits. Only shared logins with a code, only from current members; one
 open ask per member and login, 10 an hour, 2 minutes each. Over the wire:
 docs/APP-PROTOCOL.md "A member asking for a code".
 

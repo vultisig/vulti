@@ -437,7 +437,7 @@ class HomeSync internal constructor(
 
     /** The shared logins with a code, hashed ([codeLoginHash]); null if they cannot be listed now. */
     private fun codeLoginHashes(s: VaultSession): List<String>? =
-        try { s.sharedCodeLogins().map { codeLoginHash(it.first, it.second) }.take(MAX_CODE_LOGINS) } catch (_: Exception) { null }
+        try { codeLoginHashes(s.sharedCodeLogins()).take(MAX_CODE_LOGINS) } catch (_: Exception) { null }
 
     private fun keepUp() {
         val s = session ?: return
@@ -1887,19 +1887,12 @@ class HomeSync internal constructor(
         val agent = (m["agent"] as? String)?.trim()?.take(64) ?: ""
         val leftMs = (number(m["left"]) * 1000).coerceIn(0, ASK_MS)
         if (leftMs <= 1000) return
-        val norm = try { siteToHost(host) } catch (_: Exception) { null } ?: host
-        val shared = try {
-            val unlocked = session?.takeIf { !it.isLocked }
-            if (unlocked != null) unlocked.sharedCodeLogins().any { (h, u) ->
-                u == username && (h == host || (try { siteToHost(h) } catch (_: Exception) { null } ?: h) == norm)
-            } else vaults.codeLoginKnown(host, username) || vaults.codeLoginKnown(norm, username)
-        } catch (_: Exception) { false }
-        if (!shared) return
+        val login = askedLogin(host, username, null, session?.takeIf { !it.isLocked }) ?: return
         val now = System.currentTimeMillis()
         val new = synchronized(asksHeld) {
             asksDone.values.removeIf { now - it >= ASK_MS }
             if (id in asksDone || id in asksHeld) return
-            HeldAsk(MemberAsk(id, host, username, name, agent, now - (ASK_MS - leftMs), vaults.home, askMark()), "", null).also { asksHeld[id] = it }
+            HeldAsk(MemberAsk(id, login, username, name, agent, now - (ASK_MS - leftMs), vaults.home, askMark()), "", null).also { asksHeld[id] = it }
         }
         note("code ask passed on")
         try { listener.onCodeAsk(new.ask) } catch (_: Exception) {}
@@ -2254,9 +2247,20 @@ class HomeSync internal constructor(
      */
     private class Answer(val memberId: String, val ask: MemberAsk?, val msg: JsonObject)
 
-    /** Whether [ask] is for [username] on [norm] (a site as [siteToHost] writes it). */
-    private fun sameLogin(ask: MemberAsk, norm: String, username: String): Boolean =
-        ask.username == username && (try { siteToHost(ask.host) } catch (_: Exception) { null } ?: ask.host) == norm
+    /** Whether [ask] is for [username] on [host]: another device may have passed it on by its site only, or by its login's own host. */
+    private fun sameLogin(ask: MemberAsk, host: String, username: String): Boolean = ask.username == username &&
+        (codeLoginAsked(listOf(ask.host), host, username) { it to username } != null || codeLoginAsked(listOf(host), ask.host, username) { it to username } != null)
+
+    /**
+     * The host of the login with a code that an ask for [username] on [host] is for: with the vault open
+     * ([unlocked]) the shared login's own (shared with [memberId]; null: with anyone); locked, [host] if
+     * such a login is known. Null: none, and the ask is dropped.
+     */
+    private fun askedLogin(host: String, username: String, memberId: String?, unlocked: VaultSession?): String? = try {
+        if (unlocked != null) codeLoginAsked(unlocked.sharedCodeLogins(memberId), host, username) { it }?.first
+        else host.takeIf { vaults.codeLoginKnown(host, username) }
+    } catch (_: Exception) { null }
+
     /** Owner: when each member asked, for [ASKS_PER_HOUR]. */
     private val asksRate = HashMap<String, ArrayDeque<Long>>()
 
@@ -2282,25 +2286,18 @@ class HomeSync internal constructor(
     private fun takeAsk(o: Any?, memberId: String, name: String, conn: Conn, unlocked: VaultSession?): String? {
         val m = o as? Map<*, *> ?: return null
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return null
-        val host = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return null
+        val asked = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return null
         val username = (m["username"] as? String)?.takeIf { it.length <= 1024 } ?: return null
         val agent = (m["agent"] as? String)?.trim()?.take(64) ?: ""
         val now = System.currentTimeMillis()
-        // The site as the member's package has it, or the same site written another way.
-        val norm = try { siteToHost(host) } catch (_: Exception) { null } ?: host
-        val shared = try {
-            if (unlocked != null) unlocked.sharedCodeLogins(memberId).any { (h, u) ->
-                u == username && (h == host || (try { siteToHost(h) } catch (_: Exception) { null } ?: h) == norm)
-            } else vaults.codeLoginKnown(host, username) || vaults.codeLoginKnown(norm, username)
-        } catch (_: Exception) { false }
-        if (!shared) return null
+        val host = askedLogin(asked, username, memberId, unlocked) ?: return null
         val new = synchronized(asksHeld) {
             asksDone.values.removeIf { now - it >= ASK_MS }
             asksAnswered.keys.retainAll(asksDone.keys)
             if (id in asksDone) {
                 // Answered while the member was away: the answer again, on this session.
                 asksAnswered[id]?.takeIf { (it.memberId == memberId || it.memberId.isEmpty()) &&
-                    (it.ask == null || sameLogin(it.ask, norm, username)) && stillGood(it.msg, now) }?.let {
+                    (it.ask == null || sameLogin(it.ask, host, username)) && stillGood(it.msg, now) }?.let {
                     asksAnswered[id] = Answer(memberId, it.ask, it.msg)
                     conn.sendCode(CodePiece(it.msg))
                 }
@@ -2308,7 +2305,7 @@ class HomeSync internal constructor(
             }
             val held = asksHeld[id]
             if (held != null) {
-                if (held.memberId != memberId && held.memberId.isNotEmpty() || !sameLogin(held.ask, norm, username)) return null
+                if (held.memberId != memberId && held.memberId.isNotEmpty() || !sameLogin(held.ask, host, username)) return null
                 held.memberId = memberId
                 held.conn = conn
                 return id
@@ -2917,12 +2914,8 @@ class HomeSync internal constructor(
             grantsRunning.values.filter { it.memberId == memberId && it.purpose == "change" && it.untilSec > nowSec && nowSec < it.atSec + CHANGE_CODES_SEC }.flatMap { it.ids }.toSet()
         }
         if (ids.isEmpty()) return false
-        val norm = try { siteToHost(ask.host) } catch (_: Exception) { null } ?: ask.host
         val t = try {
-            s.contents.entries.firstOrNull { e ->
-                !e.deleted && e.id in ids && e.username == ask.username && e.totp != null &&
-                    (e.host == ask.host || (try { siteToHost(e.host) } catch (_: Exception) { null } ?: e.host) == norm)
-            }?.totp
+            codeLoginAsked(s.contents.entries.filter { !it.deleted && it.id in ids && it.totp != null }, ask.host, ask.username) { it.host to it.username }?.totp
         } catch (_: Exception) { null } ?: return false
         note("code ask answered by a change grant")
         // Not held any more: the vault's other device, which the grant lets answer too, was first. Nothing is left to ask here.

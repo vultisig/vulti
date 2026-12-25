@@ -386,14 +386,57 @@ final class CodeAsks: @unchecked Sendable {
         Wire.hex(Data(SHA256.hash(data: Data((host + "\u{0}" + username).utf8))))
     }
 
-    /// The vault's shared logins with a code (`owner_code`), as `loginHash`.
+    /// The vault's shared logins with a code (`owner_code`), as a locked device keeps them.
     static func codeLogins(_ c: VaultContents) -> [String] {
-        ShareOps.anyLogins(c).filter(\.ownerCode).map { loginHash(host: $0.host, username: $0.username) }
+        codeLogins(ShareOps.anyLogins(c).filter(\.ownerCode).map { ($0.host, $0.username) })
+    }
+
+    /// Each login's `loginHash`; and for a login on a subdomain with no
+    /// other of that username on its site, one of `"*." + site`, by which an
+    /// ask that names only the site is known (what a member's Get says).
+    static func codeLogins(_ logins: [(host: String, username: String)]) -> [String] {
+        var sites: [String: Set<String>] = [:], names: [String: (site: String, username: String)] = [:]
+        for l in logins {
+            guard let site = Sites.lookupHost(l.host) else { continue }
+            let k = site + "\u{0}" + l.username
+            sites[k, default: []].insert(l.host)
+            names[k] = (site, l.username)
+        }
+        return logins.map { loginHash(host: $0.host, username: $0.username) }
+            + names.compactMap { k, n in
+                sites[k]!.count == 1 && !sites[k]!.contains(n.site) ? loginHash(host: "*." + n.site, username: n.username) : nil
+            }
+    }
+
+    /// A locked device: whether the login an ask names is among `known`
+    /// (`codeLogins`), as `codeSite` has it: that host's; for a bare site
+    /// its only one; for a subdomain the whole site's.
+    static func isKnown(_ known: Set<String>, host: String, username: String) -> Bool {
+        let h = Sites.site(host)
+        let site = Sites.lookupHost(h) ?? h
+        return [host, h, h == site ? "*." + site : site].contains { known.contains(loginHash(host: $0, username: username)) }
+    }
+
+    /// Of `hosts`, the one an ask for the code on `asked` is for (`codeSite`): never another subdomain's.
+    static func asked(_ asked: String, of hosts: [String]) -> Int? {
+        codeSite(hosts: hosts.map(Sites.clean), asked: Sites.clean(asked)).map(Int.init)
+    }
+
+    /// Whether two asks with one id are for one login: one may name its site only.
+    private static func sameHost(_ a: String, _ b: String) -> Bool { asked(a, of: [b]) != nil || asked(b, of: [a]) != nil }
+
+    /// An unlocked vault: the login with a code that an ask for `username`
+    /// on `host` is for, shared with `member` ("": with anyone, for an ask
+    /// another device passed on). nil: none, or it could be several.
+    static func login(_ c: VaultContents, host: String, username: String, member: String) -> Entry? {
+        let l = (member.isEmpty ? ShareOps.anyLogins(c) : ShareOps.logins(c, member: member)).filter { $0.ownerCode && $0.username == username }
+        guard let i = asked(host, of: l.map(\.host)) else { return nil }
+        return c.entries.first { $0.id == l[i].id && $0.isLive }
     }
 
     /// An unlocked vault: whether `username` on `host` is shared with a code.
     static func sharedWithCode(_ c: VaultContents, host: String, username: String, member: String) -> Bool {
-        ShareOps.logins(c, member: member).contains { $0.ownerCode && $0.host == host && $0.username == username }
+        login(c, host: host, username: username, member: member) != nil
     }
 
     /// A session with member `member` on this device (an owner device
@@ -426,6 +469,13 @@ final class CodeAsks: @unchecked Sendable {
         }
     }
 
+    /// An ask's host as it names it, subdomain included: the site has other
+    /// logins on other ones. nil: not a site.
+    private static func host(_ v: Any?) -> String? {
+        guard let raw = v as? String, raw.count <= 2048, Sites.lookupHost(raw) != nil else { return nil }
+        return Sites.clean(raw)
+    }
+
     /// Asks from member `member` (`share_hello`'s `asks`, or one
     /// `code_ask`): each taken that is for a login `allowed` says is shared
     /// with a code, within the limits; the rest are dropped with no answer,
@@ -442,7 +492,7 @@ final class CodeAsks: @unchecked Sendable {
         let mark = lock.withLock { session.flatMap { sessionMarks[$0] } }
         for v in list.prefix(Self.perHour) {
             guard let o = v as? JSON, let id = o["id"] as? String, (1...64).contains(id.count),
-                  let rawHost = o["host"] as? String, let host = Sites.lookupHost(rawHost),
+                  let host = Self.host(o["host"]),
                   let username = o["username"] as? String, username.count <= 512 else { continue }
             guard allowed(host, username) else { continue }
             let agent = DeviceNames.clean(o["agent"] as? String)
@@ -450,7 +500,7 @@ final class CodeAsks: @unchecked Sendable {
                 prune(now)
                 guard var p = pending[id] else { return false }
                 // Passed on by another device (or its piece came): now from the member itself too.
-                if p.memberId.isEmpty, p.host == host, p.username == username {
+                if p.memberId.isEmpty, Self.sameHost(p.host, host), p.username == username {
                     p = Pending(id: p.id, memberId: member, member: name, agent: p.agent, host: p.host, username: p.username,
                                 at: p.at, theirs: p.theirs, pieceId: p.pieceId, pieceSent: p.pieceSent, mark: p.mark ?? mark)
                     pending[id] = p
@@ -464,7 +514,7 @@ final class CodeAsks: @unchecked Sendable {
             // Answered while the member was away: the answer again, on this session.
             let again: (Peer, JSON)? = lock.withLock {
                 guard finished[id] != nil, let session, let a = answers[id], a.member.isEmpty || a.member == member,
-                      a.ask.map({ $0.host == host && $0.username == username }) ?? true,
+                      a.ask.map({ Self.sameHost($0.host, host) && $0.username == username }) ?? true,
                       Self.stillGood(a.msg, now: now), let peer = ownerSessions[session]?.peer else { return nil }
                 answers[id] = (member, a.ask, a.msg)
                 return (peer, a.msg)
@@ -647,7 +697,7 @@ final class CodeAsks: @unchecked Sendable {
             prune(now)
             if finished[ref.id] != nil { return false }
             if var p = pending[ref.id] {
-                guard p.host == piece.host, p.username == piece.username else { return false }
+                guard Self.sameHost(p.host, piece.host), p.username == piece.username else { return false }
                 p.theirs = piece.totp
                 p.pieceId = piece.wireId
                 if p.mark == nil { p.mark = piece.mark }
@@ -672,7 +722,7 @@ final class CodeAsks: @unchecked Sendable {
     /// left; Send code here answers it through that device.
     private func forwardArrived(_ m: JSON, now: Date = Date()) {
         guard let id = m["id"] as? String, (1...64).contains(id.count),
-              let rawHost = m["host"] as? String, let host = Sites.lookupHost(rawHost),
+              let host = Self.host(m["host"]),
               let username = m["username"] as? String, username.count <= 512,
               let name = DeviceNames.clean(m["member"] as? String) else { return }
         let left = min(Self.lifetime, max(0, (m["left"] as? NSNumber)?.doubleValue ?? 0))

@@ -1309,6 +1309,67 @@ private fun codesAheadTest(totp: Totp) {
     check(CodesAhead.sentAt(kept - "codes", t0) == kept - "codes", "codes ahead: a grant without codes says no time")
 }
 
+/** What a locked device keeps of the shared logins with a code, and which one an ask is for (SPEC.md 6.30). */
+private fun askedLoginTest() {
+    fun hashes(vararg l: Pair<String, String>) = codeLoginHashes(l.toList()).toSet()
+    check(hashes("accounts.site.example" to "u") == setOf(codeLoginHash("accounts.site.example", "u"), codeLoginHash("*.site.example", "u")) &&
+        hashes("accounts.site.example" to "u", "admin.site.example" to "u").size == 2 && hashes("site.example" to "u", "admin.site.example" to "u").size == 2 &&
+        hashes("accounts.site.example" to "u", "admin.site.example" to "v").size == 4,
+        "ask, subdomains: a locked device knows a login by its site alone only when it is the site's only one of that username")
+    fun asked(host: String, vararg l: String) = codeLoginAsked(l.toList(), host, "u") { it to "u" }
+    check(asked("https://Admin.site.example/x", "accounts.site.example", "admin.site.example") == "admin.site.example" &&
+        asked("site.example", "accounts.site.example", "admin.site.example") == null && asked("site.example", "accounts.site.example") == "accounts.site.example" &&
+        asked("bob.github.io", "alice.github.io") == null && asked("accounts.site.example", "admin.site.example") == null &&
+        codeLoginAsked(listOf("site.example"), "site.example", "v") { it to "u" } == null,
+        "ask, subdomains: an ask is for its own host's login, never another subdomain's")
+}
+
+/**
+ * A bot's ask for the code of a login saved on a subdomain (SPEC.md 6.30),
+ * with the same username on another subdomain of the site, and one on a third
+ * not shared: shown on the unlocked owner phones [a] and [b] and the locked
+ * [c], answered with that login's own code, unlocked and locked. Returns the
+ * logins it added.
+ */
+private fun subdomainAsksTest(a: Device, b: Device, c: Device, bot: Device, botId: String, totp: Totp): List<Entry> {
+    askedLoginTest()
+    val second = parseOtpauth("otpauth://totp/Sub:u?secret=GEZDGNBVGY3TQOJQ&issuer=Sub")
+    val accounts = a.vault!!.add("accounts.subs.example", "bot", "4ccounts", "", totp = totp)
+    val admin = a.vault!!.add("admin.subs.example", "bot", "4dmin", "", totp = second)
+    val private = a.vault!!.add("private.subs.example", "bot", "pr1vate", "", totp = second)
+    listOf(accounts, admin).forEach { a.vault!!.setShared(a.entry(it.id)!!, true) }
+    check(eventually { listOf(a, b).all { d -> d.vault!!.sharedCodeLogins(botId).map { it.first }.containsAll(listOf(accounts.host, admin.host)) } } &&
+        eventually { c.vaults.codeLoginKnown(accounts.host, "bot") && c.vaults.codeLoginKnown(admin.host, "bot") },
+        "ask, subdomains: two logins of one site and username, shared; the locked phone knows both")
+    check(!c.vaults.codeLoginKnown("subs.example", "bot") && !c.vaults.codeLoginKnown(private.host, "bot"),
+        "ask, subdomains: and neither the site alone, which could be either, nor the one not shared")
+
+    fun codes(t: Totp) = nowSeconds().let { n -> (n - 2..n + 1).map { totpCode(t, it.toULong()).code } }
+    listOf(admin to second, accounts to totp).forEach { (e, t) ->
+        listOf(a, b, c).forEach { it.codeAsks.clear() }
+        val ask = bot.auto.askCode(e.host, "bot", "Auto Bot")!!
+        check(eventually { listOf(a, b, c).all { d -> d.codeAsks.any { it.id == ask && it.host == e.host } } }, "ask, subdomains: every owner phone, locked or not, asks about ${e.host}")
+        val held = a.auto.memberAsks().first { it.id == ask }
+        check(a.auto.giveCodeOf(ask, a.vault!!.codeAsked(held.host, held.username)!!) != null && eventually { bot.auto.myAsk(ask)?.state == MyAsk.State.GIVEN } &&
+            bot.auto.myAsk(ask)!!.code in codes(t), "ask, subdomains: Send code, unlocked, gives ${e.host}'s own code")
+    }
+    val stray = bot.auto.askCode(private.host, "bot", "Auto Bot")!!
+    Thread.sleep(1_500)
+    check(listOf(a, b, c).none { d -> d.codeAsks.any { it.id == stray } }, "ask, subdomains: a share of the others does not cover one that is not shared")
+
+    // Locked: each phone's own piece of the login asked for.
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault); a.biometrics(); a.quick.rebuildIfApproved()
+    listOf(admin to second, accounts to totp).forEach { (e, t) ->
+        a.biometrics(); c.biometrics()
+        val piece = a.quick.codeForAsk(e.host, "bot")
+        check(piece != null && piece.piece.toInt() != 0 && c.quick.codeForAsk(e.host, "bot", piece)?.let { totpCode(it, 59uL).code } == totpCode(t, 59uL).code,
+            "ask, subdomains: Send code, locked, joins the two pieces of ${e.host}'s own code")
+    }
+    a.biometrics()
+    check(a.quick.codeForAsk("subs.example", "bot") == null, "ask, subdomains: locked, the site alone gives none of them")
+    return listOf(accounts, admin, private)
+}
+
 /**
  * Ask first (SPEC.md 6.33; APP-PROTOCOL.md "A member asking for logins"): a
  * bot joins with `"agent":true` and starts on Ask first; its package has its
@@ -1488,7 +1549,10 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     Thread.sleep(1_000)
     check(listOf(a, b).none { d -> d.auto.loginAsks().any { it.id == fromM } }, "ask first: a phone member (not a bot) is never asked about")
 
+    val subs = subdomainAsksTest(a, b, c, bot, botId, totp)
+
     bot.auto.stop()
     a.vault!!.removeMember(botId)
+    subs.forEach { a.vault!!.delete(a.entry(it.id)!!) }
     listOf(bank, mail, always).forEach { e -> a.entry(e.id)?.let { a.vault!!.delete(it) } }
 }

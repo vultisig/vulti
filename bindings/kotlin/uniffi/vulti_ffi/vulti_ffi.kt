@@ -819,6 +819,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_code_from_link(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_code_site(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_create_vault_unlocked(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_decoy_emergency_code(
@@ -1195,6 +1197,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_add_decoys(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_quickstore_code_for(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_count(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_find(
@@ -1546,6 +1550,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_method_quickstore_add_decoys(`ptr`: Long,`count`: Int,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_vulti_ffi_fn_method_quickstore_code_for(`ptr`: Long,`key`: Long,`host`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_quickstore_count(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_method_quickstore_find(`ptr`: Long,`key`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1779,6 +1785,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_clean_label(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_code_from_link(`url`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_code_site(`hosts`: RustBuffer.ByValue,`asked`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2246,6 +2254,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_code_from_link() and 0xFFFF) != 50984) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_code_site() and 0xFFFF) != 41308) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 46794) {
@@ -2810,6 +2821,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_add_decoys() and 0xFFFF) != 33930) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_code_for() and 0xFFFF) != 51134) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_count() and 0xFFFF) != 55899) {
@@ -6532,6 +6546,14 @@ public interface QuickStoreInterface {
     fun `addDecoys`(`count`: kotlin.UInt)
     
     /**
+     * The code here of the login a member asks for, `username` on `host`
+     * (see `code_site`): this device's piece, or a code kept on it alone.
+     * `None`: none, or it cannot be told from another login of that site.
+     * One approval.
+     */
+    fun `codeFor`(`key`: DeviceKeyProvider, `host`: kotlin.String, `username`: kotlin.String): Totp?
+    
+    /**
      * Number of slots, decoys included.
      */
     fun `count`(): kotlin.ULong
@@ -6720,6 +6742,29 @@ open class QuickStore: Disposable, AutoCloseable, QuickStoreInterface
 }
     }
     
+    
+
+    
+    /**
+     * The code here of the login a member asks for, `username` on `host`
+     * (see `code_site`): this device's piece, or a code kept on it alone.
+     * `None`: none, or it cannot be told from another login of that site.
+     * One approval.
+     */
+    @Throws(VultiException::class)override fun `codeFor`(`key`: DeviceKeyProvider, `host`: kotlin.String, `username`: kotlin.String): Totp? {
+            return FfiConverterOptionalTypeTotp.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_quickstore_code_for(
+        it,
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterString.lower(`host`),
+        FfiConverterString.lower(`username`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -18748,6 +18793,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterString.lower(`url`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Which of `hosts` (the shared logins with a code saved under the username
+         * asked for) a member's ask for the code of `asked` is for: that host's, or
+         * the site's only one for a bare site, or the whole site's for a subdomain.
+         * `None`: none, or it could be several.
+         */ fun `codeSite`(`hosts`: List<kotlin.String>, `asked`: kotlin.String): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_code_site(
+    
+        
+        FfiConverterSequenceString.lower(`hosts`),
+        FfiConverterString.lower(`asked`),_status)
 }
     )
     }

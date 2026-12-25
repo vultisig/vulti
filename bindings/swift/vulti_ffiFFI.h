@@ -641,6 +641,11 @@ uint64_t uniffi_vulti_ffi_fn_constructor_quickstore_rebuild_with(uint64_t key, u
 void uniffi_vulti_ffi_fn_method_quickstore_add_decoys(uint64_t ptr, uint32_t count, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_CODE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_CODE_FOR
+RustBuffer uniffi_vulti_ffi_fn_method_quickstore_code_for(uint64_t ptr, uint64_t key, RustBuffer host, RustBuffer username, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_COUNT
 uint64_t uniffi_vulti_ffi_fn_method_quickstore_count(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -1229,6 +1234,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_clean_label(RustBuffer text, RustCallStatus 
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_FROM_LINK
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_FROM_LINK
 RustBuffer uniffi_vulti_ffi_fn_func_code_from_link(RustBuffer url, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_SITE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_SITE
+RustBuffer uniffi_vulti_ffi_fn_func_code_site(RustBuffer hosts, RustBuffer asked, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
@@ -2366,6 +2376,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_code_from_link(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CODE_SITE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CODE_SITE
+uint16_t uniffi_vulti_ffi_checksum_func_code_site(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
@@ -3491,6 +3507,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_quickkeymemo_seal(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_ADD_DECOYS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_ADD_DECOYS
 uint16_t uniffi_vulti_ffi_checksum_method_quickstore_add_decoys(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_CODE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_CODE_FOR
+uint16_t uniffi_vulti_ffi_checksum_method_quickstore_code_for(void
     
 );
 #endif

@@ -1374,7 +1374,7 @@ final class LockedSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
         let asks = CodeAsks.shared
         let asking = asks.registerOwner(member: member.id, mark: main.mainMark, send: { session.send($0) }, isOpen: { session.isOpen })
         let codes = main.codeLogins()
-        let allowed: (String, String) -> Bool = { h, u in codes.contains(CodeAsks.loginHash(host: h, username: u)) }
+        let allowed: (String, String) -> Bool = { h, u in CodeAsks.isKnown(codes, host: h, username: u) }
         let ids = asks.take(sh["asks"], member: member.id, name: name, session: asking, allowed: allowed)
         guard !ids.isEmpty else {
             asks.unregisterOwner(asking)

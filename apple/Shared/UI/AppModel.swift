@@ -913,9 +913,8 @@ final class AppModel: ObservableObject {
             if let device = openDevice(forAsk: ask.mark), !device.isLocked {
                 let grant = try await auth.authenticate(reason: tr("Send {0} the code for {1}", ask.member, ask.host))
                 grant.invalidate()
-                let e = device.state.contents.entries.first {
-                    $0.isLive && $0.username == ask.username && $0.host == ask.host && $0.totp != nil
-                }
+                // That login's own: another subdomain of the site may have the same username.
+                let e = CodeAsks.login(device.state.contents, host: ask.host, username: ask.username, member: ask.memberId)
                 if let t = e?.totp, !t.isPiece, CodeAsks.shared.giveCode(ask.id, totp: t) != nil {
                     sharedMemberCode(ask.id)
                 } else if memberAsk?.id == ask.id { memberAsk?.phase = .noCode }
@@ -1161,9 +1160,8 @@ final class AppModel: ObservableObject {
         // unlocked vault last listed them beside the roster (kept current while unlocked too).
         // In the vault the ask names; with none named, in any home's.
         CodeAsks.shared.allowForwarded { h, u, mark in
-            let hash = CodeAsks.loginHash(host: h, username: u)
-            if let own = homes.home(mark: mark) { return own.main.codeLogins().contains(hash) }
-            return mark == nil && homes.all.contains { $0.main.codeLogins().contains(hash) }
+            if let own = homes.home(mark: mark) { return CodeAsks.isKnown(own.main.codeLogins(), host: h, username: u) }
+            return mark == nil && homes.all.contains { CodeAsks.isKnown($0.main.codeLogins(), host: h, username: u) }
         }
         // A bot asking for logins (SPEC.md 6.33): the owner side; a change grant answers its code asks.
         LoginAsks.shared.watch { [weak self] in Task { @MainActor in self?.loginAsksChanged() } }

@@ -54,6 +54,12 @@ pub struct Credential {
     /// slot and on older slots.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub home: String,
+    /// With a code: the login's own host, subdomain included (the slot is
+    /// its site's), so a member's ask gets the code of the login it names
+    /// ([`crate::quick::QuickStore::code_for`]). Empty on older slots and
+    /// on what was saved while locked.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub code_host: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

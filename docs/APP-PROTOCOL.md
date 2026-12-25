@@ -3214,7 +3214,18 @@ member) for a login it can tell is shared with a code: unlocked, from
 `sharedLogins`; locked, from the roster copy's `"codeLogins"` (hex
 SHA-256 of `host + "\u0000" + username` for each shared login with a code,
 written with `"members"` while unlocked, and sent with `"members"` beside
-each `device_package` / `device_same`; never a site in the clear). At
+each `device_package` / `device_same`; never a site in the clear).
+
+`host` is compared whole, subdomain included, as one username can be on two
+subdomains of a site (`code_site`): the login of exactly that host; with
+none, for a bare site (`google.com`, all a member's Get knows) the site's
+only shared login of that username, or none if there are several; for a
+subdomain, the login saved for the whole site. Never another subdomain's.
+For the bare site, `"codeLogins"` also has the hash of
+`"*." + site + "\u0000" + username` for each login on a subdomain that is
+its site's only one of that username. What is shown and answered is that
+login: a locked device takes the code from its quick store by the same
+rule, and says it has none when it cannot tell which. At
 most one open ask per member and login, and 10 per member an hour; others
 are dropped with no answer. A locked host that took an ask answers
 `{"t":"share_held","asks":["<id>",...]}` and keeps the session open until
@@ -3247,7 +3258,7 @@ member brings that `id` again. That holds too when the member has not
 brought it there yet: the ask was answered there, or heard answered
 (`code_ask_done`), while only another device of the vault had passed it
 on. The first member to bring the `id` then is the one that gets the answer.
-It goes only for the same `host` and `username`, and only if the login is
+It goes only for the same login (`host` by the rule above, and `username`), and only if the login is
 still shared with that member (a locked device can tell only that it is
 shared). A device the ask itself never reached keeps a decline, not a code.
 

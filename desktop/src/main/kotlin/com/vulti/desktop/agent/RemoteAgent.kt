@@ -30,6 +30,7 @@ import com.vulti.engine.QuickTier
 import com.vulti.engine.SyncAdvertiser
 import com.vulti.engine.SyncBrowser
 import com.vulti.engine.Vaults
+import com.vulti.engine.siteKey
 import com.vulti.engine.siteToHost
 import uniffi.vulti_ffi.PasswordStyle
 import java.nio.file.Path
@@ -515,12 +516,15 @@ class RemoteAgent(
     fun needCode(site: String, username: String?, waitMs: Long = NEED_CODE_MS, cancelled: () -> Boolean = { false }): MyAsk? {
         val (host, user, granted) = synchronized(lock) {
             val want = hostOf(site)
-            val withCode = packageLogins().filter { hostOf(it.host) == want && it.ownerCode && (username == null || it.username == username) }
-                .map { Triple(it.host, it.username, "") } +
-                askFirstLogins().filter { hostOf(it.host) == want && it.ownerCode && (username == null || it.username == username) }
-                    .map { Triple(it.host, it.username, it.id) }
+            val key = siteKey(want) ?: want
+            val all = packageLogins().filter { it.ownerCode && (username == null || it.username == username) }.map { Triple(it.host, it.username, "") } +
+                askFirstLogins().filter { it.ownerCode && (username == null || it.username == username) }.map { Triple(it.host, it.username, it.id) }
+            // That host's; else, as vulti_list may name a login on a subdomain by its site alone, the site's; for a subdomain, the whole site's.
+            val withCode = all.filter { hostOf(it.first) == want }.ifEmpty { all.filter { (if (want == key) siteKey(hostOf(it.first)) else hostOf(it.first)) == key } }
             when {
                 withCode.isEmpty() -> return null
+                withCode.size > 1 && withCode.map { it.second }.distinct().size == 1 && withCode.map { it.first }.distinct().size > 1 ->
+                    throw AgentException("Several logins on $site have a 2FA code: pass the one you need as site (" + withCode.joinToString { it.first } + ").")
                 withCode.size > 1 -> throw AgentException("Several logins on $site have a 2FA code: pass username (" +
                     withCode.joinToString { it.second } + ").")
                 else -> withCode.single()

@@ -267,11 +267,11 @@ final class LoginAsks: @unchecked Sendable {
     /// locked; the owner is asked as usual).
     func codeForChange(member: String, host: String, username: String, now: Date = Date()) -> Totp? {
         guard let c = lock.withLock({ vault })?() else { return nil }
-        let e = c.entries.first {
-            $0.isLive && $0.host == host && $0.username == username && $0.totp.map { !$0.isPiece && !$0.fixed } == true
+        let l = c.entries.filter {
+            $0.isLive && $0.username == username && $0.totp.map { !$0.isPiece && !$0.fixed } == true
                 && changing(member: member, login: $0.id, now: now)
         }
-        return e?.totp
+        return CodeAsks.asked(host, of: l.map(\.host)).flatMap { l[$0].totp }
     }
 
     /// Under `lock`.

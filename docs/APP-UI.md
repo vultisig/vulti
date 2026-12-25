@@ -616,7 +616,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **A member's ask** (every owner device, locked or unlocked; SPEC.md
   6.30): first and over any screen, like the 2FA ask, "<member> asks for
   the 2FA code" (an agent: "<member>'s agent asks for the 2FA code"),
-  "<site> · <username>" on one line, and **Share**; closing it declines.
+  "<site> · <username>" on one line (the site with its subdomain), and
+  **Share**; closing it declines. On Windows and Linux the window comes to the
+  front, as for a bot's ask for logins.
   Share: the user check; unlocked, the code goes (the current one and the
   next; the member uses whichever is still good when typed in) and the
   ask closes at once; locked, "Approve on your other device too." and the

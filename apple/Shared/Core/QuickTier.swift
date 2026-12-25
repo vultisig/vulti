@@ -330,9 +330,8 @@ actor QuickTier {
         defer { grant.invalidate() }
         await applyPending(grant)
         let k = key.provider(grant)
-        let mine = try load().get(key: k, host: host).first {
-            $0.username == username && $0.totp.map { !$0.secret.isEmpty && !$0.fixed } == true
-        }?.totp
+        // That login's own: another subdomain of the site may have the same username.
+        let mine = try load().codeFor(key: k, host: Sites.clean(site), username: username)
         counted(found: mine != nil)
         guard let mine else { return nil }
         if let theirs {
