@@ -28,13 +28,11 @@ object IdentityCheck {
      */
     fun compare(own: ByteArray, roster: Map<Int, ByteArray>?): Result {
         if (roster.isNullOrEmpty()) return Result.OK
-        if (RustCore.roster) return when (checkOwnIdentity(own, roster.values.toList())) {
+        return when (checkOwnIdentity(own, roster.values.toList())) {
             OwnIdentityCheck.SAME -> Result.OK
             OwnIdentityCheck.KEY_CHANGED -> Result.KEY_CHANGED
             OwnIdentityCheck.PQ_CHANGED -> Result.PQ_CHANGED
         }
-        if (roster.values.any { it.contentEquals(own) }) return Result.OK
-        return if (roster.values.any { it.size >= EC_LENGTH && ec(it).contentEquals(ec(own)) }) Result.PQ_CHANGED else Result.KEY_CHANGED
     }
 
     /** The line the app shows for a mismatch; null for none. */

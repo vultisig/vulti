@@ -11,8 +11,6 @@ object RustCore {
     const val imports = true
     /** The vault list (`list_model.rs`). */
     const val list = true
-    /** When a device's pin may change (`roster.rs`). */
-    const val roster = true
     /** Placing imported one-time codes (`code_import.rs`). */
     const val codes = true
 }

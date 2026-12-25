@@ -20,18 +20,13 @@ object Repin {
      * other device's.
      */
     fun entry(roster: Map<Int, ByteArray>, id: Int, pin: ByteArray): Map<Int, ByteArray> {
-        if (RustCore.roster) try { pinAllowed(ids(roster), id.toUByte(), pin) } catch (e: PinRefused) {
+        try { pinAllowed(ids(roster), id.toUByte(), pin) } catch (e: PinRefused) {
             throw Refused(when (e) {
                 is PinRefused.NotThisVault -> "not one of this vault's devices"
                 is PinRefused.Malformed -> "malformed identity"
                 is PinRefused.NewKey -> "that device has a new key: add it again with Add device"
                 is PinRefused.AnotherDevice -> "that key is another device's"
             })
-        } else {
-            val kept = roster[id] ?: throw Refused("not one of this vault's devices")
-            if (!Pins.valid(pin)) throw Refused("malformed identity")
-            if (!Pins.same(kept, pin)) throw Refused("that device has a new key: add it again with Add device")
-            if (roster.any { it.key != id && Pins.same(it.value, pin) }) throw Refused("that key is another device's")
         }
         return roster + (id to pin)
     }
@@ -39,13 +34,12 @@ object Repin {
     /** [pin] is whole and differs from the roster's entry for [id] only in its ML-DSA key (one without an ML-DSA key is refused). */
     fun changed(roster: Map<Int, ByteArray>, id: Int, pin: ByteArray): Boolean {
         val kept = roster[id] ?: return false
-        return if (RustCore.roster) pinRefreshed(kept, pin) else Pins.valid(pin) && !kept.contentEquals(pin) && Pins.same(kept, pin)
+        return pinRefreshed(kept, pin)
     }
 
     /** Device [id] is pinned again as [pin] once the vault has opened with it: [changed], and a pin [entry] takes. */
     private fun toRefresh(roster: Map<Int, ByteArray>, id: Int, pin: ByteArray): Boolean =
-        if (RustCore.roster) pinToRefresh(ids(roster), id.toUByte(), pin)
-        else changed(roster, id, pin) && try { entry(roster, id, pin); true } catch (e: Refused) { false }
+        pinToRefresh(ids(roster), id.toUByte(), pin)
 
     /** A roster's ids are 1 to 3. */
     private fun ids(roster: Map<Int, ByteArray>): Map<UByte, ByteArray> = roster.mapKeys { it.key.toUByte() }

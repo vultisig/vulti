@@ -390,22 +390,11 @@ enum IdentityCheck {
     }
 
     static func compare(own: Data, pinned: Data?) -> Result {
-        // Not `RustCore.roster`: the watch app has this file without it.
-        #if VULTI_RUST
         switch checkOwnIdentity(own: own, pinned: pinned.map { [$0] } ?? []) {
         case .same: return .ok
         case .keyChanged: return .keyChanged
         case .pqChanged: return .pqChanged
         }
-        #else
-        return compareBefore(own: own, pinned: pinned)
-        #endif
-    }
-
-    static func compareBefore(own: Data, pinned: Data?) -> Result {
-        guard let pinned else { return .ok }
-        if !Pin.same(own, pinned) { return .keyChanged }
-        return own == pinned ? .ok : .pqChanged
     }
 
     /// The line the app shows for a mismatch, nil for none.

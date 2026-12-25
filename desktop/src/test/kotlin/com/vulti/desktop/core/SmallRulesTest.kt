@@ -29,21 +29,6 @@ class SmallRulesTest {
         assertEquals(mapOf(1 to "Mac"), JoinProgress.parse(mapOf("1" to " Mac ", "4" to "x", "2" to "", "3" to 5)))
     }
 
-    // roster
-    @Test fun aPinIsRefreshedAlike() {
-        fun pin(ec: Int, pq: Int, size: Int = Pins.FULL_LEN) = ByteArray(size) { (if (it == 0) 4 else if (it < 65) ec else pq).toByte() }
-        val pins = listOf(pin(1, 1), pin(1, 2), pin(2, 1), pin(3, 3), pin(1, 1, 65), pin(1, 1, 64), ByteArray(0), pin(1, 2).also { it[0] = 2 })
-        for (a in pins) for (b in pins) {
-            val before = when { a.contentEquals(b) -> OwnIdentityCheck.SAME; Pins.same(a, b) -> OwnIdentityCheck.PQ_CHANGED; else -> OwnIdentityCheck.KEY_CHANGED }
-            assertEquals(before, checkOwnIdentity(a, listOf(b)))
-            assertEquals(Pins.valid(b) && !a.contentEquals(b) && Pins.same(a, b), pinRefreshed(a, b))
-        }
-        val roster = mapOf(1.toUByte() to pin(1, 1), 3.toUByte() to pin(3, 3))
-        assertTrue(pinToRefresh(roster, 1u, pin(1, 9)))
-        assertFalse(pinToRefresh(roster, 1u, pin(3, 9)))
-        assertFalse(pinToRefresh(roster, 2u, pin(1, 9)))
-    }
-
     // codes
     @Test fun importedCodesArePlacedAlike() {
         fun code(issuer: String, account: String, secret: String = "JBSWY3DPEHPK3PXP") = Totp(secret, issuer, account, 6u, 30u, TotpAlgorithm.SHA1)
