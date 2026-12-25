@@ -1,6 +1,6 @@
 # Vulti privacy policy
 
-Effective: 24 December 2026. Applies to Vulti for Mac, iPhone, Android, Windows and
+Effective: 25 December 2026. Applies to Vulti for Mac, iPhone, Android, Windows and
 Linux, and the Vulti browser extension.
 
 Vulti is made by Vulti Holdings Limited, Intershore Chambers, Road Town, Tortola, British
@@ -82,8 +82,9 @@ emergency picture or QR code and its passphrase away from your devices.
 5. **AI agents.** A local agent can read selected login notes and may
    see passwords filled into a page it can read. A bot on a server gets
    passwords and notes for the shared logins you allow it, for the time
-   you pick or always. It keeps its keys and shared
-   data on the server.
+   you pick or always. When you allow a login, it also gets that login's
+   2FA codes for the next 5 minutes, or for 8 hours if you allow it to
+   change the password. It keeps its keys and shared data on the server.
 
 6. **Help pages.** Opening Docs, Privacy or Terms downloads help from
    vulti.org. The host can see your IP address and the files requested.

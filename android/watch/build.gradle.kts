@@ -22,8 +22,8 @@ android {
         targetSdk = 36
         // The build, the same as the phone's (vault/build.gradle.kts), a billion up: Google Play
         // wants the two apart. The home screen shows it without the billion.
-        versionCode = 1_000_000_000 + 7
-        versionName = "26.7"
+        versionCode = 1_000_000_000 + 8
+        versionName = "26.8"
         // Many watches run 32-bit apps only.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

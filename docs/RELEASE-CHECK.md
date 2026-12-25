@@ -91,6 +91,26 @@ checkout of what the site was deployed from.
 
 Newest first.
 
+### 26.7 (25 December 2026, once live)
+
+**Right**
+
+- `release-check.py after`: 26.7 is the latest release, all 11 downloads open
+  under both addresses, and every page of vulti.org is the one in the repo.
+- Every download is 26.7: the five `vulti-agent` archives, the `.deb`, `.rpm`
+  and `.msi` files. The Linux x64 agent starts with no Java installed and
+  answers an agent. The agents and the `.deb` files carry the licences.
+- With the real installers, on this code: 26.6 with a vault in it, updated on
+  Windows, with the `.deb` and with the `.rpm`; and an agent's password change
+  in Chrome and Brave (the `installed` job, not in the tag's own run yet).
+
+**Not checked**
+
+- Store listings: not public yet.
+- The Windows `.exe`'s own version, and the Windows, macOS and Arm programs
+  beyond the version in their files.
+- An update on each real device.
+
 ### 26.7 (25 December 2026, before the tag)
 
 **Found and fixed before the release**
@@ -150,10 +170,7 @@ Newest first.
 - The extension in Safari, and in branded Chrome on a Mac.
 - An update of the watch app, and a real watch unlocking a real phone.
 - A second vault synced between real devices.
-- The move of the files with the real installers, on the final commit. It
-  passed on Windows and with the `.deb` earlier, and that code has not
-  changed since.
-- 68 of 413 feature and platform pairs have never been covered by a check.
+- 43 of 413 feature and platform pairs have never been covered by a check.
 
 ### 26.6 (24 December 2026, checked after its release)
 
