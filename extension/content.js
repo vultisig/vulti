@@ -28,8 +28,33 @@
   const TEXTISH = 'input[type="text"], input[type="email"], input[type="tel"], input:not([type])';
   let lastSent = "";
 
+  // A password box that is a card's CVV, typed or filled: never a login's
+  // password. The signs are those of background.js cardInPage (keep the two
+  // the same). A CVV's own names say it anywhere (a page that asks for a
+  // saved card's CVV alone); "security code" and the like, which a sign-in
+  // may also use, and the text around the box only beside a card number box.
+  const wordsOf = (el) => `${[...(el.labels || [])].map((l) => l.textContent).join(" ")} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""} ${el.title || ""}`.toLowerCase();
+  const nameOf = (el) => `${el.name || ""} ${el.id || ""}`.toLowerCase();
+  const tokens = (el) => (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+  const isCardNumber = (el) => tokens(el).includes("cc-number") || /card.?num|cc.?num|ccnumber|cardno/.test(nameOf(el)) ||
+    /(credit |debit )?card (number|no\b)/.test(wordsOf(el));
+  function isCvv(el) {
+    if (tokens(el).includes("cc-csc") || /(^|[^a-z])(cvv|cvc|cvn|cvv2)([^a-z]|$)/.test(nameOf(el)) || /\b(cvv|cvc|cvn|cvv2)\b/.test(wordsOf(el))) return true;
+    const number = deep(document, "input").find((i) => i !== el && i.type !== "hidden" && i.type !== "password" && isCardNumber(i));
+    if (!number) return false;
+    if (/(^|[^a-z])(csc|cid)([^a-z]|$)|card.?(security|verification)|card.?code|security.?code/.test(nameOf(el)) ||
+      /\bcsc\b|security code|verification (number|code|value)/.test(wordsOf(el))) return true;
+    const form = number.form;
+    const boxes = deep(form || document, "input, select, textarea").filter((i) => i.type !== "hidden");
+    if (!boxes.includes(el)) return false;
+    let at = el;
+    while (at.parentElement && at !== form && !boxes.some((i) => i !== el && at.parentElement.contains(i))) at = at.parentElement;
+    const said = at === el ? "" : at.textContent.trim().replace(/\s+/g, " ").toLowerCase();
+    return said.length <= 80 && /\b(cvv|cvc|cvn|csc|cvv2)\b|security code/.test(said);
+  }
+
   function capture(scope) {
-    const passwords = deep(scope, 'input[type="password"]').filter((p) => p.value);
+    const passwords = deep(scope, 'input[type="password"]').filter((p) => p.value && !isCvv(p));
     if (passwords.length === 0) return null;
     // Sign-up and change-password forms: prefer the new password.
     const pw =
@@ -47,6 +72,8 @@
   let lastIdentifier = "";
   function identifier(scope) {
     if (deep(document, 'input[type="password"]').length) return;
+    // A card form is no sign-in: its number, in a "tel" box on many pages, is nobody's username.
+    if (deep(scope, "input").some((i) => i.type !== "hidden" && (isCardNumber(i) || isCvv(i)))) return;
     const hint = (c) => `${c.name} ${c.id} ${c.placeholder} ${c.getAttribute("aria-label") || ""}`;
     const user = deep(scope, TEXTISH).find((c) => c.value.trim() &&
       (/username|email|tel/.test(c.autocomplete) || c.type === "email" || c.type === "tel" || /user|email|login|phone|mobile|account/i.test(hint(c))));

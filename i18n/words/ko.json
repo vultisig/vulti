@@ -543,6 +543,8 @@
  "Inbox, {0} pending": "수신함, 대기 중 {0}개",
  "Inbox, {0} waiting": "수신함, 대기 중 {0}개",
  "Include files": "파일 포함",
+ "Includes 2FA codes for the next 5 minutes.": "앞으로 5분 동안의 2FA 코드가 포함됩니다.",
+ "Includes 2FA codes for the next 8 hours.": "앞으로 8시간 동안의 2FA 코드가 포함됩니다.",
  "Install Vulti on your watch": "워치에 Vulti 설치",
  "Install it there first if you haven't. It goes on by itself": "아직 설치하지 않았다면 먼저 워치에 설치하세요. 이후 자동으로 진행됩니다",
  "Installed": "설치됨",

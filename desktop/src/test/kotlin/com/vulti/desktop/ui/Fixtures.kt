@@ -135,7 +135,7 @@ object Fixtures {
     /** The bot asks for logins: to use two ([change]: to change them, with their health). */
     fun loginAsk(change: Boolean = false): com.vulti.desktop.core.LoginAskState {
         val health = if (change) uniffi.vulti_ffi.AskHealth(listOf("reused", "weak"), 2u, 1u, "Too short", 0u) else null
-        val logins = listOf("a1", "a3").map { id -> entries.first { it.id == id }.let { uniffi.vulti_ffi.AskFirstLogin(it.id, it.host, it.username, false, health) } }
+        val logins = listOf("a1", "a3").map { id -> entries.first { it.id == id }.let { uniffi.vulti_ffi.AskFirstLogin(it.id, it.host, it.username, id == "a1", health) } }
         return com.vulti.desktop.core.LoginAskState(com.vulti.engine.LoginAsk("ask1", "b1", "Example Bot", "", if (change) "change" else "use",
             "pay the example bill", logins, NOW))
     }

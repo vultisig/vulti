@@ -390,7 +390,10 @@ class UiFlowTest {
             onNodeWithText("\u201Cpay the example bill\u201D").assertExists()
             onNodeWithTag("loginTick-a1").assertIsOn()
             onNodeWithTag("loginFor-1").assertIsSelected()
-            onAllNodesWithText("can also get their 2FA codes", substring = true).assertCountEquals(0)
+            onNodeWithText("Includes 2FA codes for the next 5 minutes.").assertExists()
+            onNodeWithTag("loginTick-a1").performClick(); mainClock.advanceTimeBy(100)
+            onAllNodesWithTag("loginCodes").assertCountEquals(0)
+            onNodeWithTag("loginTick-a1").performClick(); mainClock.advanceTimeBy(100)
             onNodeWithTag("loginTick-a3").performClick(); mainClock.advanceTimeBy(100)
             onNodeWithTag("loginTick-a3").assertIsOff()
             onNodeWithTag("loginFor-3").performClick(); mainClock.advanceTimeBy(100)
@@ -406,7 +409,7 @@ class UiFlowTest {
         uiTest(Fixtures.unlocked().copy(loginAsk = Fixtures.loginAsk(change = true))) { _ ->
             onNodeWithText("Example Bot wants 2 logins").assertExists()
             onAllNodesWithText("Reused on 3 logins · Weak. Too short").assertCountEquals(0)
-            onAllNodesWithText("Example Bot can also get their 2FA codes while this lasts, from an unlocked device.").assertCountEquals(0)
+            onNodeWithText("Includes 2FA codes for the next 8 hours.").assertExists()
         }
         // After an open code ask.
         val code = com.vulti.engine.MemberAsk("c1", "bank.example", "alex@example.com", "Example Phone", "", Fixtures.NOW)

@@ -543,6 +543,8 @@
  "Inbox, {0} pending": "收件箱，{0} 项待处理",
  "Inbox, {0} waiting": "收件箱，{0} 项等待中",
  "Include files": "包括文件",
+ "Includes 2FA codes for the next 5 minutes.": "包含接下来 5 分钟内的两步验证码。",
+ "Includes 2FA codes for the next 8 hours.": "包含接下来 8 小时内的两步验证码。",
  "Install Vulti on your watch": "在手表上安装 Vulti",
  "Install it there first if you haven't. It goes on by itself": "如果尚未安装，请先在手表上安装。之后会自动继续",
  "Installed": "已安装",

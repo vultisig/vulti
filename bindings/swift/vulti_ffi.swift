@@ -2523,6 +2523,14 @@ public protocol QuickStoreProtocol: AnyObject, Sendable {
     func addDecoys(count: UInt32) 
     
     /**
+     * The code here of the login a member asks for, `username` on `host`
+     * (see `code_site`): this device's piece, or a code kept on it alone.
+     * `None`: none, or it cannot be told from another login of that site.
+     * One approval.
+     */
+    func codeFor(key: DeviceKeyProvider, host: String, username: String) throws  -> Totp?
+    
+    /**
      * Number of slots, decoys included.
      */
     func count()  -> UInt64
@@ -2714,6 +2722,24 @@ open func addDecoys(count: UInt32)  {try! rustCall() {
         FfiConverterUInt32.lower(count),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * The code here of the login a member asks for, `username` on `host`
+     * (see `code_site`): this device's piece, or a code kept on it alone.
+     * `None`: none, or it cannot be told from another login of that site.
+     * One approval.
+     */
+open func codeFor(key: DeviceKeyProvider, host: String, username: String)throws  -> Totp?  {
+    return try  FfiConverterOptionTypeTotp.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickstore_code_for(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterString.lower(host),
+        FfiConverterString.lower(username),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -14039,6 +14065,21 @@ public func codeFromLink(url: String) -> String?  {
 })
 }
 /**
+ * Which of `hosts` (the shared logins with a code saved under the username
+ * asked for) a member's ask for the code of `asked` is for: that host's, or
+ * the site's only one for a bare site, or the whole site's for a subdomain.
+ * `None`: none, or it could be several.
+ */
+public func codeSite(hosts: [String], asked: String) -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_code_site(
+        FfiConverterSequenceString.lower(hosts),
+        FfiConverterString.lower(asked),uniffiCallStatus
+    )
+})
+}
+/**
  * The setup host creates the complete vault secret and returns a full
  * session. Later full unlocks require two matching shares.
  */
@@ -16120,6 +16161,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_code_from_link() != 50984) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_code_site() != 41308) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 46794) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16682,6 +16726,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickstore_add_decoys() != 33930) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_quickstore_code_for() != 51134) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickstore_count() != 55899) {

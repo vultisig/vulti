@@ -749,6 +749,12 @@ class VaultSession(
         (if (memberId == null) anyShared(contents.entries) else sharedLogins(sharedState(memberId), contents.entries))
             .filter { it.ownerCode }.map { it.host to it.username }
 
+    /** The code of the shared login a member's ask names ([codeLoginAsked]), or null: none, or it could be several. */
+    fun codeAsked(host: String, username: String): Totp? {
+        val id = codeLoginAsked(anyShared(contents.entries).filter { it.ownerCode }, host, username) { it.host to it.username }?.id ?: return null
+        return contents.entries.firstOrNull { it.id == id && !it.deleted }?.totp?.takeIf { it.piece.toInt() == 0 && !it.fixed }
+    }
+
     /** Ids of what members get, of any kind: always `sharedLogins`. */
     fun sharedIds(): Set<String> = sharedLogins(sharedState(), contents.entries).map { it.id }.toSet()
 

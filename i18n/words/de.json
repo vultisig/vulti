@@ -555,6 +555,8 @@
  "Inbox, {0} pending": "Eingang, {0} ausstehend",
  "Inbox, {0} waiting": "Eingang, {0} wartend",
  "Include files": "Dateien einschließen",
+ "Includes 2FA codes for the next 5 minutes.": "Umfasst 2FA-Codes für die nächsten 5 Minuten.",
+ "Includes 2FA codes for the next 8 hours.": "Umfasst 2FA-Codes für die nächsten 8 Stunden.",
  "Install Vulti on your watch": "Vulti auf deiner Uhr installieren",
  "Install it there first if you haven't. It goes on by itself": "Installiere es dort zuerst, falls noch nicht geschehen. Es geht von selbst weiter",
  "Installed": "Installiert",

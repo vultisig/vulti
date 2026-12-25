@@ -60,6 +60,14 @@ pub(crate) fn quick_code(t: Option<&Totp>) -> Option<Totp> {
     t.filter(|t| t.piece != 0 || t.alone).cloned()
 }
 
+/// [`Credential::code_host`] of `e`: only a login with a code has it.
+fn code_host(e: &Entry) -> String {
+    match quick_code(e.totp.as_ref()) {
+        Some(_) => e.host.clone(),
+        None => String::new(),
+    }
+}
+
 /// What goes into a name slot (read on the home screen) and what `find` and
 /// fill return: something with a password or a code. A passkey alone is
 /// only for sign-in ([`QuickStore::passkeys`]).
@@ -143,6 +151,36 @@ pub fn normalize_host(host: &str) -> Result<String> {
     Ok(psl::domain_str(&h).map(str::to_owned).unwrap_or(h))
 }
 
+/// Which of `hosts` (the logins saved under the username asked for) an ask
+/// for the 2FA code of `asked` is for (SPEC.md 6.30). The login of exactly
+/// that host. With none: for a bare site (`google.com`, what a member's Get
+/// says) the site's only host, none when it has several; for a subdomain,
+/// the login saved for the whole site. Never another subdomain's.
+pub fn code_site<S: AsRef<str>>(hosts: &[S], asked: &str) -> Option<usize> {
+    fn plain(h: &str) -> String {
+        let h = h.trim().trim_end_matches('.').to_ascii_lowercase();
+        match h.strip_prefix("www.") {
+            Some(rest) if rest.contains('.') => rest.to_owned(),
+            _ => h,
+        }
+    }
+    let asked = plain(asked);
+    let all: Vec<String> = hosts.iter().map(|h| plain(h.as_ref())).collect();
+    if let Some(i) = all.iter().position(|h| *h == asked) {
+        return Some(i);
+    }
+    let site = normalize_host(&asked).ok()?;
+    if asked != site {
+        return all.iter().position(|h| *h == site);
+    }
+    let i = all
+        .iter()
+        .position(|h| normalize_host(h).is_ok_and(|s| s == site))?;
+    all.iter()
+        .all(|h| *h == all[i] || normalize_host(h).map_or(true, |s| s != site))
+        .then_some(i)
+}
+
 /// What a rebuild writes, before any key operation: logins by site, and
 /// name slots (logins by site name, files by label).
 #[allow(clippy::type_complexity)]
@@ -174,6 +212,7 @@ fn group(
                 passkey: e.passkey.clone(),
                 recent: recent.contains(&e.id),
                 home: String::new(),
+                code_host: code_host(e),
             });
         }
     }
@@ -194,6 +233,7 @@ fn group(
             passkey: None,
             recent: recent.contains(&e.id),
             home: home.clone(),
+            code_host: code_host(e),
         };
         if !in_name_slot(&c) {
             continue;
@@ -806,6 +846,34 @@ impl QuickStore {
         }))
     }
 
+    /// The code here of the login a member asks for: `username` on `host`,
+    /// by [`code_site`]. `None` when it cannot be told from another login of
+    /// the site: a slot written before `code_host` answers only when all it
+    /// has for that username is one code. One user approval.
+    pub fn code_for(
+        &self,
+        device: &dyn DeviceKey,
+        host: &str,
+        username: &str,
+    ) -> Result<Option<Totp>> {
+        let found: Vec<(String, Totp)> = self
+            .get(device, host)?
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.home.is_empty() && c.username == username)
+            .filter_map(|c| c.totp.map(|t| (c.code_host, t)))
+            .filter(|(_, t)| !t.secret.is_empty() && !t.fixed)
+            .collect();
+        let hosts: Vec<&str> = found.iter().map(|(h, _)| h.as_str()).collect();
+        let i = if hosts.iter().any(|h| h.is_empty()) {
+            let one = found.iter().all(|(_, t)| *t == found[0].1);
+            hosts.iter().position(|h| *h == host).or(one.then_some(0))
+        } else {
+            code_site(&hosts, host)
+        };
+        Ok(i.map(|i| found[i].1.clone()))
+    }
+
     /// What a person types on the locked home screen. With a dot (or an IP
     /// address) it is a host and this is [`QuickStore::get`]. Without one it
     /// is a bare site name: `github` returns every login saved for
@@ -1034,6 +1102,7 @@ impl QuickStore {
             Some(existing) => {
                 existing.password = cred.password.clone();
                 existing.totp = cred.totp.clone();
+                existing.code_host = String::new();
             }
             None => creds.push(cred.clone()),
         }

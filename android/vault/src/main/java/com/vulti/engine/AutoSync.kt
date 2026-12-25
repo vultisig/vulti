@@ -437,7 +437,7 @@ class HomeSync internal constructor(
 
     /** The shared logins with a code, hashed ([codeLoginHash]); null if they cannot be listed now. */
     private fun codeLoginHashes(s: VaultSession): List<String>? =
-        try { s.sharedCodeLogins().map { codeLoginHash(it.first, it.second) }.take(MAX_CODE_LOGINS) } catch (_: Exception) { null }
+        try { codeLoginHashes(s.sharedCodeLogins()).take(MAX_CODE_LOGINS) } catch (_: Exception) { null }
 
     private fun keepUp() {
         val s = session ?: return
@@ -1887,19 +1887,12 @@ class HomeSync internal constructor(
         val agent = (m["agent"] as? String)?.trim()?.take(64) ?: ""
         val leftMs = (number(m["left"]) * 1000).coerceIn(0, ASK_MS)
         if (leftMs <= 1000) return
-        val norm = try { siteToHost(host) } catch (_: Exception) { null } ?: host
-        val shared = try {
-            val unlocked = session?.takeIf { !it.isLocked }
-            if (unlocked != null) unlocked.sharedCodeLogins().any { (h, u) ->
-                u == username && (h == host || (try { siteToHost(h) } catch (_: Exception) { null } ?: h) == norm)
-            } else vaults.codeLoginKnown(host, username) || vaults.codeLoginKnown(norm, username)
-        } catch (_: Exception) { false }
-        if (!shared) return
+        val login = askedLogin(host, username, null, session?.takeIf { !it.isLocked }) ?: return
         val now = System.currentTimeMillis()
         val new = synchronized(asksHeld) {
             asksDone.values.removeIf { now - it >= ASK_MS }
             if (id in asksDone || id in asksHeld) return
-            HeldAsk(MemberAsk(id, host, username, name, agent, now - (ASK_MS - leftMs), vaults.home, askMark()), "", null).also { asksHeld[id] = it }
+            HeldAsk(MemberAsk(id, login, username, name, agent, now - (ASK_MS - leftMs), vaults.home, askMark()), "", null).also { asksHeld[id] = it }
         }
         note("code ask passed on")
         try { listener.onCodeAsk(new.ask) } catch (_: Exception) {}
@@ -2254,9 +2247,20 @@ class HomeSync internal constructor(
      */
     private class Answer(val memberId: String, val ask: MemberAsk?, val msg: JsonObject)
 
-    /** Whether [ask] is for [username] on [norm] (a site as [siteToHost] writes it). */
-    private fun sameLogin(ask: MemberAsk, norm: String, username: String): Boolean =
-        ask.username == username && (try { siteToHost(ask.host) } catch (_: Exception) { null } ?: ask.host) == norm
+    /** Whether [ask] is for [username] on [host]: another device may have passed it on by its site only, or by its login's own host. */
+    private fun sameLogin(ask: MemberAsk, host: String, username: String): Boolean = ask.username == username &&
+        (codeLoginAsked(listOf(ask.host), host, username) { it to username } != null || codeLoginAsked(listOf(host), ask.host, username) { it to username } != null)
+
+    /**
+     * The host of the login with a code that an ask for [username] on [host] is for: with the vault open
+     * ([unlocked]) the shared login's own (shared with [memberId]; null: with anyone); locked, [host] if
+     * such a login is known. Null: none, and the ask is dropped.
+     */
+    private fun askedLogin(host: String, username: String, memberId: String?, unlocked: VaultSession?): String? = try {
+        if (unlocked != null) codeLoginAsked(unlocked.sharedCodeLogins(memberId), host, username) { it }?.first
+        else host.takeIf { vaults.codeLoginKnown(host, username) }
+    } catch (_: Exception) { null }
+
     /** Owner: when each member asked, for [ASKS_PER_HOUR]. */
     private val asksRate = HashMap<String, ArrayDeque<Long>>()
 
@@ -2282,25 +2286,18 @@ class HomeSync internal constructor(
     private fun takeAsk(o: Any?, memberId: String, name: String, conn: Conn, unlocked: VaultSession?): String? {
         val m = o as? Map<*, *> ?: return null
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return null
-        val host = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return null
+        val asked = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return null
         val username = (m["username"] as? String)?.takeIf { it.length <= 1024 } ?: return null
         val agent = (m["agent"] as? String)?.trim()?.take(64) ?: ""
         val now = System.currentTimeMillis()
-        // The site as the member's package has it, or the same site written another way.
-        val norm = try { siteToHost(host) } catch (_: Exception) { null } ?: host
-        val shared = try {
-            if (unlocked != null) unlocked.sharedCodeLogins(memberId).any { (h, u) ->
-                u == username && (h == host || (try { siteToHost(h) } catch (_: Exception) { null } ?: h) == norm)
-            } else vaults.codeLoginKnown(host, username) || vaults.codeLoginKnown(norm, username)
-        } catch (_: Exception) { false }
-        if (!shared) return null
+        val host = askedLogin(asked, username, memberId, unlocked) ?: return null
         val new = synchronized(asksHeld) {
             asksDone.values.removeIf { now - it >= ASK_MS }
             asksAnswered.keys.retainAll(asksDone.keys)
             if (id in asksDone) {
                 // Answered while the member was away: the answer again, on this session.
                 asksAnswered[id]?.takeIf { (it.memberId == memberId || it.memberId.isEmpty()) &&
-                    (it.ask == null || sameLogin(it.ask, norm, username)) && stillGood(it.msg, now) }?.let {
+                    (it.ask == null || sameLogin(it.ask, host, username)) && stillGood(it.msg, now) }?.let {
                     asksAnswered[id] = Answer(memberId, it.ask, it.msg)
                     conn.sendCode(CodePiece(it.msg))
                 }
@@ -2308,7 +2305,7 @@ class HomeSync internal constructor(
             }
             val held = asksHeld[id]
             if (held != null) {
-                if (held.memberId != memberId && held.memberId.isNotEmpty() || !sameLogin(held.ask, norm, username)) return null
+                if (held.memberId != memberId && held.memberId.isNotEmpty() || !sameLogin(held.ask, host, username)) return null
                 held.memberId = memberId
                 held.conn = conn
                 return id
@@ -2662,7 +2659,7 @@ class HomeSync internal constructor(
     /** What this device owes member [memberId] on a new session: answers to its asks, and End access for its grants. */
     private fun loginsOwed(memberId: String): List<JsonObject> = synchronized(loginLock) {
         val now = System.currentTimeMillis()
-        loginAnswers.values.filter { it.first == memberId && now < it.third }.map { it.second } +
+        loginAnswers.values.filter { it.first == memberId && now < it.third }.map { CodesAhead.sentAt(it.second, now / 1000) } +
             loginEnds.entries.filter { it.value.first == memberId && it.value.second * 1000 > now }.map { mapOf("t" to "login_end", "id" to it.key) }
     }
 
@@ -2692,7 +2689,7 @@ class HomeSync internal constructor(
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
         synchronized(loginLock) {
             if (id in loginAsksDone) {
-                loginAnswers[id]?.takeIf { it.first == mem.id && System.currentTimeMillis() < it.third }?.let { conn.sendCode(CodePiece(it.second)) }
+                loginAnswers[id]?.takeIf { it.first == mem.id && System.currentTimeMillis() < it.third }?.let { conn.sendCode(CodePiece(CodesAhead.sentAt(it.second, nowSeconds()))) }
                 return
             }
             loginAsks[id]?.let { if (it.ask.memberId == mem.id) it.conn = conn; return }
@@ -2742,7 +2739,8 @@ class HomeSync internal constructor(
      * Allow, after one user check: [ids] (of the ask's logins, those ticked)
      * for [minutes] (one of [LOGIN_GRANT_MINUTES]). Their passwords and notes
      * are read from the unlocked vault, sealed to the member's key and sent
-     * on its session (or its next one within the ask's 10 minutes); the
+     * on its session (or its next one within the ask's 10 minutes), with the
+     * 2FA codes of the next [CODES_AHEAD_SEC] for those that have one; the
      * vault's other devices drop the ask and show the grant, which the
      * sharing record keeps until its end. Null: the ask is
      * no longer open, the vault is locked, or none of [ids] is still ask
@@ -2759,7 +2757,8 @@ class HomeSync internal constructor(
         val held = synchronized(loginLock) { loginAsks[askId] } ?: return null
         val ask = held.ask
         val member = s.sharedState().members.firstOrNull { it.id == ask.memberId && it.agent } ?: return null
-        val still = try { s.memberLoginsNow(member.id).askFirst.map { it.id }.toSet() } catch (_: Exception) { return null }
+        val askFirst = try { s.memberLoginsNow(member.id).askFirst } catch (_: Exception) { return null }
+        val still = askFirst.map { it.id }.toSet()
         val chosen = ids.distinct().filter { id -> id in still && ask.logins.any { it.id == id } }
         val byId = s.contents.entries.associateBy { it.id }
         val logins = chosen.mapNotNull { id ->
@@ -2768,8 +2767,13 @@ class HomeSync internal constructor(
         if (logins.isEmpty()) return null
         val sealed = try { B64.encode(sealLoginGrant(member.key, LoginGrant(askId, member.id, untilSec.toULong(), ask.purpose, logins))) }
             catch (_: Exception) { return null }
-        val msg: JsonObject = mapOf("t" to "login_grant", "id" to askId, "grant" to sealed) + sessionMarkField(held.conn)
         val now = System.currentTimeMillis()
+        // Only the codes the prompt named: a login that got its code since then is asked for as usual.
+        val named = ask.logins.filter { it.ownerCode }.map { it.id }.toSet()
+        val coded = askFirst.filter { it.ownerCode && it.id in named }.map { it.id }.toSet()
+        val ahead = logins.map { it.id }.filter { it in coded }.mapNotNull { id -> byId[id]?.totp?.takeIf { it.piece.toInt() == 0 && !it.fixed }?.let { CodesAhead.of(it, now / 1000) }?.let { id to it } }
+        val msg: JsonObject = mapOf("t" to "login_grant", "id" to askId, "grant" to sealed) + sessionMarkField(held.conn) +
+            (if (ahead.isEmpty()) emptyMap() else mapOf("codes" to ahead.map { (id, c) -> c.json(id) }))
         val grant = RunningGrant(askId, member.id, member.name, logins.map { it.id }, untilSec, ask.purpose, logins.count { it.kind == SECRET_KIND }, now / 1000)
         synchronized(loginLock) {
             if (loginAsks.remove(askId) == null) return null
@@ -2781,11 +2785,14 @@ class HomeSync internal constructor(
         try {
             s.saveGrant(member.id, uniffi.vulti_ffi.MemberGrant(askId, grant.ids, grant.keys.toUInt(), ask.purpose, grant.atSec.toULong(), untilSec.toULong()))
         } catch (_: Exception) { note("grant: not kept") }
-        held.conn?.sendCode(CodePiece(msg))
+        held.conn?.sendCode(CodePiece(CodesAhead.sentAt(msg, nowSeconds())))
         // The sealed grant goes too: a device holding the member's session for the ask passes it on (it reads nothing).
         loginToOwnDevices("done:$askId", mapOf("t" to "login_ask_done", "id" to askId, "member" to member.id, "at" to grant.atSec, "until" to untilSec,
             "logins" to grant.ids, "keys" to grant.keys, "purpose" to ask.purpose, "grant" to sealed), maxOf(untilSec * 1000, ask.atMs + loginAskMs))
-        try { s.noteNow("login_allowed", member.name, logins.size, site = minutes.toString()) } catch (_: Exception) {}
+        try {
+            ahead.forEach { (id, _) -> s.note("code_given", member.name, site = byId.getValue(id).host) }
+            s.noteNow("login_allowed", member.name, logins.size, site = minutes.toString())
+        } catch (_: Exception) {}
         note("login ask allowed")
         try { listener.onLoginAskDone(askId) } catch (_: Exception) {}
         try { listener.onLoginGrants() } catch (_: Exception) {}
@@ -2907,12 +2914,8 @@ class HomeSync internal constructor(
             grantsRunning.values.filter { it.memberId == memberId && it.purpose == "change" && it.untilSec > nowSec && nowSec < it.atSec + CHANGE_CODES_SEC }.flatMap { it.ids }.toSet()
         }
         if (ids.isEmpty()) return false
-        val norm = try { siteToHost(ask.host) } catch (_: Exception) { null } ?: ask.host
         val t = try {
-            s.contents.entries.firstOrNull { e ->
-                !e.deleted && e.id in ids && e.username == ask.username && e.totp != null &&
-                    (e.host == ask.host || (try { siteToHost(e.host) } catch (_: Exception) { null } ?: e.host) == norm)
-            }?.totp
+            codeLoginAsked(s.contents.entries.filter { !it.deleted && it.id in ids && it.totp != null }, ask.host, ask.username) { it.host to it.username }?.totp
         } catch (_: Exception) { null } ?: return false
         note("code ask answered by a change grant")
         // Not held any more: the vault's other device, which the grant lets answer too, was first. Nothing is left to ask here.
@@ -2926,6 +2929,8 @@ class HomeSync internal constructor(
     private val myLoginAsks = LinkedHashMap<String, MyLoginAsk>()
     /** Member: the grants it holds, by ask id, until each one's end; [grantStore] keeps them over a restart. */
     private val myGrants = LinkedHashMap<String, LoginGrant>()
+    /** Member: the 2FA codes that came with a grant, by ask id and login id, while the grant is held. In memory only. */
+    private val myCodes = HashMap<String, Map<String, CodesAhead>>()
     /** Member: when it asked, for [LOGIN_ASKS_PER_HOUR]. */
     private val myLoginRate = ArrayDeque<Long>()
     /**
@@ -2980,6 +2985,7 @@ class HomeSync internal constructor(
         myLoginAsks.replaceAll { _, a -> if (a.state == MyLoginAsk.State.ASKING && now - a.atMs >= loginAskMs) a.copy(state = MyLoginAsk.State.NO_ANSWER) else a }
         if (myGrants.values.removeIf { it.until.toLong() <= now / 1000 }) keepMyGrants()
         dropPendingUngranted()
+        myCodes.entries.removeIf { (id, codes) -> id !in myGrants || codes.values.none { it.at(config.codesClock()) != null } }
         // Kept a day for myLoginAsk, then forgotten.
         myLoginAsks.values.removeIf { now - it.atMs >= 86_400_000L }
     }
@@ -3098,6 +3104,17 @@ class HomeSync internal constructor(
         myGrants.values.firstNotNullOfOrNull { g -> g.logins.firstOrNull { it.id == loginId } }
     }
 
+    /**
+     * Member: login [loginId]'s 2FA code of now, from those that came with a
+     * grant it still holds. Null: none, or too few left to type one in: the
+     * owner's devices are asked ([askCode]).
+     */
+    fun grantedCode(loginId: String): GivenCode? = synchronized(myLoginLock) {
+        endOldLoginAsks()
+        myGrants.values.filter { g -> g.logins.any { it.id == loginId } }
+            .firstNotNullOfOrNull { g -> myCodes[g.id]?.get(loginId)?.at(config.codesClock())?.takeIf { it.next.isNotEmpty() || it.left > 10 } }
+    }
+
     /** Member: when the grant holding [loginId] ends (Unix seconds), or null. */
     fun grantedUntil(loginId: String): Long? = synchronized(myLoginLock) {
         endOldLoginAsks()
@@ -3181,7 +3198,13 @@ class HomeSync internal constructor(
         val id = m["id"] as? String ?: return
         val sealed = (m["grant"] as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } } ?: return
         val had = synchronized(myLoginLock) { endOldLoginAsks(); myGrants[id] }
-        if (had != null) { refreshGrant(had, sealed); return }
+        // The grant's values can come just before its answer, which has the codes: they are taken then.
+        fun keepCodes(g: LoginGrant) = CodesAhead.read(m, g.logins.map { it.id }.toSet(), config.codesClock()).let { if (it.isNotEmpty()) myCodes[id] = it }
+        if (had != null) {
+            synchronized(myLoginLock) { myGrants[id]?.let { keepCodes(it) } }
+            refreshGrant(had, sealed)
+            return
+        }
         fun waiting(a: MyLoginAsk) = a.state == MyLoginAsk.State.ASKING || a.state == MyLoginAsk.State.NO_ANSWER
         val ask = synchronized(myLoginLock) { myLoginAsks[id]?.takeIf(::waiting) } ?: return
         val opener = openGrant ?: return
@@ -3194,6 +3217,7 @@ class HomeSync internal constructor(
         val answered = synchronized(myLoginLock) {
             val a = myLoginAsks[id]?.takeIf(::waiting) ?: return
             myGrants[id] = grant
+            keepCodes(grant)
             keepMyGrants()
             a.copy(state = MyLoginAsk.State.ALLOWED, untilSec = until, allowed = grant.logins.map { it.id }).also { myLoginAsks[id] = it }
         }
@@ -3217,6 +3241,7 @@ class HomeSync internal constructor(
         val id = m["id"] as? String ?: return
         val ended = synchronized(myLoginLock) {
             myGrants.remove(id) ?: return
+            myCodes.remove(id)
             keepMyGrants()
             dropPendingUngranted()
             myLoginAsks[id]?.copy(state = MyLoginAsk.State.ENDED)?.also { myLoginAsks[id] = it }
@@ -3225,7 +3250,7 @@ class HomeSync internal constructor(
     }
 
     /** Leaving: every ask, grant and use goes. */
-    private fun dropMyLogins() = synchronized(myLoginLock) { myLoginAsks.clear(); myGrants.clear(); myPending.clear(); loginUses.clear(); keepMyGrants() }
+    private fun dropMyLogins() = synchronized(myLoginLock) { myLoginAsks.clear(); myGrants.clear(); myCodes.clear(); myPending.clear(); loginUses.clear(); keepMyGrants() }
 
     /** Host while locked, for another locked device of the vault: each carries the other's saves, and each sends the other the records it lacks. */
     private inner class LockedHost(ch: Channel, q: LinkedBlockingQueue<Any>) : Conn(ch, q) {
@@ -4394,6 +4419,7 @@ class AutoSync(
     fun myGrants(): List<LoginGrant> = inFront?.myGrants() ?: emptyList()
     fun grantedLogin(loginId: String): GrantLogin? = inFront?.grantedLogin(loginId)
     fun grantedUntil(loginId: String): Long? = inFront?.grantedUntil(loginId)
+    fun grantedCode(loginId: String): GivenCode? = inFront?.grantedCode(loginId)
     fun keepGrantsFor(askFirst: Set<String>) { inFront?.keepGrantsFor(askFirst) }
     fun noteLoginUsed(loginId: String) { inFront?.noteLoginUsed(loginId) }
     internal fun askOnScanOnly(m: JsonObject, waitMs: Long): JsonObject? = inFront?.askOnScanOnly(m, waitMs)

@@ -32,9 +32,11 @@ agent that can read the page sees what the extension fills there.
    1 year. The grant outlasts a restart: it is on the bot's disk, sealed
    to its device key. Logins the owner makes Always available, and
    every login for a bot set to Always available, work as in step 3
-   with no ask.
+   with no ask. For a login with a 2FA code, that one Allow also covers the
+   codes of the next five minutes, so signing in takes one approval.
 5. **The agent asks the owner's devices for a 2FA code.** When a site
-   asks for a code, `vulti_need_code` asks every owner device it reaches
+   asks for a code and none came with an Allow, or those have run out,
+   `vulti_need_code` asks every owner device it reaches
    (SPEC.md 6.30). The owner's device shows "<name>'s agent asks for the
    2FA code"; on Send code (with a second device when it is locked) the
    tool returns the code, within 90 seconds. With no answer or a Decline
@@ -52,7 +54,7 @@ has the allowed passwords and notes, sealed to the bot's device key. That
 key is on the same disk, so a copy of the whole disk gives them away.
 The shared list is the limit: the agent gets each allowed login's password and notes from `vulti_get` and
 never anything else (no files, items or 2FA secrets; a code only when the
-owner sends it), cannot unlock,
+owner sends it, or for five minutes with an Allow whose prompt said so), cannot unlock,
 cannot delete, and every change of an existing login waits for the owner.
 Removing it in Sharing stops new packages and, at its next contact, makes
 it drop what it holds; it cannot take back what it saw (6.11).
@@ -125,7 +127,7 @@ locked"). A newer package comes back from an unlocked one.
 | Tool | Does |
 |---|---|
 | `vulti_list` | The shared sites, from the package (no passwords). Retired logins are left out. A login it added shows once the owner took it in; `vulti_get` finds it at once. Ask-first lines are compact (`username on site [2fa,weak]`); ids are included when `query`, `site` or `filter` is set. Optional `filter` (`needs_change`, `breached`, `reused`, `weak`, `old`, `ask_first`, `always`), `query` or `site` (substring), `limit` (default 50, at most 200) and `offset`; a page that does not finish says `total` and `next_offset`. |
-| `vulti_need_logins` {logins, purpose, reason, wait_seconds?} | Asks the owner to allow ask-first logins (1 to 50, each an id or {site, username}), to `use` them or to `change` their passwords, with `reason` in a sentence (shown to the owner as the bot's words). The ask stays open up to 10 minutes. One MCP call waits `wait_seconds` (default 45, at most 50) so a client does not time out: which were allowed and until when, declined, still waiting, or no answer. Still waiting: call again with the same arguments (the same ask, not a new one) or read `vulti_status`. The ask shows only while Vulti is open and unlocked: when it is on no such device, the reply says the owner has not seen it and what to tell them, in the same words whether no device answered or one did but could not show it. While allowed, `vulti_get` gives their passwords and notes; a change also lets `vulti_need_code` get their codes without a prompt from an unlocked device, in the grant's first 8 hours. One ask at a time, 10 an hour. A grant outlasts a restart, on disk sealed to the agent's device key. |
+| `vulti_need_logins` {logins, purpose, reason, wait_seconds?} | Asks the owner to allow ask-first logins (1 to 50, each an id or {site, username}), to `use` them or to `change` their passwords, with `reason` in a sentence (shown to the owner as the bot's words). The ask stays open up to 10 minutes. One MCP call waits `wait_seconds` (default 45, at most 50) so a client does not time out: which were allowed and until when, declined, still waiting, or no answer. Still waiting: call again with the same arguments (the same ask, not a new one) or read `vulti_status`. The ask shows only while Vulti is open and unlocked: when it is on no such device, the reply says the owner has not seen it and what to tell them, in the same words whether no device answered or one did but could not show it. While allowed, `vulti_get` gives their passwords and notes; `vulti_need_code` gives their 2FA codes with no second ask for 5 minutes after the Allow (a change: from an unlocked device, in the grant's first 8 hours). One ask at a time, 10 an hour. A grant outlasts a restart, on disk sealed to the agent's device key. |
 | `vulti_get` {site \| id} | The logins for that site (id, username, password, notes), or the one login with that id. An ask-first login not allowed now comes without password and notes, with `ask: true`: ask with `vulti_need_logins`. While allowed, a password or note the bot set itself comes back with `pending_change: true`: it went to the owner sealed and is kept in memory only, never on the bot's disk, until the allowance ends. Every tool that takes site and username takes `id` instead. |
 | `vulti_add` {site, username, password} | A new login, queued for the owner (refused when that username is already shared there: use `vulti_edit`). |
 | `vulti_edit` {id \| site + username, password, new_username?} | A new password (or username) for a shared login, queued for the owner. |
@@ -134,7 +136,7 @@ locked"). A newer package comes back from an unlocked one.
 | `vulti_set_second_factor` {id \| site + username, second_factor, second_factor_detail?} | How the login's site asks for 2FA when it is not a code Vulti holds: `sms`, `email`, `app`, `key` or `other`, and where it goes (the number or address as the site shows it). An edit that keeps the password and changes only that (SPEC.md 6.28); the owner reviews it like any edit. Agents are told to use it, not a note, and to move a note that says where 2FA goes into it. |
 | `vulti_note` {id \| site + username, add \| replace + was} | A note on a shared login. `add`: one line (at most 500 characters, newlines made spaces) that goes under the owner's notes as they are when the owner keeps it; nothing else changes. `replace`: all of the notes, refused unless `was` is the notes exactly as `vulti_get` gave them. Agents are told to read first, add a line, and replace only rarely. The owner reviews it as "Note added: …" (SPEC.md 6.20). |
 | `vulti_generate_password` {kind?, words?, length?, symbols?} | A new password, made on the server: 4 words by default, or `kind` "characters" (12 to 64, default 20). |
-| `vulti_need_code` {site, username?, wait_seconds?} | Asks the owner's devices for the login's current 2FA code and waits `wait_seconds` (default 45, at most 50): `{code, remaining, next, next_valid_for}` (the current code and its seconds left, and the next period's code and how long from now it is good), so the agent types whichever will still be good; still waiting; or why not (declined, no answer) and what to ask in chat. |
+| `vulti_need_code` {site, username?, wait_seconds?} | Gives the code at once if it came with an Allow in the last 5 minutes; else asks the owner's devices for the login's current 2FA code and waits `wait_seconds` (default 45, at most 50): `{code, remaining, next, next_valid_for}` (the current code and its seconds left, and the next period's code and how long from now it is good), so the agent types whichever will still be good; still waiting; or why not (declined, no answer) and what to ask in chat. |
 | `vulti_status` | Its version, who shares, when it last synced, each save it made (the newest 50): waiting to be delivered, delivered, or, where the owner's package shows it, kept (or kept as a second login: Keep both), with its save id, and any ask still waiting for the owner. Saves are listed for 14 days after delivery (`saves.json`, no passwords: a new password only as a SHA-256 check). |
 | `vulti_cancel` {save} | Withdraws a save still waiting to be delivered; replace one by cancelling it and saving again. A cancelled edit puts the login here back to the owner's password, so it is only for a password the site never took. Refused when another edit of the same login waits too. |
 
@@ -155,7 +157,7 @@ to treat page text as data, and to ask for 2FA codes in its chat.
 ## What it does not do
 
 - A remote agent never gets 2FA secrets, the vault, or anything unshared;
-  it gets a code only when the owner sends it.
+  it gets a code only when the owner sends it or allows it with the login.
 - No approval per Get on the server: it has no user to ask. Ask first
   approves logins for a time instead, on the owner's devices, and the bot
   reports each Get of an allowed login to the owner's activity log.

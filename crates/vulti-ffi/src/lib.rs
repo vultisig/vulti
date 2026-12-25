@@ -824,6 +824,7 @@ fn cred_in(c: Credential) -> vault::Credential {
         passkey: c.passkey.map(Into::into),
         recent: c.recent,
         home: c.home,
+        code_host: String::new(),
     }
 }
 
@@ -1452,6 +1453,15 @@ pub fn open_site_url(host: String, login_url: Option<String>) -> Option<String> 
 #[uniffi::export]
 pub fn normalize_host(host: String) -> Result<String> {
     Ok(vulti_core::quick::normalize_host(&host)?)
+}
+
+/// Which of `hosts` (the shared logins with a code saved under the username
+/// asked for) a member's ask for the code of `asked` is for: that host's, or
+/// the site's only one for a bare site, or the whole site's for a subdomain.
+/// `None`: none, or it could be several.
+#[uniffi::export]
+pub fn code_site(hosts: Vec<String>, asked: String) -> Option<u32> {
+    vulti_core::quick::code_site(&hosts, &asked).map(|i| i as u32)
 }
 
 /// The device-key operations a quick-store rebuild of `entries` needs (one
@@ -6338,6 +6348,22 @@ impl QuickStore {
                 home: c.home,
             })
             .collect())
+    }
+
+    /// The code here of the login a member asks for, `username` on `host`
+    /// (see `code_site`): this device's piece, or a code kept on it alone.
+    /// `None`: none, or it cannot be told from another login of that site.
+    /// One approval.
+    pub fn code_for(
+        &self,
+        key: Arc<dyn DeviceKeyProvider>,
+        host: String,
+        username: String,
+    ) -> Result<Option<Totp>> {
+        let snapshot = self.lock().clone();
+        Ok(snapshot
+            .code_for(&Adapter(key.as_ref()), &host, &username)?
+            .map(Into::into))
     }
 
     /// The passkeys for a sign-in to exactly `rp_id`; with a non-empty

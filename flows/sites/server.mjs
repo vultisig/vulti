@@ -436,6 +436,21 @@ function cardFields(style) {
     case "placeholders":
       return '<input name="a1" placeholder="Card number" data-role="number"><input name="a2" placeholder="MM/YY" maxlength="5" data-role="expiry">' +
         '<input name="a3" placeholder="CVV" data-role="cvv"><label for="a4">Cardholder name</label><input id="a4" name="a4" data-role="holder">';
+    // A payment company's hosted page: the words lie over the boxes in elements of their own, tied to nothing;
+    // they move off a box when it is entered or left with something in it. The CVV is a password box.
+    case "hosted-overlay":
+      // First, a password box beside a sentence that mentions the CVV: never filled.
+      return '<div data-over><span>Choose a password to pay faster next time. We never keep your CVV or the name on card, and you can remove the account at any time.</span><input name="b6" type="password" data-role="account"></div>' +
+        [["b1", "Card Number", "tel", "number", ' autocomplete="cc-number"'], ["b2", "MM/YY", "tel", "expiry", ' autocomplete="cc-exp" maxlength="5"'],
+        ["b3", "CVV", "password", "cvv", ' autocomplete="off" maxlength="4"'], ["b4", "Cardholder Name", "text", "holder", ' autocomplete="off"']].map(([n, words, type, role, more]) =>
+        `<div data-over><span>${words}</span><input name="${n}" type="${type}" data-role="${role}"${more}></div>`).join("") +
+        '<div data-over><span>Email for the receipt</span><input name="b5" type="text" data-role="receipt"></div>';
+    // An account made while paying: its password box first, the CVV's (a password box too) last.
+    case "with-account":
+      return '<label for="em">Email</label><input id="em" name="email" type="email" autocomplete="email" data-role="email">' +
+        '<label for="np">Choose a password</label><input id="np" name="np" type="password" data-role="account">' +
+        '<label for="cn">Card number</label><input id="cn" name="cardnumber" data-role="number"><label for="ex">Expiry</label><input id="ex" name="exp-date" placeholder="MM/YY" data-role="expiry">' +
+        '<label for="ch">Name on card</label><input id="ch" name="ch" data-role="holder"><label for="sc">Security code</label><input id="sc" name="sc" type="password" maxlength="4" data-role="cvv">';
     case "bank-names":
       return '<label for="cardholderName">Cardholder Name</label><input id="cardholderName" name="cardholderName" data-role="holder">' +
         '<label for="creditCardNumber">Credit Card Number</label><input id="creditCardNumber" name="creditCardNumber" maxlength="19" data-role="number">' +
@@ -466,8 +481,8 @@ function cardFields(style) {
         '<label>Expiry</label><input name="exp" autocomplete="cc-exp" placeholder="MM/YYYY" maxlength="7" data-role="expiry">' +
         '<label>CVC</label><input name="cvc" autocomplete="cc-csc" data-role="cvv">' + holder;
     case "names":
-      return '<label>Card number</label><input name="cardnumber" data-role="number"><label>Expiry</label><input name="exp-date" placeholder="MM / YY" data-role="expiry">' +
-        '<label>CVC</label><input name="cvc" data-role="cvv"><label>Cardholder</label><input name="cardholder" data-role="holder">';
+      return '<label>Card number</label><input name="cardnumber" type="tel" data-role="number"><label>Expiry</label><input name="exp-date" type="tel" placeholder="MM / YY" data-role="expiry">' +
+        '<label>CVC</label><input name="cvc" type="tel" data-role="cvv"><label>Cardholder</label><input name="cardholder" data-role="holder">';
     case "amex":
       return '<label>Card number</label><input name="ccnum" autocomplete="cc-number" data-role="number"><label>Expiry</label><input name="exp" autocomplete="cc-exp" placeholder="MM/YY" maxlength="5" data-role="expiry">' +
         '<label>Security code (4 digits)</label><input name="cvc" autocomplete="cc-csc" maxlength="4" data-role="cvv">' + holder;
@@ -488,6 +503,7 @@ function checkoutPage(v) {
   const fields = framed || cardFields(s);
   // Pay reads the frame's fields when it can (same site); a payment provider's frame it cannot.
   return page(v, "checkout", `<h3>Checkout — €12.00</h3><form>${fields}<button type="submit" data-submit>Pay</button></form><div id="err"></div>`,
+    (s === "hosted-overlay" ? `for (const el of document.querySelectorAll("[data-over] input")) for (const e of ["focus", "blur"]) el.addEventListener(e, () => el.parentElement.toggleAttribute("data-raised", e === "focus" || !!el.value));` : "") +
     `wire(document, 'form', '/api/pay', () => { const f = $('iframe'); try { return f ? collect(f.contentDocument) : {}; } catch { return {}; } });`);
 }
 
