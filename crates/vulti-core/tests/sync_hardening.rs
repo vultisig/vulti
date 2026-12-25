@@ -1013,3 +1013,49 @@ fn a_locked_edit_finds_its_login_whatever_form_its_host_was_stored_in() {
         assert_eq!(got.entries[0].password, "old");
     }
 }
+
+/// KNOWN LIMITATION, not what is wanted: `reconcile` tells a join's deletion
+/// from a user's by its date, one second after what it beat. The apps date a
+/// user's deletion max(now, updated_at + 1), so one made on a device whose
+/// clock is behind the login's last change looks like a join's, and a
+/// password change that waited brings the login back. A marker that says it
+/// is a join's would end this: then this test is to change.
+#[test]
+fn known_limitation_a_login_deleted_by_a_clock_that_is_behind_comes_back_with_the_waiting_password()
+{
+    let changed = NOW + 3600; // By another device; the deleting one is an hour behind.
+    for (deleted_at, back) in [
+        (NOW.max(changed + 1), true),
+        // A clock that is right: the change that waited goes with the login.
+        ((changed + 60).max(changed + 1), false),
+    ] {
+        let (v, u) = setup();
+        let mut one = VaultLog::default();
+        save(
+            &v,
+            &u,
+            &mut one,
+            &login("a", "bank.com", "al", "pw", changed),
+        );
+        let mut two = one.clone();
+        let change = login("x", "bank.com", "al", "waits", NOW - 5);
+        locked_save(&v, &mut two, &edit(&change, &["password"], NOW - 5));
+        let marker = Entry {
+            id: "a".into(),
+            deleted: true,
+            updated_at: deleted_at,
+            ..Entry::default()
+        };
+        save(&v, &u, &mut one, &marker);
+        sync(&v, &mut one, &mut two);
+        for log in [&mut one, &mut two] {
+            let got = read(&v, &u, log, changed + 120);
+            assert_eq!(
+                got.entries.iter().any(|e| e.password == "waits"),
+                back,
+                "deleted at {deleted_at}"
+            );
+            assert!(got.pending.is_empty());
+        }
+    }
+}

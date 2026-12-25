@@ -1952,10 +1952,17 @@ impl UnlockedVault {
         let mut deletions: BTreeMap<(String, String), Vec<&Entry>> = BTreeMap::new();
         for e in &dead {
             let beaten = || rivals.get(&e.id).into_iter().flat_map(|r| &r.0);
-            // A deletion one second after the version it beat is a fold's or
-            // a join's: the login went on as another entry. (Or a user's, of
-            // a login changed that very second: then what waited for it is
-            // shown once more.)
+            // A guess: a deletion one second after the version it beat is a
+            // fold's or a join's, and the login went on as another entry.
+            // The marker does not say so. The guess is wrong whenever the
+            // user deletes on a device whose clock is behind the login's
+            // last change, by however much: the apps date a deletion
+            // max(now, updated_at + 1). Then a change that waited for the
+            // login is taken for one of a login that went on, and the
+            // deleted login comes back on every device with the password
+            // that waited. Released versions do that whatever the clock
+            // says. A field on the marker naming the entry it was joined
+            // into would end the guess (test `known_limitation_...`).
             let last = beaten().filter(|b| !b.deleted).map(|b| b.updated_at).max();
             if last.is_some_and(|at| e.updated_at == later(0, at)) {
                 continue;
