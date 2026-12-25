@@ -27,6 +27,7 @@ concurrency:
 
 jobs:
   desktop:
+    if: ${{ !inputs.run }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +56,18 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+
+      - name: Version asked for
+        # As -PvultiVersion (desktop/build.gradle.kts). For a pull request whose
+        # installers are checked, the extension's: this checkout has no tags.
+        shell: bash
+        if: ${{ inputs.version || contains(github.event.pull_request.labels.*.name, 'check-installers') }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          VERSION=${VERSION:-$(sed -n 's/^ *"version": "\(.*\)",$/\1/p' extension/manifest.json)}
+          echo "$VERSION" | grep -xE '[0-9]+\.[0-9]+(\.[0-9]+)?'
+          echo "ORG_GRADLE_PROJECT_vultiVersion=$VERSION" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -212,12 +225,140 @@ jobs:
             desktop/build/reports/tests/
             android/vault/build/reports/tests/
 
+  # The installers on a clean machine (desktop/update-check): the public 26.6,
+  # the last version from before the storage moved into homes, with a vault in
+  # it, updated to this one; then an agent's password change with Vulti's own
+  # extension in Chrome (and Brave on Windows). Before a tag's installers are
+  # published, by hand with a version, and for a pull request with the label
+  # check-installers (the label first, then a push).
+  installed:
+    # (With `run`, desktop is skipped: that is no failure.)
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (startsWith(github.ref, 'refs/tags/v') || inputs.version || inputs.run || contains(github.event.pull_request.labels.*.name, 'check-installers')) }}
+    needs: desktop
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            res: linux-x64
+            old: vulti-linux-x64.deb
+            sha256: 275da3ffe005ad2b43fdec4c986c5b6c4218d8bfbbe23907b725acb5ddd3ca28
+          - os: windows-2025
+            res: windows-x64
+            old: vulti-windows-x64.msi
+            sha256: bbd41574cd64636934e2c82c074b5f2748f9e6c46f4d5119fa947c42f6286127
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Java, checked
+        id: java
+        run: sh scripts/ci-java.sh fetch "$RUNNER_TEMP"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: jdkfile
+          jdkFile: ${{ steps.java.outputs.file }}
+          java-version: "17.0.21"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vulti-${{ matrix.res }}
+          path: new
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: The public 26.6
+        run: |
+          curl -fsSL --retry 5 -o "${{ matrix.old }}" "https://github.com/$GITHUB_REPOSITORY/releases/download/v26.6/${{ matrix.old }}"
+          echo "${{ matrix.sha256 }}  ${{ matrix.old }}" | sha256sum -c -
+      - name: Folders
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            home=$(cygpath -m "$LOCALAPPDATA")
+            echo "APP=$home/ProgramsVulti/app" >> "$GITHUB_ENV"
+            echo "LAUNCHER=$home/ProgramsVulti/Vulti.exe" >> "$GITHUB_ENV"
+            echo "TMP_DIR=$(cygpath -m "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+          else
+            echo "APP=/opt/vulti/lib/app" >> "$GITHUB_ENV"
+            echo "LAUNCHER=/opt/vulti/bin/Vulti" >> "$GITHUB_ENV"
+            echo "TMP_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+            sudo apt-get update && sudo apt-get install -y xvfb gnome-keyring libegl1 libgl1
+            # As a desktop system has (packaging/linux/test-packages.sh).
+            sudo mkdir -p /usr/share/applications /usr/share/desktop-directories
+          fi
+
+      - name: Install 26.6 (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y "./${{ matrix.old }}"
+      - name: Install 26.6 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: desktop/update-check/install.ps1 "${{ matrix.old }}"
+
+      - name: A vault made by 26.6
+        run: |
+          cp -r "$APP" "$TMP_DIR/old-app"
+          (cd desktop/update-check && ../gradlew -p . jar -PappDir="$TMP_DIR/old-app" -Pout=old --no-daemon)
+          sh desktop/update-check/session.sh make --app "$APP" --driver desktop/update-check/build/old/libs/driver.jar --work "$TMP_DIR/work"
+
+      - name: Update (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --allow-downgrades ./new/deb/*.deb
+      - name: Update (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: desktop/update-check/install.ps1 (Get-ChildItem new/msi/*.msi).FullName
+
+      - name: The new version opens it
+        run: |
+          (cd desktop/update-check && ../gradlew -p . jar -PappDir="$APP" -Pout=new --no-daemon)
+          sh desktop/update-check/session.sh update --app "$APP" --driver desktop/update-check/build/new/libs/driver.jar \
+            --old-app "$TMP_DIR/old-app" --old-driver desktop/update-check/build/old/libs/driver.jar --work "$TMP_DIR/work" --launcher "$LAUNCHER"
+
+      - name: The same with the .rpm, on Fedora
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          curl -fsSL --retry 5 -o old.rpm "https://github.com/$GITHUB_REPOSITORY/releases/download/v26.6/vulti-linux-x64.rpm"
+          echo "9d3d9d2a62b9b96ee1f020469eeb3d21a48e3394892e7ecb95e0bfa9de993638  old.rpm" | sha256sum -c -
+          docker run --rm -v "$PWD:/w:ro" -v "$JAVA_HOME:/jdk:ro" -w /w fedora:41 \
+            sh -c 'PATH=/jdk/bin:$PATH sh desktop/update-check/rpm.sh old.rpm new/rpm/*.rpm'
+
+      - name: Brave
+        if: runner.os == 'Windows' && !cancelled()
+        shell: pwsh
+        # For every account, in Program Files: the app refuses a browser that is
+        # installed for one (docs/AUDIT.md V-01), as Chocolatey's Brave is here.
+        run: |
+          Invoke-WebRequest https://brave-browser-downloads.s3.brave.com/latest/brave_installer-x64.exe -OutFile brave.exe -MaximumRetryCount 5 -RetryIntervalSec 5
+          $s = Get-AuthenticodeSignature brave.exe
+          if ($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notmatch "O=.?Brave Software") { throw "brave.exe: $($s.Status) $($s.SignerCertificate.Subject)" }
+          $p = Start-Process ./brave.exe -ArgumentList "--install", "--silent", "--system-level" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Brave's installer: $($p.ExitCode)" }
+          if (-not (Test-Path "$env:ProgramFiles/BraveSoftware/Brave-Browser/Application/brave.exe")) { throw "brave.exe is not in Program Files" }
+      - name: An agent changes a password in real browsers
+        if: ${{ !cancelled() }}
+        run: |
+          # The vault of the steps before goes: this one makes its own.
+          sh desktop/update-check/session.sh clean --work "$TMP_DIR/work"
+          if [ "$RUNNER_OS" = Windows ]; then
+            set -- --browser "$PROGRAMFILES/Google/Chrome/Application/chrome.exe" --browser "$PROGRAMFILES/BraveSoftware/Brave-Browser/Application/brave.exe"
+          else
+            set -- --browser "$(readlink -f "$(command -v google-chrome)" | sed 's/google-chrome$/chrome/')"
+          fi
+          sh desktop/update-check/session.sh agent --app "$APP" --driver desktop/update-check/build/new/libs/driver.jar --work "$TMP_DIR/agent" "$@"
+
   # vulti-agent (docs/REMOTE-AGENT.md) for AI agents on their own machine,
   # apart from the desktop job so a release does not wait on the app's tests:
   # the release asset vulti-agent-<os>-<arch>.tar.gz with the core and
   # libtailcat and a linked Java runtime for that OS. Test the extracted
   # launchers with no system Java on PATH.
   agent:
+    if: ${{ !inputs.run }}
     strategy:
       fail-fast: false
       matrix:
@@ -347,7 +488,7 @@ jobs:
   # vulti-windows-x64.msi and .exe, vulti-linux-<x64|arm64>.deb and .rpm.
   installers:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [desktop, release]
+    needs: [desktop, installed, release]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

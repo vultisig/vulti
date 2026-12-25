@@ -93,7 +93,7 @@ unpacked `vulti-agent/` folder to test status and MCP startup without Java on
 
 | | Windows | Linux |
 |---|---|---|
-| Installs to | `%LOCALAPPDATA%\Programs\Vulti` (per user) | `/opt/vulti` |
+| Installs to | `%LOCALAPPDATA%\ProgramsVulti` (per user) | `/opt/vulti` |
 | Data | `%LOCALAPPDATA%\Vulti` | `$XDG_DATA_HOME/vulti` |
 | Shared between accounts | `C:\Users\Public\Vulti` | `/var/lib/vulti/shared` |
 | Browser socket | `%LOCALAPPDATA%\Vulti\browser.sock` | `$XDG_RUNTIME_DIR/vulti/browser.sock` |

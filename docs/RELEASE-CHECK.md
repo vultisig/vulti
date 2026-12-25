@@ -33,7 +33,10 @@ runs it on the tag too, and nothing is released if it fails.
      not answer.
 2. **Tests.** The `desktop` and `flows` runs are green on the commit to be
    tagged, not on one before it. CI fails if fewer tests ran than last time
-   or one was skipped. Every gallery picture holds a key: `cargo test
+   or one was skipped. Run `desktop` by hand with `version` 26.N too: its
+   `installed` job updates the public 26.6 with a vault in it to this
+   version, and has an agent change a password in Chrome and Brave
+   (`desktop/update-check`). Every gallery picture holds a key: `cargo test
    --release -p vulti-core --lib every_gallery_picture -- --ignored`, too
    long for CI. On a Mac: `sh scripts/test-apple.sh` with the built
    `VultiHarness` (with no argument the harness leaves out ten sections),
