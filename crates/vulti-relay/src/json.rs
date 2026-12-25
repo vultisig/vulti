@@ -238,6 +238,24 @@ impl Scan {
     }
 }
 
+/// The value of the object's member `key`.
+fn member<'a>(text: &'a [u8], key: &'static str) -> Option<&'a [u8]> {
+    let mut scan = Scan::new(key);
+    text.iter().for_each(|c| scan.read(*c));
+    Some(&text[scan.end()?])
+}
+
+/// A request's id as it was sent: a long number would come out of a parser
+/// rounded. `None` for a notification (no id).
+pub fn request_id(line: &[u8]) -> Option<&str> {
+    as_id(member(line, "id")?)
+}
+
+/// Whether the object's member `key` is the text `word`.
+pub fn is_member(text: &[u8], key: &'static str, word: &str) -> bool {
+    member(text, key).is_some_and(|value| is_text(value, word))
+}
+
 /// How long `word` can be as a JSON text: each character as \uXXXX, and the quotes.
 const fn longest(word: &str) -> usize {
     word.len() * 6 + 2
@@ -305,6 +323,17 @@ mod tests {
         let mut p = PassingId::new();
         line.chunks(piece).for_each(|c| p.read(c));
         p.id().map(str::to_owned)
+    }
+
+    #[test]
+    fn a_member_that_is_a_word() {
+        let is = |text: &str| is_member(text.as_bytes(), "method", "initialize");
+        assert!(is(r#"{"id":1,"method":"initialize"}"#));
+        assert!(is(r#"{"m\u0065thod":"\u0069nitialize"}"#));
+        assert!(!is(r#"{"method":"initialized"}"#));
+        assert!(!is(r#"{"params":{"method":"initialize"}}"#));
+        assert!(!is(r#"{"method":1}"#));
+        assert!(!is(r#"{"method":"initialize""#));
     }
 
     #[test]

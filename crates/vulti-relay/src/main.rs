@@ -9,7 +9,9 @@
 //! each JSON-RPC line goes to the app as one frame over `agent.sock` (beside
 //! `browser.sock`), and the app's reply frame comes back as one line; an
 //! empty reply (a notification's) writes nothing. A line over 1 MiB is refused
-//! with an error, and the next one is read as usual. It starts the app too.
+//! with an error, and the next one is read as usual. Lines and replies are
+//! bytes to the relay: whether they are UTF-8 is the app's to say. It starts
+//! the app too.
 //!
 //! Otherwise arguments are not read. Chrome passes the caller's origin
 //! (`chrome-extension://<id>/`, plus `--parent-window=<n>` on Windows);
@@ -240,22 +242,14 @@ fn connect_or_start(path: PathBuf, start: bool) -> Option<UnixStream> {
     None
 }
 
-/// The id of request `line` as it was sent: a long number would come out of a
-/// Value rounded. `None` for a notification (no id).
-fn mcp_id(line: &str) -> Option<&str> {
-    let msg: std::collections::HashMap<String, &serde_json::value::RawValue> =
-        serde_json::from_str(line).ok()?;
-    msg.get("id").map(|id| id.get()).filter(|id| *id != "null")
-}
-
 fn mcp_error(id: &str, code: i32, message: &str) -> String {
     let message = serde_json::json!(message);
     format!(r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":{code},"message":{message}}}}}"#)
 }
 
 /// A JSON-RPC error for request `line`, or `None` for a notification.
-fn mcp_failure(line: &str, message: &str) -> Option<String> {
-    Some(mcp_error(mcp_id(line)?, -32000, message))
+fn mcp_failure(line: &[u8], message: &str) -> Option<String> {
+    Some(mcp_error(json::request_id(line)?, -32000, message))
 }
 
 /// The refusal of a line over 1 MiB, as vulti-mcp on the Mac words it: by its
@@ -270,15 +264,9 @@ fn mcp_too_long(id: Option<&str>) -> String {
 /// again. Not after `initialize`, which a new client sends first.
 const LIST_CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
 
-fn is_initialize(line: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(line)
-        .ok()
-        .and_then(|m| {
-            m.get("method")
-                .and_then(|v| v.as_str())
-                .map(|m| m == "initialize")
-        })
-        .unwrap_or(false)
+/// A line of nothing: not a message.
+fn is_blank(line: &[u8]) -> bool {
+    line.iter().all(|c| matches!(c, b' ' | b'\t' | b'\r'))
 }
 
 /// `vulti-relay mcp`: lines from the MCP client to the app's agent socket, replies back as lines.
@@ -301,10 +289,7 @@ fn mcp(input: impl Read, mut out: impl Write, mut connect: impl FnMut() -> Optio
             }
             Got::End => return,
         };
-        let Ok(line) = std::str::from_utf8(line) else {
-            return;
-        };
-        if line.trim().is_empty() {
+        if is_blank(line) {
             continue;
         }
         let mut again = false;
@@ -316,22 +301,20 @@ fn mcp(input: impl Read, mut out: impl Write, mut connect: impl FnMut() -> Optio
             }
         }
         let reply = match app.as_mut() {
-            None => mcp_failure(line, "The Vulti app did not start"),
-            Some(s) => match write_frame(s, line.as_bytes()).and_then(|_| read_frame(s)) {
+            None => mcp_failure(line, "The Vulti app did not start").map(String::into_bytes),
+            Some(s) => match write_frame(s, line).and_then(|_| read_frame(s)) {
                 Ok(Some(reply)) if reply.is_empty() => None,
-                Ok(Some(reply)) => Some(String::from_utf8_lossy(&reply).into_owned()),
+                Ok(Some(reply)) => Some(reply),
                 _ => {
                     app = None;
-                    mcp_failure(line, "The Vulti app closed")
+                    mcp_failure(line, "The Vulti app closed").map(String::into_bytes)
                 }
             },
         };
-        let told = again && app.is_some() && !is_initialize(line);
-        for r in reply
-            .into_iter()
-            .chain(told.then(|| LIST_CHANGED.to_owned()))
-        {
-            if writeln!(out, "{r}").and_then(|_| out.flush()).is_err() {
+        let told = again && app.is_some() && !json::is_member(line, "method", "initialize");
+        for mut r in reply.into_iter().chain(told.then(|| LIST_CHANGED.into())) {
+            r.push(b'\n');
+            if out.write_all(&r).and_then(|_| out.flush()).is_err() {
                 return;
             }
         }
@@ -426,7 +409,7 @@ mod tests {
         let ids: Vec<_> = String::from_utf8(out)
             .unwrap()
             .lines()
-            .map(|l| mcp_id(l).unwrap().to_owned())
+            .map(|l| json::request_id(l.as_bytes()).unwrap().to_owned())
             .collect();
         assert_eq!(ids, ["7", "\"a\"", "8"]);
         assert!(most < MAX_FRAME + (256 << 10), "{most} bytes");
@@ -472,7 +455,7 @@ mod tests {
     fn mcp_failures_answer_requests_only() {
         let e: serde_json::Value = serde_json::from_str(
             &mcp_failure(
-                r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#,
+                br#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#,
                 "The Vulti app did not start",
             )
             .unwrap(),
@@ -483,11 +466,11 @@ mod tests {
             serde_json::json!({"jsonrpc": "2.0", "id": 7, "error": {"code": -32000, "message": "The Vulti app did not start"}})
         );
         assert!(mcp_failure(
-            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             "x"
         )
         .is_none());
-        assert!(mcp_failure("not json", "x").is_none());
+        assert!(mcp_failure(b"not json", "x").is_none());
     }
 
     #[test]
@@ -499,7 +482,8 @@ mod tests {
             r#""a\u0041""#,
             "[1, 2]",
         ] {
-            let e = mcp_failure(&format!(r#"{{"method":"x","id": {id} }}"#), "x").unwrap();
+            let e =
+                mcp_failure(format!(r#"{{"method":"x","id": {id} }}"#).as_bytes(), "x").unwrap();
             assert!(
                 e.starts_with(&format!(r#"{{"jsonrpc":"2.0","id":{id},"#)),
                 "{e}"
@@ -587,6 +571,46 @@ mod tests {
                 &refused("null"),
                 "last"
             ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_that_is_not_utf8_is_the_apps_to_answer_and_the_next_is_read() {
+        let (mut app, relay) = UnixStream::pair().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            while let Ok(Some(line)) = read_frame(&mut app) {
+                got.push(line.to_vec());
+                write_frame(&mut app, b"\"\xfe\"").unwrap();
+            }
+            got
+        });
+        let input = b"{\"id\":1,\"x\":\"\xff\"}\n\xff\n{\"id\":2}\n";
+        let mut relay = Some(relay);
+        let mut out = Vec::new();
+        mcp(&input[..], &mut out, || relay.take());
+        // Not taken, if the relay gave up before: the app must not wait for it.
+        drop(relay);
+        assert_eq!(
+            server.join().unwrap(),
+            [&b"{\"id\":1,\"x\":\"\xff\"}"[..], b"\xff", b"{\"id\":2}"]
+        );
+        // The reply goes back as it came.
+        assert_eq!(out, b"\"\xfe\"\n\"\xfe\"\n\"\xfe\"\n");
+
+        // Without the app: an error to what has an id that is UTF-8.
+        let input = b"{\"id\":1,\"x\":\"\xff\"}\n\xff\n{\"id\":\"\xff\"}\n{\"id\":2}\n";
+        let mut out = Vec::new();
+        mcp(&input[..], &mut out, || None);
+        let ids: Vec<_> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| l[..l.find(",\"error").unwrap()].to_owned())
+            .collect();
+        assert_eq!(
+            ids,
+            [r#"{"jsonrpc":"2.0","id":1"#, r#"{"jsonrpc":"2.0","id":2"#]
         );
     }
 
