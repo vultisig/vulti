@@ -2146,6 +2146,21 @@ uint32_t uniffi_vulti_ffi_fn_func_health_old_after_days(RustCallStatus *_Nonnull
 RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustBuffer usage, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CARD_LAST_FOUR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CARD_LAST_FOUR
+RustBuffer uniffi_vulti_ffi_fn_func_card_last_four(RustBuffer number, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_DRAFT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_DRAFT
+RustBuffer uniffi_vulti_ffi_fn_func_item_draft(RustBuffer kind, RustBuffer title, RustBuffer folder, RustBuffer keys, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_NAME
+RustBuffer uniffi_vulti_ffi_fn_func_item_name(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_NAME
 RustBuffer uniffi_vulti_ffi_fn_func_device_name(RustBuffer sent, RustCallStatus *_Nonnull out_status
@@ -3555,6 +3570,24 @@ uint16_t uniffi_vulti_ffi_checksum_func_health_old_after_days(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
 uint16_t uniffi_vulti_ffi_checksum_func_password_health(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CARD_LAST_FOUR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CARD_LAST_FOUR
+uint16_t uniffi_vulti_ffi_checksum_func_card_last_four(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_DRAFT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_DRAFT
+uint16_t uniffi_vulti_ffi_checksum_func_item_draft(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_NAME
+uint16_t uniffi_vulti_ffi_checksum_func_item_name(void
     
 );
 #endif

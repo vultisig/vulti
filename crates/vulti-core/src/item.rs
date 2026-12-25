@@ -257,6 +257,56 @@ fn digits(number: &str) -> Zeroizing<String> {
     d
 }
 
+/// The last four digits of a card's number, to tell it by; none of a number
+/// under [`CARD_DIGITS`] digits, where four would be most of it. The decimal
+/// digits of any script count: this is what the user typed.
+pub fn last_four(number: &str) -> String {
+    let digits = Zeroizing::new(crate::list_model::digits(number));
+    let count = digits.chars().count();
+    if count < CARD_DIGITS {
+        return String::new();
+    }
+    digits.chars().skip(count - 4).collect()
+}
+
+/// What an item is saved with, but for its fields' values: those stay with
+/// the app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Form {
+    pub title: String,
+    /// Where a note goes on the Files side; empty for every other kind.
+    pub folder: String,
+    /// Which of the edited item's fields stay as they are, by their place:
+    /// those this version does not know. The kind's own are the form's now.
+    pub kept: Vec<usize>,
+}
+
+/// An item of `kind` as the form saves it. `keys`: the fields of the item
+/// that is edited, none for a new one.
+pub fn form<'a>(
+    kind: &str,
+    title: &str,
+    folder: &str,
+    keys: impl IntoIterator<Item = &'a str>,
+) -> Form {
+    let known = self::kind(kind).map_or(&[][..], |k| k.fields);
+    let unknown = |(_, key): &(usize, &str)| known.iter().all(|f| f.key != *key);
+    Form {
+        title: crate::sites::trim(title).to_owned(),
+        folder: if kind == NOTE {
+            crate::blob::folder_path(folder)
+        } else {
+            String::new()
+        },
+        kept: keys
+            .into_iter()
+            .enumerate()
+            .filter(unknown)
+            .map(|(i, _)| i)
+            .collect(),
+    }
+}
+
 const KINDS: &[Kind] = &[
     Kind {
         kind: CARD,
@@ -467,6 +517,17 @@ impl Item {
             return title.to_owned();
         }
         self.auto_title()
+    }
+
+    /// [`Item::display_title`], and whether it is a word of this module (the
+    /// kind's name, a secret key's type, "Item") that an app may translate,
+    /// not the user's.
+    pub fn called(&self) -> (String, bool) {
+        let shown = self.display_title();
+        let word = self.title.trim().is_empty()
+            && kind(&self.kind)
+                .is_none_or(|k| shown == k.name || k.types.contains(&shown.as_str()));
+        (shown, word)
     }
 
     /// The name an item gets when its title is empty, so the user rarely
@@ -734,6 +795,46 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_cards_last_four_tell_it_only_when_there_are_more() {
+        assert_eq!(last_four("4111 1111 1111 4242"), "4242");
+        assert_eq!(last_four("12-34-56-78"), "5678");
+        assert_eq!(last_four("4111 42"), "");
+        assert_eq!(last_four("٤١١١ ١١١١ ١١١١ ٤٢٤٢"), "٤٢٤٢");
+        assert_eq!(last_four("4111 1111 1111 4242²"), "4242");
+    }
+
+    #[test]
+    fn a_form_keeps_the_fields_it_does_not_show() {
+        let f = form(
+            CARD,
+            " Visa\n",
+            "Taxes",
+            ["cvv", "future", "number", "photos"],
+        );
+        assert_eq!((f.title.as_str(), f.folder.as_str()), ("Visa", ""));
+        assert_eq!(f.kept, [1, 3]);
+        assert_eq!(form(NOTE, "", " Taxes / 2026/", []).folder, "Taxes/2026");
+        assert_eq!(form("later", "x", "", ["a", "b"]).kept, [0, 1]);
+    }
+
+    #[test]
+    fn a_name_says_whether_it_is_the_users() {
+        let called =
+            |kind: &str, title: &str, fields: &[(&str, &str)]| item(kind, title, fields).called();
+        assert_eq!(called(CARD, "", &[]), ("Card".into(), true));
+        assert_eq!(called(CARD, " Card ", &[]), ("Card".into(), false));
+        assert_eq!(
+            called(SECRET, "", &[("type", "API key")]),
+            ("API key".into(), true)
+        );
+        assert_eq!(
+            called(SECRET, "", &[("type", "Mine")]),
+            ("Mine".into(), false)
+        );
+        assert_eq!(called("later", "", &[]), ("Item".into(), true));
     }
 
     #[test]

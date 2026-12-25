@@ -92,7 +92,7 @@ enum EntryList {
     static var retiredNote: String { tr("Retired logins stay out of the list, Get and AutoFill. Open one to restore it.") }
 
     /// What a row is called: a file's label, an item's title, a login's site.
-    static func title(_ e: Entry) -> String { e.file?.label ?? e.item.map(Items.title) ?? Sites.shown(e.host) }
+    static func title(_ e: Entry) -> String { e.file?.label ?? e.item.map(Items.called) ?? Sites.shown(e.host) }
 
     /// The key site rows group logins by, and an import tells duplicates by:
     /// one registrable domain.

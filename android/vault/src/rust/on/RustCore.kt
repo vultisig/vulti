@@ -11,6 +11,8 @@ object RustCore {
     const val imports = true
     /** The vault list (`list_model.rs`). */
     const val list = true
+    /** What items are called and saved as (`item.rs`). */
+    const val items = true
     /** The limit on locked lookups (`get_limit.rs`). */
     const val limits = true
     /** The joining screens' steps, and the names in them (`join_steps.rs`). */

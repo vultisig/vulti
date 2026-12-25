@@ -1131,6 +1131,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_health(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_card_last_four(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_item_draft(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_item_name(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_device_name(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_device_names(
@@ -2226,6 +2232,12 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_password_health(`entries`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,`usage`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_card_last_four(`number`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_item_draft(`kind`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`folder`: RustBuffer.ByValue,`keys`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_item_name(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_device_name(`sent`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_device_names(`sent`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2906,6 +2918,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_password_health() and 0xFFFF) != 62667) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_card_last_four() and 0xFFFF) != 32529) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_item_draft() and 0xFFFF) != 24332) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_item_name() and 0xFFFF) != 54064) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_device_name() and 0xFFFF) != 31611) {
@@ -15221,6 +15242,62 @@ public object FfiConverterTypeItem: FfiConverterRustBuffer<Item> {
 
 
 /**
+ * What an item is saved with, but for its fields' values.
+ */
+data class ItemDraft (
+    /**
+     * Without spaces at its ends.
+     */
+    var `title`: kotlin.String
+    , 
+    /**
+     * Where a note goes on the Files side; empty for every other kind.
+     */
+    var `folder`: kotlin.String
+    , 
+    /**
+     * Which of `keys`, by their place, stay as they are: the fields this
+     * version does not know.
+     */
+    var `kept`: List<kotlin.UInt>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeItemDraft: FfiConverterRustBuffer<ItemDraft> {
+    override fun read(buf: ByteBuffer): ItemDraft {
+        return ItemDraft(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ItemDraft) = (
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`folder`) +
+            FfiConverterSequenceUInt.allocationSize(value.`kept`)
+    )
+
+    override fun write(value: ItemDraft, buf: ByteBuffer) {
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`folder`, buf)
+            FfiConverterSequenceUInt.write(value.`kept`, buf)
+    }
+}
+
+
+
+/**
  * One field of an item kind, as the add and edit forms show it.
  */
 data class ItemField (
@@ -15386,6 +15463,51 @@ public object FfiConverterTypeItemKind: FfiConverterRustBuffer<ItemKind> {
             FfiConverterString.write(value.`group`, buf)
             FfiConverterBoolean.write(value.`titled`, buf)
             FfiConverterSequenceString.write(value.`types`, buf)
+    }
+}
+
+
+
+/**
+ * What an item's row is called.
+ */
+data class ItemName (
+    var `text`: kotlin.String
+    , 
+    /**
+     * `text` is a word of the core (a kind's name, a secret key's type), to
+     * be shown in the app's language; else it is the user's own.
+     */
+    var `word`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeItemName: FfiConverterRustBuffer<ItemName> {
+    override fun read(buf: ByteBuffer): ItemName {
+        return ItemName(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ItemName) = (
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterBoolean.allocationSize(value.`word`)
+    )
+
+    override fun write(value: ItemName, buf: ByteBuffer) {
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterBoolean.write(value.`word`, buf)
     }
 }
 
@@ -25037,6 +25159,54 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterULong.lower(`now`),
         FfiConverterMapStringString.lower(`ranges`),
         FfiConverterSequenceTypeUsageRecord.lower(`usage`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The last four digits of a card's number, to tell it by; empty for a number
+         * under eight digits, where four would be most of it.
+         */ fun `cardLastFour`(`number`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_card_last_four(
+    
+        
+        FfiConverterString.lower(`number`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * An item of `kind` as its form saves it. `keys`: the fields the edited item
+         * has, none for a new one. The form's own fields replace the rest, and an
+         * empty one is left out.
+         */ fun `itemDraft`(`kind`: kotlin.String, `title`: kotlin.String, `folder`: kotlin.String, `keys`: List<kotlin.String>): ItemDraft {
+            return FfiConverterTypeItemDraft.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_item_draft(
+    
+        
+        FfiConverterString.lower(`kind`),
+        FfiConverterString.lower(`title`),
+        FfiConverterString.lower(`folder`),
+        FfiConverterSequenceString.lower(`keys`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What an item's row is called: `item_title`, and whether to translate it.
+         */ fun `itemName`(`item`: Item): ItemName {
+            return FfiConverterTypeItemName.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_item_name(
+    
+        
+        FfiConverterTypeItem.lower(`item`),_status)
 }
     )
     }

@@ -12,8 +12,7 @@ enum Items {
     /// The last four digits of a card's number, to tell it by; none of a
     /// number under eight digits, where four would be most of it.
     static func lastFour(_ number: String) -> String {
-        let d = number.filter(\.isNumber)
-        return d.count < 8 ? "" : String(d.suffix(4))
+        RustCore.items ? cardLastFour(number: number) : ItemsBefore.lastFour(number)
     }
 
     /// "Card ending 4242", or "Card".
@@ -22,29 +21,45 @@ enum Items {
         return last.isEmpty ? tr("Card") : tr("Card ending {0}", last)
     }
 
-    /// What a row and the detail are called.
+    /// What an item is called, as it is kept and compared: without a title,
+    /// a kind's name in English.
     static func title(_ item: Item) -> String { itemTitle(item: item) }
+
+    /// What a row and the detail are called, in the app's language.
+    static func called(_ item: Item) -> String {
+        guard RustCore.items else { return title(item) }
+        let name = itemName(item: item)
+        return name.word ? say(name.text) : name.text
+    }
+
+    private static func form(_ kind: String, _ title: String, folder: String = "", keys: [String] = []) -> ItemDraft {
+        RustCore.items ? itemDraft(kind: kind, title: title, folder: folder, keys: keys)
+            : ItemsBefore.form(kind, title, folder: folder, keys: keys)
+    }
 
     /// A new item entry: no site, username or password, not quick, added now.
     /// `folder` places a note on the Files side ("" for the top).
     static func new(kind: String, title: String, fields: [String: String], notes: String,
                     folder: String = "", now: UInt64 = VaultOps.now()) -> Entry {
-        Entry(id: VaultOps.newId(), host: "", username: "", password: "", notes: notes, quick: false,
-              createdAt: now, updatedAt: now, deleted: false,
-              item: Item(kind: kind, title: title.trimmingCharacters(in: .whitespaces), fields: cleaned(fields),
-                         folder: kind == "note" ? folderPath(folder: folder) : ""))
+        let f = form(kind, title, folder: folder)
+        return Entry(id: VaultOps.newId(), host: "", username: "", password: "", notes: notes, quick: false,
+                     createdAt: now, updatedAt: now, deleted: false,
+                     item: Item(kind: kind, title: f.title, fields: cleaned(fields), folder: f.folder))
     }
 
     /// An edit keeps `id`, `createdAt`, the kind and any field this version
     /// does not know; the kind's own fields are replaced by `fields`.
     static func edited(_ e: Entry, title: String, fields: [String: String], notes: String) -> Entry {
         guard let old = e.item else { return e }
-        let known = Set(kind(old.kind)?.fields.map(\.key) ?? [])
-        var all = old.fields.filter { !known.contains($0.key) }
-        for (k, v) in fields { all[k] = v }
+        let keys = Array(old.fields.keys)
+        let f = form(old.kind, title, keys: keys)
+        var all = fields
+        for i in f.kept {
+            let key = keys[Int(i)]
+            all[key] = fields[key] ?? old.fields[key]
+        }
         var x = e
-        x.item = Item(kind: old.kind, title: title.trimmingCharacters(in: .whitespaces), fields: cleaned(all),
-                      folder: old.folder)
+        x.item = Item(kind: old.kind, title: f.title, fields: cleaned(all), folder: old.folder)
         x.notes = notes
         x.host = ""; x.username = ""; x.password = ""; x.quick = false
         return x
@@ -56,10 +71,26 @@ enum Items {
     }
 
     /// Save is allowed once the item has a title, a field or (a note) text.
+    /// Asked at every key press, so not of the core: a call costs more than
+    /// the answer, and would send it every field each time.
     static func canSave(title: String, fields: [String: String], notes: String) -> Bool {
         !title.trimmingCharacters(in: .whitespaces).isEmpty
             || fields.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             || !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// The rules as they were written here, for `RustCore.items` off.
+enum ItemsBefore {
+    static func lastFour(_ number: String) -> String {
+        let d = number.filter(\.isNumber)
+        return d.count < 8 ? "" : String(d.suffix(4))
+    }
+
+    static func form(_ kind: String, _ title: String, folder: String, keys: [String]) -> ItemDraft {
+        let known = Set(Items.kind(kind)?.fields.map(\.key) ?? [])
+        return ItemDraft(title: title.trimmingCharacters(in: .whitespaces), folder: kind == "note" ? folderPath(folder: folder) : "",
+                        kept: keys.indices.filter { !known.contains(keys[$0]) }.map(UInt32.init))
     }
 }
 

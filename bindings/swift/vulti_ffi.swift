@@ -9288,6 +9288,87 @@ public func FfiConverterTypeItem_lift(_ buf: RustBuffer) throws -> Item {
 
 
 /**
+ * What an item is saved with, but for its fields' values.
+ */
+public struct ItemDraft: Equatable, Hashable {
+    /**
+     * Without spaces at its ends.
+     */
+    public var title: String
+    /**
+     * Where a note goes on the Files side; empty for every other kind.
+     */
+    public var folder: String
+    /**
+     * Which of `keys`, by their place, stay as they are: the fields this
+     * version does not know.
+     */
+    public var kept: [UInt32]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Without spaces at its ends.
+         */title: String, 
+        /**
+         * Where a note goes on the Files side; empty for every other kind.
+         */folder: String, 
+        /**
+         * Which of `keys`, by their place, stay as they are: the fields this
+         * version does not know.
+         */kept: [UInt32]) {
+        self.title = title
+        self.folder = folder
+        self.kept = kept
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ItemDraft: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeItemDraft: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ItemDraft {
+        return
+            try ItemDraft(
+                title: FfiConverterString.read(from: &buf), 
+                folder: FfiConverterString.read(from: &buf), 
+                kept: FfiConverterSequenceUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ItemDraft, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterSequenceUInt32.write(value.kept, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeItemDraft_lift(_ buf: RustBuffer) throws -> ItemDraft {
+    return try FfiConverterTypeItemDraft.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeItemDraft_lower(_ value: ItemDraft) -> RustBuffer {
+    return FfiConverterTypeItemDraft.lower(value)
+}
+
+
+/**
  * One field of an item kind, as the add and edit forms show it.
  */
 public struct ItemField: Equatable, Hashable {
@@ -9516,6 +9597,71 @@ public func FfiConverterTypeItemKind_lift(_ buf: RustBuffer) throws -> ItemKind 
 #endif
 @Sendable public func FfiConverterTypeItemKind_lower(_ value: ItemKind) -> RustBuffer {
     return FfiConverterTypeItemKind.lower(value)
+}
+
+
+/**
+ * What an item's row is called.
+ */
+public struct ItemName: Equatable, Hashable {
+    public var text: String
+    /**
+     * `text` is a word of the core (a kind's name, a secret key's type), to
+     * be shown in the app's language; else it is the user's own.
+     */
+    public var word: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, 
+        /**
+         * `text` is a word of the core (a kind's name, a secret key's type), to
+         * be shown in the app's language; else it is the user's own.
+         */word: Bool) {
+        self.text = text
+        self.word = word
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ItemName: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeItemName: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ItemName {
+        return
+            try ItemName(
+                text: FfiConverterString.read(from: &buf), 
+                word: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ItemName, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterBool.write(value.word, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeItemName_lift(_ buf: RustBuffer) throws -> ItemName {
+    return try FfiConverterTypeItemName.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeItemName_lower(_ value: ItemName) -> RustBuffer {
+    return FfiConverterTypeItemName.lower(value)
 }
 
 
@@ -19334,6 +19480,45 @@ public func passwordHealth(entries: [Entry], now: UInt64, ranges: [String: Strin
 })
 }
 /**
+ * The last four digits of a card's number, to tell it by; empty for a number
+ * under eight digits, where four would be most of it.
+ */
+public func cardLastFour(number: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_card_last_four(
+        FfiConverterString.lower(number),uniffiCallStatus
+    )
+})
+}
+/**
+ * An item of `kind` as its form saves it. `keys`: the fields the edited item
+ * has, none for a new one. The form's own fields replace the rest, and an
+ * empty one is left out.
+ */
+public func itemDraft(kind: String, title: String, folder: String, keys: [String]) -> ItemDraft  {
+    return try!  FfiConverterTypeItemDraft_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_item_draft(
+        FfiConverterString.lower(kind),
+        FfiConverterString.lower(title),
+        FfiConverterString.lower(folder),
+        FfiConverterSequenceString.lower(keys),uniffiCallStatus
+    )
+})
+}
+/**
+ * What an item's row is called: `item_title`, and whether to translate it.
+ */
+public func itemName(item: Item) -> ItemName  {
+    return try!  FfiConverterTypeItemName_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_item_name(
+        FfiConverterTypeItem_lower(item),uniffiCallStatus
+    )
+})
+}
+/**
  * A device's name as another device sent it, trimmed and cut to 64
  * characters; none when nothing is left.
  */
@@ -20168,6 +20353,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_password_health() != 62667) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_card_last_four() != 32529) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_item_draft() != 24332) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_item_name() != 54064) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_device_name() != 31611) {

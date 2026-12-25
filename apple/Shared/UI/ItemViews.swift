@@ -700,7 +700,7 @@ struct ItemDetail: View {
     @State private var gallery: PhotoGallery.Start?
 
     private var kind: ItemKind? { Items.kind(item.kind) }
-    private var title: String { Items.title(item) }
+    private var title: String { Items.called(item) }
     /// A Wi-Fi network's name; Join needs one.
     private var ssid: String { (item.fields["ssid"] ?? "").trimmingCharacters(in: .whitespaces) }
     /// Fields this version does not know: shown masked, since it cannot

@@ -212,9 +212,7 @@ impl Drop for Rows {
 impl ItemRow {
     fn of(i: &Item, notes: &str) -> Self {
         let kind = item::kind(&i.kind);
-        let shown = i.display_title();
-        let word = i.title.trim().is_empty()
-            && kind.is_none_or(|k| shown == k.name || k.types.contains(&shown.as_str()));
+        let (shown, word) = i.called();
         Self {
             group: kind.map_or(i.kind.as_str(), |k| k.group).to_owned(),
             note: i.kind == "note",
@@ -1230,7 +1228,7 @@ fn digit(c: char) -> bool {
     z > 0 && c - ZEROS[z - 1] < 10
 }
 
-fn digits(s: &str) -> String {
+pub(crate) fn digits(s: &str) -> String {
     sites::in_place_of(s, s.chars().filter(|c| digit(*c)))
 }
 

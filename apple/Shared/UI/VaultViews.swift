@@ -420,7 +420,7 @@ struct VaultList: View {
                     Image(systemName: ItemLook.symbol(item.kind)).foregroundStyle(.secondary)
                         .frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
-                        RecentMark.after(recent) { Text(Items.title(item)) }
+                        RecentMark.after(recent) { Text(Items.called(item)) }
                         Text(ItemLook.subtitle(item)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)

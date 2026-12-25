@@ -1309,6 +1309,8 @@ enum RustCore {
     #endif
     /// The importer, and how a new login is made (PasswordImport.swift).
     static let imports = sites
+    /// What items are called and saved as (Items.swift).
+    static let items = sites
     /// The limit on locked lookups (GetThrottle.swift).
     static let limits = sites
     /// The joining screens' steps, and the names in them (JoinProgress.swift).
