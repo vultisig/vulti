@@ -957,7 +957,13 @@ class HomesModelTest : LoopbackHarness() {
         val after = d.await("settled", 60_000) { it.screen is Screen.Home && (it.homes.two || it.homes.canAdd) }
         if (after.homes.two) assertTrue(Files.list(store(d).resolve("homes/1/slots")).use { it.count() } > 0 && !Files.exists(store(d).resolve("homes/1/new")))
         else assertTrue(eventually { !Files.exists(store(d).resolve("homes/1")) }, "nothing of the new home stays")
-        if (after.homes.two) { d.model.switchHome(); d.await("the first vault in front") { it.homes.front == 0 } }
+        if (after.homes.two) {
+            // The home screen shows a moment before the run lets go of its vault; a click on the other logo does nothing until then.
+            val atRest = DesktopModel::class.java.getDeclaredMethod("atRest").also { it.isAccessible = true }
+            assertTrue(eventually(20_000) { atRest.invoke(d.model) == true }, "the run lets go of its vault")
+            d.model.switchHome()
+            d.await("the first vault in front") { it.homes.front == 0 }
+        }
         unlockHosted(d, a)
         assertTrue(d.state.entries.any { it.host == "first.example" }, "the first vault is as it was")
         lockBoth(d, a)
@@ -1518,6 +1524,11 @@ class HomesModelTest : LoopbackHarness() {
         assertEquals("violet", front.homes.colour)
         assertEquals("gold", front.homes.other)
         assertEquals("1", Files.readString(store(d).resolve("front")))
+        // A task of the vault that was in front ends only now: the window keeps the colour of the one in front.
+        val pin = DesktopModel::class.java.getDeclaredField("pin").also { it.isAccessible = true }.get(d.model) as com.vulti.engine.HomePin
+        val raised = d.state.raise
+        pin.within(d.model.homes.home(0), flowing = false) { d.model.raise() }
+        assertEquals("violet", d.await("a late task's change shown") { it.raise > raised }.homes.colour)
         d.model.get("second")
         assertEquals(listOf("second.example"), d.screen<Screen.Home>("Get is the front vault's") { it.found != null }.found!!.logins.map { it.site })
         d.model.done()

@@ -83,6 +83,9 @@ const val NEED_CODE_MS = 90_000L
 /** How long a CLI wait for ask-first logins lasts: the ask's whole life (SPEC.md 6.33). */
 const val NEED_LOGINS_MS = 600_000L
 
+/** How long after an ask for logins an answer no call waited for is still told: past it, the same words are a new job. */
+const val ANSWER_TOLD_MS = 3_600_000L
+
 /** MCP clients time out around 60 s: one tools/call waits at most this long, then the ask stays pending. */
 const val MCP_WAIT_MS = 45_000L
 
@@ -256,7 +259,9 @@ class RemoteAgent(
      * vulti_need_logins (SPEC.md 6.33): asks the owner to allow the ask-first
      * logins [refs] to [purpose] ("use" or "change"), with [reason], and waits
      * up to [waitMs] for the answer, outside the agent's lock. The ask with its
-     * answer, or null when nothing reached the owner (no membership).
+     * answer, or null when nothing reached the owner (no membership). An ask
+     * of the same that was answered since the last call is told first, and
+     * nothing is asked then: the owner has just answered it.
      */
     fun needLogins(refs: List<LoginRef>, purpose: String, reason: String, waitMs: Long = NEED_LOGINS_MS,
                    cancelled: () -> Boolean = { false }): com.vulti.engine.MyLoginAsk? {
@@ -281,16 +286,36 @@ class RemoteAgent(
             }.distinct()
         }
         if (!syncing) startSync()
+        untoldAnswer()?.takeIf { it.logins == ids && it.purpose == purpose && it.reason == cleanReason(reason) }?.let { untold = null; return it }
         val id = try { auto.askLogins(ids, purpose, reason, agent = name) } catch (e: com.vulti.engine.ProtocolException) {
             throw AgentException(e.message ?: "not asked")
         } ?: return null
         val end = System.currentTimeMillis() + waitMs.coerceAtLeast(0)
         while (true) {
             val a = auto.myLoginAsk(id) ?: return null
-            if (a.state != com.vulti.engine.MyLoginAsk.State.ASKING || cancelled() || System.currentTimeMillis() >= end) return a
+            if (a.state != com.vulti.engine.MyLoginAsk.State.ASKING || cancelled() || System.currentTimeMillis() >= end) {
+                // Still open, or nobody is there to read the answer: the next call tells it.
+                untold = id.takeIf { a.state == com.vulti.engine.MyLoginAsk.State.ASKING || cancelled() }
+                return a
+            }
             Thread.sleep(250)
         }
     }
+
+    /** The last ask for logins, while the bot has not been told its answer. In memory only, as the ask is. */
+    @Volatile private var untold: String? = null
+
+    /** The owner's answer to the last ask when no call was waiting for it: declined, or allowed and still so. For [ANSWER_TOLD_MS] after the ask. */
+    fun untoldAnswer(): com.vulti.engine.MyLoginAsk? = untold?.let { auto.myLoginAsk(it) }?.takeIf {
+        System.currentTimeMillis() - it.atMs < ANSWER_TOLD_MS && when (it.state) {
+            com.vulti.engine.MyLoginAsk.State.DECLINED -> true
+            com.vulti.engine.MyLoginAsk.State.ALLOWED -> it.untilSec > System.currentTimeMillis() / 1000
+            else -> false
+        }
+    }
+
+    /** [reason] as the ask keeps it. */
+    private fun cleanReason(reason: String) = reason.replace(Regex("\\s+"), " ").trim().take(com.vulti.engine.LOGIN_ASK_REASON_MAX)
 
     /** The ask for logins still waiting on the owner, or null. */
     fun pendingLoginAsk(): com.vulti.engine.MyLoginAsk? = try { auto.pendingLoginAsk() } catch (_: Exception) { null }
@@ -515,6 +540,8 @@ class RemoteAgent(
      * the answer, or null when no shared login there has a code the owner keeps.
      * A code that came with the owner's Allow (SPEC.md 6.33) is given at once,
      * with nothing asked.
+     * As in [needLogins], an answer that came since the last call is told first:
+     * a decline, or a code still good.
      */
     fun needCode(site: String, username: String?, waitMs: Long = NEED_CODE_MS, cancelled: () -> Boolean = { false }): MyAsk? {
         val (host, user, granted) = synchronized(lock) {
@@ -537,14 +564,21 @@ class RemoteAgent(
             return MyAsk("", host, user, System.currentTimeMillis(), MyAsk.State.GIVEN, c.code, c.untilSec, c.next, c.period)
         }
         if (!syncing) startSync()
+        untoldCodes.remove(host to user)?.let { auto.myAsk(it) }?.let { if (it.state == MyAsk.State.DECLINED || it.current() != null) return it }
         val id = auto.askCode(host, user, agent = name) ?: return null
         val end = System.currentTimeMillis() + waitMs.coerceAtLeast(0)
         while (true) {
             val a = auto.myAsk(id) ?: return null
-            if (a.state != MyAsk.State.ASKING || cancelled() || System.currentTimeMillis() >= end) return a
+            if (a.state != MyAsk.State.ASKING || cancelled() || System.currentTimeMillis() >= end) {
+                if (a.state == MyAsk.State.ASKING || cancelled()) untoldCodes[host to user] = id
+                return a
+            }
             Thread.sleep(250)
         }
     }
+
+    /** The asks for a code whose answer the bot has not been told, by site and username. The engine forgets them soon after they end. */
+    private val untoldCodes = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
 
     private fun find(site: String): List<AgentLogin> {
         approve()

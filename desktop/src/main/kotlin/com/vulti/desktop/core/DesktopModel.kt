@@ -585,7 +585,10 @@ class DesktopModel(
     /** [publish]'s sharing view and the contents it was made from. */
     private var sharingMemo: Pair<VaultContents, com.vulti.engine.Sharing.View>? = null
 
-    private fun publish() {
+    /** The window shows the vault in front (or being added), also when a task pinned to the one in front before ends here. */
+    private fun publish() = pin.within(null) { publishFront() }
+
+    private fun publishFront() {
         val v = vault
         val contents = v?.contents ?: VaultContents(emptyList(), emptyList(), 0u, 0u)
         val decoyIds = v?.decoyIds() ?: emptySet()

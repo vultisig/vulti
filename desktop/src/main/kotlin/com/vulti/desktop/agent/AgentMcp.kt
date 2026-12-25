@@ -400,6 +400,9 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
                 append("\nWaiting for the owner to allow ${a.logins.size} login(s) to ${a.purpose} (ask ${a.id}): " +
                     (if (agent.ownerUnlocked) "" else unlockFirst(a.purpose, a.logins.size) + " Then ") + "call vulti_need_logins again with the same arguments.")
             }
+            agent.untoldAnswer()?.takeIf { it.state == com.vulti.engine.MyLoginAsk.State.DECLINED }?.let { a ->
+                append("\nThe owner declined your ask for ${a.logins.size} login(s) to ${a.purpose} (ask ${a.id}). Do not ask again unless they tell you to.")
+            }
             agent.pendingCodeAsk()?.let { a ->
                 append("\nWaiting for the owner to send the 2FA code for ${a.username} on ${a.host}: call vulti_need_code again.")
             }
