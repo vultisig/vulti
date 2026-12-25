@@ -68,6 +68,19 @@ fn nothing_secret_is_left_or_answered() {
         "the watch sees one"
     );
 
+    let lines = [
+        "MY BANK",
+        NUMBER,
+        "x 4111 1111",
+        "1111 1111",
+        "JANE SMITH 12/27",
+    ];
+    let lines = sent(lines.map(str::to_owned).to_vec());
+    assert_eq!(
+        left_by(|| read_card_front(taken(lines))),
+        0,
+        "a card's front"
+    );
     let number = sent(NUMBER.to_string());
     assert_eq!(left_by(|| card_last_four(taken(number))), 0, "last four");
     let card = sent(Item {

@@ -17,4 +17,6 @@ object RustCore {
     const val limits = true
     /** The joining screens' steps, and the names in them (`join_steps.rs`). */
     const val joins = true
+    /** Scan card (`card_scan.rs`). */
+    const val cards = true
 }

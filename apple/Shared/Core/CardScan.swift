@@ -1,7 +1,8 @@
 // "Scan card" (docs/APP-UI.md "Cards, IDs, Wi-Fi, notes and SSH keys"):
 // from the lines of text read off the front of a card, the cardholder, the
 // number and the expiry. Never the CVV: it is on the back, and the user
-// types it. Pure, so the harness checks it (VultiHarness --card-scan).
+// types it. The parser is the core's (`card_scan.rs`); the harness checks it
+// (VultiHarness --card-scan).
 import Foundation
 
 enum CardScan {
@@ -24,6 +25,20 @@ enum CardScan {
         }
     }
 
+    static func read(_ lines: [String]) -> Found {
+        guard RustCore.cards else { return CardScanBefore.read(lines) }
+        let found = readCardFront(lines: lines)
+        // The core says where the number is, so that it sends none back.
+        let number = found.number.map { place in
+            let digits = lines.lazy.flatMap(\.unicodeScalars).filter { ("0"..."9").contains($0) }
+            return String(String.UnicodeScalarView(digits.dropFirst(Int(place.skip)).prefix(Int(place.count))))
+        }
+        return Found(cardholder: found.cardholder, number: number, expiry: found.expiry)
+    }
+}
+
+/// The parser as it was written here, for `RustCore.cards` off.
+enum CardScanBefore {
     /// Words on a card that are not a cardholder's name.
     private static let notNames: Set<String> = [
         "VISA", "MASTERCARD", "MAESTRO", "ELECTRON", "AMEX", "AMERICAN", "EXPRESS", "DISCOVER", "UNIONPAY", "JCB",
@@ -33,11 +48,11 @@ enum CardScan {
         "PREMIER", "CUSTOMER", "AUTHORIZED", "AUTHORISED", "UNION", "FINANCIAL", "TRUST", "SAVINGS", "INTERNATIONAL",
     ]
 
-    static func read(_ lines: [String]) -> Found {
+    static func read(_ lines: [String]) -> CardScan.Found {
         let lines = lines.flatMap { $0.components(separatedBy: .newlines) }
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        return Found(cardholder: cardholder(lines), number: number(lines), expiry: expiry(lines))
+        return CardScan.Found(cardholder: cardholder(lines), number: number(lines), expiry: expiry(lines))
     }
 
     /// The longest run of 13 to 19 digits in groups (spaces or dashes

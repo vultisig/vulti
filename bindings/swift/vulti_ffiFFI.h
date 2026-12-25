@@ -2032,6 +2032,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_unrecorded_devices(RustBuffer devices, RustB
 RustBuffer uniffi_vulti_ffi_fn_func_unseen_devices(RustBuffer behind, uint8_t me, RustBuffer roster, uint64_t now, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_READ_CARD_FRONT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_READ_CARD_FRONT
+RustBuffer uniffi_vulti_ffi_fn_func_read_card_front(RustBuffer lines, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_COSIGN_UNLOCK
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_COSIGN_UNLOCK
 RustBuffer uniffi_vulti_ffi_fn_func_cosign_unlock(uint64_t share, RustBuffer challenge, RustBuffer allowed, RustCallStatus *_Nonnull out_status
@@ -3438,6 +3443,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_unrecorded_devices(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_UNSEEN_DEVICES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_UNSEEN_DEVICES
 uint16_t uniffi_vulti_ffi_checksum_func_unseen_devices(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_READ_CARD_FRONT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_READ_CARD_FRONT
+uint16_t uniffi_vulti_ffi_checksum_func_read_card_front(void
     
 );
 #endif

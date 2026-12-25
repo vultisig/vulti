@@ -6552,6 +6552,131 @@ public func FfiConverterTypeBackupBlob_lift(_ buf: RustBuffer) throws -> BackupB
 
 
 /**
+ * What was read off the front of a card.
+ */
+public struct CardFront: Equatable, Hashable {
+    public var cardholder: String?
+    public var number: CardNumberPlace?
+    /**
+     * MM/YY.
+     */
+    public var expiry: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(cardholder: String?, number: CardNumberPlace?, 
+        /**
+         * MM/YY.
+         */expiry: String?) {
+        self.cardholder = cardholder
+        self.number = number
+        self.expiry = expiry
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CardFront: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCardFront: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CardFront {
+        return
+            try CardFront(
+                cardholder: FfiConverterOptionString.read(from: &buf), 
+                number: FfiConverterOptionTypeCardNumberPlace.read(from: &buf), 
+                expiry: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CardFront, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.cardholder, into: &buf)
+        FfiConverterOptionTypeCardNumberPlace.write(value.number, into: &buf)
+        FfiConverterOptionString.write(value.expiry, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCardFront_lift(_ buf: RustBuffer) throws -> CardFront {
+    return try FfiConverterTypeCardFront.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCardFront_lower(_ value: CardFront) -> RustBuffer {
+    return FfiConverterTypeCardFront.lower(value)
+}
+
+
+/**
+ * Where the number is among the digits (0 to 9) of all the lines, one after
+ * the other: after `skip` of them, `count` long.
+ */
+public struct CardNumberPlace: Equatable, Hashable {
+    public var skip: UInt32
+    public var count: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(skip: UInt32, count: UInt32) {
+        self.skip = skip
+        self.count = count
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CardNumberPlace: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCardNumberPlace: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CardNumberPlace {
+        return
+            try CardNumberPlace(
+                skip: FfiConverterUInt32.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CardNumberPlace, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.skip, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCardNumberPlace_lift(_ buf: RustBuffer) throws -> CardNumberPlace {
+    return try FfiConverterTypeCardNumberPlace.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCardNumberPlace_lower(_ value: CardNumberPlace) -> RustBuffer {
+    return FfiConverterTypeCardNumberPlace.lower(value)
+}
+
+
+/**
  * One code piece a co-signer keeps: the entry it belongs to (a random
  * id, no site) and the piece, with no issuer or account.
  */
@@ -15647,6 +15772,30 @@ fileprivate struct FfiConverterOptionTypeAskHealth: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeCardNumberPlace: FfiConverterRustBuffer {
+    typealias SwiftType = CardNumberPlace?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeCardNumberPlace.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeCardNumberPlace.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeDecoyState: FfiConverterRustBuffer {
     typealias SwiftType = DecoyState?
 
@@ -19190,6 +19339,18 @@ public func unseenDevices(behind: [DeviceBehind], me: UInt8, roster: Data, now: 
 })
 }
 /**
+ * The cardholder, the number and the expiry in the lines of text read off the
+ * front of a card. Never the CVV.
+ */
+public func readCardFront(lines: [String]) -> CardFront  {
+    return try!  FfiConverterTypeCardFront_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_read_card_front(
+        FfiConverterSequenceString.lower(lines),uniffiCallStatus
+    )
+})
+}
+/**
  * A co-signer's answer to an unlock ask: its partial and `k_j`, as
  * `KeyShare.partial_unlock` gives, but only for one of the vault's own
  * unlock challenges (`allowed`, what the co-signer got at enrollment:
@@ -20287,6 +20448,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_unseen_devices() != 2272) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_read_card_front() != 61970) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_cosign_unlock() != 51890) {

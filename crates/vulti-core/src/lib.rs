@@ -27,6 +27,7 @@
 //! * [`list_model`] — the vault's list: its order, sections, search and folders.
 //! * [`get_limit`] — the limit on locked lookups.
 //! * [`join_steps`] — the steps of a joining run, and the names sent in it.
+//! * [`card_scan`] — what a payment card's front says.
 //! * [`frost`] — the signing root: SSH keys that two devices sign with
 //!   together; [`ssh`] — the SSH formats, and what may be signed.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
@@ -36,6 +37,7 @@
 pub mod activity;
 pub mod backup;
 pub mod blob;
+pub mod card_scan;
 pub mod code_import;
 pub mod cosign;
 pub mod csv;

@@ -1,9 +1,12 @@
 // "Scan card" (docs/APP-UI.md "Cards, IDs, Wi-Fi, notes and SSH keys"):
 // from the lines of text read off the front of a card, the cardholder, the
 // number and the expiry. Never the CVV: it is on the back, and the user
-// types it. Pure, so a JVM unit test checks it (src/test, CardScanTest);
-// the same rules as the Apple app's Shared/Core/CardScan.swift.
+// types it. The parser is the core's (`card_scan.rs`), the Apple app's too;
+// a JVM unit test checks it (src/test, CardScanTest).
 package com.vulti.app
+
+import com.vulti.engine.RustCore
+import uniffi.vulti_ffi.readCardFront
 
 object CardScan {
     data class Found(
@@ -24,6 +27,20 @@ object CardScan {
             }
     }
 
+    fun read(lines: List<String>): Found {
+        if (!RustCore.cards) return CardScanBefore.read(lines)
+        val found = readCardFront(lines)
+        // The core says where the number is, so that it sends none back.
+        val number = found.number?.let { place ->
+            lines.asSequence().flatMap { it.asSequence() }.filter { it in '0'..'9' }
+                .drop(place.skip.toInt()).take(place.count.toInt()).joinToString("")
+        }
+        return Found(found.cardholder, number, found.expiry)
+    }
+}
+
+/** The parser as it was written here, for [RustCore.cards] off. */
+object CardScanBefore {
     /** Words on a card that are not a cardholder's name. */
     private val notNames = setOf(
         "VISA", "MASTERCARD", "MAESTRO", "ELECTRON", "AMEX", "AMERICAN", "EXPRESS", "DISCOVER", "UNIONPAY", "JCB",
@@ -33,9 +50,9 @@ object CardScan {
         "PREMIER", "CUSTOMER", "AUTHORIZED", "AUTHORISED", "UNION", "FINANCIAL", "TRUST", "SAVINGS", "INTERNATIONAL",
     )
 
-    fun read(lines: List<String>): Found {
+    fun read(lines: List<String>): CardScan.Found {
         val ls = lines.flatMap { it.lines() }.map { it.trim() }.filter { it.isNotEmpty() }
-        return Found(cardholder(ls), number(ls), expiry(ls))
+        return CardScan.Found(cardholder(ls), number(ls), expiry(ls))
     }
 
     /**

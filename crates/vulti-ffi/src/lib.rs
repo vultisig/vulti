@@ -34,6 +34,8 @@ mod health;
 pub use ask_first::*;
 pub use cosigner::*;
 pub use health::*;
+mod card_scan;
+pub use card_scan::*;
 mod get_limit;
 pub use get_limit::*;
 mod items;

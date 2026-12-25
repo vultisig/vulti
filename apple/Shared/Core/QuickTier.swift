@@ -1315,6 +1315,8 @@ enum RustCore {
     static let limits = sites
     /// The joining screens' steps, and the names in them (JoinProgress.swift).
     static let joins = sites
+    /// Scan card (CardScan.swift).
+    static let cards = sites
 }
 
 /// The site rule as it was written here: what `Sites` answers with

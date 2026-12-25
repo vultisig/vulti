@@ -1087,6 +1087,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_unseen_devices(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_read_card_front(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_cosign_unlock(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_cosigner_first_id(
@@ -2188,6 +2190,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_unseen_devices(`behind`: RustBuffer.ByValue,`me`: Byte,`roster`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_read_card_front(`lines`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_cosign_unlock(`share`: Long,`challenge`: RustBuffer.ByValue,`allowed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_cosigner_first_id(uniffi_out_err: Pointer, 
@@ -2852,6 +2856,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_unseen_devices() and 0xFFFF) != 2272) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_read_card_front() and 0xFFFF) != 61970) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_cosign_unlock() and 0xFFFF) != 51890) {
@@ -13232,6 +13239,97 @@ public object FfiConverterTypeBackupBlob: FfiConverterRustBuffer<BackupBlob> {
 
 
 /**
+ * What was read off the front of a card.
+ */
+data class CardFront (
+    var `cardholder`: kotlin.String?
+    , 
+    var `number`: CardNumberPlace?
+    , 
+    /**
+     * MM/YY.
+     */
+    var `expiry`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardFront: FfiConverterRustBuffer<CardFront> {
+    override fun read(buf: ByteBuffer): CardFront {
+        return CardFront(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeCardNumberPlace.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardFront) = (
+            FfiConverterOptionalString.allocationSize(value.`cardholder`) +
+            FfiConverterOptionalTypeCardNumberPlace.allocationSize(value.`number`) +
+            FfiConverterOptionalString.allocationSize(value.`expiry`)
+    )
+
+    override fun write(value: CardFront, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`cardholder`, buf)
+            FfiConverterOptionalTypeCardNumberPlace.write(value.`number`, buf)
+            FfiConverterOptionalString.write(value.`expiry`, buf)
+    }
+}
+
+
+
+/**
+ * Where the number is among the digits (0 to 9) of all the lines, one after
+ * the other: after `skip` of them, `count` long.
+ */
+data class CardNumberPlace (
+    var `skip`: kotlin.UInt
+    , 
+    var `count`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardNumberPlace: FfiConverterRustBuffer<CardNumberPlace> {
+    override fun read(buf: ByteBuffer): CardNumberPlace {
+        return CardNumberPlace(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardNumberPlace) = (
+            FfiConverterUInt.allocationSize(value.`skip`) +
+            FfiConverterUInt.allocationSize(value.`count`)
+    )
+
+    override fun write(value: CardNumberPlace, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`skip`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+    }
+}
+
+
+
+/**
  * One code piece a co-signer keeps: the entry it belongs to (a random
  * id, no site) and the piece, with no issuer or account.
  */
@@ -20451,6 +20549,38 @@ public object FfiConverterOptionalTypeAskHealth: FfiConverterRustBuffer<AskHealt
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeCardNumberPlace: FfiConverterRustBuffer<CardNumberPlace?> {
+    override fun read(buf: ByteBuffer): CardNumberPlace? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCardNumberPlace.read(buf)
+    }
+
+    override fun allocationSize(value: CardNumberPlace?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCardNumberPlace.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CardNumberPlace?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCardNumberPlace.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeDecoyState: FfiConverterRustBuffer<DecoyState?> {
     override fun read(buf: ByteBuffer): DecoyState? {
         if (buf.get().toInt() == 0) {
@@ -24794,6 +24924,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterUByte.lower(`me`),
         FfiConverterByteArray.lower(`roster`),
         FfiConverterULong.lower(`now`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The cardholder, the number and the expiry in the lines of text read off the
+         * front of a card. Never the CVV.
+         */ fun `readCardFront`(`lines`: List<kotlin.String>): CardFront {
+            return FfiConverterTypeCardFront.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_read_card_front(
+    
+        
+        FfiConverterSequenceString.lower(`lines`),_status)
 }
     )
     }

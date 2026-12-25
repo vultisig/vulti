@@ -19,4 +19,6 @@ object RustCore {
     val limits: Boolean = on
     /** The joining screens' steps, and the names in them (`join_steps.rs`). */
     val joins: Boolean = on
+    /** Scan card (`card_scan.rs`). */
+    val cards: Boolean = on
 }

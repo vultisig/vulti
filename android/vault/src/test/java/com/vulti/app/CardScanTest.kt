@@ -6,8 +6,23 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.vulti_ffi.readCardFront
 
 class CardScanTest {
+    /** The core's parser and the Kotlin there was. */
+    @Test fun before() {
+        for (lines in listOf(listOf("MY BANK", "4111 1111 1111 1111", "VALID THRU 04/27", "JANE Q SMITH"), listOf("4111-1111", "1111-1111"), emptyList(),
+            listOf("", "JO. O'BRIEN"), listOf("1", "2 4111 1111 1111 1111", "01/30"), listOf("LINE ONE\nJANE SMITH"))) {
+            val found = readCardFront(lines)
+            val before = CardScanBefore.read(lines)
+            assertEquals(before, CardScan.read(lines))
+            assertEquals(before.number?.length?.toUInt(), found.number?.count)
+        }
+        // Where they differ: a letter with its accent apart is a letter.
+        assertEquals("ZOE\u0308 SMITH", readCardFront(listOf("ZOE\u0308 SMITH")).cardholder)
+        assertNull(CardScanBefore.read(listOf("ZOE\u0308 SMITH")).cardholder)
+    }
+
     @Test fun front() {
         val f = CardScan.read(listOf("MY BANK", "DEBIT", "4111 1111 1111 1111", "VALID", "THRU", "04/27", "JANE Q SMITH", "VISA"))
         assertEquals(CardScan.Found("JANE Q SMITH", "4111111111111111", "04/27"), f)
