@@ -398,72 +398,24 @@ enum CodeImport {
     /// One scanned QR: a Google transfer QR (one of several) or a single
     /// `otpauth://` link. Throws `CodeScanError`.
     static func read(_ text: String) throws -> ImportedCodes {
-        try RustCore.codes ? readScannedCode(text: text) : CodeImportBefore.read(text)
+        try readScannedCode(text: text)
     }
 
     /// The `fresh` ones that are not `held` yet: a QR may be scanned twice.
     static func notHeld(_ held: [Totp], _ fresh: [Totp]) -> [Totp] {
-        RustCore.codes ? codesNotHeld(held: held, fresh: fresh).map { fresh[Int($0)] } : CodeImportBefore.notHeld(held, fresh)
+        codesNotHeld(held: held, fresh: fresh).map { fresh[Int($0)] }
     }
 
     /// A starting site for a new login: the issuer as a bare name with
     /// ".com", to be corrected in the form.
     static func site(_ issuer: String) -> String {
-        RustCore.codes ? codeSite(issuer: issuer, guess: true) : CodeImportBefore.site(issuer)
+        codeSite(issuer: issuer, guess: true)
     }
 
     /// What Import does with each code. `choice`: for the codes the user
     /// placed by hand, code index -> a login id, or "" for a new login.
     static func actions(_ entries: [Entry], _ codes: [Totp], choice: [Int: String]) -> [CodeAction] {
-        guard RustCore.codes else { return CodeImportBefore.actions(entries, codes, choice: choice) }
         let chosen = Dictionary(uniqueKeysWithValues: choice.map { (UInt32($0.key), $0.value) })
         return codeImportActions(entries: entries, codes: codes, chosen: chosen, guess: true)
-    }
-}
-
-/// The same as it was written here, for `RustCore.codes` off.
-enum CodeImportBefore {
-    private static func key(_ t: Totp) -> String {
-        "\(t.issuer.lowercased())\u{0}\(t.account.lowercased())\u{0}\(t.secret.uppercased())"
-    }
-
-    static func read(_ text: String) throws -> ImportedCodes {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if isCodeTransfer(text: trimmed) {
-            guard let batch = try? parseCodeTransfer(uri: trimmed) else { throw CodeScanError.Transfer }
-            return batch
-        }
-        guard trimmed.lowercased().hasPrefix("otpauth://") else { throw CodeScanError.NoCode }
-        guard let t = try? parseOtpauth(uri: trimmed) else { throw CodeScanError.Link }
-        return ImportedCodes(codes: [t], skipped: [], batchIndex: 0, batchSize: 1, batchId: 0)
-    }
-
-    static func notHeld(_ held: [Totp], _ fresh: [Totp]) -> [Totp] {
-        var seen = Set(held.map(key))
-        return fresh.filter { seen.insert(key($0)).inserted }
-    }
-
-    static func site(_ issuer: String) -> String {
-        let s = issuer.lowercased().filter { !$0.isWhitespace }
-        return s.contains(".") ? s : (s.isEmpty ? "" : Sites.fullSite(s))
-    }
-
-    static func actions(_ entries: [Entry], _ codes: [Totp], choice: [Int: String]) -> [CodeAction] {
-        let plan = planCodeImport(entries: entries, codes: codes)
-        func attachOrNew(_ code: Totp, to id: String?) -> CodeAction {
-            if let id, let e = entries.first(where: { $0.id == id }), e.totp == nil, !e.deleted { return .attach(entryId: id) }
-            return .newLogin(site: site(code.issuer))
-        }
-        return codes.enumerated().map { i, code in
-            switch plan[i] {
-            case .alreadyThere: return .nothing
-            case .attach(let id): return attachOrNew(code, to: id)
-            case .newLogin: return attachOrNew(code, to: nil)
-            case .place:
-                // Unresolved placements default to a new login, so nothing is lost.
-                let chosen = choice[i]
-                return attachOrNew(code, to: (chosen?.isEmpty ?? true) ? nil : chosen)
-            }
-        }
     }
 }

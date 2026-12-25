@@ -1,6 +1,6 @@
 // Importing one-time codes from authenticator apps (docs/APP-UI.md
 // "Importing passwords"), shared by the Android and desktop apps. The
-// decoding is Rust core, reached through the FFI (parseCodeTransfer,
+// decoding is Rust core, reached through the FFI (readScannedCode,
 // parseCodeExport, planCodeImport); this gathers scanned Google transfer
 // codes or an export file's codes and works out what to save.
 package com.vulti.engine
@@ -9,16 +9,12 @@ import uniffi.vulti_ffi.CodeAction
 import uniffi.vulti_ffi.CodePlacement
 import uniffi.vulti_ffi.CodeScanException
 import uniffi.vulti_ffi.Entry
-import uniffi.vulti_ffi.ImportedCodes
 import uniffi.vulti_ffi.SkippedCode
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.codeImportActions
 import uniffi.vulti_ffi.codeSite
 import uniffi.vulti_ffi.codesNotHeld
-import uniffi.vulti_ffi.isCodeTransfer
 import uniffi.vulti_ffi.parseCodeExport
-import uniffi.vulti_ffi.parseCodeTransfer
-import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.planCodeImport
 import uniffi.vulti_ffi.readScannedCode
 
@@ -41,8 +37,7 @@ object CodeImport {
      * or null when the text is not a one-time code.
      */
     fun scan(prev: Gathered, text: String): Gathered? {
-        val batch = (if (RustCore.codes) try { readScannedCode(text) } catch (e: CodeScanException) { null }
-            else CodeImportBefore.read(text)) ?: return null
+        val batch = try { readScannedCode(text) } catch (e: CodeScanException) { return null }
         val batches = if (batch.batchSize <= 1u) prev.batches else
             prev.batches + (batch.batchId to ((prev.batches[batch.batchId]?.first ?: emptySet()) + batch.batchIndex to batch.batchSize))
         return Gathered(prev.codes + notHeld(prev.codes, batch.codes), prev.skipped + batch.skipped, batches)
@@ -50,7 +45,7 @@ object CodeImport {
 
     /** The [fresh] ones that are not [held] yet: a QR may be scanned twice. */
     private fun notHeld(held: List<Totp>, fresh: List<Totp>): List<Totp> =
-        if (RustCore.codes) codesNotHeld(held, fresh).map { fresh[it.toInt()] } else CodeImportBefore.notHeld(held, fresh)
+        codesNotHeld(held, fresh).map { fresh[it.toInt()] }
 
     /** An authenticator app's export file; throws for an encrypted or unknown one. */
     fun fromFile(bytes: ByteArray): Gathered {
@@ -71,8 +66,7 @@ object CodeImport {
      * login so nothing is lost.
      */
     fun resolve(entries: List<Entry>, codes: List<Totp>, choice: Map<Int, String> = emptyMap()): Actions {
-        val actions = if (RustCore.codes) codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() }, guess = false)
-            else CodeImportBefore.actions(entries, codes, choice)
+        val actions = codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() }, guess = false)
         val byId = entries.associateBy { it.id }
         val newLogins = ArrayList<Entry>()
         val attach = ArrayList<Pair<Entry, Totp>>()
@@ -88,48 +82,5 @@ object CodeImport {
 
 /** A starting site for a new login from a code's issuer. */
 object CodeSite {
-    fun of(issuer: String): String = if (RustCore.codes) codeSite(issuer, guess = false) else CodeImportBefore.site(issuer)
-}
-
-/** The same as it was written here, for [RustCore.codes] off. */
-object CodeImportBefore {
-    private fun key(t: Totp) = "${t.issuer.lowercase()}\u0000${t.account.lowercase()}\u0000${t.secret.uppercase()}"
-
-    fun read(text: String): ImportedCodes? {
-        val trimmed = text.trim()
-        return try {
-            when {
-                isCodeTransfer(trimmed) -> parseCodeTransfer(trimmed)
-                trimmed.startsWith("otpauth://", ignoreCase = true) -> ImportedCodes(listOf(parseOtpauth(trimmed)), emptyList(), 0u, 1u, 0u)
-                else -> null
-            }
-        } catch (e: Exception) { null }
-    }
-
-    fun notHeld(held: List<Totp>, fresh: List<Totp>): List<Totp> {
-        val seen = held.map(::key).toMutableSet()
-        return fresh.filter { seen.add(key(it)) }
-    }
-
-    fun site(issuer: String): String {
-        val s = issuer.lowercase().filter { !it.isWhitespace() }
-        return if ('.' in s) Sites.clean(s) else ""
-    }
-
-    fun actions(entries: List<Entry>, codes: List<Totp>, choice: Map<Int, String>): List<CodeAction> {
-        val plan = planCodeImport(entries, codes)
-        val byId = entries.associateBy { it.id }
-        fun attachOrNew(code: Totp, id: String?): CodeAction {
-            val old = id?.let { byId[it] }
-            return if (old != null && old.totp == null && !old.deleted) CodeAction.Attach(old.id) else CodeAction.NewLogin(site(code.issuer))
-        }
-        return codes.mapIndexed { i, code ->
-            when (val p = plan.getOrElse(i) { CodePlacement.NewLogin("") }) {
-                is CodePlacement.AlreadyThere -> CodeAction.Nothing
-                is CodePlacement.Attach -> attachOrNew(code, p.entryId)
-                is CodePlacement.NewLogin -> attachOrNew(code, null)
-                is CodePlacement.Place -> attachOrNew(code, choice[i]?.ifEmpty { null })
-            }
-        }
-    }
+    fun of(issuer: String): String = codeSite(issuer, guess = false)
 }

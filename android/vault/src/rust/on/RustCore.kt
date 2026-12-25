@@ -11,6 +11,4 @@ object RustCore {
     const val imports = true
     /** The vault list (`list_model.rs`). */
     const val list = true
-    /** Placing imported one-time codes (`code_import.rs`). */
-    const val codes = true
 }

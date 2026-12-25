@@ -1309,8 +1309,6 @@ enum RustCore {
     #endif
     /// The importer, and how a new login is made (PasswordImport.swift).
     static let imports = sites
-    /// Placing imported one-time codes (PasswordImport.swift).
-    static let codes = sites
 }
 
 /// The site rule as it was written here: what `Sites` answers with

@@ -13,6 +13,4 @@ object RustCore {
     val imports: Boolean = on
     /** The vault list (`list_model.rs`). */
     val list: Boolean = on
-    /** Placing imported one-time codes (`code_import.rs`). */
-    val codes: Boolean = on
 }
