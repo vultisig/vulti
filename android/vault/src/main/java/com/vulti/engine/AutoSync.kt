@@ -348,9 +348,10 @@ class HomeSync internal constructor(
             links.clear()
             if (link != null && link.peerId != 0 && link.linked) {
                 linked[link.peerId] = link
+                claimedAt[link.peerId] = System.nanoTime()
                 link.listeners.add(object : LinkListener {
                     override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
-                        if (!linked) this@HomeSync.linked.remove(link.peerId, link)
+                        if (!linked) unclaim(link.peerId, link)
                     }
                 })
             }
@@ -492,6 +493,7 @@ class HomeSync internal constructor(
                 try { port.unbrowse(this) } catch (_: Exception) {}
                 browsing = false
                 seen.clear(); instances.clear()
+                again.clear(); dropped.clear()
             }
             if (wantBrowse && !browsing) {
                 browsing = true
@@ -547,16 +549,21 @@ class HomeSync internal constructor(
                 // The connection failed, or a session with one of ours ended (a network blip, a sleep, an
                 // error): the host still advertises the same name, so nothing would find it again. Try
                 // again while it is there, sooner after a session that held, never faster than the retry
-                // time and at most once a minute.
-                if (!run.retried && (run.ours || (run.tried && !run.connected))) {
+                // time and at most once a minute. Linked already is no failure: when that link ends, all are
+                // tried again ([unclaim]).
+                if (run.linked) retryLater(inst, gen, maxOf(config.autoRetryMs, MAX_AGAIN_MS))
+                else if (!run.retried && (run.ours || (run.tried && !run.connected))) {
                     val held = (System.nanoTime() - began) / 1_000_000 >= SESSION_HELD_MS
                     val n = if (held) 0 else (again[inst.name] ?: 0)
                     again[inst.name] = (n + 1).coerceAtMost(8)
-                    retryLater(inst, gen, (config.autoRetryMs shl n.coerceAtMost(4)).coerceAtMost(maxOf(config.autoRetryMs, MAX_AGAIN_MS)))
+                    retryLater(inst, gen, waitAfter(n))
                 }
             }
         }
     }
+
+    /** How long to wait before the next try after [n] in a row that did not hold. */
+    private fun waitAfter(n: Int): Long = (config.autoRetryMs shl n.coerceAtMost(4)).coerceAtMost(maxOf(config.autoRetryMs, MAX_AGAIN_MS))
 
     /** What one guest connection came to, for [found]'s retry. */
     private class GuestRun {
@@ -572,6 +579,8 @@ class HomeSync internal constructor(
         @Volatile var refused = false
         /** The session opened. */
         @Volatile var opened = false
+        /** This device has a link with that one already, or is opening one. */
+        @Volatile var linked = false
     }
 
     /** How many times in a row each instance was tried again without a session that held. */
@@ -694,7 +703,29 @@ class HomeSync internal constructor(
         }
     }
 
-    private fun claim(id: Int, token: Any): Boolean = linked.putIfAbsent(id, token) == null
+    private fun claim(id: Int, token: Any): Boolean = (linked.putIfAbsent(id, token) == null).also { if (it) claimedAt[id] = System.nanoTime() }
+
+    /** When the link in [linked] with each device was claimed. */
+    private val claimedAt = ConcurrentHashMap<Int, Long>()
+    /** How many links in a row with each device did not hold. */
+    private val dropped = ConcurrentHashMap<Int, Int>()
+
+    /**
+     * The link [token] with device [id] ended, or never opened. A connection that came while it was still
+     * closing was turned away, so the devices seen are tried again shortly, not at their next retry.
+     */
+    private fun unclaim(id: Int, token: Any) {
+        if (!linked.remove(id, token)) return
+        val held = claimedAt.remove(id)?.let { (System.nanoTime() - it) / 1_000_000 >= SESSION_HELD_MS } ?: false
+        val n = if (held) 0 else dropped[id] ?: 0
+        dropped[id] = (n + 1).coerceAtMost(8)
+        val gen = generation
+        if (!running) return
+        thread(name = "vulti-auto-retry", isDaemon = true) {
+            Thread.sleep(waitAfter(n))
+            if (running && gen == generation) seeAgain()
+        }
+    }
 
     private fun peerName(state: VaultState?, id: Int): String = state?.names?.get(id)?.takeIf { it.isNotBlank() } ?: roleName(id)
 
@@ -769,7 +800,7 @@ class HomeSync internal constructor(
                     if (!claim(gid, token)) { c.close(); return }
                     lateinit var l: Link
                     l = Link(ch, q, peerName(state, gid), session, config.pingMs, config.deadMs,
-                        onEnd = { linked.remove(gid, token); links.remove(l) }, peerId = gid)
+                        onEnd = { links.remove(l); unclaim(gid, token) }, peerId = gid)
                     l.onCodePiece = { m, reply -> takeCodePiece(m, { l.sendCodePiece(it) }, reply) }
                     l.onCodeAck = { codeAcked(it) }
                     l.onCodeBack = { codeCameBack(it) }
@@ -914,6 +945,8 @@ class HomeSync internal constructor(
 
     /** Tests: this device's guest also connects to a host it has a session with (as a peer with an orphan session does). */
     @Volatile internal var twiceForTest = false
+    /** Tests: device [id] counts as linked, as while an old link is still closing, until what this returns is called. */
+    internal fun holdLinkForTest(id: Int): () -> Unit { val t = Any(); check(claim(id, t)); return { unclaim(id, t) } }
     internal fun dialAgainForTest() {
         val gen = generation
         instances.values.filter { it.name != instance }.forEach { inst ->
@@ -3721,14 +3754,15 @@ class HomeSync internal constructor(
             val asOwner = hostId != 0 && hostId != myId
             if (asOwner && unlocked != null) {
                 // Two unlocked devices: the lower id connects; the higher one only if the lower one has not.
-                if (linked.containsKey(hostId)) { SyncTrace.say { "auto: device $hostId is linked already" }; return }
+                if (linked.containsKey(hostId)) { SyncTrace.say { "auto: device $hostId is linked already" }; run?.linked = true; return }
                 if (myId!! > hostId && !urgent) {
                     SyncTrace.say { "auto: device $hostId connects first; waiting ${config.autoYieldMs} ms" }
                     Thread.sleep(config.autoYieldMs)
-                    if (linked.containsKey(hostId) || gen != generation) return
+                    if (linked.containsKey(hostId)) { run?.linked = true; return }
+                    if (gen != generation) return
                 }
                 val t = Any()
-                if (!claim(hostId, t)) return
+                if (!claim(hostId, t)) { run?.linked = true; return }
                 token = t
             } else if (asOwner && deviceKey != null) {
                 // Locked: one session per pair of devices, whichever side hosts; the lower id connects first.
@@ -3773,7 +3807,7 @@ class HomeSync internal constructor(
                 val hid = hostId
                 lateinit var l: Link
                 l = Link(ch, q, peerName(unlocked.slot.state, hid), unlocked, config.pingMs, config.deadMs,
-                    onEnd = { linked.remove(hid, t); links.remove(l) }, peerId = hid, pending = listOf(first))
+                    onEnd = { links.remove(l); unclaim(hid, t) }, peerId = hid, pending = listOf(first))
                 l.onCodePiece = { m, reply -> takeCodePiece(m, { l.sendCodePiece(it) }, reply) }
                     l.onCodeAck = { codeAcked(it) }
                     l.onCodeBack = { codeCameBack(it) }
@@ -3819,7 +3853,7 @@ class HomeSync internal constructor(
         } catch (e: Exception) {
             note("guest: ${e::class.java.simpleName}")
         } finally {
-            token?.let { linked.remove(hostId, it) }
+            token?.let { unclaim(hostId, it) }
             sessionClaim?.let { sessions.remove(hostId, it) }
             guestEnds.remove(closeIt)
             if (!handedOver) c.close()

@@ -27,5 +27,19 @@ fun linkAgainTest(net: LocalNet) {
     linked.link.start()
     check(eventually { linked.link.linked && b.link?.linked == true }, "link again: the two are linked")
     check(eventually { b.entries().any { it.host == "later.example" } }, "link again: and B gets what A saved meanwhile")
+
+    // The code is shown while the last link is still ending: its end must not stop the new code being found.
+    a.qrs.clear()
+    val h2 = a.async { it.hostLink(a.vault!!) }
+    val qr2 = a.qrs.next()
+    b.lock()
+    check(eventually { !linked.link.linked }, "link again: B locks while A shows a new code")
+    Thread.sleep(1_000) // the old link has finished ending
+    val g2 = b.scan(qr2)
+    val ho2 = h2.poll(10, java.util.concurrent.TimeUnit.SECONDS)
+    val go2 = g2.poll(10, java.util.concurrent.TimeUnit.SECONDS)
+    check(ho2 is Outcome.Linked && go2 is Outcome.Unlocked, "link again: B finds the new code though the old link ended after it was shown ($ho2 / $go2)")
+    (ho2 as? Outcome.Linked)?.link?.bye(); (go2 as? Outcome.Unlocked)?.let { it.link.bye(); it.vault.lock() }
+    if (ho2 == null) a.engine.cancel()
     a.lock(); b.lock()
 }

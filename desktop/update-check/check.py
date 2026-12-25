@@ -21,7 +21,9 @@ one login that no other device has; and one saved while locked, still waiting.
 sync, and a login fetched by the installed vulti-relay as a browser does. Then
 again from the old data each time: with the move into homes/0 cut after each
 name, cut inside `slots`, killed for real while it runs, and (Windows) with a
-file held open so that the move fails; and once through the app itself.
+file held open so that the move fails; and once through the app itself. From
+26.7 on the old version has moved already, so only the update and the app
+itself are tried.
 
 `clean` removes the vault that `make` made. `agent` makes one of its own, then agent.mjs changes a login's password through the
 installed relay and Vulti's own extension, in each browser.
@@ -294,12 +296,14 @@ def make(o):
             d.quit()
 
     store = data / "store"
-    check(not (store / "homes").exists(), "the old version already keeps homes: nothing to move")
-    names = [n for n in PER_HOME if (store / n).exists()]
-    unknown = [p.name for p in store.iterdir() if p.name not in PER_HOME and p.name != "tailcat.json"]
+    # From 26.7 on the storage is in homes/0 already, and the update moves nothing.
+    homes = (store / "homes").exists()
+    kept = store / "homes" / "0" if homes else store
+    names = [n for n in PER_HOME if (kept / n).exists()]
+    unknown = [p.name for p in kept.iterdir() if p.name not in PER_HOME and p.name != "tailcat.json"]
     print(f"the old version left {names}, and {unknown or 'nothing else'}")
     shutil.copytree(data, o.work / "main", ignore=shutil.ignore_patterns("*.sock"))
-    (o.work / "made.json").write_text(json.dumps({"entries": entries, "names": names}))
+    (o.work / "made.json").write_text(json.dumps({"entries": entries, "names": names, "homes": homes}))
     print("made")
 
 
@@ -457,11 +461,13 @@ def update(o):
     u = Update(o)
     n = len(u.made["names"])
     cases = [("the update", None, True)]
-    cases += [(f"the move cut after {k} of {n} names", lambda k=k: u.cut(k), False) for k in range(n + 1)]
-    cases += [(f"the move cut inside {d}", lambda d=d: u.cut_inside(d), False) for d in ("slots", "inbox") if d in u.made["names"]]
-    cases += [(f"the new version killed once {k} names moved", lambda k=k: print(f"    (killed after {u.killed(k)} of {n} names)"), False)
-              for k in range(0, n, 2)]
-    if WINDOWS:
+    moves = not u.made["homes"]
+    if moves:
+        cases += [(f"the move cut after {k} of {n} names", lambda k=k: u.cut(k), False) for k in range(n + 1)]
+        cases += [(f"the move cut inside {d}", lambda d=d: u.cut_inside(d), False) for d in ("slots", "inbox") if d in u.made["names"]]
+        cases += [(f"the new version killed once {k} names moved", lambda k=k: print(f"    (killed after {u.killed(k)} of {n} names)"), False)
+                  for k in range(0, n, 2)]
+    if WINDOWS and moves:
         cases += [("a file held open", u.held, False)]
     if o.launcher:
         cases += [("the app itself", u.launched, False)]

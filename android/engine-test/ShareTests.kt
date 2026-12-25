@@ -822,6 +822,16 @@ fun autoSyncTest(net: LocalNet) {
     check(eventually { a.entry(viaAuto.id) != null } && eventually { a.liveAutoLinks()[0].syncedAtMs > 0 },
         "auto: the automatic link syncs like an unlock's link (Synced <time>)")
     check(eventually { c.deviceSynced > 0 && c.store.devicePackage != null }, "auto: the locked phone reconnected to the new hosts")
+    // Dials turned away while an old link was still closing must not leave the next one to a long wait.
+    a.auto.stop(); b.auto.stop()
+    check(eventually { a.liveAutoLinks().isEmpty() && b.liveAutoLinks().isEmpty() }, "auto: A and B in the background: their link ends")
+    val closing = listOf(a.auto.home(0)!!.holdLinkForTest(3), b.auto.home(0)!!.holdLinkForTest(2))
+    a.auto.start(); b.auto.start()
+    Thread.sleep(5_000) // several tries, each turned away: the wait between them would be 4 s and more by now
+    check(a.liveAutoLinks().isEmpty() && b.liveAutoLinks().isEmpty(), "auto: back, but the old link is not gone yet: no second one")
+    closing.forEach { it() }
+    check(eventually(2_000) { a.liveAutoLinks().size == 1 && b.liveAutoLinks().size == 1 },
+        "auto: once it is gone they link again shortly, however often they were turned away (${a.liveAutoLinks().size} / ${b.liveAutoLinks().size})")
 
     // ---- a code shown for another device: the others' cameras open (scan_ask) ----
     val scan = a.auto.scanAsk("export", a.name)
@@ -927,7 +937,8 @@ fun autoSyncTest(net: LocalNet) {
     check(a.auto.giveCode(ask1, code1.code, now1 + code1.secondsRemaining.toLong(), code1.period.toLong()),
         "ask: A's Send code (unlocked: the vault's code)")
     check(eventually { m.auto.myAsk(ask1)?.state == MyAsk.State.GIVEN }, "ask: M gets the code")
-    check(m.auto.myAsk(ask1)!!.current(now1)?.first == code1.code && m.answers.count { it.id == ask1 } == 1,
+    // The app is told just after the ask has its answer.
+    check(m.auto.myAsk(ask1)!!.current(now1)?.first == code1.code && eventually { m.answers.any { it.id == ask1 } } && m.answers.count { it.id == ask1 } == 1,
         "ask: the code is the login's current one, answered once (${m.answers.count { it.id == ask1 }})")
     check(eventually { ask1 in b.asksDone } && b.auto.memberAsks().none { it.id == ask1 }, "ask: answered on A, the ask leaves B")
     check(eventually { a.vault!!.contents.activity.any { it.kind == "code_given" && it.site == "asked.example" && it.name == "Auto M" } },

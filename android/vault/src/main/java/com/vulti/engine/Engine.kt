@@ -680,6 +680,9 @@ class Engine(
         else -> e.message ?: e::class.java.simpleName
     }
 
+    /** The run whose code [advertiser] advertises now, if any: an earlier one may still be ending. Under [advertiser]'s lock. */
+    private var advertisedBy: Run? = null
+
     private inner class Run {
         val events = LinkedBlockingQueue<Any>()
         /** The outcome's [KeyCheck] owns the slots now (a two-device export): not closed with the run. */
@@ -694,7 +697,6 @@ class Engine(
         /** Guest: connections still opening (tailcat and local at once); cancel closes them. */
         private val opening = java.util.concurrent.CopyOnWriteArrayList<FrameConnection>()
         @Volatile private var dialing: TailcatNode.Dial? = null
-        @Volatile private var advertising = false
         @Volatile private var cancelled = false
         private var hostName = ""
         /** Add device, host: the two guests' connections. */
@@ -717,7 +719,12 @@ class Engine(
             try { server?.close() } catch (_: Exception) {}
             try { tunnel?.close() } catch (_: Exception) {}
             tunnel = null
-            if (advertising) { advertising = false; try { advertiser.stop() } catch (_: Exception) {} }
+            // Only its own: a link that ends late must not take down the code shown since.
+            synchronized(advertiser) {
+                if (advertisedBy !== this) return
+                advertisedBy = null
+                try { advertiser.stop() } catch (_: Exception) {}
+            }
         }
 
         /** Best effort: tell the other side, then close. */
@@ -2059,8 +2066,8 @@ class Engine(
         private fun acceptOn(onConnection: (FrameConnection) -> Unit) {
             val srv = Tailnet.serverSocket(config.bindAddress)
             server = srv
-            advertiser.start(myName, srv.localPort)
-            advertising = true
+            // Set only once it started. Starting replaces what an earlier run still advertised.
+            synchronized(advertiser) { advertiser.start(myName, srv.localPort); advertisedBy = this }
             thread(name = "vulti-accept", isDaemon = true) {
                 while (!srv.isClosed) {
                     val socket = try { srv.accept() } catch (_: Exception) { break }

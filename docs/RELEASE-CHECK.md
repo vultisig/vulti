@@ -91,6 +91,38 @@ checkout of what the site was deployed from.
 
 Newest first.
 
+### 26.8 (25 December 2026, once live)
+
+**Right**
+
+- `release-check.py after`: 26.8 is the latest release, all 11 downloads open
+  under both addresses, and every page of vulti.org is the one in the repo.
+- Every download matches the SHA-256 GitHub lists and is 26.8: the five
+  `vulti-agent` archives, the `.deb`, `.rpm` and `.msi` files. The Linux x64
+  agent starts with no Java installed and answers an agent. The agents and the
+  `.deb` files carry the licences.
+- The tag's own run did the `installed` job for the first time: 26.6 with a
+  vault in it, updated on Windows 24 of 24, with the `.deb` 23 of 23 and the
+  `.rpm` 2 of 2, and an agent's password change in browsers on both.
+
+**Found, for the next release**
+
+- That run's first Linux x64 build failed one engine check, "ask: A hears it
+  was answered", and passed when run again. The cause is most likely a slow
+  reconnect: a connection turned away while the last link was still closing
+  doubled its wait each time. In 26.7 too. Under load, 2 of 16 runs of that
+  part failed in a similar way before the fix.
+- An unlock code shown while the last link was still closing could stop being
+  found on the local network. Android, Windows, Linux and `vulti-agent`, in
+  26.7 too. Closing and showing the code again works around it.
+
+**Not checked**
+
+- Store listings: not public yet.
+- The Windows `.exe`'s own version, and the Windows, macOS and Arm programs
+  beyond the version in their files.
+- An update on each real device.
+
 ### 26.8 (25 December 2026, before the tag)
 
 **Found and fixed before the release**
