@@ -265,7 +265,7 @@ const CHECKOUT = [
   ["split-select", "expiry as month and year lists"],
   ["split-text", "expiry as MM and YY boxes"],
   ["yyyy", "one expiry box asking MM/YYYY"],
-  ["names", "no autocomplete: cardnumber, exp-date, cvc, cardholder"],
+  ["names", "no autocomplete, number boxes of type tel: cardnumber, exp-date, cvc, cardholder"],
   ["frame-same", "the card fields in a same-site frame"],
   ["frame-psp", "the card fields in a payment provider's frame (another site)"],
   ["frame-provider", "a known payment provider's frames, one box to a frame, beside a frame from an unknown site"],

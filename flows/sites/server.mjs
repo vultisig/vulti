@@ -481,8 +481,8 @@ function cardFields(style) {
         '<label>Expiry</label><input name="exp" autocomplete="cc-exp" placeholder="MM/YYYY" maxlength="7" data-role="expiry">' +
         '<label>CVC</label><input name="cvc" autocomplete="cc-csc" data-role="cvv">' + holder;
     case "names":
-      return '<label>Card number</label><input name="cardnumber" data-role="number"><label>Expiry</label><input name="exp-date" placeholder="MM / YY" data-role="expiry">' +
-        '<label>CVC</label><input name="cvc" data-role="cvv"><label>Cardholder</label><input name="cardholder" data-role="holder">';
+      return '<label>Card number</label><input name="cardnumber" type="tel" data-role="number"><label>Expiry</label><input name="exp-date" type="tel" placeholder="MM / YY" data-role="expiry">' +
+        '<label>CVC</label><input name="cvc" type="tel" data-role="cvv"><label>Cardholder</label><input name="cardholder" data-role="holder">';
     case "amex":
       return '<label>Card number</label><input name="ccnum" autocomplete="cc-number" data-role="number"><label>Expiry</label><input name="exp" autocomplete="cc-exp" placeholder="MM/YY" maxlength="5" data-role="expiry">' +
         '<label>Security code (4 digits)</label><input name="cvc" autocomplete="cc-csc" maxlength="4" data-role="cvv">' + holder;

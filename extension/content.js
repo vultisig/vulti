@@ -72,6 +72,8 @@
   let lastIdentifier = "";
   function identifier(scope) {
     if (deep(document, 'input[type="password"]').length) return;
+    // A card form is no sign-in: its number, in a "tel" box on many pages, is nobody's username.
+    if (deep(scope, "input").some((i) => i.type !== "hidden" && (isCardNumber(i) || isCvv(i)))) return;
     const hint = (c) => `${c.name} ${c.id} ${c.placeholder} ${c.getAttribute("aria-label") || ""}`;
     const user = deep(scope, TEXTISH).find((c) => c.value.trim() &&
       (/username|email|tel/.test(c.autocomplete) || c.type === "email" || c.type === "tel" || /user|email|login|phone|mobile|account/i.test(hint(c))));

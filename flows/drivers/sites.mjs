@@ -998,6 +998,9 @@ async function runSite(b, server, app, v) {
     }
     await t.click("[data-submit]");
     await sleep(300); await t.settle();
+    // A username kept for a later password step: never a box of a card form.
+    const kept = await b.harness.eval(`chrome.storage.session.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("ident:")).map(([, x]) => x.username))`);
+    add("no-username", "nothing of the card is kept as a username", true, Array.isArray(kept) && !kept.length, { kept: Array.isArray(kept) ? kept.length : kept });
     // What the popup offers to save after paying: a new account's password, never a CVV.
     const saveOffer = async () => { const q = await openPopup(b); const text = (await q.visible("pending")) ? await q.text("pending-text") : ""; if (text && v.style === "with-account") { await q.click("pending-save"); await q.waitFor(`!vis('pending') || txt('notice')`, 4000); } await q.close(); return text; };
     const offer = await saveOffer();
