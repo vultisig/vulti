@@ -142,7 +142,7 @@ mod tests {
         let own = pin(1, 1);
         let check = |pinned: &[Vec<u8>]| check_own(&own, pinned);
         assert_eq!(check(&[]), OwnIdentity::Same);
-        assert_eq!(check(&[own.clone()]), OwnIdentity::Same);
+        assert_eq!(check(std::slice::from_ref(&own)), OwnIdentity::Same);
         assert_eq!(check(&[pin(1, 2)]), OwnIdentity::PqChanged);
         assert_eq!(check(&[own[..65].to_vec()]), OwnIdentity::PqChanged);
         assert_eq!(check(&[pin(2, 1)]), OwnIdentity::KeyChanged);
