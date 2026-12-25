@@ -1,7 +1,10 @@
-//! The client's lines, read ahead into memory of one size. A line over
-//! `MAX_FRAME` is dropped as it goes by, and only its id is kept.
+//! The client's lines, read ahead into memory of one size that is wiped line
+//! by line. A line over `MAX_FRAME` is dropped as it goes by, and only its id
+//! is kept.
 
 use std::io::{ErrorKind, Read};
+
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::json::PassingId;
 use crate::MAX_FRAME;
@@ -18,7 +21,7 @@ pub enum Got<'a> {
 
 pub struct Lines<R> {
     from: R,
-    bytes: Vec<u8>,
+    bytes: Zeroizing<Vec<u8>>,
     /// Read and not answered: `start..end`; the line in hand ends at `next`.
     start: usize,
     end: usize,
@@ -29,7 +32,7 @@ impl<R: Read> Lines<R> {
     pub fn new(from: R) -> Lines<R> {
         Lines {
             from,
-            bytes: vec![0; ROOM],
+            bytes: Zeroizing::new(vec![0; ROOM]),
             start: 0,
             end: 0,
             next: 0,
@@ -72,6 +75,7 @@ impl<R: Read> Lines<R> {
     }
 
     fn done(&mut self) {
+        self.bytes[self.start..self.next].zeroize();
         self.start = self.next;
         if self.start == self.end {
             (self.start, self.end, self.next) = (0, 0, 0);
@@ -89,7 +93,9 @@ impl<R: Read> Lines<R> {
     fn more(&mut self) -> bool {
         if ROOM - self.end < CHUNK && self.start > 0 {
             self.bytes.copy_within(self.start..self.end, 0);
+            let was = self.end;
             self.end -= self.start;
+            self.bytes[self.end..was].zeroize();
             (self.start, self.next) = (0, 0);
         }
         loop {
@@ -117,5 +123,53 @@ impl<R: Read> Lines<R> {
                 return Got::TooLong(passing);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_is_wiped_when_the_next_is_read() {
+        // More lines than there is room for, so what is kept moves too; two too long.
+        let line = |i: usize| {
+            let n = if i % 9 == 4 { MAX_FRAME } else { i * 7919 };
+            format!("line-{i};{}", "x".repeat(n))
+        };
+        let input: Vec<String> = (0..20).map(line).collect();
+        let mut lines = Lines::new(io_in_pieces(input.join("\n").into_bytes()));
+        for (i, sent) in input.iter().enumerate() {
+            match lines.read() {
+                Got::Line(l) => assert!(l == sent.as_bytes(), "line {i}"),
+                Got::TooLong(_) => assert_eq!(i % 9, 4, "line {i}"),
+                Got::End => panic!("the end at line {i}"),
+            }
+            // Each line answered once, and none before it anywhere.
+            for old in 0..i {
+                let mark = format!("line-{old};");
+                let left = lines
+                    .bytes
+                    .windows(mark.len())
+                    .any(|w| w == mark.as_bytes());
+                assert!(!left, "line {old} at line {i}");
+            }
+        }
+        assert!(matches!(lines.read(), Got::End));
+        assert!(lines.bytes.iter().all(|c| *c == 0));
+    }
+
+    /// As a pipe gives it: some of it at a time.
+    fn io_in_pieces(all: Vec<u8>) -> impl Read {
+        struct Pieces(Vec<u8>, usize);
+        impl Read for Pieces {
+            fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+                let n = to.len().min(50_000).min(self.0.len() - self.1);
+                to[..n].copy_from_slice(&self.0[self.1..self.1 + n]);
+                self.1 += n;
+                Ok(n)
+            }
+        }
+        Pieces(all, 0)
     }
 }

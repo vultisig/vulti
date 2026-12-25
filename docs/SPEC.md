@@ -4214,7 +4214,8 @@ which relays each frame to the app over a Unix socket (`browser.sock` in the
 app's Application Support directory, mode 0600) and starts the app if needed.
 A frame over 1 MiB is answered with `{"ok":false,"error":"Message too
 large"}`, and the next is read as usual. Both Mac helpers relay through
-memory of their own and wipe it after each message (`apple/Helpers/Relay.swift`).
+memory of their own and wipe it after each message (`apple/Helpers/Relay.swift`);
+so does `vulti-relay`, both ways it runs.
 The app accepts a connection only if the peer process is validly signed, is
 the helper at its bundled path and, when the app is signed by a team, has the
 same team and the helper's identifier (`PeerCheck`). `query` runs the Get

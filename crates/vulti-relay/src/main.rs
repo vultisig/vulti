@@ -1,6 +1,7 @@
 //! vulti-relay: the browser's native-messaging host for the Vulti desktop
 //! app (Windows, Linux), like `apple/NativeHost/main.swift` on the Mac. It
-//! holds no keys and makes no decisions: it relays each frame from the
+//! holds no keys and makes no decisions, and wipes each message from its memory
+//! once it is relayed: it relays each frame from the
 //! browser (stdin) to the running app over a Unix domain socket, and the
 //! app's reply back (stdout), starting the app first if it is not running.
 //!
@@ -43,6 +44,7 @@
 mod json;
 mod lines;
 
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -50,6 +52,10 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use lines::{Got, Lines};
+use zeroize::Zeroizing;
+
+/// A message, wiped when it is dropped.
+type Bytes = Zeroizing<Vec<u8>>;
 
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
@@ -59,8 +65,9 @@ use uds_windows::UnixStream;
 const MAX_FRAME: usize = 1 << 20;
 const START_WAIT: Duration = Duration::from_secs(20);
 
-/// Reads one frame; `Ok(None)` at a clean end of input.
-fn read_frame(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
+/// Reads one frame; `Ok(None)` at a clean end of input. It has room for a
+/// newline after it: memory that grows leaves a copy behind.
+fn read_frame(r: &mut impl Read) -> io::Result<Option<Bytes>> {
     let mut header = [0u8; 4];
     let mut got = 0;
     while got < 4 {
@@ -79,7 +86,8 @@ fn read_frame(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
             "frame too large",
         ));
     }
-    let mut body = vec![0u8; n];
+    let mut body = Zeroizing::new(Vec::with_capacity(n + 1));
+    body.resize(n, 0);
     r.read_exact(&mut body)?;
     Ok(Some(body))
 }
@@ -97,8 +105,8 @@ fn write_frame(w: &mut impl Write, body: &[u8]) -> io::Result<()> {
 }
 
 /// `{"ok":false,"error":...}`; the messages are fixed strings without quotes.
-fn failure(message: &str) -> Vec<u8> {
-    format!("{{\"ok\":false,\"error\":\"{message}\"}}").into_bytes()
+fn failure(message: &str) -> Bytes {
+    Zeroizing::new(format!("{{\"ok\":false,\"error\":\"{message}\"}}").into_bytes())
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -242,27 +250,53 @@ fn connect_or_start(path: PathBuf, start: bool) -> Option<UnixStream> {
     None
 }
 
-fn mcp_error(id: &str, code: i32, message: &str) -> String {
-    let message = serde_json::json!(message);
-    format!(r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":{code},"message":{message}}}}}"#)
+/// `message` is one of the relay's own, without quotes.
+fn mcp_error(id: &str, code: i32, message: &str) -> Bytes {
+    let parts = [
+        r#"{"jsonrpc":"2.0","id":"#,
+        id,
+        r#","error":{"code":"#,
+        &code.to_string(),
+        r#","message":""#,
+        message,
+        r#""}}"#,
+    ];
+    // Room for all of it, as in `read_frame`.
+    let room = parts.iter().map(|p| p.len()).sum::<usize>() + 1;
+    let mut error = Zeroizing::new(Vec::with_capacity(room));
+    parts
+        .iter()
+        .for_each(|p| error.extend_from_slice(p.as_bytes()));
+    error
 }
 
 /// A JSON-RPC error for request `line`, or `None` for a notification.
-fn mcp_failure(line: &[u8], message: &str) -> Option<String> {
+fn mcp_failure(line: &[u8], message: &str) -> Option<Bytes> {
     Some(mcp_error(json::request_id(line)?, -32000, message))
 }
 
 /// The refusal of a line over 1 MiB, as vulti-mcp on the Mac words it: by its
 /// id wherever in the line that is, null when it has none.
-fn mcp_too_long(id: Option<&str>) -> String {
+fn mcp_too_long(id: Option<&str>) -> Bytes {
     let id = id.unwrap_or("null");
     mcp_error(id, -32600, "Message too large: 1 MiB at most")
+}
+
+/// `text` as a line of its own, in one piece.
+fn write_line(out: &mut impl Write, mut text: Bytes) -> io::Result<()> {
+    text.push(b'\n');
+    out.write_all(&text)?;
+    out.flush()
 }
 
 /// Told to the client after the first message on a later connection to the
 /// app (it relaunched, maybe updated, with new tools): it reads the list
 /// again. Not after `initialize`, which a new client sends first.
 const LIST_CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
+
+fn list_changed() -> Bytes {
+    Zeroizing::new(LIST_CHANGED.into())
+}
 
 /// A line of nothing: not a message.
 fn is_blank(line: &[u8]) -> bool {
@@ -279,10 +313,7 @@ fn mcp(input: impl Read, mut out: impl Write, mut connect: impl FnMut() -> Optio
             Got::Line(line) => line,
             // Not the app's to answer, and no reason to leave it.
             Got::TooLong(line) => {
-                if writeln!(out, "{}", mcp_too_long(line.id()))
-                    .and_then(|_| out.flush())
-                    .is_err()
-                {
+                if write_line(&mut out, mcp_too_long(line.id())).is_err() {
                     return;
                 }
                 continue;
@@ -301,35 +332,55 @@ fn mcp(input: impl Read, mut out: impl Write, mut connect: impl FnMut() -> Optio
             }
         }
         let reply = match app.as_mut() {
-            None => mcp_failure(line, "The Vulti app did not start").map(String::into_bytes),
+            None => mcp_failure(line, "The Vulti app did not start"),
             Some(s) => match write_frame(s, line).and_then(|_| read_frame(s)) {
                 Ok(Some(reply)) if reply.is_empty() => None,
                 Ok(Some(reply)) => Some(reply),
                 _ => {
                     app = None;
-                    mcp_failure(line, "The Vulti app closed").map(String::into_bytes)
+                    mcp_failure(line, "The Vulti app closed")
                 }
             },
         };
         let told = again && app.is_some() && !json::is_member(line, "method", "initialize");
-        for mut r in reply.into_iter().chain(told.then(|| LIST_CHANGED.into())) {
-            r.push(b'\n');
-            if out.write_all(&r).and_then(|_| out.flush()).is_err() {
+        for r in reply.into_iter().chain(told.then(list_changed)) {
+            if write_line(&mut out, r).is_err() {
                 return;
             }
         }
     }
 }
 
+/// Stdin and stdout with no memory of their own between: std's keep what went
+/// through them, and nothing can wipe that.
+#[cfg(unix)]
+fn stdio() -> io::Result<(File, File)> {
+    use std::os::fd::AsFd;
+    Ok((
+        io::stdin().as_fd().try_clone_to_owned()?.into(),
+        io::stdout().as_fd().try_clone_to_owned()?.into(),
+    ))
+}
+
+#[cfg(windows)]
+fn stdio() -> io::Result<(File, File)> {
+    use std::os::windows::io::AsHandle;
+    Ok((
+        io::stdin().as_handle().try_clone_to_owned()?.into(),
+        io::stdout().as_handle().try_clone_to_owned()?.into(),
+    ))
+}
+
 fn main() {
+    let Ok((mut stdin, mut stdout)) = stdio() else {
+        return;
+    };
     if std::env::args().nth(1).as_deref() == Some("mcp") {
-        mcp(io::stdin().lock(), io::stdout().lock(), || {
+        mcp(stdin, stdout, || {
             connect_or_start(agent_socket_path()?, true)
         });
         return;
     }
-    let mut stdin = io::stdin().lock();
-    let mut stdout = io::stdout().lock();
     let mut app: Option<UnixStream> = None;
     // Stops when the browser closes the pipe or sends something that is not a frame.
     while let Ok(Some(message)) = read_frame(&mut stdin) {
@@ -356,7 +407,8 @@ fn main() {
 mod tests {
     use super::*;
 
-    /// What this thread has allocated: how much at once, at most.
+    /// What this thread has allocated: how much at once, at most, and what
+    /// it gave back with `SECRET` still in it.
     mod memory {
         use std::alloc::{GlobalAlloc, Layout, System};
         use std::cell::Cell;
@@ -364,7 +416,10 @@ mod tests {
         thread_local! {
             static NOW: Cell<isize> = const { Cell::new(0) };
             static MOST: Cell<isize> = const { Cell::new(0) };
+            static LEFT: Cell<Option<usize>> = const { Cell::new(None) };
         }
+
+        pub const SECRET: &str = "hunter2-hunter2";
 
         struct Watched;
 
@@ -373,16 +428,29 @@ mod tests {
             unsafe fn alloc(&self, l: Layout) -> *mut u8 {
                 NOW.set(NOW.get() + l.size() as isize);
                 MOST.set(MOST.get().max(NOW.get()));
-                unsafe { System.alloc(l) }
+                // Zeroed, so that `dealloc` may read all of it.
+                unsafe { System.alloc_zeroed(l) }
             }
             unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
                 NOW.set(NOW.get() - l.size() as isize);
+                if let Some(left) = LEFT.get() {
+                    let was = unsafe { std::slice::from_raw_parts(p, l.size()) };
+                    let has = was.windows(SECRET.len()).any(|w| w == SECRET.as_bytes());
+                    LEFT.set(Some(left + has as usize));
+                }
                 unsafe { System.dealloc(p, l) }
             }
         }
 
         #[global_allocator]
         static WATCHED: Watched = Watched;
+
+        /// How many pieces of memory were given back with the secret in them while `f` ran.
+        pub fn left(f: impl FnOnce()) -> usize {
+            LEFT.set(Some(0));
+            f();
+            LEFT.take().unwrap()
+        }
 
         /// The most that was allocated at once while `f` ran, beyond what was before.
         pub fn most(f: impl FnOnce()) -> usize {
@@ -436,8 +504,8 @@ mod tests {
         assert_eq!(&buf[..4], &17u32.to_ne_bytes());
         let mut r = &buf[..];
         assert_eq!(
-            read_frame(&mut r).unwrap().unwrap(),
-            b"{\"type\":\"status\"}"
+            read_frame(&mut r).unwrap().unwrap()[..],
+            b"{\"type\":\"status\"}"[..]
         );
         assert!(read_frame(&mut r).unwrap().is_none());
     }
@@ -453,7 +521,7 @@ mod tests {
 
     #[test]
     fn mcp_failures_answer_requests_only() {
-        let e: serde_json::Value = serde_json::from_str(
+        let e: serde_json::Value = serde_json::from_slice(
             &mcp_failure(
                 br#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#,
                 "The Vulti app did not start",
@@ -485,8 +553,8 @@ mod tests {
             let e =
                 mcp_failure(format!(r#"{{"method":"x","id": {id} }}"#).as_bytes(), "x").unwrap();
             assert!(
-                e.starts_with(&format!(r#"{{"jsonrpc":"2.0","id":{id},"#)),
-                "{e}"
+                e.starts_with(format!(r#"{{"jsonrpc":"2.0","id":{id},"#).as_bytes()),
+                "{id}"
             );
         }
     }
@@ -507,10 +575,10 @@ mod tests {
         let (mut app, relay) = UnixStream::pair().unwrap();
         let server = std::thread::spawn(move || {
             let first = read_frame(&mut app).unwrap().unwrap();
-            assert_eq!(first, br#"{"id":1,"method":"ping"}"#);
+            assert_eq!(first[..], br#"{"id":1,"method":"ping"}"#[..]);
             write_frame(&mut app, br#"{"id":1,"result":{}}"#).unwrap();
             let second = read_frame(&mut app).unwrap().unwrap();
-            assert_eq!(second, br#"{"method":"notifications/initialized"}"#);
+            assert_eq!(second[..], br#"{"method":"notifications/initialized"}"#[..]);
             write_frame(&mut app, b"").unwrap();
         });
         let mut relay = Some(relay);
@@ -545,7 +613,7 @@ mod tests {
         .join("\r\n");
         let (mut app, relay) = UnixStream::pair().unwrap();
         let server = std::thread::spawn(move || {
-            assert_eq!(read_frame(&mut app).unwrap().unwrap(), most.as_bytes());
+            assert_eq!(read_frame(&mut app).unwrap().unwrap()[..], *most.as_bytes());
             write_frame(&mut app, b"first").unwrap();
             // The next frame on the same connection is the next line that fits.
             let next = read_frame(&mut app).unwrap();
@@ -555,7 +623,7 @@ mod tests {
         let mut relay = Some(relay);
         let mut out = Vec::new();
         mcp(input.as_bytes(), &mut out, || relay.take());
-        assert_eq!(server.join().unwrap().unwrap(), br#"{"id":4}"#);
+        assert_eq!(server.join().unwrap().unwrap()[..], br#"{"id":4}"#[..]);
         let refused = |id: &str| {
             format!(
                 r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32600,"message":"Message too large: 1 MiB at most"}}}}"#
@@ -572,6 +640,54 @@ mod tests {
                 "last"
             ]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_relayed_is_left_in_memory_given_back() {
+        use memory::SECRET;
+        assert_eq!(memory::left(|| drop(SECRET.to_owned())), 1, "it is seen");
+
+        let long = "x".repeat(MAX_FRAME);
+        let input = [
+            // Answered, answered with the secret, and cut off by the app.
+            format!(r#"{{"id":1,"p":"{SECRET}"}}"#),
+            r#"{"id":2}"#.to_owned(),
+            format!(r#"{{"id":"{SECRET}"}}"#),
+            // Too long, its id the secret.
+            format!(r#"{{"id":"{SECRET}","p":"{long}"}}"#),
+            format!(r#"{{"p":"{long}{SECRET}","id":"{SECRET}"}}"#),
+            // No app any more.
+            format!(r#"{{"id":"{SECRET}","p":3}}"#),
+        ]
+        .join("\n");
+        let (mut app, relay) = UnixStream::pair().unwrap();
+        let server = std::thread::spawn(move || {
+            read_frame(&mut app).unwrap().unwrap();
+            write_frame(&mut app, b"{}").unwrap();
+            read_frame(&mut app).unwrap().unwrap();
+            write_frame(&mut app, SECRET.repeat(1000).as_bytes()).unwrap();
+            read_frame(&mut app).unwrap().unwrap();
+        });
+        let mut relay = Some(relay);
+        // The client's own copy: not looked at.
+        let mut out = Vec::with_capacity(1 << 20);
+        let left = memory::left(|| mcp(input.as_bytes(), &mut out, || relay.take()));
+        server.join().unwrap();
+        assert_eq!(out.iter().filter(|c| **c == b'\n').count(), 6);
+        assert_eq!(left, 0);
+
+        // A frame, whole and cut short.
+        let mut frame = Vec::new();
+        write_frame(&mut frame, SECRET.as_bytes()).unwrap();
+        let left = memory::left(|| {
+            drop(read_frame(&mut &frame[..]));
+            drop(read_frame(
+                &mut &[&[99, 0, 0, 0], SECRET.as_bytes()].concat()[..],
+            ));
+        });
+        // One is what the test sends.
+        assert_eq!(left, 1);
     }
 
     #[cfg(unix)]
@@ -651,8 +767,8 @@ mod tests {
     #[test]
     fn failure_is_json() {
         assert_eq!(
-            failure("Vulti app closed"),
-            b"{\"ok\":false,\"error\":\"Vulti app closed\"}"
+            failure("Vulti app closed")[..],
+            b"{\"ok\":false,\"error\":\"Vulti app closed\"}"[..]
         );
     }
 }

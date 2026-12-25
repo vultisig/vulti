@@ -7,6 +7,8 @@
 
 use std::ops::Range;
 
+use zeroize::Zeroizing;
+
 /// The longest id that is kept of a line too long to keep, as on the Mac.
 const LONGEST_ID: usize = 1 << 16;
 const DEEPEST: usize = 512;
@@ -75,7 +77,7 @@ struct Scan {
     /// How many bytes were read.
     at: usize,
     /// A member's name with its quotes, as far as it can be `key`.
-    name: Vec<u8>,
+    name: Zeroizing<Vec<u8>>,
     wanted: bool,
     /// Where the value of `key` at hand began.
     from: Option<usize>,
@@ -89,7 +91,7 @@ impl Scan {
             next: Next::Object,
             open: Vec::with_capacity(DEEPEST + 1),
             at: 0,
-            name: Vec::with_capacity(longest(key) + 1),
+            name: Zeroizing::new(Vec::with_capacity(longest(key) + 1)),
             wanted: false,
             from: None,
             found: None,
@@ -278,14 +280,15 @@ fn as_id(raw: &[u8]) -> Option<&str> {
 /// 64 KiB.
 pub struct PassingId {
     scan: Scan,
-    kept: Vec<u8>,
+    /// Its room is there from the start: memory that grows leaves a copy behind.
+    kept: Zeroizing<Vec<u8>>,
 }
 
 impl PassingId {
     pub fn new() -> PassingId {
         PassingId {
             scan: Scan::new("id"),
-            kept: Vec::with_capacity(LONGEST_ID + 1),
+            kept: Zeroizing::new(Vec::with_capacity(LONGEST_ID + 1)),
         }
     }
 
