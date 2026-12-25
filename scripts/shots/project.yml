@@ -8,6 +8,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     DEAD_CODE_STRIPPING: YES
+    MARKETING_VERSION: "VERSION"
+    CURRENT_PROJECT_VERSION: "BUILD"
 targets:
   VultiShot:
     type: application
@@ -17,6 +19,12 @@ targets:
         excludes: ["Extension"]
       - path: Mac
         excludes: ["*.entitlements"]
+      # The app's text, counts included (i18n/README.md), as in apple/project.yml.
+      - path: ../i18n/words
+        type: folder
+        buildPhase: resources
+      - path: ../i18n/core.json
+        buildPhase: resources
       - path: ../bindings/swift/vulti_ffi.swift
         group: Bindings
     dependencies:
@@ -31,6 +39,8 @@ targets:
       path: Mac/Info.plist
       properties:
         CFBundleDisplayName: Vulti
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vulti.shotdemo
@@ -49,6 +59,12 @@ targets:
       - path: Phone
         excludes: ["*.entitlements"]
       - PhoneWatch
+      # The app's text, counts included (i18n/README.md), as in apple/project.yml.
+      - path: ../i18n/words
+        type: folder
+        buildPhase: resources
+      - path: ../i18n/core.json
+        buildPhase: resources
       - path: ../bindings/swift/vulti_ffi.swift
         group: Bindings
     dependencies:
@@ -63,6 +79,8 @@ targets:
       path: Phone/Info.plist
       properties:
         CFBundleDisplayName: Vulti
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSFaceIDUsageDescription: Vulti checks it is you before unlocking or showing a login.

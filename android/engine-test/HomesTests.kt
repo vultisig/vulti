@@ -58,6 +58,7 @@ class HomePhone(val name: String, private val net: LocalNet, private val windowM
     val piecesGone = CopyOnWriteArrayList<Pair<Int, String>>()
     val codeBacks = CopyOnWriteArrayList<String>()
     val codeAsks = CopyOnWriteArrayList<MemberAsk>()
+    val loginAsked = CopyOnWriteArrayList<LoginAsk>()
     val askPieces = CopyOnWriteArrayList<Pair<MemberAsk, Totp>>()
     /** The home each "synced" and "member updated" the app was told named. */
     val synced = CopyOnWriteArrayList<Int>()
@@ -68,6 +69,7 @@ class HomePhone(val name: String, private val net: LocalNet, private val windowM
         override fun onCodePieceGone(home: Int, host: String, username: String, id: String) { piecesGone.add(home to id) }
         override fun onCodeBack(id: String) { codeBacks.add(id) }
         override fun onCodeAsk(ask: MemberAsk) { codeAsks.add(ask) }
+        override fun onLoginAsk(ask: LoginAsk) { loginAsked.add(ask) }
         override fun onCodeAskPiece(ask: MemberAsk, piece: Totp) { askPieces.add(ask to piece) }
         override fun onDeviceSynced(home: Int, atMs: Long) { synced.add(home) }
         override fun onMemberUpdated(home: Int, atMs: Long) { memberUpdated.add(home) }

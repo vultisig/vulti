@@ -22,34 +22,28 @@ settings of `apple/project.yml` (VultiFFI, tailcat, vulti-net): update it
 when those change. When app code moves, a `patch.py` anchor can stop
 matching; its assert names the file and the text to re-anchor.
 
-Not in the run: `site/img/ios-key-*` and `ios-keypick-*` (the picture-key
-screens) were taken separately on 4 Dec.
+It also renders `site/og.png`, the link preview, from `scripts/og-image.html`
+with the new pictures.
 
 `sheet.swift` lays PNGs side by side to review a run:
 `swift scripts/shots/sheet.swift out.jpg a.png b.png …`.
 
-## Android (by hand on an emulator)
+## Android (`android-shots.py`)
 
-No capture app: the shots come from the real app on an emulator (AVD
-`vulti-store`, Pixel 9, Android 16 `google_apis` arm64, 1080 × 2424).
+    python3 scripts/shots/android-shots.py && zsh scripts/shots/play-shots.sh
 
-1. Build with `scripts/build-android.sh` and `scripts/build-vulti-net.sh
-   android`, then `./gradlew :vault:assembleDebug`; install with
-   `adb -s emulator-5554 install -r`. Always name the emulator: a phone may
-   be plugged in.
-2. `adb shell locksettings set-pin 1234` (the app asks for the device
-   credential), and System UI demo mode for a 9:41 status bar:
-   `settings put global sysui_demo_allowed 1`, then
-   `am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941`
-   (and `battery`, `network`, `notifications -e visible false`).
-3. Create a one-device vault "atlas" (Unlock, type a new name, Create),
-   with its QR code and picture key saved to Pictures and checked.
-4. Push a demo CSV and files to /sdcard/Download; "+" > Import Passwords…
-   (the CSV's OTPAuth column brings 2FA codes) and "+" > File.
-5. `adb exec-out screencap -p`, with `cmd uimode night yes/no` for dark.
+The shots come from the real app, a debug build, on an emulator (AVD
+`vulti-store`, Pixel 9, Android 16 `google_apis` arm64, 1080 × 2424, screen
+lock 1234). The script starts it read-only on its own port, sets up the
+one-device vault "atlas" by pressing the buttons, imports `patch.py`'s logins as
+a CSV, adds the files, takes the captures and stops it. Only that emulator is
+ever used: a phone may be plugged in. Build first with
+`scripts/build-android.sh`, `scripts/build-vulti-net.sh android` and
+`./gradlew :vault:assembleDebug`. When a button's words change, it stops with
+what it looked for and what is on the screen.
 
 ## Play feature graphic
 
-`swift scripts/shots/render-html.swift scripts/shots/feature-graphic.html
-docs/store/assets/play/feature-graphic.png 1024 500` renders the HTML with
-WebKit to an opaque PNG (Play refuses alpha).
+`play-shots.sh` makes it, with `swift scripts/shots/render-html.swift scripts/shots/feature-graphic.html
+docs/store/assets/play/feature-graphic.png 1024 500`, which
+renders the HTML with WebKit to an opaque PNG (Play refuses alpha).

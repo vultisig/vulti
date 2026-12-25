@@ -393,7 +393,8 @@ extension View {
     /// is in front (docs/APP-UI.md "Homes"): its tint and its background.
     func vultiTheme(_ c: HomeColour) -> some View {
         let t = Palette.tones(c)
-        return self.tint(t.primary).background(t.surface.ignoresSafeArea())
+        // The whole sheet too: its content can be shorter than the sheet.
+        return self.tint(t.primary).background(t.surface.ignoresSafeArea()).presentationBackground(t.surface)
     }
 
     /// A toolbar button in gold. It keeps the system toolbar style, so the

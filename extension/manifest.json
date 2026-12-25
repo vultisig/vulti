@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Vulti",
   "default_locale": "en",
-  "version": "26.6",
+  "version": "26.7",
   "description": "__MSG_description__",
   "icons": {
     "16": "icons/icon-16.png",

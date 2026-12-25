@@ -1,7 +1,7 @@
 // Demo stand-in for the extension's worker (background.js) and the Vulti app,
 // for the Chrome Web Store screenshots only: the popup's own HTML and code run
 // unchanged and get these replies. The scene is the page's ?scene= value;
-// scene.js then presses what a user would.
+// scene.js then presses what a user would. chrome-shots.sh fills in POPUP_API.
 const scene = new URLSearchParams(location.search).get("scene") || "home";
 const host = { home: "github.com", list: "amazon.com", account: "github.com", search: "github.com" }[scene] || "github.com";
 const accounts = {
@@ -11,7 +11,7 @@ const accounts = {
   "family@morgan.example": { username: "family@morgan.example", password: "Lm8_v3Qz!s0Pte", filledUser: true, filledPassword: true },
 };
 const replies = {
-  state: () => ({ api: 12, host, app: "mac" }),
+  state: () => ({ api: POPUP_API, host, app: "mac" }),
   fill: () => host === "amazon.com"
     ? { ok: true, count: 2, usernames: ["alex@morgan.example", "family@morgan.example"], recent: [true, false] }
     : { ok: true, count: 1, ...accounts.alexmorgan },
