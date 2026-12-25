@@ -14853,6 +14853,91 @@ public func FfiConverterTypeLoginImportError_lift(_ buf: RustBuffer) throws -> L
 
 
 /**
+ * What the check of a device's own identity finds at launch.
+ */
+
+public enum OwnIdentityCheck: Equatable, Hashable {
+    
+    /**
+     * As pinned, or there is nothing to compare with.
+     */
+    case same
+    /**
+     * Another P-256 key: every pairing fails until Add device.
+     */
+    case keyChanged
+    /**
+     * The same P-256 key and another ML-DSA key: an unlock refreshes it.
+     */
+    case pqChanged
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension OwnIdentityCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOwnIdentityCheck: FfiConverterRustBuffer {
+    typealias SwiftType = OwnIdentityCheck
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OwnIdentityCheck {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .same
+        
+        case 2: return .keyChanged
+        
+        case 3: return .pqChanged
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: OwnIdentityCheck, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .same:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .keyChanged:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .pqChanged:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOwnIdentityCheck_lift(_ buf: RustBuffer) throws -> OwnIdentityCheck {
+    return try FfiConverterTypeOwnIdentityCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOwnIdentityCheck_lower(_ value: OwnIdentityCheck) -> RustBuffer {
+    return FfiConverterTypeOwnIdentityCheck.lower(value)
+}
+
+
+
+/**
  * How a held save's password compares with the login it would update, for
  * the line the review shows: only `New` is a new password.
  */
@@ -14954,6 +15039,101 @@ public func FfiConverterTypePendingPassword_lift(_ buf: RustBuffer) throws -> Pe
     return FfiConverterTypePendingPassword.lower(value)
 }
 
+
+
+/**
+ * Why an identity may not take a device's place in the roster.
+ */
+public 
+enum PinRefused: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    case NotThisVault
+    case Malformed
+    /**
+     * Another P-256 key than the device has: Add device's.
+     */
+    case NewKey
+    case AnotherDevice
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension PinRefused: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePinRefused: FfiConverterRustBuffer {
+    typealias SwiftType = PinRefused
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PinRefused {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .NotThisVault
+        case 2: return .Malformed
+        case 3: return .NewKey
+        case 4: return .AnotherDevice
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PinRefused, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .NotThisVault:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .Malformed:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .NewKey:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .AnotherDevice:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePinRefused_lift(_ buf: RustBuffer) throws -> PinRefused {
+    return try FfiConverterTypePinRefused.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePinRefused_lower(_ value: PinRefused) -> RustBuffer {
+    return FfiConverterTypePinRefused.lower(value)
+}
 
 
 
@@ -19886,6 +20066,60 @@ public func planPasswordImport(data: Data, existing: [Entry], now: UInt64)throws
 })
 }
 /**
+ * This device's identity against `pinned`, what the roster it keeps has for
+ * it: its own entry, or every entry where the app does not know which is its
+ * own.
+ */
+public func checkOwnIdentity(own: Data, pinned: [Data]) -> OwnIdentityCheck  {
+    return try!  FfiConverterTypeOwnIdentityCheck_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_check_own_identity(
+        FfiConverterData.lower(own),
+        FfiConverterSequenceData.lower(pinned),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether device `id` of `roster` may be pinned as `pin`: a whole identity
+ * with the P-256 key it has, which no other device has.
+ */
+public func pinAllowed(roster: [UInt8: Data], id: UInt8, pin: Data)throws   {try rustCallWithError(FfiConverterTypePinRefused_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_pin_allowed(
+        FfiConverterDictionaryUInt8Data.lower(roster),
+        FfiConverterUInt8.lower(id),
+        FfiConverterData.lower(pin),uniffiCallStatus
+    )
+}
+}
+/**
+ * Whether `pin` is whole and differs from `kept`, the device's identity in
+ * the roster, only in its ML-DSA key.
+ */
+public func pinRefreshed(kept: Data, pin: Data) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_pin_refreshed(
+        FfiConverterData.lower(kept),
+        FfiConverterData.lower(pin),uniffiCallStatus
+    )
+})
+}
+/**
+ * The same, for the time the vault has opened with that device: whether it
+ * is to be pinned again as `pin`. False too for a key another device has.
+ */
+public func pinToRefresh(roster: [UInt8: Data], id: UInt8, pin: Data) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_pin_to_refresh(
+        FfiConverterDictionaryUInt8Data.lower(roster),
+        FfiConverterUInt8.lower(id),
+        FfiConverterData.lower(pin),uniffiCallStatus
+    )
+})
+}
+/**
  * The host in what a person typed or a file holds, not checked:
  * "https://www.Bank.com:443/login" is "www.bank.com".
  */
@@ -20574,6 +20808,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_plan_password_import() != 1546) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_check_own_identity() != 60595) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_pin_allowed() != 57902) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_pin_refreshed() != 7256) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_pin_to_refresh() != 48979) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_site_clean() != 35193) {

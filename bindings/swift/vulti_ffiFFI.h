@@ -2247,6 +2247,26 @@ uint64_t uniffi_vulti_ffi_fn_func_plan_import_rows(RustBuffer rows, RustBuffer e
 uint64_t uniffi_vulti_ffi_fn_func_plan_password_import(RustBuffer data, RustBuffer existing, uint64_t now, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHECK_OWN_IDENTITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHECK_OWN_IDENTITY
+RustBuffer uniffi_vulti_ffi_fn_func_check_own_identity(RustBuffer own, RustBuffer pinned, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PIN_ALLOWED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PIN_ALLOWED
+void uniffi_vulti_ffi_fn_func_pin_allowed(RustBuffer roster, uint8_t id, RustBuffer pin, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PIN_REFRESHED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PIN_REFRESHED
+int8_t uniffi_vulti_ffi_fn_func_pin_refreshed(RustBuffer kept, RustBuffer pin, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PIN_TO_REFRESH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PIN_TO_REFRESH
+int8_t uniffi_vulti_ffi_fn_func_pin_to_refresh(RustBuffer roster, uint8_t id, RustBuffer pin, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_CLEAN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_CLEAN
 RustBuffer uniffi_vulti_ffi_fn_func_site_clean(RustBuffer address, RustCallStatus *_Nonnull out_status
@@ -3695,6 +3715,30 @@ uint16_t uniffi_vulti_ffi_checksum_func_plan_import_rows(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PLAN_PASSWORD_IMPORT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PLAN_PASSWORD_IMPORT
 uint16_t uniffi_vulti_ffi_checksum_func_plan_password_import(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHECK_OWN_IDENTITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHECK_OWN_IDENTITY
+uint16_t uniffi_vulti_ffi_checksum_func_check_own_identity(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PIN_ALLOWED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PIN_ALLOWED
+uint16_t uniffi_vulti_ffi_checksum_func_pin_allowed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PIN_REFRESHED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PIN_REFRESHED
+uint16_t uniffi_vulti_ffi_checksum_func_pin_refreshed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PIN_TO_REFRESH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PIN_TO_REFRESH
+uint16_t uniffi_vulti_ffi_checksum_func_pin_to_refresh(void
     
 );
 #endif

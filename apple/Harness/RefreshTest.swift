@@ -59,7 +59,33 @@ enum RefreshTest {
     static func roster(_ d: Device, _ vault: String) throws -> [UInt8: Data] { try d.find(vault).vault!.roster }
     static func pin(_ d: Device, _ vault: String, _ id: UInt8) -> Data? { try? d.find(vault).vault?.roster[id] }
 
+    /// The core's rules beside the ones that were written in Swift.
+    static func before() {
+        func pin(_ ec: UInt8, _ pq: UInt8, _ length: Int = Pin.fullLength) -> Data {
+            Data((0..<length).map { $0 == 0 ? 4 : $0 < Pin.ecLength ? ec : pq })
+        }
+        let pins = [pin(1, 1), pin(1, 2), pin(2, 1), pin(3, 3), pin(1, 1, 65), pin(1, 1, 64), Data()]
+        var same = true
+        for a in pins {
+            for b in pins where !(a.count < 65 && a == b) {
+                same = same && String(describing: checkOwnIdentity(own: a, pinned: [b])) == {
+                    switch IdentityCheck.compareBefore(own: a, pinned: b) { case .ok: "same"; case .keyChanged: "keyChanged"; case .pqChanged: "pqChanged" }
+                }()
+                same = same && pinRefreshed(kept: a, pin: b) == (Pin.valid(b) && a != b && Pin.same(a, b))
+            }
+        }
+        check(same, "refresh: the core's rules and the Swift ones")
+        let roster: [UInt8: Data] = [1: pin(1, 1), 3: pin(3, 3)]
+        check(pinToRefresh(roster: roster, id: 1, pin: pin(1, 9)) && !pinToRefresh(roster: roster, id: 1, pin: pin(1, 1))
+              && !pinToRefresh(roster: roster, id: 2, pin: pin(1, 9)) && !pinToRefresh(roster: roster, id: 1, pin: pin(3, 9)),
+              "refresh: only that device's ML-DSA key")
+        var compressed = pin(1, 9)
+        compressed[0] = 2
+        check(!pinRefreshed(kept: pin(1, 1), pin: compressed), "refresh: a key that is no uncompressed point is refused")
+    }
+
     static func run() async throws {
+        before()
         let mac = Device("Refresh Mac"), phone = Device("Refresh Phone"), pixel = Device("Refresh Pixel")
         let vault = "refresh"
         try await setUp(vault, host: mac, guests: [phone, pixel])

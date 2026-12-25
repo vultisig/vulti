@@ -64,4 +64,19 @@ class SmallRulesTest {
             assertEquals(ItemsBefore.draft(k, " $title ", " Taxes / 2026/", keys), itemDraft(k, " $title ", " Taxes / 2026/", keys))
         }
     }
+
+    // roster
+    @Test fun aPinIsRefreshedAlike() {
+        fun pin(ec: Int, pq: Int, size: Int = Pins.FULL_LEN) = ByteArray(size) { (if (it == 0) 4 else if (it < 65) ec else pq).toByte() }
+        val pins = listOf(pin(1, 1), pin(1, 2), pin(2, 1), pin(3, 3), pin(1, 1, 65), pin(1, 1, 64), ByteArray(0), pin(1, 2).also { it[0] = 2 })
+        for (a in pins) for (b in pins) {
+            val before = when { a.contentEquals(b) -> OwnIdentityCheck.SAME; Pins.same(a, b) -> OwnIdentityCheck.PQ_CHANGED; else -> OwnIdentityCheck.KEY_CHANGED }
+            assertEquals(before, checkOwnIdentity(a, listOf(b)))
+            assertEquals(Pins.valid(b) && !a.contentEquals(b) && Pins.same(a, b), pinRefreshed(a, b))
+        }
+        val roster = mapOf(1.toUByte() to pin(1, 1), 3.toUByte() to pin(3, 3))
+        assertTrue(pinToRefresh(roster, 1u, pin(1, 9)))
+        assertFalse(pinToRefresh(roster, 1u, pin(3, 9)))
+        assertFalse(pinToRefresh(roster, 2u, pin(1, 9)))
+    }
 }
