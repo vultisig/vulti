@@ -15,13 +15,10 @@
 package com.vulti.engine
 
 import uniffi.vulti_ffi.GetLimit
-import uniffi.vulti_ffi.GetTurn
 import uniffi.vulti_ffi.getRefused
 import uniffi.vulti_ffi.getTurn
 import uniffi.vulti_ffi.getUsed
 import kotlin.math.ceil
-import kotlin.math.max
-import kotlin.math.min
 
 class GetThrottledException(val seconds: Int) : ProtocolException("too many tries")
 
@@ -52,7 +49,7 @@ class GetThrottle(
      */
     @Synchronized
     fun shouldLogRefusal(): Boolean {
-        val s = (if (RustCore.limits) getRefused(stored(), clock()) else GetThrottleBefore.refused(stored(), clock())) ?: return false
+        val s = getRefused(stored(), clock()) ?: return false
         store(s)
         return true
     }
@@ -60,53 +57,12 @@ class GetThrottle(
     /** Seconds until a lookup may run; 0 = now. Ask before the user check. */
     @Synchronized
     fun waitSeconds(): Int {
-        val t = if (RustCore.limits) getTurn(stored(), clock()) else GetThrottleBefore.turn(stored(), clock())
+        val t = getTurn(stored(), clock())
         store(t.state) // so a restart cannot be used to refill
         return t.wait.coerceAtMost(Int.MAX_VALUE.toUInt()).toInt()
     }
 
     /** After a lookup: it found something, or nothing. */
     @Synchronized
-    fun record(found: Boolean) =
-        store(if (RustCore.limits) getUsed(stored(), clock(), found) else GetThrottleBefore.used(stored(), clock(), found))
-}
-
-/** The rule as it was written here, for [RustCore.limits] off. */
-object GetThrottleBefore {
-    private const val MISS_CAP = 5.0
-    private const val MISS_EVERY = 600.0
-    private const val FIND_CAP = 30.0
-    private const val FIND_EVERY = 120.0
-
-    /** The allowances as of now. A boot clock that went backwards is a restart: no refill for the time before it. */
-    private fun current(stored: GetLimit?, now: Double): GetLimit {
-        val s = stored?.copy() ?: return GetLimit(MISS_CAP, FIND_CAP, now, null)
-        if (now >= s.at) {
-            s.misses = min(MISS_CAP, s.misses + (now - s.at) / MISS_EVERY)
-            s.finds = min(FIND_CAP, s.finds + (now - s.at) / FIND_EVERY)
-        }
-        s.at = now
-        return s
-    }
-
-    fun turn(stored: GetLimit?, now: Double): GetTurn {
-        val s = current(stored, now)
-        val wait = max(if (s.misses >= 1) 0.0 else (1 - s.misses) * MISS_EVERY,
-                       if (s.finds >= 1) 0.0 else (1 - s.finds) * FIND_EVERY)
-        return GetTurn(s, ceil(wait).toUInt())
-    }
-
-    fun used(stored: GetLimit?, now: Double, found: Boolean): GetLimit {
-        val s = current(stored, now)
-        if (found) s.finds = max(0.0, s.finds - 1) else s.misses = max(0.0, s.misses - 1)
-        return s
-    }
-
-    fun refused(stored: GetLimit?, now: Double): GetLimit? {
-        val s = current(stored, now)
-        val last = s.logged
-        if (last != null && s.at >= last && s.at - last < MISS_EVERY) return null
-        s.logged = s.at
-        return s
-    }
+    fun record(found: Boolean) = store(getUsed(stored(), clock(), found))
 }

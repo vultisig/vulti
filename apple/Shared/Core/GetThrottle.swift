@@ -68,7 +68,7 @@ final class GetThrottle: @unchecked Sendable {
     /// user check.
     func check() throws {
         try lock.withLock {
-            let t = (RustCore.limits ? getTurn : GetThrottleBefore.turn)(load(), clock())
+            let t = getTurn(stored: load(), now: clock())
             // Saved, so a restart cannot be used to refill.
             store(t.state)
             if t.wait > 0 { throw GetThrottled(seconds: Int(t.wait)) }
@@ -80,7 +80,7 @@ final class GetThrottle: @unchecked Sendable {
     /// older events out of the box.
     func shouldLogRefusal() -> Bool {
         lock.withLock {
-            guard let s = (RustCore.limits ? getRefused : GetThrottleBefore.refused)(load(), clock()) else { return false }
+            guard let s = getRefused(stored: load(), now: clock()) else { return false }
             store(s)
             return true
         }
@@ -88,44 +88,6 @@ final class GetThrottle: @unchecked Sendable {
 
     /// After a lookup: it found something, or nothing.
     func record(found: Bool) {
-        lock.withLock { store((RustCore.limits ? getUsed : GetThrottleBefore.used)(load(), clock(), found)) }
-    }
-}
-
-/// The rule as it was written here, for `RustCore.limits` off.
-enum GetThrottleBefore {
-    static let missCap = 5.0, missEvery = 600.0
-    static let findCap = 30.0, findEvery = 120.0
-
-    /// The allowances as of now. A boot clock that went backwards is a
-    /// restart: nothing is refilled for the time before it.
-    private static func current(_ stored: GetLimit?, _ now: Double) -> GetLimit {
-        guard var s = stored else { return GetLimit(misses: missCap, finds: findCap, at: now, logged: nil) }
-        let passed = max(0, now - s.at)
-        if now >= s.at {
-            s.misses = min(missCap, s.misses + passed / missEvery)
-            s.finds = min(findCap, s.finds + passed / findEvery)
-        }
-        s.at = now
-        return s
-    }
-
-    static func turn(_ stored: GetLimit?, _ now: Double) -> GetTurn {
-        let s = current(stored, now)
-        let wait = max(s.misses >= 1 ? 0 : (1 - s.misses) * missEvery, s.finds >= 1 ? 0 : (1 - s.finds) * findEvery)
-        return GetTurn(state: s, wait: UInt32(min(wait.rounded(.up), Double(UInt32.max))))
-    }
-
-    static func used(_ stored: GetLimit?, _ now: Double, _ found: Bool) -> GetLimit {
-        var s = current(stored, now)
-        if found { s.finds = max(0, s.finds - 1) } else { s.misses = max(0, s.misses - 1) }
-        return s
-    }
-
-    static func refused(_ stored: GetLimit?, _ now: Double) -> GetLimit? {
-        var s = current(stored, now)
-        if let last = s.logged, s.at >= last, s.at - last < missEvery { return nil }
-        s.logged = s.at
-        return s
+        lock.withLock { store(getUsed(stored: load(), now: clock(), found: found)) }
     }
 }

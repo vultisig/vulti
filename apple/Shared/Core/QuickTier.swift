@@ -1311,8 +1311,6 @@ enum RustCore {
     static let imports = sites
     /// What items are called and saved as (Items.swift).
     static let items = sites
-    /// The limit on locked lookups (GetThrottle.swift).
-    static let limits = sites
     /// The joining screens' steps, and the names in them (JoinProgress.swift).
     static let joins = sites
     /// When a device's pin may change (Refresh.swift).
