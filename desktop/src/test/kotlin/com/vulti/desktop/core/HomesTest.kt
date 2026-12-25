@@ -580,6 +580,7 @@ private fun bytesUnder(dir: java.nio.file.Path): Map<String, List<Byte>> = Files
 /**
  * [bytesUnder] once nothing is being written there: what a vault saves on its own threads as it
  * locks or its place is left can still land after the screen has moved on, late on a busy machine.
+ * A save in one home also writes every home's files again with the same bytes (DesktopStore.levelLocked).
  */
 private fun settledBytesUnder(dir: java.nio.file.Path): Map<String, List<Byte>> {
     fun read() = try { bytesUnder(dir) } catch (_: java.nio.file.NoSuchFileException) { null }
@@ -1026,7 +1027,7 @@ class HomesModelTest : LoopbackHarness() {
         d.await("the first vault in front") { it.homes.front == 0 }
         Thread.sleep(500)
         assertFalse(d.state.homes.unopened, "the vault opened here never offers it")
-        val first = bytesUnder(store(d).resolve("homes/0"))
+        val first = settledBytesUnder(store(d).resolve("homes/0"))
         d.model.removeUnopened()
         Thread.sleep(500)
         assertTrue(d.state.homes.two && Files.isRegularFile(store(d).resolve("homes/0/main.vault")))
@@ -1036,7 +1037,7 @@ class HomesModelTest : LoopbackHarness() {
         val one = d.await("that vault is gone, the other in front") { !it.homes.two && it.homes.front == 0 && it.screen is Screen.Home && it.hasMain }
         assertFalse(one.homes.unopened)
         assertTrue(eventually { !Files.exists(store(d).resolve("homes/1")) && !Files.exists(store(d).resolve("homes/removing")) })
-        assertEquals(first.keys, bytesUnder(store(d).resolve("homes/0")).keys, "no file of the other vault went")
+        assertEquals(first.keys, settledBytesUnder(store(d).resolve("homes/0")).keys, "no file of the other vault went")
         unlockHosted(d, a)
         assertTrue(d.state.entries.any { it.host == "first.example" }, "the first vault is as it was")
         lockBoth(d, a)
@@ -1381,7 +1382,7 @@ class HomesModelTest : LoopbackHarness() {
         assertTrue(d.state.unlocked)
         assertEquals(1, d.state.homes.front)
         Thread.sleep(500)
-        assertEquals(other, bytesUnder(home0), "nothing the browser asked read into or wrote any file of the other vault")
+        assertEquals(other, settledBytesUnder(home0), "nothing the browser asked read into or wrote any file of the other vault")
 
         // Locked: front brings the other vault to the front; the answer is a fresh status, that vault first.
         d.lock()
@@ -1400,7 +1401,7 @@ class HomesModelTest : LoopbackHarness() {
         assertEquals(mapOf<String, Any?>("ok" to true, "locked" to true), ask("type" to "save", "host" to "third.example", "username" to "t", "password" to "pw-3"))
         assertEquals(1, DesktopStore.unsyncedSaves(home0).size, "the vault in front took the save")
         Thread.sleep(500)
-        assertEquals(second, bytesUnder(home1), "and no file of the other vault changed")
+        assertEquals(second, settledBytesUnder(home1), "and no file of the other vault changed")
 
         // While a user check is up the vault in front stays in front: a click on the other vault's logo does nothing and
         // the browser's `front` is answered "busy". What was asked is done in the vault it was asked of.
