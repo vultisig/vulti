@@ -2924,7 +2924,8 @@ class Engine(
             // either vault is removed by this host.
             val elsewhere = memberId.isNotEmpty() && mark != vaultMark(session.vaultBytes)
             // Who it is.
-            val known = if (memberId.isEmpty() || elsewhere) null else session.sharedState().members.firstOrNull { it.id == memberId }
+            val known = if (memberId.isEmpty() || elsewhere) null
+                else (session.membersNow() ?: throw ProtocolException("locked")).firstOrNull { it.id == memberId }
             val member = when {
                 memberId.isEmpty() || elsewhere -> {
                     listener.onShareAsk(name)

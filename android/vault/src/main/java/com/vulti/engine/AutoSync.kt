@@ -447,9 +447,14 @@ class HomeSync internal constructor(
         try {
             if (!vaults.isHomeVault(s.vaultBytes)) return
             // With the shared logins that have a code, so a locked device takes a member's ask for one (SPEC.md 6.30).
-            vaults.keepMembers(s.vaultBytes, keptMembers(s), codeLoginHashes(s))
+            val members = keptMembers(s)
+            val codes = codeLoginHashes(s)
+            val c = s.contents
+            // Locked meanwhile: these were read from a vault already emptied, and what was kept before stays.
+            if (s.isLocked) return
+            vaults.keepMembers(s.vaultBytes, members, codes)
             // What this device has now: said when it is locked, so what it lacks is counted for it (SPEC.md 6.26).
-            NewsTag.have(s.contents, nowSeconds()).let { (tags, from) -> vaults.noteHave(s.vaultBytes, tags, from) }
+            NewsTag.have(c, nowSeconds()).let { (tags, from) -> vaults.noteHave(s.vaultBytes, tags, from) }
             // The others' activity boxes, passed here while locked: into the vault (each read once while it is the same).
             vaults.peerBoxes().forEach { (id, b) -> s.takeActivityBox(b.box, id) }
             val carried = vaults.memberSaves()
@@ -3594,11 +3599,11 @@ class HomeSync internal constructor(
 
         private fun serveHello() {
             val h = hello ?: return
-            if (!session.ready || session.isLocked) return
+            val members = session.membersNow() ?: return
             hello = null
             val key = try { h.bytes("key") } catch (_: Exception) { ByteArray(0) }
             val id = h["member"] as? String ?: ""
-            val known = session.sharedState().members.firstOrNull { it.id == id && id.isNotEmpty() }
+            val known = members.firstOrNull { it.id == id && id.isNotEmpty() }
             if (known == null || !Pins.same(known.identity, peer) || !known.key.contentEquals(key)) {
                 finish(mapOf("t" to "share_removed")); return
             }
@@ -3643,8 +3648,9 @@ class HomeSync internal constructor(
             if (session.isLocked) { end(); return }
             if (hello != null) { serveHello(); return }
             val mem = member ?: return
+            val members = session.membersNow() ?: run { end(); return }
             // Removed while connected: told at once.
-            if (session.sharedState().members.none { it.id == mem.id }) { finish(mapOf("t" to "share_removed")); return }
+            if (members.none { it.id == mem.id }) { finish(mapOf("t" to "share_removed")); return }
             if (session.packageSig(mem.id) != lastSig) sendShare(lastSeq)
             sendGrants()
         }
