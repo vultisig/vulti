@@ -1689,7 +1689,8 @@ title is its first line with words, without the marks. A note from before
   name) and account: a matching login with no code yet gets it; a code
   with no login makes a **new login** (with the code, no password); when
   more than one login fits, or the one that fits already has a code, the
-  code is listed for you to place (pick a login, or a new one). A login gets
+  code is listed for you to place: **New login** until you pick one, of the
+  logins that fit and that no code is on or goes to. A login gets
   one code: a second one for it makes a new login. Codes are
   saved in one batch and sync like any other edit.
 - **Not imported** lists codes Vulti keeps out: counter-based (**HOTP**)

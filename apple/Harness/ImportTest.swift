@@ -128,6 +128,13 @@ enum ImportTest {
             check(codeImportActions(entries: [jo, al], codes: codes, chosen: chosen, guess: true) == placed
                   && CodeImportBefore.actions([jo, al], codes, choice: choice) == placed, "codes: a login gets one code")
         }
+        // Offered for a code the user places: only logins that would take it.
+        let plan = planCodeImport(entries: [jo, al], codes: three)
+        check(CodeImport.offered([jo, al], plan, choice: [:], 0) == [al.id] && CodeImport.offered([jo, al], plan, choice: [1: al.id], 0) == []
+              && CodeImport.offered([jo, al], plan, choice: [:], 2) == [], "codes: a login another code goes to is not offered")
+        var full = al
+        full.totp = three[2]
+        check(CodeImport.offered([jo, full], Array(plan.prefix(2)), choice: [:], 0) == [jo.id], "codes: a login with a code is not offered")
         let again = [code("github", "JO"), code("GitHub", "jo", "MZXW6YTBOI"), code("github", "jo", "mzxw6ytboi")]
         check(codesNotHeld(held: codes, fresh: again) == [1] && CodeImportBefore.notHeld(codes, again) == [again[1]], "codes: a second scan adds none")
         let one = "otpauth://totp/A:b?secret=JBSWY3DPEHPK3PXP"

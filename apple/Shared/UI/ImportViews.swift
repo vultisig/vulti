@@ -183,7 +183,7 @@ struct CodeImportSheet: View {
                 Section {
                     LabeledContent(code.issuer.isEmpty ? tr("Code") : code.issuer,
                                    value: code.account.isEmpty ? "" : code.account)
-                    destination(i, code, plan.indices.contains(i) ? plan[i] : .newLogin(site: ""))
+                    destination(i, code, plan)
                 }
             }
             if !state.skipped.isEmpty {
@@ -201,18 +201,20 @@ struct CodeImportSheet: View {
 
     /// Where one code will go: fixed for a match or a new login, a picker
     /// when more than one login fits or the user must choose.
-    @ViewBuilder private func destination(_ i: Int, _ code: Totp, _ place: CodePlacement) -> some View {
-        switch place {
+    @ViewBuilder private func destination(_ i: Int, _ code: Totp, _ plan: [CodePlacement]) -> some View {
+        switch (plan.indices.contains(i) ? plan[i] : .newLogin(site: "")) {
         case .alreadyThere:
             LabeledContent(tr("Already in Vulti"), value: "")
         case .attach(let id):
             LabeledContent(tr("Add to"), value: loginName(id))
         case .newLogin:
             LabeledContent(tr("New login"), value: CodeImport.site(code.issuer))
-        case .place(let candidates):
-            Picker(tr("Add to"), selection: Binding(get: { choice[i] ?? candidates.first ?? "" },
+        case .place:
+            let offered = CodeImport.offered(model.contents.entries, plan, choice: choice, i)
+            // As Import has it: a new login until the user picks.
+            Picker(tr("Add to"), selection: Binding(get: { choice[i].flatMap { offered.contains($0) ? $0 : nil } ?? "" },
                                                 set: { choice[i] = $0 })) {
-                ForEach(candidates, id: \.self) { Text(loginName($0)).tag($0) }
+                ForEach(offered, id: \.self) { Text(loginName($0)).tag($0) }
                 Text(tr("New login")).tag("")
             }
         }

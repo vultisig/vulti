@@ -412,6 +412,22 @@ enum CodeImport {
         RustCore.codes ? codeSite(issuer: issuer, guess: true) : CodeImportBefore.site(issuer)
     }
 
+    /// The logins to offer for code `i`, which the user places: those that fit
+    /// and would take it, so not one that has a code, gets one by itself, or
+    /// was picked for another code (`choice`).
+    static func offered(_ entries: [Entry], _ plan: [CodePlacement], choice: [Int: String], _ i: Int) -> [String] {
+        guard plan.indices.contains(i), case .place(let fits) = plan[i] else { return [] }
+        var full = Set(entries.filter { $0.totp != nil }.map(\.id))
+        for (k, place) in plan.enumerated() {
+            switch place {
+            case .attach(let id): full.insert(id)
+            case .place: if k != i, let id = choice[k] { full.insert(id) }
+            default: break
+            }
+        }
+        return fits.filter { !full.contains($0) }
+    }
+
     /// What Import does with each code. `choice`: for the codes the user
     /// placed by hand, code index -> a login id, or "" for a new login.
     static func actions(_ entries: [Entry], _ codes: [Totp], choice: [Int: String]) -> [CodeAction] {

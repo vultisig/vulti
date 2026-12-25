@@ -462,7 +462,7 @@ fun CodeImportSheetView(sheet: CodeImportSheet, entries: List<Entry>, a: Desktop
                         gathered.codes.forEachIndexed { i, code ->
                             if (i > 0) CardDivider()
                             SettingRow(code.issuer.ifEmpty { tr("Code") }, code.account.ifEmpty { null })
-                            CodeDestination(i, code, plan.getOrElse(i) { CodePlacement.NewLogin("") }, entries, choice)
+                            CodeDestination(i, code, plan, entries, choice)
                         }
                     }
                 }
@@ -503,14 +503,15 @@ fun CodeImportSheetView(sheet: CodeImportSheet, entries: List<Entry>, a: Desktop
  * several logins fit or the matching one already has a code.
  */
 @Composable
-private fun CodeDestination(i: Int, code: Totp, place: CodePlacement, entries: List<Entry>, choice: MutableMap<Int, String>) {
-    when (place) {
+private fun CodeDestination(i: Int, code: Totp, plan: List<CodePlacement>, entries: List<Entry>, choice: MutableMap<Int, String>) {
+    when (val place = plan.getOrElse(i) { CodePlacement.NewLogin("") }) {
         is CodePlacement.AlreadyThere -> SettingRow(tr("Already in Vulti")) {}
         is CodePlacement.Attach -> SettingRow(tr("Add to"), loginName(entries, place.entryId)) {}
         is CodePlacement.NewLogin -> SettingRow(tr("New login"), CodeSite.of(code.issuer)) {}
         is CodePlacement.Place -> {
-            val options = place.candidates + ""
-            val picked = choice[i] ?: place.candidates.firstOrNull() ?: ""
+            val options = CodeImport.offered(entries, plan, choice, i) + ""
+            // As Import has it: a new login until the user picks.
+            val picked = choice[i]?.takeIf { it in options } ?: ""
             fun label(id: String) = if (id.isEmpty()) tr("New login") else loginName(entries, id)
             var open by remember { mutableStateOf(false) }
             Box {

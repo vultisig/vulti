@@ -61,6 +61,20 @@ object CodeImport {
     /** Where each gathered code goes among [entries]. */
     fun placements(entries: List<Entry>, codes: List<Totp>): List<CodePlacement> = planCodeImport(entries, codes)
 
+    /**
+     * The logins to offer for code [i], which the user places: those that fit and would take it, so not one that has
+     * a code, gets one of [codes] by itself, or was picked for another ([choice]). Empty when only a new login is left.
+     */
+    fun offered(entries: List<Entry>, plan: List<CodePlacement>, choice: Map<Int, String>, i: Int): List<String> {
+        val fits = (plan.getOrNull(i) as? CodePlacement.Place)?.candidates ?: return emptyList()
+        val full = entries.filter { it.totp != null }.mapTo(HashSet()) { it.id }
+        plan.forEachIndexed { k, p ->
+            if (p is CodePlacement.Attach) full.add(p.entryId)
+            if (p is CodePlacement.Place && k != i) choice[k]?.let(full::add)
+        }
+        return fits.filter { it !in full }
+    }
+
     /** A login to make (with a code), or a code to attach to an existing login. */
     data class Actions(val newLogins: List<Entry>, val attach: List<Pair<Entry, Totp>>) { override fun toString() = "Actions" }
 

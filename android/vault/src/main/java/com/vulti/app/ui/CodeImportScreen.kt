@@ -132,7 +132,7 @@ internal fun CodeImportScreen(view: CodeImportView?, entries: List<Entry>, a: Ac
                     ListItem(
                         headlineContent = { Text(code.issuer.ifEmpty { tr("Code") }) },
                         supportingContent = if (code.account.isEmpty()) null else ({ Text(code.account) }),
-                        trailingContent = { CodeDestination(i, code, plan.getOrElse(i) { CodePlacement.NewLogin("") }, entries, choice) },
+                        trailingContent = { CodeDestination(i, code, plan, entries, choice) },
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
@@ -158,14 +158,15 @@ internal fun CodeImportScreen(view: CodeImportView?, entries: List<Entry>, a: Ac
 
 /** Where one code will go: fixed for a match or a new login, a menu when several logins fit or the match already has a code. */
 @Composable
-private fun CodeDestination(i: Int, code: Totp, place: CodePlacement, entries: List<Entry>, choice: MutableMap<Int, String>) {
-    when (place) {
+private fun CodeDestination(i: Int, code: Totp, plan: List<CodePlacement>, entries: List<Entry>, choice: MutableMap<Int, String>) {
+    when (val place = plan.getOrElse(i) { CodePlacement.NewLogin("") }) {
         is CodePlacement.AlreadyThere -> Text(tr("Already in Vulti"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         is CodePlacement.Attach -> DestinationText(tr("Add to"), loginName(entries, place.entryId))
         is CodePlacement.NewLogin -> DestinationText(tr("New login"), CodeSite.of(code.issuer).ifEmpty { dash })
         is CodePlacement.Place -> {
-            val options = place.candidates + ""
-            val picked = choice[i] ?: place.candidates.firstOrNull() ?: ""
+            val options = CodeImport.offered(entries, plan, choice, i) + ""
+            // As Import has it: a new login until the user picks.
+            val picked = choice[i]?.takeIf { it in options } ?: ""
             fun label(id: String) = if (id.isEmpty()) tr("New login") else loginName(entries, id)
             var open by remember { mutableStateOf(false) }
             Box {
