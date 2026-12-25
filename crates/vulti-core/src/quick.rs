@@ -1230,7 +1230,7 @@ impl QuickStore {
         rp_id: &str,
         allow: &[Vec<u8>],
     ) -> Result<Vec<Passkey>> {
-        let rp_id = crate::passkey::check_rp_id(rp_id)?;
+        let rp_id = crate::passkey::asked_rp_id(rp_id)?;
         let creds = Creds(self.get(device, &rp_id)?.unwrap_or_default());
         Ok(crate::passkey::pick(
             creds.0.iter().filter_map(|c| c.passkey.as_ref()),

@@ -5,7 +5,7 @@ mod common;
 
 use common::{cred, setup, Counting};
 use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
-use vulti_core::passkey::{folds, identities, Fold, Passkey};
+use vulti_core::passkey::{folds, identities, pick, Fold, Passkey};
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::VaultLog;
@@ -344,6 +344,55 @@ fn an_address_in_any_form_is_no_rp_id() {
         );
     }
     assert!(Passkey::create("163.com", b"u", "jo", "", 0, &mut OsRng).is_ok());
+}
+
+/// White space before the last dot is in no domain name: it neither hides an
+/// address nor is stored with the name.
+#[test]
+fn an_rp_id_with_a_space_before_its_last_dot_is_refused() {
+    let taken =
+        |rp: &str| Passkey::create(rp, b"u", "jo", "", 0, &mut OsRng).map(|p| p.rp_id.clone());
+    for bad in [
+        "10.0.0.1 .",
+        "127.1 .",
+        "::1 .",
+        "example.com .",
+        "example.com\t..",
+        "example.com\u{a0}. ",
+        "example.com . .",
+    ] {
+        assert!(taken(bad).is_err(), "{bad:?} is taken as {:?}", taken(bad));
+    }
+    // Around the whole of it, as before.
+    assert_eq!(taken(" Example.com. ").unwrap(), "example.com");
+}
+
+/// Earlier versions stored such a name with its space. That passkey is still
+/// read from the vault, found as they found it, and signs.
+#[test]
+fn a_passkey_stored_with_a_space_in_its_rp_id_is_still_found() {
+    let (vault, unlocked) = setup();
+    for (stored, asked) in [
+        ("example.com ", "example.com ."),
+        ("10.0.0.1 ", "10.0.0.1 ."),
+    ] {
+        let mut old = new_key("example.com", "jo");
+        old.rp_id = stored.into();
+        let mut log = VaultLog::default();
+        common::save(
+            &vault,
+            &unlocked,
+            &mut log,
+            &passkey_entry("p", old.clone()),
+        );
+        let read = unlocked.reconcile(&vault, &mut log, 20, &mut OsRng);
+        let entries = read.unwrap().entries;
+        assert_eq!(entries[0].passkey.as_ref(), Some(&old));
+
+        let picked = pick(entries[0].passkey.as_ref(), asked, &[]);
+        assert!(signs_in(&picked[0], &old), "{asked:?}");
+        assert_eq!(identities(&entries), [old.identity()]);
+    }
 }
 
 /// A rebuild puts a passkey in its rpId's slot; so does a locked save.

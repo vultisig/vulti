@@ -125,10 +125,22 @@ pub struct Identity {
     pub user_name: String,
 }
 
-/// A relying party id as WebAuthn allows it: a domain name (not an IP
-/// address in any form a browser reads: `127.1`, `0x7f.1`), lowercased,
-/// without a trailing dot.
-pub(crate) fn check_rp_id(rp_id: &str) -> Result<String> {
+/// The relying party id of a new passkey, as WebAuthn allows it: a domain
+/// name (not an IP address in any form a browser reads: `127.1`, `0x7f.1`),
+/// lowercased, without a trailing dot. White space is dropped around it, and
+/// refused before that dot, where it would hide an address.
+fn check_rp_id(rp_id: &str) -> Result<String> {
+    let r = asked_rp_id(rp_id)?;
+    if r.trim_end() != r {
+        return Err(Error::BadPasskey);
+    }
+    Ok(r)
+}
+
+/// The relying party id a sign-in asks for. As [`check_rp_id`], but with the
+/// white space before the last dot, as earlier versions stored it: a passkey
+/// of theirs for `example.com ` is still found.
+pub(crate) fn asked_rp_id(rp_id: &str) -> Result<String> {
     let r = rp_id.trim().trim_end_matches('.').to_ascii_lowercase();
     if r.is_empty()
         || r.starts_with('[')
@@ -298,7 +310,7 @@ pub fn pick<'a>(
     rp_id: &str,
     allow: &[Vec<u8>],
 ) -> Vec<Passkey> {
-    let Ok(rp_id) = check_rp_id(rp_id) else {
+    let Ok(rp_id) = asked_rp_id(rp_id) else {
         return Vec::new();
     };
     passkeys
