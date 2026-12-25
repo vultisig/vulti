@@ -15,8 +15,6 @@ object RustCore {
     val list: Boolean = on
     /** When a device's pin may change (`roster.rs`). */
     val roster: Boolean = on
-    /** Scan card (`card_scan.rs`). */
-    val cards: Boolean = on
     /** Placing imported one-time codes (`code_import.rs`). */
     val codes: Boolean = on
 }

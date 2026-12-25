@@ -28,17 +28,9 @@ enum CardScanTest {
               "card scan: the name is two or more words in capitals")
         check(CardScan.read(["CVV 123", "SIGNATURE"]).isEmpty, "card scan: nothing read from a card's back")
 
-        // The core's parser and the Swift there was.
-        for lines in [["MY BANK", "4111 1111 1111 1111", "VALID THRU 04/27", "JANE Q SMITH"], ["4111-1111", "1111-1111"], [], ["", "JO. O'BRIEN"],
-                      ["1", "2 4111 1111 1111 1111", "01/30"], ["ZOE\u{308} SMITH", "EXP 12-2031"], ["LINE ONE\nJANE SMITH"]] {
-            let found = readCardFront(lines: lines), before = CardScanBefore.read(lines)
-            check(found.cardholder == before.cardholder && found.expiry == before.expiry && found.number?.count == before.number.map { UInt32($0.count) },
-                  "card scan: the core's parser and the Swift one (\(lines.count) lines)")
-        }
         check(readCardFront(lines: ["12 34", "4111 1111 1111 1111"]).number == CardNumberPlace(skip: 4, count: 16),
               "card scan: the core says where the number is, not what")
-        // Where they differ: a number that is no letter is none, and 𝟜 is no digit.
-        check(readCardFront(lines: ["ⅧⅧ ⒶⒷ"]).cardholder == nil && CardScanBefore.read(["ⅧⅧ ⒶⒷ"]).cardholder != nil,
+        check(CardScan.read(["ⅧⅧ ⒶⒷ"]).cardholder == nil,
               "card scan: numerals and circled letters are no name")
         print("card scan: ok")
         frame()

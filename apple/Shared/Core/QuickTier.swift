@@ -1311,8 +1311,6 @@ enum RustCore {
     static let imports = sites
     /// When a device's pin may change (Refresh.swift).
     static let roster = sites
-    /// Scan card (CardScan.swift).
-    static let cards = sites
     /// Placing imported one-time codes (PasswordImport.swift).
     static let codes = sites
 }
