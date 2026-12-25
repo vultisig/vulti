@@ -144,7 +144,8 @@ fn unbase64(text: &str) -> Option<Vec<u8>> {
             acc &= (1 << bits) - 1;
         }
     }
-    Some(out)
+    // Six bits over: one letter more than any number of bytes takes.
+    (bits < 6).then_some(out)
 }
 
 /// A comment as it may stand on an `authorized_keys` line: one line, no
@@ -460,6 +461,20 @@ mod tests {
         put(&mut d, hash.as_bytes());
         put(&mut d, &vec![9u8; len]);
         d
+    }
+
+    #[test]
+    fn base64_of_no_whole_number_of_bytes_is_no_key() {
+        // One letter more than the blob takes: its six bits were dropped.
+        let line = authorized_key(&ed25519_blob(&[3u8; 32]), "").unwrap();
+        for (letter, comment) in [("A", ""), ("/", ""), ("A", " me@laptop")] {
+            let longer = format!("{line}{letter}{comment}");
+            assert_eq!(
+                authorized_key_blob(&longer),
+                Err(Error::BadSshKey),
+                "{longer}"
+            );
+        }
     }
 
     #[test]
