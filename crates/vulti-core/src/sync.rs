@@ -30,7 +30,7 @@
 //! it, [`VaultLog::apply`] the result.
 
 use crate::error::{Error, Result};
-use crate::quick::{normalize_host, released_site};
+use crate::sites::{released_site, site_of_login};
 use crate::vault::{
     clean_label, with_note_line, Entry, PastPassword, RetireSig, UnlockedVault, VaultPublic,
     PASSWORD_HISTORY,
@@ -1120,9 +1120,7 @@ fn login_key(entry: &Entry) -> Option<(String, String)> {
     if entry.passkey.is_some() {
         return None;
     }
-    normalize_host(&entry.host)
-        .ok()
-        .map(|host| (host, entry.username.clone()))
+    site_of_login(&entry.host).map(|host| (host, entry.username.clone()))
 }
 
 /// What a locked device may write: see [`UnlockedVault::scan`].
@@ -1254,9 +1252,19 @@ pub fn proposal_key(entry: &Entry) -> Option<(String, String)> {
         .edit_of
         .clone()
         .unwrap_or_else(|| entry.username.clone());
-    normalize_host(&entry.host)
-        .ok()
-        .map(|host| (host, username))
+    site_of_login(&entry.host).map(|host| (host, username))
+}
+
+/// The site a locked Edit names, if it is one as a released version reads
+/// it, whole (`okta.com`, not `acme.okta.com`): the Edit can then be for a
+/// login on another host of it ([`UnlockedVault::reconcile`]). The Edit that
+/// a fold makes has the copy's host as it is stored, `okta.com..` too.
+pub fn names_released_site(edit: &Entry) -> Option<String> {
+    if edit.edit_of.is_none() || edit.item.is_some() {
+        return None;
+    }
+    let site = released_site(&edit.host)?;
+    (site == edit.host || site_of_login(&edit.host).as_ref() == Some(&site)).then_some(site)
 }
 
 /// The entry id given to a locked save when it is accepted. Derived from the
@@ -1730,11 +1738,7 @@ impl UnlockedVault {
         let mut by_released: Option<BTreeMap<(String, &str), &(String, String)>> = None;
         let mut out = Vec::new();
         for (key, group) in groups.iter_mut() {
-            let names_site = |v: &Version| {
-                v.entry.edit_of.is_some()
-                    && v.entry.item.is_none()
-                    && released_site(&v.entry.host).is_some_and(|s| s == v.entry.host)
-            };
+            let names_site = |v: &Version| names_released_site(&v.entry).is_some();
             if by_login.contains_key(key) || !group.iter().any(names_site) {
                 continue;
             }
@@ -1757,8 +1761,8 @@ impl UnlockedVault {
             let (edits, rest) = std::mem::take(group).into_iter().partition(names_site);
             *group = rest;
             for v in edits {
-                let k = (v.entry.host.clone(), key.1.as_str());
-                match logins.get(&k) {
+                let site = names_released_site(&v.entry).unwrap_or_default();
+                match logins.get(&(site, key.1.as_str())) {
                     Some(login) => out.push(((*login).clone(), vec![v])),
                     None => group.push(v),
                 }

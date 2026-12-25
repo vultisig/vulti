@@ -2172,3 +2172,36 @@ fn a_members_edit_named_by_the_released_site_is_for_a_shared_login_only() {
     // A new login for the domain itself changes none of them.
     assert!(allowed(None, &["b"]));
 }
+
+/// A login a released app stored as `bank.com..` is `bank.com`'s: a member's
+/// save for that site changes it, so it must be shared.
+#[test]
+fn a_members_save_for_a_login_stored_with_dots_is_for_a_shared_login_only() {
+    let p = Pair::new();
+    let login = |host: &str, password: &str| Entry {
+        id: "a".into(),
+        host: host.into(),
+        username: "jo".into(),
+        password: password.into(),
+        ..Entry::default()
+    };
+    for (stored, named) in [
+        ("bank.com..", "bank.com"),
+        ("bank.com", "bank.com.."),
+        ("acme.okta.com..", "okta.com.."),
+    ] {
+        let save = Entry {
+            edit_of: Some("jo".into()),
+            changes: vec!["password".into()],
+            ..login(named, "new")
+        };
+        let sealed = p.vault.seal_entry(save).unwrap();
+        let allowed = |ids: &[&str]| {
+            let entries = vec![login(stored, "old")];
+            p.unlocked
+                .member_save_allowed(sealed.clone(), entries, sharing(false, ids, &[]))
+        };
+        assert!(!allowed(&["b"]), "{named} for {stored}");
+        assert!(allowed(&["a"]), "{named} for {stored}");
+    }
+}

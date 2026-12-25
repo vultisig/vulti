@@ -985,3 +985,31 @@ fn a_waiting_change_outlives_a_joining_and_a_rename() {
         }
     }
 }
+
+/// Released versions took every form here for `bank.com`, stored it as it
+/// was, and name the login `bank.com` in a locked Edit of it.
+#[test]
+fn a_locked_edit_finds_its_login_whatever_form_its_host_was_stored_in() {
+    for (stored, named) in [
+        ("bank.com..", "bank.com"),
+        ("BANK.com...", "bank.com"),
+        ("bank.com", "bank.com.."),
+        ("10.0.0.1..", "10.0.0.1"),
+        // The Edit a released version's fold makes has the copy's own host.
+        ("acme.okta.com..", "okta.com.."),
+        ("acme.okta.com", "okta.com.."),
+    ] {
+        let (v, u) = setup();
+        let mut log = VaultLog::default();
+        save(&v, &u, &mut log, &login("a", stored, "al", "old", 10));
+        let new = login("x", named, "al", "new", 30);
+        locked_save(&v, &mut log, &edit(&new, &["password"], 30));
+        let got = read(&v, &u, &mut log, NOW);
+        assert_eq!(
+            (got.entries.len(), got.pending.len()),
+            (1, 1),
+            "{named} for {stored}"
+        );
+        assert_eq!(got.entries[0].password, "old");
+    }
+}

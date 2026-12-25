@@ -3269,9 +3269,7 @@ impl UnlockedVault {
         let existing = entries.iter().find(|e| {
             !e.deleted
                 && e.file.is_none()
-                && vulti_core::quick::normalize_host(&e.host)
-                    .ok()
-                    .is_some_and(|h| h == target.0)
+                && vulti_core::sites::site_of_login(&e.host).is_some_and(|h| h == target.0)
                 && e.username == target.1
         });
         if let Some(e) = existing {
@@ -3280,8 +3278,7 @@ impl UnlockedVault {
         // An Edit that names the site as a released version reads it is for
         // a login on another host (`UnlockedVault::reconcile`): shared too.
         let released = vulti_core::quick::released_site;
-        let named = released(&save.host).filter(|s| save.edit_of.is_some() && *s == save.host);
-        named.is_none_or(|site| {
+        vulti_core::sync::names_released_site(&save).is_none_or(|site| {
             entries
                 .iter()
                 .filter(|e| !e.deleted && e.file.is_none() && e.username == target.1)
