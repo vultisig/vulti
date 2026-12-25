@@ -151,6 +151,9 @@ final class LoginAsks: @unchecked Sendable {
     /// The sessions each waiting ask came over.
     private var holders: [String: Set<UUID>] = [:]
     private var taken: [String: [Date]] = [:]
+    /// When each ask was first taken: one that comes again after a lock keeps its
+    /// time, counts once toward the hour and is logged once.
+    private var firstTaken: [String: Date] = [:]
     /// Asks answered or dropped here: not taken again.
     private var finished: [String: Date] = [:]
     /// The answer to each ask answered here, sent again when the member
@@ -279,6 +282,7 @@ final class LoginAsks: @unchecked Sendable {
         answers = answers.filter { $0.value.until > now }
         own = own.filter { $0.value.until > now }
         finished = finished.filter { now.timeIntervalSince($0.value) < Self.lifetime * 2 }
+        firstTaken = firstTaken.filter { now.timeIntervalSince($0.value) < Self.lifetime * 2 }
         taken = taken.mapValues { $0.filter { now.timeIntervalSince($0) < 3600 } }.filter { !$0.value.isEmpty }
         usedSeen = usedSeen.filter { now.timeIntervalSince($0.value) < 3600 }
     }
@@ -370,7 +374,7 @@ final class LoginAsks: @unchecked Sendable {
                                          kind: $0.kind, title: $0.title, keyType: $0.keyType) }
             }
             let reason = Self.clean(o["reason"] as? String, max: Self.maxReason)
-            enum Step { case held, again(Peer, JSON), drop, taken }
+            enum Step { case held, again(Peer, JSON), drop, taken(first: Bool) }
             let step: Step = lock.withLock {
                 prune(now)
                 if let p = pending[id] {
@@ -384,28 +388,33 @@ final class LoginAsks: @unchecked Sendable {
                           let peer = sessions[session]?.peer else { return .drop }
                     return .again(peer, a.msg)
                 }
-                guard !logins.isEmpty, (taken[member.id]?.count ?? 0) < Self.perHour else { return .drop }
+                let before = firstTaken[id]
+                guard !logins.isEmpty, before.map({ now.timeIntervalSince($0) < Self.lifetime })
+                        ?? ((taken[member.id]?.count ?? 0) < Self.perHour) else { return .drop }
                 // One open ask per member: a new one replaces it.
                 for (old, p) in pending where p.memberId == member.id {
                     pending[old] = nil
                     holders[old] = nil
                     finished[old] = now
                 }
-                taken[member.id, default: []].append(now)
+                if before == nil {
+                    taken[member.id, default: []].append(now)
+                    firstTaken[id] = now
+                }
                 pending[id] = Pending(id: id, memberId: member.id, member: member.name, purpose: purpose, reason: reason,
-                                      logins: logins, at: now, mark: mark)
+                                      logins: logins, at: before ?? now, mark: mark)
                 if let session { holders[id, default: []].insert(session) }
-                return .taken
+                return .taken(first: before == nil)
             }
             switch step {
             case .held: out.append(id)
             case .again(let peer, let msg): peer.send(msg)
             case .drop: continue
-            case .taken:
+            case .taken(let first):
                 out.append(id)
                 new = true
                 pieces.noteMark(id: id, mark: mark)
-                record(Activity(kind: "login_ask", name: member.name, count: logins.count, mark: mark))
+                if first { record(Activity(kind: "login_ask", name: member.name, count: logins.count, mark: mark)) }
             }
         }
         if new {
@@ -553,11 +562,14 @@ final class LoginAsks: @unchecked Sendable {
     }
 
     /// Lock: the asks waiting here leave (a locked device does not show them
-    /// in this version); grants and ends stay, to be passed on.
-    func locked(now: Date = Date()) {
+    /// in this version) and show again if still open after the unlock; grants and ends stay, to be passed on.
+    func locked() {
         let had: Bool = lock.withLock {
             let had = !pending.isEmpty
-            for id in Array(pending.keys) { _ = drop(id, now: now) }
+            // Not finished: the member says the same ask again on its next session, and the
+            // vault, open again, takes it then (`firstTaken`).
+            pending = [:]
+            holders = [:]
             return had
         }
         lock.withLock { vault = nil }

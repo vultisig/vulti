@@ -264,6 +264,64 @@ class RemoteAgentTest : LoopbackHarness() {
     }
 
     /**
+     * An ask for logins shows only while the vault it is of is open. The bot
+     * says so, with what to tell the owner, in the same words for a locked
+     * vault, another vault open on that device and no device at all: they
+     * would tell of a second vault. Once its vault is open the ask shows.
+     */
+    @Test fun anAskNobodySeesTellsTheBotToHaveVultiUnlocked() {
+        val (d, a, _) = newVault()
+        d.add("bank.example", "bot", "b4nk-pw")
+        val bank = login(d.state.entries, "bank.example")!!
+        d.model.setShared(bank.id, true)
+        d.await("shared") { bank.id in it.sharedIds }
+        val agent = agent(bot = true)
+        val mcp = AgentMcp(agent)
+        join(d, agent)
+        agent.startSync()
+        val args = mapOf("logins" to listOf(bank.id), "purpose" to "use", "reason" to "Pay the bill", "wait_seconds" to 0)
+        fun need() = call(mcp, "vulti_need_logins", args).first.replace(Regex("ask [0-9a-f-]{36}"), "ask ID")
+
+        assertTrue(eventually(20_000) { agent.ownerUnlocked })
+        need()
+        d.await("shown") { it.loginAsk != null }
+        assertTrue("the ask is on their device" in need(), need())
+
+        lockBoth(d, a)
+        assertTrue(eventually(20_000) { !agent.ownerUnlocked })
+        val locked = need()
+        assertTrue("has not seen this yet" in locked && "Please open and unlock Vulti" in locked && "use 1 login" in locked, locked)
+        assertTrue("Please open and unlock Vulti" in call(mcp, "vulti_status").first)
+        assertEquals(null, d.state.loginAsk)
+
+        // Another vault open on that computer.
+        d.await("(+) is offered") { it.homes.canAdd }
+        d.model.addAnotherVault(false)
+        d.await("the picker") { it.homes.picking }
+        d.model.colourPicked()
+        d.screen<Screen.VaultName>("the new vault's name")
+        setup(d, phone("Phone C"), phone("Phone D"), "second")
+        d.await("the second vault open") { it.homes.front == 1 && it.unlocked }
+        Thread.sleep(1_000)
+        assertEquals(locked, need(), "the other vault open: the same words")
+        assertEquals(null, d.state.loginAsk)
+        d.lock()
+        Thread.sleep(500)
+        assertEquals(locked, need(), "both locked: the same words")
+
+        // Its vault opened while the ask waits: it shows.
+        d.model.switchHome()
+        d.await("the first vault in front") { it.homes.front == 0 }
+        unlockHosted(d, a)
+        assertEquals(listOf(bank.id), d.await("the ask shows") { it.loginAsk != null }.loginAsk!!.ask.logins.map { it.id })
+        assertTrue(eventually { "the ask is on their device" in need() }, need())
+
+        d.close()
+        assertTrue(eventually(20_000) { !agent.ownerUnlocked })
+        assertEquals(locked, need(), "no device at all: the same words")
+    }
+
+    /**
      * Ask first (SPEC.md 6.33): a bot joins on Ask first; an ask-first login
      * comes without password until vulti_need_logins is allowed on the owner's
      * device, then with it until End access; a Decline says so.

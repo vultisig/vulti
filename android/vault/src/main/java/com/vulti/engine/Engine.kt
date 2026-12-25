@@ -354,6 +354,8 @@ class EngineConfig(
     val tailcatQrDialMs: Long = 25_000,
     /** Automatic sync: how often a device with no link or session is dialed again over tailcat. */
     val autoDialMs: Long = 60_000,
+    /** The same for a member while an ask of its own waits (SPEC.md 6.30, 6.33): the owner may have just unlocked. */
+    val askDialMs: Long = 10_000,
 )
 
 /**
