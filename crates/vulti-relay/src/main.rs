@@ -38,11 +38,16 @@
 //! Debug builds only: `VULTI_APP` names the launcher instead. Then it retries
 //! the socket for up to 20 seconds.
 
+mod json;
+mod lines;
+
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+
+use lines::{Got, Lines};
 
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
@@ -253,10 +258,10 @@ fn mcp_failure(line: &str, message: &str) -> Option<String> {
     Some(mcp_error(mcp_id(line)?, -32000, message))
 }
 
-/// The refusal of a `line` over 1 MiB, as vulti-mcp on the Mac words it: by
-/// its id wherever in the line that is, null when it has none.
-fn mcp_too_long(line: &str) -> String {
-    let id = mcp_id(line).unwrap_or("null");
+/// The refusal of a line over 1 MiB, as vulti-mcp on the Mac words it: by its
+/// id wherever in the line that is, null when it has none.
+fn mcp_too_long(id: Option<&str>) -> String {
+    let id = id.unwrap_or("null");
     mcp_error(id, -32600, "Message too large: 1 MiB at most")
 }
 
@@ -277,25 +282,28 @@ fn is_initialize(line: &str) -> bool {
 }
 
 /// `vulti-relay mcp`: lines from the MCP client to the app's agent socket, replies back as lines.
-fn mcp(
-    input: impl io::BufRead,
-    mut out: impl Write,
-    mut connect: impl FnMut() -> Option<UnixStream>,
-) {
+fn mcp(input: impl Read, mut out: impl Write, mut connect: impl FnMut() -> Option<UnixStream>) {
     let mut app: Option<UnixStream> = None;
     let mut connections = 0u32;
-    for line in input.lines() {
-        let Ok(line) = line else { break };
-        // Not the app's to answer, and no reason to leave it.
-        if line.len() > MAX_FRAME {
-            if writeln!(out, "{}", mcp_too_long(&line))
-                .and_then(|_| out.flush())
-                .is_err()
-            {
-                return;
+    let mut lines = Lines::new(input);
+    loop {
+        let line = match lines.read() {
+            Got::Line(line) => line,
+            // Not the app's to answer, and no reason to leave it.
+            Got::TooLong(line) => {
+                if writeln!(out, "{}", mcp_too_long(line.id()))
+                    .and_then(|_| out.flush())
+                    .is_err()
+                {
+                    return;
+                }
+                continue;
             }
-            continue;
-        }
+            Got::End => return,
+        };
+        let Ok(line) = std::str::from_utf8(line) else {
+            return;
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -308,17 +316,17 @@ fn mcp(
             }
         }
         let reply = match app.as_mut() {
-            None => mcp_failure(&line, "The Vulti app did not start"),
+            None => mcp_failure(line, "The Vulti app did not start"),
             Some(s) => match write_frame(s, line.as_bytes()).and_then(|_| read_frame(s)) {
                 Ok(Some(reply)) if reply.is_empty() => None,
                 Ok(Some(reply)) => Some(String::from_utf8_lossy(&reply).into_owned()),
                 _ => {
                     app = None;
-                    mcp_failure(&line, "The Vulti app closed")
+                    mcp_failure(line, "The Vulti app closed")
                 }
             },
         };
-        let told = again && app.is_some() && !is_initialize(&line);
+        let told = again && app.is_some() && !is_initialize(line);
         for r in reply
             .into_iter()
             .chain(told.then(|| LIST_CHANGED.to_owned()))
@@ -364,6 +372,65 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What this thread has allocated: how much at once, at most.
+    mod memory {
+        use std::alloc::{GlobalAlloc, Layout, System};
+        use std::cell::Cell;
+
+        thread_local! {
+            static NOW: Cell<isize> = const { Cell::new(0) };
+            static MOST: Cell<isize> = const { Cell::new(0) };
+        }
+
+        struct Watched;
+
+        // SAFETY: the system's allocator does it all; the counts are plain cells.
+        unsafe impl GlobalAlloc for Watched {
+            unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+                NOW.set(NOW.get() + l.size() as isize);
+                MOST.set(MOST.get().max(NOW.get()));
+                unsafe { System.alloc(l) }
+            }
+            unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+                NOW.set(NOW.get() - l.size() as isize);
+                unsafe { System.dealloc(p, l) }
+            }
+        }
+
+        #[global_allocator]
+        static WATCHED: Watched = Watched;
+
+        /// The most that was allocated at once while `f` ran, beyond what was before.
+        pub fn most(f: impl FnOnce()) -> usize {
+            let before = NOW.get();
+            MOST.set(before);
+            f();
+            (MOST.get() - before) as usize
+        }
+    }
+
+    #[test]
+    fn a_line_of_any_length_takes_no_more_memory_than_one_that_fits() {
+        let long = |start: &'static str, end: &'static str| {
+            start
+                .as_bytes()
+                .chain(io::repeat(b'x').take(64 << 20))
+                .chain(end.as_bytes())
+        };
+        let input = long(r#"{"p":""#, "\",\"id\":7}\n")
+            .chain(long(r#"{"id":"a","p":""#, "\"}\n"))
+            .chain(&b"{\"id\":8}"[..]);
+        let mut out = Vec::with_capacity(4096);
+        let most = memory::most(|| mcp(input, &mut out, || None));
+        let ids: Vec<_> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| mcp_id(l).unwrap().to_owned())
+            .collect();
+        assert_eq!(ids, ["7", "\"a\"", "8"]);
+        assert!(most < MAX_FRAME + (256 << 10), "{most} bytes");
+    }
 
     #[test]
     fn agent_fills_never_start_the_app() {

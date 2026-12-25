@@ -2614,7 +2614,9 @@ notification's) writes nothing. A request's `id` is the client's own text:
 the helpers, the app and `vulti-agent` return it exactly as it was sent,
 never as a number they read. A line
 over 1 MiB is refused with a JSON-RPC error (-32600, with the line's `id`
-wherever in it that is; null when it has none), and the next is read as usual. It starts
+wherever in it that is; null when it has none, when the `id` is over 64 KiB
+or when the line is not JSON to its end), and the next is read as usual. The
+helper keeps no more of such a line than of one that fits. It starts
 the app if needed. The app
 accepts the socket only from the helper at its bundled path, with the
 helper's identifier and, when signed by a team, the app's team
