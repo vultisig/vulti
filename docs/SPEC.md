@@ -2612,7 +2612,7 @@ holds no keys and decides nothing: each JSON-RPC line goes to the app over
 frame, and the reply frame comes back as one line; an empty frame (a
 notification's) writes nothing. A request's `id` is the client's own text:
 the helpers, the app and `vulti-agent` return it exactly as it was sent,
-never as a number they read. On the Mac a line
+never as a number they read. A line
 over 1 MiB is refused with a JSON-RPC error (-32600, with the line's `id`
 wherever in it that is; null when it has none), and the next is read as usual. It starts
 the app if needed. The app

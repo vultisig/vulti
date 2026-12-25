@@ -8,7 +8,8 @@
 //! `apple/MCP/main.swift` on the Mac: an MCP client starts it over stdio,
 //! each JSON-RPC line goes to the app as one frame over `agent.sock` (beside
 //! `browser.sock`), and the app's reply frame comes back as one line; an
-//! empty reply (a notification's) writes nothing. It starts the app too.
+//! empty reply (a notification's) writes nothing. A line over 1 MiB is refused
+//! with an error, and the next one is read as usual. It starts the app too.
 //!
 //! Otherwise arguments are not read. Chrome passes the caller's origin
 //! (`chrome-extension://<id>/`, plus `--parent-window=<n>` on Windows);
@@ -234,19 +235,29 @@ fn connect_or_start(path: PathBuf, start: bool) -> Option<UnixStream> {
     None
 }
 
-/// A JSON-RPC error for request `line`, or `None` for a notification (no id).
-fn mcp_failure(line: &str, message: &str) -> Option<String> {
-    // The id goes back as it was sent: a long number would come out of a Value rounded.
+/// The id of request `line` as it was sent: a long number would come out of a
+/// Value rounded. `None` for a notification (no id).
+fn mcp_id(line: &str) -> Option<&str> {
     let msg: std::collections::HashMap<String, &serde_json::value::RawValue> =
         serde_json::from_str(line).ok()?;
-    let id = msg
-        .get("id")
-        .map(|id| id.get())
-        .filter(|id| *id != "null")?;
+    msg.get("id").map(|id| id.get()).filter(|id| *id != "null")
+}
+
+fn mcp_error(id: &str, code: i32, message: &str) -> String {
     let message = serde_json::json!(message);
-    Some(format!(
-        r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32000,"message":{message}}}}}"#
-    ))
+    format!(r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":{code},"message":{message}}}}}"#)
+}
+
+/// A JSON-RPC error for request `line`, or `None` for a notification.
+fn mcp_failure(line: &str, message: &str) -> Option<String> {
+    Some(mcp_error(mcp_id(line)?, -32000, message))
+}
+
+/// The refusal of a `line` over 1 MiB, as vulti-mcp on the Mac words it: by
+/// its id wherever in the line that is, null when it has none.
+fn mcp_too_long(line: &str) -> String {
+    let id = mcp_id(line).unwrap_or("null");
+    mcp_error(id, -32600, "Message too large: 1 MiB at most")
 }
 
 /// Told to the client after the first message on a later connection to the
@@ -275,6 +286,16 @@ fn mcp(
     let mut connections = 0u32;
     for line in input.lines() {
         let Ok(line) = line else { break };
+        // Not the app's to answer, and no reason to leave it.
+        if line.len() > MAX_FRAME {
+            if writeln!(out, "{}", mcp_too_long(&line))
+                .and_then(|_| out.flush())
+                .is_err()
+            {
+                return;
+            }
+            continue;
+        }
         if line.trim().is_empty() {
             continue;
         }
@@ -453,6 +474,52 @@ mod tests {
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "{\"id\":1,\"result\":{}}\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_too_long_is_refused_by_its_id_and_the_app_stays() {
+        let long = |start: &str, end: &str, n: usize| {
+            format!("{start}{}{end}", "x".repeat(n - start.len() - end.len()))
+        };
+        let most = long(r#"{"p":""#, r#"","id":1}"#, MAX_FRAME);
+        let input = [
+            most.clone(),
+            long(r#"{"p":""#, r#"","id":2.50}"#, MAX_FRAME + 1),
+            long(r#"{"p":""#, r#"","x":{"id":3}}"#, MAX_FRAME + 1),
+            long("", "", MAX_FRAME + 1),
+            r#"{"id":4}"#.to_owned(),
+        ]
+        .join("\r\n");
+        let (mut app, relay) = UnixStream::pair().unwrap();
+        let server = std::thread::spawn(move || {
+            assert_eq!(read_frame(&mut app).unwrap().unwrap(), most.as_bytes());
+            write_frame(&mut app, b"first").unwrap();
+            // The next frame on the same connection is the next line that fits.
+            let next = read_frame(&mut app).unwrap();
+            write_frame(&mut app, b"last").ok();
+            next
+        });
+        let mut relay = Some(relay);
+        let mut out = Vec::new();
+        mcp(input.as_bytes(), &mut out, || relay.take());
+        assert_eq!(server.join().unwrap().unwrap(), br#"{"id":4}"#);
+        let refused = |id: &str| {
+            format!(
+                r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32600,"message":"Message too large: 1 MiB at most"}}}}"#
+            )
+        };
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            [
+                "first",
+                &refused("2.50"),
+                &refused("null"),
+                &refused("null"),
+                "last"
+            ]
         );
     }
 
