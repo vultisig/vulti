@@ -888,6 +888,9 @@ class QuickTier(
         // What the decoy vault shows: Get held searches only these (findDecoy).
         val decoy = if (main && session != null) try { session.decoyIds() } catch (e: Exception) { emptySet() } else emptySet()
         synchronized(this) {
+            // Locked since the check above: the pieces could not be made (no codes at all), and
+            // [locked] may have run already, so nothing would forget what is noted now.
+            if (session?.isLocked == true) return
             if (main) { lastEntries = entries; lastSession = session; lastRecent = recent }
             // Equal to what was last built: nothing to do. Not while a rebuild runs: it is writing
             // something else (a change since taken back), and this must be built after it.
