@@ -24,7 +24,8 @@
 //! account's only (the app's BrowserBridge and PeerCheck).
 //!
 //! Frames, both sides: a 4-byte length in native byte order, then that many
-//! bytes of UTF-8 JSON, at most 1 MiB (docs/SPEC.md 8.4).
+//! bytes of UTF-8 JSON, at most 1 MiB (docs/SPEC.md 8.4). A longer one from the
+//! browser is refused, and the next one is read as usual.
 //!
 //! The socket (the app's `Platform.browserSocket`):
 //! - Linux: `$XDG_RUNTIME_DIR/vulti/browser.sock`; without XDG_RUNTIME_DIR,
@@ -63,11 +64,12 @@ use std::os::unix::net::UnixStream;
 use uds_windows::UnixStream;
 
 const MAX_FRAME: usize = 1 << 20;
+/// The most Chrome sends to a native host in one message: a longer length is no frame.
+const MAX_CHROME: usize = 64 << 20;
 const START_WAIT: Duration = Duration::from_secs(20);
 
-/// Reads one frame; `Ok(None)` at a clean end of input. It has room for a
-/// newline after it: memory that grows leaves a copy behind.
-fn read_frame(r: &mut impl Read) -> io::Result<Option<Bytes>> {
+/// Reads a frame's length; `Ok(None)` at a clean end of input.
+fn read_length(r: &mut impl Read) -> io::Result<Option<usize>> {
     let mut header = [0u8; 4];
     let mut got = 0;
     while got < 4 {
@@ -79,7 +81,12 @@ fn read_frame(r: &mut impl Read) -> io::Result<Option<Bytes>> {
             Err(e) => return Err(e),
         }
     }
-    let n = u32::from_ne_bytes(header) as usize;
+    Ok(Some(u32::from_ne_bytes(header) as usize))
+}
+
+/// Reads the `n` bytes of a frame. It has room for a newline after it: memory
+/// that grows leaves a copy behind.
+fn read_body(r: &mut impl Read, n: usize) -> io::Result<Bytes> {
     if n > MAX_FRAME {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -89,7 +96,26 @@ fn read_frame(r: &mut impl Read) -> io::Result<Option<Bytes>> {
     let mut body = Zeroizing::new(Vec::with_capacity(n + 1));
     body.resize(n, 0);
     r.read_exact(&mut body)?;
-    Ok(Some(body))
+    Ok(body)
+}
+
+/// Reads one frame; `Ok(None)` at a clean end of input.
+fn read_frame(r: &mut impl Read) -> io::Result<Option<Bytes>> {
+    match read_length(r)? {
+        Some(n) => read_body(r, n).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Reads the `left` bytes of a frame too long to keep, so that the one after it is found.
+fn skip_body(r: &mut impl Read, mut left: usize) -> io::Result<()> {
+    let mut piece = Zeroizing::new(vec![0u8; 1 << 16]);
+    while left > 0 {
+        let n = left.min(piece.len());
+        r.read_exact(&mut piece[..n])?;
+        left -= n;
+    }
+    Ok(())
 }
 
 fn write_frame(w: &mut impl Write, body: &[u8]) -> io::Result<()> {
@@ -383,7 +409,19 @@ fn main() {
     }
     let mut app: Option<UnixStream> = None;
     // Stops when the browser closes the pipe or sends something that is not a frame.
-    while let Ok(Some(message)) = read_frame(&mut stdin) {
+    while let Ok(Some(n)) = read_length(&mut stdin) {
+        if n > MAX_FRAME && n <= MAX_CHROME {
+            // Not the app's to answer, and no reason to leave it.
+            if skip_body(&mut stdin, n).is_err()
+                || write_frame(&mut stdout, &failure("Message too large")).is_err()
+            {
+                break;
+            }
+            continue;
+        }
+        let Ok(message) = read_body(&mut stdin, n) else {
+            break;
+        };
         if app.is_none() {
             app = connect_to_app(starts_app(&message));
         }
