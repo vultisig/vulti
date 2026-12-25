@@ -799,7 +799,7 @@
      {
       "ol": [
        "Open **Password health**. Under **Let an agent change them**, pick your agent (Claude Code, Codex or Other) and choose **Copy prompt**.",
-       "Paste it into the agent, which installs Vulti's MCP server and uses your Chrome, Brave or Firefox with the Vulti extension.",
+       "Paste it into the agent, which installs Vulti's MCP server and uses your Chrome, Brave or Firefox with the Vulti extension. On Windows and Linux, use a browser installed for all users of the computer: Vulti gives an agent's passwords to no other.",
        "Keep Vulti unlocked. When it asks which logins the agent may change, pick them (weak, reused and old ones start ticked), choose how long (1 hour, 1 day or 1 week) and **Allow**. Vulti doesn't lock for idle time while access holds; a lock pauses it.",
        "A banner shows while access lasts. **End** or locking stops it."
       ]

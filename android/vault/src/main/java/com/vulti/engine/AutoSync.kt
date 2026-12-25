@@ -668,8 +668,8 @@ class HomeSync internal constructor(
                         }
                     }
                 }
-                val until = System.currentTimeMillis() + config.autoDialMs
-                while (System.currentTimeMillis() < until && running && round == dialRound && gen == generation) Thread.sleep(200)
+                val dialed = System.currentTimeMillis()
+                while (System.currentTimeMillis() < dialed + (if (askWaits()) minOf(config.askDialMs, config.autoDialMs) else config.autoDialMs) && running && round == dialRound && gen == generation) Thread.sleep(200)
             }
             // Nothing is tried any more: nothing to say of tries.
             if (!running) Connections.keepAttempts(vaults.home, emptySet())
@@ -3065,6 +3065,21 @@ class HomeSync internal constructor(
         return a.id
     }
 
+    /** Member: an ask of its own, for logins or for a code, still waits on the owner. */
+    private fun askWaits(): Boolean {
+        val now = System.currentTimeMillis()
+        return synchronized(myLoginLock) { myLoginAsks.values.any { it.state == MyLoginAsk.State.ASKING && now - it.atMs < loginAskMs } } ||
+            synchronized(myAsks) { myAsks.values.any { it.state == MyAsk.State.ASKING && now - it.atMs < ASK_MS } }
+    }
+
+    /**
+     * Member: a session is open now with an owner device whose vault (the
+     * one shared with this member) is unlocked: only there does an ask for
+     * logins show. False says no more than that: no device answered, or one
+     * did and that vault is locked on it.
+     */
+    fun ownerUnlockedNow(): Boolean = memberConns.any { it.ownerUnlocked }
+
     /** Member: the ask for logins still waiting, or null. */
     fun pendingLoginAsk(): MyLoginAsk? = synchronized(myLoginLock) {
         endOldLoginAsks()
@@ -4399,6 +4414,7 @@ class AutoSync(
     fun notePendingChange(loginId: String, cred: Credential): Boolean = inFront?.notePendingChange(loginId, cred) ?: false
     fun pendingChange(loginId: String): Credential? = inFront?.pendingChange(loginId)
     fun pendingLoginAsk(): MyLoginAsk? = inFront?.pendingLoginAsk()
+    fun ownerUnlockedNow(): Boolean = inFront?.ownerUnlockedNow() ?: false
     fun pendingCodeAsk(): MyAsk? = inFront?.pendingCodeAsk()
     fun myGrants(): List<LoginGrant> = inFront?.myGrants() ?: emptyList()
     fun grantedLogin(loginId: String): GrantLogin? = inFront?.grantedLogin(loginId)

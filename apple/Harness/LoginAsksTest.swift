@@ -330,6 +330,23 @@ enum LoginAsksTest {
         a.take([long], member: other, session: nil)
         check(a.asks().first { $0.memberId == "bot-2" }?.reason.count == LoginAsks.maxReason, "the reason: at most 200 characters")
 
+        // The vault locks before an answer: the same ask, said again after the unlock, shows, and is counted and logged once.
+        let c = LoginAsks(pieces: CodePieces())
+        let lockLog = Log()
+        c.onActivity { lockLog.add($0) }
+        let waiting = ask(["login-7"])
+        for _ in 0..<12 {
+            c.take([waiting], member: member, session: nil)
+            c.locked()
+        }
+        check(c.asks().isEmpty, "lock: the ask leaves")
+        c.take([waiting], member: member, session: nil)
+        check(c.asks().map(\.id) == [waiting["id"] as! String], "lock: still open after the unlock, it shows again")
+        check(lockLog.kinds() == ["login_ask"], "lock: the ask is logged once, not at each unlock")
+        c.locked()
+        check(c.take([waiting], member: member, session: nil, now: Date().addingTimeInterval(LoginAsks.lifetime + 1)).isEmpty,
+              "lock: past its 10 minutes it is not taken again")
+
         // Allow on A: B drops the ask and keeps the grant; End access on B ends it on A.
         let shared = ask(["login-6"])
         let sharedId = shared["id"] as! String

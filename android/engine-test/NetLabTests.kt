@@ -384,6 +384,39 @@ fun netLabTest() {
         m.lock(); p.lock()
     }
 
+    part("a bot's ask made while the vault is locked shows soon after it is unlocked") {
+        // As in the app: a round of dials a minute, but every askDialMs while an ask waits.
+        val bot = Device("Lab Bot", LocalNet(), config = EngineConfig(helloTimeoutMs = 15_000, pingMs = 1_000, deadMs = 4_000,
+            bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300, autoRetryMs = 500, tailcat = true, autoDialMs = 60_000, askDialMs = 2_000), windowMs = 14_000)
+        lab.node(bot.name, bot.store)
+        if (!unlockBoth(m, p, LAB_VAULT)) { labCheck(false, "(Mac and phone unlocked)"); return@part }
+        val bank = m.vault!!.add("bank.example", "bot", "b4nk", "")
+        m.vault!!.setShared(m.entry(bank.id)!!, true)
+        m.qrs.clear(); m.asked.clear()
+        val h = m.hostShare()
+        val qr = m.qrs.next()
+        val g = bot.async { val s = readScan(qr); it.joinShare(s.qr, s.tailcat, agent = true) }
+        m.asked.poll(10, TimeUnit.SECONDS)
+        m.engine.answerShare(true)
+        val (hb, gb) = h.next() to g.next()
+        // (The lab drops what is on its way when a side closes, so the Mac may miss the last `share_done`.)
+        labCheck(gb is Outcome.SharedBy, "the bot joins over the internet ($hb / $gb)")
+        m.lock(); p.lock()
+        m.auto.start(); bot.auto.start()
+        Thread.sleep(4_000)
+        val ask = bot.auto.askLogins(listOf(bank.id), "use", "Pay the bill", "Lab Bot")!!
+        Thread.sleep(3_000)
+        labCheck(m.auto.loginAsks().isEmpty() && !bot.auto.ownerUnlockedNow(), "locked, the Mac takes no ask")
+        labCheck(unlockBoth(m, p, LAB_VAULT), "(unlocked)")
+        val t = System.currentTimeMillis()
+        val shown = eventually(20_000) { m.auto.loginAsks().any { it.id == ask } }
+        labCheck(shown && since(t) < 10_000, "the ask shows ${secs(since(t))} after the unlock (limit 10 s; the next round of dials is a minute away)")
+        labCheck(eventually { bot.auto.ownerUnlockedNow() }, "and the bot knows an unlocked device has it")
+        bot.auto.stop()
+        stopAuto(m, p)
+        m.lock(); p.lock()
+    }
+
     var unlocked = false
     var bigBytes = 0L
     val logins = (0 until 1500).map { i ->

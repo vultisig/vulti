@@ -157,7 +157,8 @@ compose.desktop {
                 menu = true
                 menuGroup = "Vulti"
                 shortcut = true
-                // %LOCALAPPDATA%\Programs\Vulti: apart from the data folder %LOCALAPPDATA%\Vulti,
+                // %LOCALAPPDATA%\ProgramsVulti (jpackage's argument file drops the backslash;
+                // kept, since every release so far is installed there): apart from the data folder %LOCALAPPDATA%\Vulti,
                 // which an uninstall or upgrade must never touch.
                 installationPath = "Programs\\Vulti"
                 perUserInstall = true

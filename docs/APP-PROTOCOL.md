@@ -3320,6 +3320,9 @@ until answered. It goes in `share_hello` as `"login_asks":[...]` on every
 session with an owner device that starts while it is open, and as
 `{"t":"login_ask", ...the ask}` on every member session open then. One
 open ask per member; a new one replaces it (`login_ask_end` for the old).
+While an ask of its own waits (this one, or one for a code), a member dials
+the owner devices it has no session with every 10 seconds, not every 60, so
+one that was just unlocked shows the ask.
 
 **An owner device** takes it only while unlocked, only from a current
 member that is a bot, and keeps only ids that member gets and has ask
