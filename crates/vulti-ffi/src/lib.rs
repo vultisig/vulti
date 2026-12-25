@@ -36,6 +36,8 @@ pub use cosigner::*;
 pub use health::*;
 mod card_scan;
 pub use card_scan::*;
+mod code_placing;
+pub use code_placing::*;
 mod get_limit;
 pub use get_limit::*;
 mod items;

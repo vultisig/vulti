@@ -5,15 +5,22 @@
 // codes or an export file's codes and works out what to save.
 package com.vulti.engine
 
+import uniffi.vulti_ffi.CodeAction
 import uniffi.vulti_ffi.CodePlacement
+import uniffi.vulti_ffi.CodeScanException
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.ImportedCodes
 import uniffi.vulti_ffi.SkippedCode
 import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.codeImportActions
+import uniffi.vulti_ffi.codeSite
+import uniffi.vulti_ffi.codesNotHeld
 import uniffi.vulti_ffi.isCodeTransfer
 import uniffi.vulti_ffi.parseCodeExport
 import uniffi.vulti_ffi.parseCodeTransfer
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.planCodeImport
+import uniffi.vulti_ffi.readScannedCode
 
 object CodeImport {
     /** Codes gathered so far, from scans or an export file. */
@@ -22,15 +29,11 @@ object CodeImport {
         val skipped: List<SkippedCode> = emptyList(),
         /** Google transfer batches seen: batch id -> (indexes in, size). */
         val batches: Map<UInt, Pair<Set<UInt>, UInt>> = emptyMap(),
-        /** issuer\u0000account\u0000secret of every code held, to drop a re-scan. */
-        val seen: Set<String> = emptySet(),
     ) {
         override fun toString() = "Gathered" // never what it holds in a log
         /** A batch has been started but not every QR of it scanned yet. */
         val batchIncomplete: Boolean get() = batches.any { it.value.first.size < it.value.second.toInt() }
     }
-
-    private fun key(t: Totp) = "${t.issuer.lowercase()}\u0000${t.account.lowercase()}\u0000${t.secret.uppercase()}"
 
     /**
      * Add a scanned QR: a Google transfer code (`otpauth-migration://`, one
@@ -38,36 +41,21 @@ object CodeImport {
      * or null when the text is not a one-time code.
      */
     fun scan(prev: Gathered, text: String): Gathered? {
-        val trimmed = text.trim()
-        val fresh: List<Totp>
-        var skipped = prev.skipped
-        var batches = prev.batches
-        when {
-            isCodeTransfer(trimmed) -> {
-                val batch = try { parseCodeTransfer(trimmed) } catch (e: Exception) { return null }
-                if (batch.batchSize > 1u) {
-                    val have = (batches[batch.batchId]?.first ?: emptySet()) + batch.batchIndex
-                    batches = batches + (batch.batchId to (have to batch.batchSize))
-                }
-                fresh = batch.codes
-                skipped = skipped + batch.skipped
-            }
-            trimmed.startsWith("otpauth://", ignoreCase = true) -> {
-                val t = try { parseOtpauth(trimmed) } catch (e: Exception) { return null }
-                fresh = listOf(t)
-            }
-            else -> return null
-        }
-        val seen = prev.seen.toMutableSet()
-        val codes = prev.codes.toMutableList()
-        for (c in fresh) if (seen.add(key(c))) codes.add(c)
-        return Gathered(codes, skipped, batches, seen)
+        val batch = (if (RustCore.codes) try { readScannedCode(text) } catch (e: CodeScanException) { null }
+            else CodeImportBefore.read(text)) ?: return null
+        val batches = if (batch.batchSize <= 1u) prev.batches else
+            prev.batches + (batch.batchId to ((prev.batches[batch.batchId]?.first ?: emptySet()) + batch.batchIndex to batch.batchSize))
+        return Gathered(prev.codes + notHeld(prev.codes, batch.codes), prev.skipped + batch.skipped, batches)
     }
+
+    /** The [fresh] ones that are not [held] yet: a QR may be scanned twice. */
+    private fun notHeld(held: List<Totp>, fresh: List<Totp>): List<Totp> =
+        if (RustCore.codes) codesNotHeld(held, fresh).map { fresh[it.toInt()] } else CodeImportBefore.notHeld(held, fresh)
 
     /** An authenticator app's export file; throws for an encrypted or unknown one. */
     fun fromFile(bytes: ByteArray): Gathered {
         val got = parseCodeExport(bytes)
-        return Gathered(got.codes, got.skipped, seen = got.codes.map(::key).toSet())
+        return Gathered(got.codes, got.skipped)
     }
 
     /** Where each gathered code goes among [entries]. */
@@ -83,29 +71,16 @@ object CodeImport {
      * login so nothing is lost.
      */
     fun resolve(entries: List<Entry>, codes: List<Totp>, choice: Map<Int, String> = emptyMap()): Actions {
-        val plan = planCodeImport(entries, codes)
+        val actions = if (RustCore.codes) codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() }, guess = false)
+            else CodeImportBefore.actions(entries, codes, choice)
         val byId = entries.associateBy { it.id }
         val newLogins = ArrayList<Entry>()
         val attach = ArrayList<Pair<Entry, Totp>>()
-        fun attachOrNew(code: Totp, id: String?) {
-            val old = id?.let { byId[it] }
-            if (old != null && old.totp == null && !old.deleted) {
-                attach.add(old to code)
-            } else {
-                val site = CodeSite.of(code.issuer)
-                newLogins.add(PasswordImport.newEntry(site, code.account, "", quick = site.isNotEmpty(), totp = code))
-            }
-        }
-        for ((i, code) in codes.withIndex()) {
-            when (val p = plan.getOrElse(i) { CodePlacement.NewLogin("") }) {
-                is CodePlacement.AlreadyThere -> {}
-                is CodePlacement.Attach -> attachOrNew(code, p.entryId)
-                is CodePlacement.NewLogin -> attachOrNew(code, null)
-                is CodePlacement.Place -> {
-                    val c = choice[i]
-                    attachOrNew(code, if (c.isNullOrEmpty()) null else c)
-                }
-            }
+        for ((code, action) in codes.zip(actions)) when (action) {
+            is CodeAction.Nothing -> {}
+            is CodeAction.Attach -> attach.add(byId.getValue(action.entryId) to code)
+            is CodeAction.NewLogin ->
+                newLogins.add(PasswordImport.newEntry(action.site, code.account, "", quick = action.site.isNotEmpty(), totp = code))
         }
         return Actions(newLogins, attach)
     }
@@ -113,8 +88,48 @@ object CodeImport {
 
 /** A starting site for a new login from a code's issuer. */
 object CodeSite {
-    fun of(issuer: String): String {
+    fun of(issuer: String): String = if (RustCore.codes) codeSite(issuer, guess = false) else CodeImportBefore.site(issuer)
+}
+
+/** The same as it was written here, for [RustCore.codes] off. */
+object CodeImportBefore {
+    private fun key(t: Totp) = "${t.issuer.lowercase()}\u0000${t.account.lowercase()}\u0000${t.secret.uppercase()}"
+
+    fun read(text: String): ImportedCodes? {
+        val trimmed = text.trim()
+        return try {
+            when {
+                isCodeTransfer(trimmed) -> parseCodeTransfer(trimmed)
+                trimmed.startsWith("otpauth://", ignoreCase = true) -> ImportedCodes(listOf(parseOtpauth(trimmed)), emptyList(), 0u, 1u, 0u)
+                else -> null
+            }
+        } catch (e: Exception) { null }
+    }
+
+    fun notHeld(held: List<Totp>, fresh: List<Totp>): List<Totp> {
+        val seen = held.map(::key).toMutableSet()
+        return fresh.filter { seen.add(key(it)) }
+    }
+
+    fun site(issuer: String): String {
         val s = issuer.lowercase().filter { !it.isWhitespace() }
         return if ('.' in s) Sites.clean(s) else ""
+    }
+
+    fun actions(entries: List<Entry>, codes: List<Totp>, choice: Map<Int, String>): List<CodeAction> {
+        val plan = planCodeImport(entries, codes)
+        val byId = entries.associateBy { it.id }
+        fun attachOrNew(code: Totp, id: String?): CodeAction {
+            val old = id?.let { byId[it] }
+            return if (old != null && old.totp == null && !old.deleted) CodeAction.Attach(old.id) else CodeAction.NewLogin(site(code.issuer))
+        }
+        return codes.mapIndexed { i, code ->
+            when (val p = plan.getOrElse(i) { CodePlacement.NewLogin("") }) {
+                is CodePlacement.AlreadyThere -> CodeAction.Nothing
+                is CodePlacement.Attach -> attachOrNew(code, p.entryId)
+                is CodePlacement.NewLogin -> attachOrNew(code, null)
+                is CodePlacement.Place -> attachOrNew(code, choice[i]?.ifEmpty { null })
+            }
+        }
     }
 }

@@ -208,7 +208,7 @@ struct CodeImportSheet: View {
         case .attach(let id):
             LabeledContent(tr("Add to"), value: loginName(id))
         case .newLogin:
-            LabeledContent(tr("New login"), value: CodeMatch.site(code.issuer))
+            LabeledContent(tr("New login"), value: CodeImport.site(code.issuer))
         case .place(let candidates):
             Picker(tr("Add to"), selection: Binding(get: { choice[i] ?? candidates.first ?? "" },
                                                 set: { choice[i] = $0 })) {

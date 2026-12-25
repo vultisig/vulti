@@ -23,4 +23,6 @@ object RustCore {
     val roster: Boolean = on
     /** Scan card (`card_scan.rs`). */
     val cards: Boolean = on
+    /** Placing imported one-time codes (`code_import.rs`). */
+    val codes: Boolean = on
 }

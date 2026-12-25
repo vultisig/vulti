@@ -24,9 +24,11 @@
 //! (with [`Zeroize`]).
 
 use crate::error::{Error, Result};
+use crate::sites::{clean, is_space, lower};
 use crate::totp::{Algorithm, Totp};
 use crate::vault::Entry;
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use std::collections::{BTreeMap, HashSet};
 use zeroize::{Zeroize, Zeroizing};
 
 const DEFAULT_DIGITS: u8 = 6;
@@ -1147,6 +1149,117 @@ fn makes(t: &Totp) -> Option<Made> {
     Some((Zeroizing::new(secret), t.algorithm as u8, digits, period))
 }
 
+/// Why a scanned text gives no code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanError {
+    /// A Google Authenticator transfer code that does not read.
+    Transfer,
+    /// An `otpauth://` link that does not read.
+    Link,
+    /// Neither.
+    NoCode,
+}
+
+/// What one scanned QR code holds: a Google Authenticator transfer code, or a
+/// single `otpauth://` link.
+pub fn read_scanned(text: &str) -> std::result::Result<Codes, ScanError> {
+    let text = crate::sites::trim(text);
+    if after(text, MIGRATION).is_some() {
+        return parse_migration(text).map_err(|_| ScanError::Transfer);
+    }
+    if after(text, LINK).is_none() {
+        return Err(ScanError::NoCode);
+    }
+    let mut one = Codes::single();
+    one.codes
+        .push(crate::totp::parse_otpauth(text).map_err(|_| ScanError::Link)?);
+    Ok(one)
+}
+
+/// What two scans of one code have in common: issuer, account and secret,
+/// whatever their case.
+#[derive(PartialEq, Eq, Hash)]
+struct Same([String; 3]);
+
+impl Same {
+    fn of(t: &Totp) -> Self {
+        Self([&t.issuer, &t.account, &t.secret].map(|s| s.to_lowercase()))
+    }
+}
+
+impl Drop for Same {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+/// Which of `fresh`, by their place, are not among `held` or earlier in
+/// `fresh`: a QR code may be scanned twice.
+pub fn not_held(held: &[Totp], fresh: &[Totp]) -> Vec<usize> {
+    let mut seen: HashSet<Same> = held.iter().map(Same::of).collect();
+    let new = |(i, t)| seen.insert(Same::of(t)).then_some(i);
+    fresh.iter().enumerate().filter_map(new).collect()
+}
+
+/// The site a new login starts with, from its code's issuer: the host it
+/// names, if it names one ("login.GitHub.com"), else none. With `guess` a bare
+/// name gets ".com" ("GitHub").
+pub fn issuer_site(issuer: &str, guess: bool) -> String {
+    let mut name = lower(issuer);
+    name.retain(|c| !is_space(c));
+    let host = clean(&name);
+    if name.contains('.') || (guess && host.contains(':')) {
+        host
+    } else if guess && !host.is_empty() {
+        format!("{host}.com")
+    } else {
+        String::new()
+    }
+}
+
+/// What an import does with one code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Nothing: it is in the vault already.
+    Nothing,
+    /// It goes onto this login.
+    Attach(String),
+    /// It goes onto a new login with this site, or none.
+    NewLogin(String),
+}
+
+/// What an import does with each of `codes`: as [`plan`] has it, and where
+/// that leaves the code to the user, as `chosen` says (the code's place, and
+/// the id of a login, or empty for a new one). A code nobody placed, or whose
+/// login has a code by now, goes onto a new login, so that none is lost.
+pub fn actions(
+    entries: &[Entry],
+    codes: &[Totp],
+    chosen: &BTreeMap<usize, String>,
+    guess: bool,
+) -> Vec<Action> {
+    let free: HashSet<&str> = entries
+        .iter()
+        .filter(|e| e.totp.is_none() && !e.deleted)
+        .map(|e| e.id.as_str())
+        .collect();
+    let planned = plan(entries, codes).into_iter().zip(codes).enumerate();
+    planned
+        .map(|(i, (place, code))| {
+            let login = match &place {
+                Placement::AlreadyThere(_) => return Action::Nothing,
+                Placement::Attach(id) => Some(id),
+                Placement::Place(_) => chosen.get(&i),
+                Placement::NewLogin(_) => None,
+            };
+            match login.filter(|id| free.contains(id.as_str())) {
+                Some(id) => Action::Attach(id.clone()),
+                None => Action::NewLogin(issuer_site(&code.issuer, guess)),
+            }
+        })
+        .collect()
+}
+
 /// Where each of `codes` goes among the vault's `entries`:
 ///
 /// * a login whose site fits the code's issuer and whose username is the
@@ -1254,6 +1367,89 @@ mod tests {
         assert_eq!(*percent_decode("a%2Bb%3D%3D"), "a+b==");
         assert_eq!(*percent_decode("100%"), "100%");
         assert_eq!(*percent_decode("%2"), "%2");
+    }
+
+    fn code(issuer: &str, account: &str, secret: &str) -> Totp {
+        Totp::from_secret(secret, issuer, account).unwrap()
+    }
+
+    #[test]
+    fn a_scan_says_what_it_could_not_read() {
+        let failed = |t: &str| read_scanned(t).err();
+        assert_eq!(failed("hello"), Some(ScanError::NoCode));
+        assert_eq!(failed("otpauth://nothing"), Some(ScanError::Link));
+        assert_eq!(failed("OTPAUTH-migration://x"), Some(ScanError::Transfer));
+        let one = read_scanned(" OTPAuth://totp/A:b?secret=JBSWY3DPEHPK3PXP\n").unwrap();
+        assert_eq!((one.codes.len(), one.batch_size), (1, 1));
+    }
+
+    #[test]
+    fn a_code_scanned_again_is_not_new() {
+        let a = code("GitHub", "Jo", "JBSWY3DPEHPK3PXP");
+        let same = code("github", "jo", "JBSWY3DPEHPK3PXP");
+        let other = code("GitHub", "Jo", "GEZDGNBVGY3TQOJQ");
+        assert_eq!(
+            not_held(&[], &[a.clone(), same.clone(), other.clone()]),
+            [0, 2]
+        );
+        assert_eq!(not_held(&[a], &[same, other]), [1]);
+    }
+
+    #[test]
+    fn an_issuer_names_a_site_or_none() {
+        for (issuer, site, guessed) in [
+            ("Login.GitHub.com", "login.github.com", "login.github.com"),
+            ("https://bank.com/x", "bank.com", "bank.com"),
+            ("Acme Bank", "", "acmebank.com"),
+            ("a:b", "", "a:b"),
+            ("", "", ""),
+            ("//", "", ""),
+        ] {
+            assert_eq!(issuer_site(issuer, false), site, "{issuer}");
+            assert_eq!(issuer_site(issuer, true), guessed, "{issuer}");
+        }
+    }
+
+    #[test]
+    fn no_code_is_lost_whatever_the_user_chose() {
+        let login = |id: &str, totp| Entry {
+            id: id.into(),
+            host: "github.com".into(),
+            username: id.into(),
+            totp,
+            ..Entry::default()
+        };
+        let mine = code("GitHub", "x", "GEZDGNBVGY3TQOJQ");
+        let entries = [
+            login("jo", None),
+            login("al", None),
+            login("has", Some(mine.clone())),
+        ];
+        let codes = [
+            code("GitHub", "jo", "JBSWY3DPEHPK3PXP"),
+            code("GitHub", "", "JBSWY3DPEHPK3PXQ"),
+            code("Other", "", "JBSWY3DPEHPK3PXR"),
+            mine,
+        ];
+        let acts = |chosen: &[(usize, &str)]| {
+            let chosen = chosen.iter().map(|(i, id)| (*i, id.to_string())).collect();
+            actions(&entries, &codes, &chosen, true)
+        };
+        let new = |s: &str| Action::NewLogin(s.into());
+        let jo = || Action::Attach("jo".into());
+        assert_eq!(
+            acts(&[]),
+            [jo(), new("github.com"), new("other.com"), Action::Nothing]
+        );
+        assert_eq!(acts(&[(1, "al")])[1], Action::Attach("al".into()));
+        for no_place in ["", "has", "gone"] {
+            assert_eq!(acts(&[(1, no_place)])[1], new("github.com"));
+        }
+        assert_eq!(
+            acts(&[(0, "al"), (2, "al")])[..],
+            acts(&[])[..],
+            "only where it was asked"
+        );
     }
 
     #[test]

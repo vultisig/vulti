@@ -1319,6 +1319,8 @@ enum RustCore {
     static let roster = sites
     /// Scan card (CardScan.swift).
     static let cards = sites
+    /// Placing imported one-time codes (PasswordImport.swift).
+    static let codes = sites
 }
 
 /// The site rule as it was written here: what `Sites` answers with
