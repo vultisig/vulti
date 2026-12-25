@@ -820,6 +820,8 @@ async function watchAfter(tabId, rotation, filled, frameId) {
   }
   if (!base) return filledPage && frameId !== null ? frameGone() : drop();
   if (filledPage && base.doc !== filledPage.doc) return other(base, filledPage.alerts);
+  // A form gone by now was sent, and the page may show its answer already: what is new is new since the fill.
+  const before = filledPage?.password && !base.password ? filledPage : base;
   let gone = 0, missed = 0;
   for (let i = 0; i < 80; i++) {
     await sleep(700);
@@ -836,7 +838,7 @@ async function watchAfter(tabId, rotation, filled, frameId) {
       // In a frame, the page around it may say it instead.
       const out = frameId === null ? null : await around();
       if (out && outside?.doc === out.doc && (out.marks > outside.marks || (out.alerts > 0 && out.alerts !== outside.alerts))) return went(out, outside);
-      return went(p, base);
+      return went(p, before);
     }
     gone = 0;
     if (p.error > base.error || (p.alerts > 0 && p.alerts !== base.alerts)) return say(false, true, false);
