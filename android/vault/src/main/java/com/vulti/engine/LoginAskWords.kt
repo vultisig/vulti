@@ -40,7 +40,8 @@ object LoginAskWords {
 
     /** An ask's row: a login's site and username, or a secret key's title and type. */
     fun rowTitle(l: AskFirstLogin): String = if (l.kind == SECRET_KIND) nameOf(l.title) else shownSite(l.host)
-    fun rowDetail(l: AskFirstLogin): String = if (l.kind == SECRET_KIND) typeOf(l.keyType) else l.username
+    fun rowDetail(l: AskFirstLogin): String = if (l.kind == SECRET_KIND) typeOf(l.keyType)
+        else listOf(l.username, if (l.ownerCode) "2FA" else "").filter { it.isNotEmpty() }.joinToString(" · ")
 
     /** A granted entry's row, from the vault: as [rowTitle] and [rowDetail] say it. */
     fun rowTitle(e: Entry): String = e.item?.takeIf { it.kind == SECRET_KIND }?.let { nameOf(it.title) } ?: shownSite(e.host)
@@ -59,6 +60,12 @@ object LoginAskWords {
     /** The bot's own words, in quotes. Never Vulti's. */
     fun says(a: LoginAsk): String = "“${a.reason}”"
 
+    /** Under the rows: Allow with [chosen] (ids) ticked covers 2FA codes too ([CODES_AHEAD_SEC]; a change, [CHANGE_CODES_SEC]). Null: none of them has one. */
+    fun codesLine(a: LoginAsk, chosen: Collection<String>): String? = when {
+        a.logins.none { it.ownerCode && it.id in chosen } -> null
+        isChange(a.purpose) -> tr("Includes 2FA codes for the next 8 hours.")
+        else -> tr("Includes 2FA codes for the next 5 minutes.")
+    }
 
     /** The user check's reason for Allow with [chosen] (ids) ticked: "Let Helper use 2 logins and 1 secret key". */
     fun checkReason(a: LoginAsk, chosen: Collection<String>): String {

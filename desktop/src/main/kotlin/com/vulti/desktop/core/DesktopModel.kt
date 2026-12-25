@@ -5350,6 +5350,7 @@ class DesktopModel(
         asksHere.values.removeIf { now - it.atMs >= com.vulti.engine.ASK_MS }
         if (memberAsk == null) asksHere.values.firstOrNull { askKey(it) !in askSent }?.let { a ->
             memberAsk = MemberAskState(a, second = autoSync.askPiece(a.id, a.home) != null)
+            raise++ // An ask waits two minutes: the window comes to the front, as for a bot's ask for logins.
         }
         publish()
     }
@@ -5369,33 +5370,13 @@ class DesktopModel(
             // its open vault if that is the one open, else that home's locked store; neither: no code here.
             val from = homes.askFrom(ask, vault)
             if (from == null) { done(tr("No code here for this login."), false); return@approve }
-            val v = from.vault
-            val quick = from.home.quick
-            if (v != null) {
-                val t = v.contents.entries.firstOrNull {
-                    !it.deleted && it.username == ask.username && it.totp != null && siteToHost(it.host) == ask.host
-                }?.totp
-                val sent = t?.let { autoSync.giveCodeOf(id, it, home = ask.home) }
-                done(tr("No code here for this login."), sent != null)
-                return@approve
-            }
-            if (from.home !== acting) quick.approved()
-            val theirs = autoSync.askPiece(id, ask.home)
-            if (theirs != null) {
-                val t = try { quick.codeWith(ask.host, ask.username, theirs) } catch (e: Exception) { warn("ask code", e); null }
-                val sent = t?.let { autoSync.giveCodeOf(id, it, home = ask.home) }
-                done(tr("No code here for this login."), sent != null)
-                return@approve
-            }
-            val mine = try { quick.lookup(ask.host).firstOrNull { it.username == ask.username && it.totp?.secret?.isNotEmpty() == true }?.totp }
-                catch (e: Exception) { warn("ask code", e); null }
-            when {
-                mine == null -> done(tr("No code here for this login."), false)
-                mine.piece.toInt() == 0 -> { val sent = autoSync.giveCodeOf(id, mine, home = ask.home); done(tr("No code here for this login."), sent != null) }
-                else -> {
-                    val sent = autoSync.sendAskPiece(id, mine, ask.home)
-                    onMain { if (sent) askSent.add(askKey(ask)) }
-                    done(if (sent) tr("Approve on your other device too.") else tr("No other device of yours is reachable. Open Vulti on one, then try again."), false)
+            if (from.vault == null && from.home !== acting) from.home.quick.approved()
+            when (val a = from.answer(autoSync, ask)) {
+                is com.vulti.engine.Homes.AskAnswer.Given -> done("", true)
+                is com.vulti.engine.Homes.AskAnswer.None -> done(tr("No code here for this login."), false)
+                is com.vulti.engine.Homes.AskAnswer.Piece -> {
+                    onMain { if (a.sent) askSent.add(askKey(ask)) }
+                    done(if (a.sent) tr("Approve on your other device too.") else tr("No other device of yours is reachable. Open Vulti on one, then try again."), false)
                 }
             }
         }

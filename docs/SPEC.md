@@ -3261,7 +3261,10 @@ next period's code, and picks the one still good when it is typed in
 (an agent is told both); never the secret or a piece, kept in memory
 until they expire.
 Each code sent is in the activity log ("2FA code for site sent to
-<member>"). Only shared logins with a code, only from current members; one
+<member>"). The code is that of the login asked for: an ask for
+accounts.google.com never gets the code of admin.google.com, even with the
+same username, and one that names only the site is answered only when one
+shared login fits. Only shared logins with a code, only from current members; one
 open ask per member and login, 10 an hour, 2 minutes each. Over the wire:
 docs/APP-PROTOCOL.md "A member asking for a code".
 
@@ -3475,6 +3478,18 @@ a password only when the owner approves its use, for a time.
   days). **Allow** takes
   one user check. **Decline** ends it. At most one open ask per
   bot, 10 an hour.
+- **2FA codes with the Allow.** A login with a 2FA code the owner keeps
+  says so in its row ("samrivera · 2FA"), and under the rows the prompt says
+  "Includes 2FA codes for the next 5 minutes." Allow then sends the bot, with
+  the password, the codes of those five minutes for each such login ticked:
+  the digits, never the secret or a piece. The bot types the one good at that
+  moment by the owner device's clock, whatever the server's says, so a sign-in takes one approval even when the owner's phone is locked
+  again by then. The bot keeps them in memory only, and End access drops
+  them. Later sign-ins under the same grant ask the owner for a code each
+  time (6.30), however long the password is allowed. Each login whose codes
+  went is in the activity log as any code sent is. An older Vulti on either
+  side sends or reads none, and the bot asks for the code as before; so does
+  a grant from before this.
 - **The grant.** The device that allowed it seals the chosen logins'
   passwords and notes to the bot's device key, with the end time, and sends
   it on the bot's session. The bot keeps it until then, over a restart too:
@@ -3490,7 +3505,8 @@ a password only when the owner approves its use, for a time.
 - **Change.** A grant to change passwords also answers the bot's code asks
   for those logins in its first 8 hours, however long it lasts, with no
   prompt, on an unlocked device; after them the owner is asked for each;
-  a locked device still needs a second one (6.23). New passwords go back
+  a locked device still needs a second one (6.23). The prompt says
+  "Includes 2FA codes for the next 8 hours." New passwords go back
   as today: a member's edit, waiting under pending saves until Update.
 - **What the owner sees.** Each ask, answer, grant, early end and each
   use the bot reports (it reports every Get of a granted login at its next
@@ -3505,10 +3521,12 @@ password. While a grant runs, the disk also has it, sealed to the bot's
 device key; that key is on the same disk (a server has no hardware to hold
 it), so a copy of the whole disk then gives the allowed passwords, for as
 long as the grant was given: a week or a year is a longer time to be
-copied in than a day. What it does not: a dishonest server can copy a password while
+copied in than a day. A copied password alone does not sign in to a login
+with 2FA once the five minutes of codes are over: each later code needs the owner.
+What it does not: a dishonest server can copy a password while
 its grant lasts, and an approved password stays known, so changing it is
 still the remedy after a Remove (decision 25). Sensitive logins should
-also have 2FA, which a bot never holds (6.23, 6.30).
+also have 2FA, whose secret a bot never holds (6.23, 6.30).
 
 ### 6.34 Edits made apart merge field by field
 

@@ -391,18 +391,15 @@ class Homes(
         fun answer(sync: AutoSync, ask: MemberAsk): AskAnswer {
             val v = vault
             if (v != null) {
-                val t = v.contents.entries.firstOrNull {
-                    !it.deleted && it.username == ask.username && it.totp != null && siteKey(it.host) == siteKey(ask.host)
-                }?.totp
-                return t?.let { sync.giveCodeOf(ask.id, it, home = home.number) }?.let { AskAnswer.Given(it) } ?: AskAnswer.None
+                return v.codeAsked(ask.host, ask.username)?.let { sync.giveCodeOf(ask.id, it, home = home.number) }?.let { AskAnswer.Given(it) } ?: AskAnswer.None
             }
             val quick = home.quick
             val theirs = sync.askPiece(ask.id, home.number)
             if (theirs != null) {
-                val t = try { quick.codeWith(ask.host, ask.username, theirs) } catch (e: Exception) { null }
+                val t = try { quick.codeForAsk(ask.host, ask.username, theirs) } catch (e: Exception) { null }
                 return t?.let { sync.giveCodeOf(ask.id, it, home = home.number) }?.let { AskAnswer.Given(it) } ?: AskAnswer.None
             }
-            val mine = try { quick.lookup(ask.host).firstOrNull { it.username == ask.username && it.totp?.secret?.isNotEmpty() == true }?.totp } catch (e: Exception) { null }
+            val mine = try { quick.codeForAsk(ask.host, ask.username) } catch (e: Exception) { null }
             return when {
                 mine == null -> AskAnswer.None
                 // Kept on one device: whole here.

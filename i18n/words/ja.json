@@ -543,6 +543,8 @@
  "Inbox, {0} pending": "受信トレイ、保留中{0}件",
  "Inbox, {0} waiting": "受信トレイ、待機中{0}件",
  "Include files": "ファイルを含める",
+ "Includes 2FA codes for the next 5 minutes.": "今後5分間の2FAコードも含まれます。",
+ "Includes 2FA codes for the next 8 hours.": "今後8時間の2FAコードも含まれます。",
  "Install Vulti on your watch": "ウォッチにVultiをインストール",
  "Install it there first if you haven't. It goes on by itself": "まだの場合は、先にウォッチにインストールしてください。自動で続行します",
  "Installed": "インストール済み",

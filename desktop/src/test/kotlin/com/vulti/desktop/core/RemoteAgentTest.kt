@@ -191,8 +191,10 @@ class RemoteAgentTest : LoopbackHarness() {
         var tries = 0
         while (!call(mcp, "vulti_get", mapOf("site" to "otp.example")).first.contains("otp-pw") && tries++ < 100) Thread.sleep(100)
         val answer = LinkedBlockingQueue<String>()
+        val raised = d.state.raise
         thread(isDaemon = true) { answer.put(call(mcp, "vulti_need_code", mapOf("site" to "otp.example")).first) }
         val codeAsked = d.await("the owner is asked") { it.memberAsk != null }.memberAsk!!
+        assertEquals(raised + 1, d.state.raise, "the window comes to the front, once")
         assertEquals("Grok bot", codeAsked.ask.member)
         assertEquals("Grok bot", codeAsked.ask.agent)
         d.model.sendAskCode()
@@ -208,6 +210,30 @@ class RemoteAgentTest : LoopbackHarness() {
         d.model.declineAsk()
         val no = declined.poll(30, java.util.concurrent.TimeUnit.SECONDS) ?: error("no answer")
         assertTrue("declined" in no, no)
+
+        // One username on two subdomains of a site: the code of the one asked for (SPEC.md 6.30).
+        val subs = listOf("accounts.subs.example" to "JBSWY3DPEHPK3PXP", "admin.subs.example" to "GEZDGNBVGY3TQOJQ")
+        subs.forEach { (host, secret) ->
+            d.model.saveEntry(null, host, "bot", "pw-$host", "", true, uniffi.vulti_ffi.totpFromSecret(secret, "Sub", "bot"))
+            val e = login(d.await("saved $host") { login(it.entries, host) != null }.entries, host)!!
+            d.model.setShared(e.id, true)
+            d.await("$host shared") { e.id in it.sharedIds }
+        }
+        subs.reversed().forEach { (host, secret) ->
+            val code = LinkedBlockingQueue<String>()
+            assertTrue(eventually(20_000) { "pw-$host" in call(mcp, "vulti_get", mapOf("site" to host)).first }, "the bot has $host")
+            thread(isDaemon = true) { code.put(call(mcp, "vulti_need_code", mapOf("site" to host)).first) }
+            assertEquals(host, d.await("asked about $host") { it.memberAsk != null }.memberAsk!!.ask.host)
+            d.model.sendAskCode()
+            val got = code.poll(30, java.util.concurrent.TimeUnit.SECONDS) ?: error("no answer")
+            val sec = System.currentTimeMillis() / 1000
+            val t = uniffi.vulti_ffi.totpFromSecret(secret, "Sub", "bot")
+            assertTrue((sec - 1..sec + 1).any { "\"code\":\"${uniffi.vulti_ffi.totpCode(t, it.toULong()).code}\"" in got }, got)
+            d.await("closed") { it.memberAsk == null }
+        }
+        val (either, eitherErr) = call(mcp, "vulti_need_code", mapOf("site" to "subs.example"))
+        assertTrue(eitherErr && subs.all { it.first in either }, "the site alone could be either: $either")
+        assertTrue("No shared login" in call(mcp, "vulti_need_code", mapOf("site" to "mail.subs.example")).first, "another subdomain is not either of them")
     }
 
     /**
@@ -328,7 +354,9 @@ class RemoteAgentTest : LoopbackHarness() {
      */
     @Test fun askFirstNeedLoginsAndGet() {
         val (d, _, _) = newVault()
-        d.add("bank.example", "bot", "b4nk-pw", notes = "PIN in the safe")
+        val otp = uniffi.vulti_ffi.totpFromSecret("JBSWY3DPEHPK3PXP", "Bank", "bot")
+        d.model.saveEntry(null, "bank.example", "bot", "b4nk-pw", "PIN in the safe", true, otp)
+        d.await("saved") { login(it.entries, "bank.example") != null }
         d.add("open.example", "bot", "open-pw")
         val bank = login(d.state.entries, "bank.example")!!
         val open = login(d.state.entries, "open.example")!!
@@ -365,6 +393,13 @@ class RemoteAgentTest : LoopbackHarness() {
         assertTrue(d.model.auto.allowLogins(ask.id, listOf(bank.id), 1_440) != null)
         val reply = answer.poll(30, java.util.concurrent.TimeUnit.SECONDS) ?: error("no answer")
         assertTrue(reply.startsWith("Allowed until"), reply)
+        // The 2FA code came with the Allow: vulti_need_code gives it at once, and the owner is not asked again.
+        // (The grant's values can come a moment before the message with the codes.)
+        Thread.sleep(1_000)
+        val coded = call(mcp, "vulti_need_code", mapOf("site" to "bank.example")).first
+        val sec = System.currentTimeMillis() / 1000
+        assertTrue(listOf(sec - 1, sec, sec + 1).any { "\"code\":\"${uniffi.vulti_ffi.totpCode(otp, it.toULong()).code}\"" in coded }, coded)
+        assertTrue(d.state.memberAsk == null && agent.pendingCodeAsk() == null, "no second ask")
         val now = call(mcp, "vulti_get", mapOf("id" to bank.id)).first
         assertTrue("b4nk-pw" in now && "PIN in the safe" in now && "allowed_until" in now, now)
         assertTrue(eventually(20_000) { v.contents.activity.any { it.kind == "login_used" && it.site == "bank.example" && it.name == "Grok bot" } },

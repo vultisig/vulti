@@ -567,6 +567,8 @@
  "Inbox, {0} pending": "Skrzynka odbiorcza, oczekujące: {0}",
  "Inbox, {0} waiting": "Skrzynka odbiorcza, oczekujące: {0}",
  "Include files": "Dołącz pliki",
+ "Includes 2FA codes for the next 5 minutes.": "Obejmuje kody 2FA przez następne 5 minut.",
+ "Includes 2FA codes for the next 8 hours.": "Obejmuje kody 2FA przez następne 8 godzin.",
  "Install Vulti on your watch": "Zainstaluj Vulti na zegarku",
  "Install it there first if you haven't. It goes on by itself": "Jeśli Vulti jeszcze tam nie ma, najpierw zainstaluj. Dalej pójdzie samo",
  "Installed": "Zainstalowano",

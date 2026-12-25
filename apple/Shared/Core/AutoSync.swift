@@ -2985,7 +2985,7 @@ final class CodePieces: @unchecked Sendable {
 
     struct Piece: Sendable, Identifiable {
         let id = UUID()
-        let host: String
+        var host: String
         let username: String
         let totp: Totp
         let at: Date
@@ -3895,6 +3895,8 @@ final class CodePieces: @unchecked Sendable {
         p.mark = mark
         p.back = wireId != nil && !t.fixed && (m["back"] as? NSNumber)?.boolValue == true
         if let ask {
+            // Of the ask's own host: the site may have the same username on another subdomain.
+            p.host = Sites.clean(host)
             lock.withLock { askPieceHandler }?(p, ask)
             return
         }

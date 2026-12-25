@@ -673,6 +673,26 @@ const val MAX_CODE_LOGINS = 4096
 fun codeLoginHash(host: String, username: String): String =
     hex(java.security.MessageDigest.getInstance("SHA-256").digest((host + "\u0000" + username).toByteArray(Charsets.UTF_8)))
 
+/**
+ * What a locked device keeps of [logins], the shared logins with a code
+ * (host, username): each one's [codeLoginHash]; and for a login on a
+ * subdomain with no other of that username on its site, one of `"*." + site`,
+ * by which an ask that names only the site is known (what a member's Get says).
+ */
+fun codeLoginHashes(logins: List<Pair<String, String>>): List<String> = logins.map { codeLoginHash(it.first, it.second) } +
+    logins.groupBy { siteKey(it.first) to it.second }
+        .filter { (k, l) -> k.first != null && l.none { it.first == k.first } && l.distinct().size == 1 }.keys.map { codeLoginHash("*." + it.first, it.second) }
+
+/**
+ * Of [logins] (host, username), the one an ask for the code of [username] on
+ * [host] is for ([codeSite]): never another subdomain's.
+ */
+fun <T> codeLoginAsked(logins: List<T>, host: String, username: String, of: (T) -> Pair<String, String>): T? {
+    fun plain(h: String) = try { siteToHost(h) } catch (_: Exception) { null } ?: h
+    val l = logins.filter { of(it).second == username }
+    return codeSite(l.map { plain(of(it).first) }, plain(host))?.let { l[it.toInt()] }
+}
+
 /** How many members a locked device keeps beside its main vault's roster. */
 const val MAX_KEPT_MEMBERS = 64
 
@@ -2062,8 +2082,13 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
     }
 
     /** A locked device: whether [host] / [username] is a shared login with a code, as the unlocked vault last listed them. */
-    fun codeLoginKnown(host: String, username: String): Boolean =
-        mainRoster()?.codeLogins?.contains(codeLoginHash(host, username)) == true
+    fun codeLoginKnown(host: String, username: String): Boolean {
+        val known = mainRoster()?.codeLogins ?: return false
+        val h = siteToHost(host) ?: host
+        val site = siteKey(h) ?: h
+        // As [codeSite] has it: that host's login; for a bare site its only one; for a subdomain the whole site's.
+        return listOf(host, h, if (h == site) "*.$site" else site).any { codeLoginHash(it, username) in known }
+    }
 
     /**
      * A member's saves that a locked device of the vault took ([member]: its

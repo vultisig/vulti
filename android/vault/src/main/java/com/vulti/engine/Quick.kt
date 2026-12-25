@@ -381,6 +381,26 @@ class QuickTier(
     }
 
     /**
+     * Send code for a member's ask (SPEC.md 6.30), locked: under this
+     * device's own approval, its code of the login [username] on [site]: its
+     * piece, or the whole code when it is kept on one device; with [theirs],
+     * the piece another device sent for the ask, the two joined. Null: none
+     * here, or it cannot be told from another login of that site. One key
+     * operation.
+     */
+    fun codeForAsk(site: String, username: String, theirs: Totp? = null): Totp? {
+        val host = siteToHost(site) ?: return null
+        if (!vaults.hasVault()) return null
+        allowed()
+        synchronized(this) { takeApproval() }
+        useWaiting()
+        val mine = loadStore().codeFor(Limited(key, 1), host, username)
+        counted(mine != null)
+        if (mine == null || theirs == null || mine.piece.toInt() == 0) return mine
+        return if (mine.piece == theirs.piece) null else try { totpJoin(mine, theirs) } catch (e: VultiException) { null }
+    }
+
+    /**
      * Get for what a person types on the home screen: "github" finds every
      * login whose site is named github, each with its site, and any file
      * labelled github; "github.com" is that site only. One approval, one key

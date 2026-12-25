@@ -4,7 +4,7 @@ mod common;
 
 use common::{cred, login, Counting};
 use vulti_core::blob::FileRef;
-use vulti_core::quick::{normalize_host, Found, QuickStore, SoftwareDeviceKey};
+use vulti_core::quick::{code_site, normalize_host, Found, QuickStore, SoftwareDeviceKey};
 use vulti_core::rng::OsRng;
 use vulti_core::totp::Totp;
 use vulti_core::vault::{Credential, Entry};
@@ -557,4 +557,92 @@ fn a_login_is_found_on_its_alternate_sites_under_its_own_site() {
     };
     let store = QuickStore::rebuild(&device, &[gone], 0, &mut OsRng).unwrap();
     assert_eq!(store.get(&device, "microsoftonline.com").unwrap(), None);
+}
+
+/// A member's ask for a code (SPEC.md 6.30): the login of the host it names,
+/// never the one of another subdomain.
+#[test]
+fn a_code_is_for_the_host_asked_for() {
+    let two = ["accounts.google.com", "admin.google.com"];
+    assert_eq!(code_site(&two, "accounts.google.com"), Some(0));
+    assert_eq!(code_site(&two, "Admin.Google.com."), Some(1));
+    assert_eq!(code_site(&two, "mail.google.com"), None);
+    // A bare site: its only login, or none when it could be either.
+    assert_eq!(code_site(&two[..1], "google.com"), Some(0));
+    assert_eq!(code_site(&["admin.google.com"; 2], "google.com"), Some(0));
+    assert_eq!(code_site(&two, "google.com"), None);
+    // A login saved for the whole site is for its subdomains too.
+    assert_eq!(
+        code_site(&["admin.google.com", "google.com"], "mail.google.com"),
+        Some(1)
+    );
+    assert_eq!(
+        code_site(&["admin.google.com", "google.com"], "google.com"),
+        Some(1)
+    );
+    assert_eq!(code_site(&["bank.com"], "www.bank.com"), Some(0));
+    // Hosts where each subdomain is someone else's, and names that only look alike.
+    for (saved, asked) in [
+        ("alice.github.io", "bob.github.io"),
+        ("alice.github.io", "github.io"),
+        ("shop.co.uk", "bank.co.uk"),
+        ("alice.example.com", "bob.example.com"),
+        ("google.com", "notgoogle.com"),
+        ("google.com", "google.com.evil.net"),
+        ("10.0.1.10", "10.0.1.11"),
+    ] {
+        assert_eq!(code_site(&[saved], asked), None, "{saved} for {asked}");
+    }
+    assert_eq!(code_site::<&str>(&[], "google.com"), None);
+}
+
+#[test]
+fn a_locked_code_is_the_asked_logins_own() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let with_code = |id: &str, host: &str, secret: &str| {
+        let mut e = login(id, host, "jo", "pw", 1_800_000_000);
+        e.quick = true;
+        e.totp = Some(Totp {
+            alone: true,
+            ..Totp::from_secret(secret, "", "").unwrap()
+        });
+        e
+    };
+    let a = with_code("a", "accounts.google.com", "JBSWY3DPEHPK3PXP");
+    let b = with_code("b", "admin.google.com", "GEZDGNBVGY3TQOJQ");
+    let store = QuickStore::rebuild(&device, &[a.clone(), b.clone()], 0, &mut OsRng).unwrap();
+    let code = |s: &QuickStore, host: &str| s.code_for(&device, host, "jo").unwrap();
+    assert_eq!(code(&store, "accounts.google.com"), a.totp);
+    assert_eq!(code(&store, "admin.google.com"), b.totp);
+    assert_eq!(code(&store, "google.com"), None);
+    assert_eq!(code(&store, "mail.google.com"), None);
+    assert_eq!(
+        store.code_for(&device, "admin.google.com", "al").unwrap(),
+        None
+    );
+    // One login on the site: a bare ask finds it, another subdomain's does not.
+    let one = QuickStore::rebuild(&device, std::slice::from_ref(&b), 0, &mut OsRng).unwrap();
+    assert_eq!(code(&one, "google.com"), b.totp);
+    assert_eq!(code(&one, "accounts.google.com"), None);
+    // A store from before the host was kept: only when it can be no other login.
+    let old = |entries: &[Entry]| {
+        let mut s = QuickStore::default();
+        for e in entries {
+            let c = Credential {
+                username: "jo".into(),
+                password: "pw".into(),
+                totp: e.totp.clone(),
+                ..Default::default()
+            };
+            let mut all = s.get(&device, "google.com").unwrap().unwrap_or_default();
+            all.push(c);
+            s.put(&device, "google.com", &all, &mut OsRng).unwrap();
+        }
+        s
+    };
+    assert_eq!(
+        code(&old(std::slice::from_ref(&a)), "accounts.google.com"),
+        a.totp
+    );
+    assert_eq!(code(&old(&[a, b]), "accounts.google.com"), None);
 }

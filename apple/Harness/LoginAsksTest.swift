@@ -377,6 +377,45 @@ enum LoginAsksTest {
               && toBot.sent("login_declined").contains { $0["id"] as? String == none["id"] as? String }
               && !a.asks().contains { $0.id == none["id"] as? String }, "allow with no box ticked is Decline")
 
+        // A login with a 2FA code: the prompt says so, and the codes of the next minutes go with the Allow.
+        let otpBot = LoginAsks.Member(id: "bot-4", name: "Codes", key: key, askFirst: [
+            AskFirstLogin(id: "otp-1", host: "otp.example", username: "ann", ownerCode: true, health: nil),
+            AskFirstLogin(id: "plain-1", host: "plain.example", username: "ann", ownerCode: false, health: nil)])
+        let otpAsk = ask(["otp-1", "plain-1"])
+        let otpId = otpAsk["id"] as! String
+        let toOtpBot = Own()
+        let s4 = a.registerOwner(member: "bot-4", send: { toOtpBot.add($0) }, isOpen: { true })
+        a.take([otpAsk], member: otpBot, session: s4)
+        b.take([otpAsk], member: otpBot, session: nil)
+        let otpShown = a.asks().first { $0.memberId == "bot-4" }!
+        check(otpShown.logins.map(\.rowDetail) == ["ann · 2FA", "ann"]
+              && LoginAsks.codesLine(otpShown, ticked: ["otp-1", "plain-1"]) != nil && LoginAsks.codesLine(otpShown, ticked: ["plain-1"]) == nil,
+              "codes: the prompt says which login has a 2FA code, and that Allow covers it")
+        var o1 = EntryList.new(site: "otp.example", username: "ann", password: "pw")
+        o1.id = "otp-1"
+        let secret = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "", account: "")
+        o1.totp = secret
+        var o2 = EntryList.new(site: "plain.example", username: "ann", password: "pw")
+        o2.id = "plain-1"
+        let at = Date()
+        let og = try a.allow(otpId, ids: ["otp-1", "plain-1"], minutes: 10_080, entries: [o1, o2], memberKey: key, now: at)
+        let sent = (toOtpBot.sent("login_grant").last?["codes"] as? [JSON]) ?? []
+        let codes = (sent.first?["codes"] as? [String]) ?? []
+        let secs = UInt64(at.timeIntervalSince1970)
+        let first = try totpCode(totp: secret, unixSeconds: secs).code
+        let second = try totpCode(totp: secret, unixSeconds: UInt64(sent.first?["until"] as? Int ?? 0)).code
+        check(sent.count == 1 && sent.first?["id"] as? String == "otp-1" && codes.count >= 10
+              && codes.first == first
+              && codes[1] == second,
+              "codes: the codes of the next five minutes go with the grant, for that login only")
+        // Sent again on the bot's next session: with the time of that send, as the bot may have a wrong clock.
+        a.take([otpAsk], member: otpBot, session: s4, now: at.addingTimeInterval(100))
+        let grants = toOtpBot.sent("login_grant")
+        check(grants.count == 2 && grants.first?["now"] as? Int == Int(secs) && grants.last?["now"] as? Int == Int(secs) + 100,
+              "codes: each send of the grant says this device's time")
+        check(og?.ids == ["otp-1", "plain-1"] && [a, b].allSatisfy { !$0.changing(member: "bot-4", login: "otp-1") },
+              "codes: after those, a grant to use answers no code ask: the owner is asked")
+
         // A secret key: asked by id, shown by title and type, granted with its fields; the other device counts it as a key.
         let keyBot = LoginAsks.Member(id: "bot-3", name: "Keys", key: key, askFirst: [
             AskFirstLogin(id: "key-1", host: "", username: "", ownerCode: false, health: nil, kind: "secret", title: "OpenAI", keyType: "API key")])

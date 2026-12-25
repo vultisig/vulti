@@ -30,6 +30,7 @@ import com.vulti.engine.QuickTier
 import com.vulti.engine.SyncAdvertiser
 import com.vulti.engine.SyncBrowser
 import com.vulti.engine.Vaults
+import com.vulti.engine.siteKey
 import com.vulti.engine.siteToHost
 import uniffi.vulti_ffi.PasswordStyle
 import java.nio.file.Path
@@ -512,20 +513,28 @@ class RemoteAgent(
      * the shared login on [site] ([username] when there are several) and waits
      * up to [waitMs] for the answer, outside the agent's lock. The ask, with
      * the answer, or null when no shared login there has a code the owner keeps.
+     * A code that came with the owner's Allow (SPEC.md 6.33) is given at once,
+     * with nothing asked.
      */
     fun needCode(site: String, username: String?, waitMs: Long = NEED_CODE_MS, cancelled: () -> Boolean = { false }): MyAsk? {
-        val (host, user) = synchronized(lock) {
+        val (host, user, granted) = synchronized(lock) {
             val want = hostOf(site)
-            val withCode = packageLogins().filter { hostOf(it.host) == want && it.ownerCode && (username == null || it.username == username) }
-                .map { it.host to it.username } +
-                askFirstLogins().filter { hostOf(it.host) == want && it.ownerCode && (username == null || it.username == username) }
-                    .map { it.host to it.username }
+            val key = siteKey(want) ?: want
+            val all = packageLogins().filter { it.ownerCode && (username == null || it.username == username) }.map { Triple(it.host, it.username, "") } +
+                askFirstLogins().filter { it.ownerCode && (username == null || it.username == username) }.map { Triple(it.host, it.username, it.id) }
+            // That host's; else, as vulti_list may name a login on a subdomain by its site alone, the site's; for a subdomain, the whole site's.
+            val withCode = all.filter { hostOf(it.first) == want }.ifEmpty { all.filter { (if (want == key) siteKey(hostOf(it.first)) else hostOf(it.first)) == key } }
             when {
                 withCode.isEmpty() -> return null
+                withCode.size > 1 && withCode.map { it.second }.distinct().size == 1 && withCode.map { it.first }.distinct().size > 1 ->
+                    throw AgentException("Several logins on $site have a 2FA code: pass the one you need as site (" + withCode.joinToString { it.first } + ").")
                 withCode.size > 1 -> throw AgentException("Several logins on $site have a 2FA code: pass username (" +
                     withCode.joinToString { it.second } + ").")
                 else -> withCode.single()
             }
+        }
+        if (granted.isNotEmpty()) auto.grantedCode(granted)?.let { c ->
+            return MyAsk("", host, user, System.currentTimeMillis(), MyAsk.State.GIVEN, c.code, c.untilSec, c.next, c.period)
         }
         if (!syncing) startSync()
         val id = auto.askCode(host, user, agent = name) ?: return null

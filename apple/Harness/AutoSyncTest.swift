@@ -227,6 +227,71 @@ enum AutoSyncTest {
         twin.close()
     }
 
+    /// A bot asks for the code of a login saved on a subdomain, with the same
+    /// username on another subdomain of the site, and on one not shared:
+    /// device 1 is unlocked, 2 and 3 are locked. Its own login's code goes.
+    static func subdomainAsks() throws {
+        print("-- a member's ask for a login on a subdomain")
+        func login(_ id: String, _ host: String, _ secret: String, user: String = "otto") throws -> Entry {
+            var e = EntryList.new(site: host, username: user, password: "pw")
+            e.id = id
+            e.totp = try totpFromSecret(secret: secret, issuer: "", account: "")
+            return e
+        }
+        func vault(_ entries: [Entry], shared: [String]) -> VaultContents {
+            VaultContents(entries: entries, pending: [], accepted: 0, dropped: 0,
+                          shared: SharedState(all: false, ids: shared, members: [], createdAt: 1, updatedAt: 1))
+        }
+        let accounts = try login("a", "accounts.google.com", "JBSWY3DPEHPK3PXP"), admin = try login("b", "admin.google.com", "GEZDGNBVGY3TQOJQ")
+        let hidden = try login("c", "mail.google.com", "GEZDGNBVGY3TQOJQ")
+        let c = vault([accounts, admin, hidden], shared: ["a", "b"])
+        let known = Set(CodeAsks.codeLogins(c))
+        let unlocked: @Sendable (String, String) -> Bool = { h, u in CodeAsks.sharedWithCode(c, host: h, username: u, member: "bot-1") }
+        let locked: @Sendable (String, String) -> Bool = { h, u in CodeAsks.isKnown(known, host: h, username: u) }
+
+        let net = CodeNet([1, 2, 3])
+        for id in [UInt8(2), 3] { net.asks[id]!.allowForwarded { h, u, _ in locked(h, u) } }
+        let member = CodeAsks(pieces: CodePieces())
+        let pipe = AskPipe(member: member, owner: net.asks[1]!, memberId: "bot-1", name: "Bot", allowed: unlocked)
+        // As vulti-agent sends it: the login's own host.
+        func ask(_ id: String, _ host: String, on n: UInt8 = 1, allowed: @escaping (String, String) -> Bool) {
+            net.asks[n]!.ownerReceived(["t": "code_ask", "id": id, "host": host, "username": "otto"], session: pipe.ownerToken,
+                                       member: "bot-1", name: "Bot", allowed: allowed)
+        }
+        for (id, e) in [("ask-b", admin), ("ask-a", accounts)] {
+            ask(id, e.host, allowed: unlocked)
+            check([UInt8(1), 2, 3].allSatisfy { net.asks[$0]!.asks().map(\.host) == [e.host] },
+                  "subdomains: every device, locked ones by the passed-on ask, asks about \(e.host)")
+            let p = net.asks[1]!.asks().first
+            let found = p.flatMap { CodeAsks.login(c, host: $0.host, username: $0.username, member: $0.memberId) }
+            check(found?.id == e.id, "subdomains: Send code, unlocked, finds \(e.host)'s own login")
+            // A locked device sends its piece: another one's ask is still for that host.
+            var piece = e.totp!
+            piece.piece = 2
+            check(net.asks[2]!.sendPiece(id, piece: piece) && net.asks[3]!.asks().first.map { $0.host == e.host && $0.theirs == piece } == true,
+                  "subdomains: a locked device's piece joins the ask for \(e.host)")
+            check(net.asks[1]!.give(id, totp: e.totp!) && pipe.sent("code_give").last?["id"] as? String == id
+                  && net.asks[2]!.asks().isEmpty && net.asks[3]!.asks().isEmpty, "subdomains: the bot gets the code, and the ask leaves")
+        }
+        ask("ask-c", hidden.host, allowed: unlocked)
+        ask("ask-d", hidden.host, on: 2, allowed: locked)
+        check(net.asks.values.allSatisfy { $0.asks().isEmpty }, "subdomains: a share of the others does not cover one that is not shared, unlocked or locked")
+        // A person's Get names the site only.
+        ask("ask-e", "google.com", allowed: unlocked)
+        ask("ask-f", "google.com", on: 2, allowed: locked)
+        check(net.asks.values.allSatisfy { $0.asks().isEmpty }, "subdomains: the site alone, which could be either, is not guessed")
+        let one = vault([accounts, hidden], shared: ["a"]), oneKnown = Set(CodeAsks.codeLogins(one))
+        check(CodeAsks.login(one, host: "google.com", username: "otto", member: "")?.id == "a" && CodeAsks.isKnown(oneKnown, host: "google.com", username: "otto")
+              && !CodeAsks.isKnown(oneKnown, host: "admin.google.com", username: "otto") && !CodeAsks.isKnown(oneKnown, host: "google.com", username: "nat"),
+              "subdomains: with one shared login on the site, the site alone finds it")
+        // Hosts where each subdomain is someone else's.
+        let pages = vault([try login("p", "alice.github.io", "JBSWY3DPEHPK3PXP")], shared: ["p"]), pagesKnown = Set(CodeAsks.codeLogins(pages))
+        check(["bob.github.io", "github.io"].allSatisfy {
+            CodeAsks.login(pages, host: $0, username: "otto", member: "") == nil && !CodeAsks.isKnown(pagesKnown, host: $0, username: "otto")
+        } && CodeAsks.isKnown(pagesKnown, host: "alice.github.io", username: "otto"), "subdomains: alice.github.io's share is not bob.github.io's")
+        pipe.close()
+    }
+
     static func asks() async throws {
         print("-- a member asking for a code")
         let code = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
@@ -662,6 +727,7 @@ enum AutoSyncTest {
 
     static func codes() async throws {
         try await asks()
+        try subdomainAsks()
         try await passedOn()
         scanAsks()
         await scanRelay()

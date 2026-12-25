@@ -3214,7 +3214,18 @@ member) for a login it can tell is shared with a code: unlocked, from
 `sharedLogins`; locked, from the roster copy's `"codeLogins"` (hex
 SHA-256 of `host + "\u0000" + username` for each shared login with a code,
 written with `"members"` while unlocked, and sent with `"members"` beside
-each `device_package` / `device_same`; never a site in the clear). At
+each `device_package` / `device_same`; never a site in the clear).
+
+`host` is compared whole, subdomain included, as one username can be on two
+subdomains of a site (`code_site`): the login of exactly that host; with
+none, for a bare site (`google.com`, all a member's Get knows) the site's
+only shared login of that username, or none if there are several; for a
+subdomain, the login saved for the whole site. Never another subdomain's.
+For the bare site, `"codeLogins"` also has the hash of
+`"*." + site + "\u0000" + username` for each login on a subdomain that is
+its site's only one of that username. What is shown and answered is that
+login: a locked device takes the code from its quick store by the same
+rule, and says it has none when it cannot tell which. At
 most one open ask per member and login, and 10 per member an hour; others
 are dropped with no answer. A locked host that took an ask answers
 `{"t":"share_held","asks":["<id>",...]}` and keeps the session open until
@@ -3247,7 +3258,7 @@ member brings that `id` again. That holds too when the member has not
 brought it there yet: the ask was answered there, or heard answered
 (`code_ask_done`), while only another device of the vault had passed it
 on. The first member to bring the `id` then is the one that gets the answer.
-It goes only for the same `host` and `username`, and only if the login is
+It goes only for the same login (`host` by the rule above, and `username`), and only if the login is
 still shared with that member (a locked device can tell only that it is
 shared). A device the ask itself never reached keeps a decline, not a code.
 
@@ -3335,7 +3346,16 @@ until: <Unix seconds>, purpose, logins: [grantItem(entry)]))`: a login's
 passphrase, public)`; and sends
 `{"t":"login_grant","id":"<ask id>","grant":"<b64 sealed>"}` on the
 member's session that brought the ask (if it has ended, on the next one
-that member opens within the ask's 10 minutes). It sends
+that member opens within the ask's 10 minutes). For each login allowed that
+has a code the owner keeps (`ownerCode`, when the prompt showed it and
+still), that message also carries its codes of the next five minutes:
+`"codes":[{"id":"<entry id>","until":<Unix seconds>,"period":<seconds>,"codes":["<6-8 digits>",...]}]`,
+and `"now":<Unix seconds>`, that device's time as it sends the message (each
+time it sends it). The first is good until `until`, each one after it `period` seconds more, at
+least 2 and at most 20 for a login. `code_given` is recorded for each. They
+go to the member only: `login_ask_done` has none, nor does a `login_grant`
+sent again with new values. An older member ignores `codes`; an older owner
+device sends none. It sends
 `{"t":"login_ask_done","id","member":"<member id>","at":<Unix seconds allowed>,"until":<Unix seconds>,"logins":["<id>",...],"keys":<how many are secret keys>,"purpose","grant":"<b64 sealed>"}`
 on every session and link with the vault's own devices, again on each that
 opens before `until`; a device that gets it drops the ask and its prompt
@@ -3365,7 +3385,12 @@ ask first for the member) and sends `login_grant` again, same `id` and
 **The member** opens the first `login_grant` for its open ask with its
 device key, checks `member`, `id` and that every login is one it asked for,
 and keeps it until `until`: over a restart too, stored only sealed to its
-own device key. An ask that ran out unanswered still takes its grant. A
+own device key. `codes` of the grant's own logins it keeps in memory only,
+while it holds the grant and until they run out, each `until` moved by
+its own time less `now` (a server's clock may be wrong); it uses the one good now
+and sends a `code_ask` when none is left (or only the last, with 10
+seconds or less). It takes them from the grant's first message that has them,
+as one with the same grant and no codes may come just before. An ask that ran out unanswered still takes its grant. A
 `login_grant` for a grant it holds, with the same `member` and `until`,
 replaces the values of the logins it holds and adds none. It sends
 `{"t":"login_ask_end","id"}` on its other owner sessions. A
