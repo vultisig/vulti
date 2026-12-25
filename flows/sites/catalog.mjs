@@ -296,6 +296,10 @@ for (const [layout, extra, more] of [
   add({ kind: "agent", layout, user: "ac-username", submit: "form", twofa: "none", extras: [extra], title: `Agent fill: ${more}`, expect: {} });
 }
 
+// (Last, so the sites before it keep their numbers.)
+add({ kind: "checkout", style: "hosted-overlay", title: "Checkout: a payment company's hosted page: words over the boxes tied to none of them, the CVV a password box",
+  expect: { paid: true } });
+
 export const SITES = variants;
 export const SITE_BY_ID = Object.fromEntries(variants.map((v) => [v.id, v]));
 export const SITE_BY_HOST = Object.fromEntries(variants.map((v) => [v.host, v]));

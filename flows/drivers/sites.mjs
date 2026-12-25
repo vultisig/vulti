@@ -968,6 +968,13 @@ async function runSite(b, server, app, v) {
       add("all", "the CVV, the expiry month and year lists and the cardholder are filled too", true,
         got.cvv[0] === CARD.cvv && +got.month[0] === +m && +got.year[0] % 100 === +y % 100 && got.holder[0] === CARD.holder, { got, status });
     }
+    if (v.style === "hosted-overlay") {
+      const got = { expiry: await t.values("expiry"), cvv: await t.values("cvv"), holder: await t.values("holder"), receipt: await t.values("receipt") };
+      add("all", "the expiry, the CVV in its password box and the cardholder are filled too, and the email box is left alone", true,
+        got.expiry[0] === CARD.expiry && got.cvv[0] === CARD.cvv && got.holder[0] === CARD.holder && !got.receipt[0], { got, status });
+      const raised = await t.eval(`document.querySelectorAll("[data-raised]").length`);
+      add("noticed", "the page saw each box entered and left: its words moved off the four filled boxes", true, raised === 4, { raised });
+    }
     if (v.style === "frame-provider") {
       // Three frames of the provider (number, expiry, CVC) and one of an unknown site with a whole card form.
       await sleep(400);

@@ -21,7 +21,7 @@ flows/
   drivers/fakeapp.mjs     that fake Vulti app, and a second device that sends or declines codes
   drivers/android-sites.mjs  Chromium on an Android emulator, on the fake sites, with the real app (debug build) as autofill service
   drivers/cdp.mjs         Chromium over DevTools, for the Android driver
-  sites/                  172 fake sites: catalog.mjs (the variants), server.mjs, totp.mjs
+  sites/                  173 fake sites: catalog.mjs (the variants), server.mjs, totp.mjs
   report.template.html    the report page (vflows.py report writes flows/out/report.html)
   gaps.md                 what is still untested and what each gap needs, highest risk first
   bugs-found.md, .json    every bug found by hand (2026-11-27 to 2026-12-21) and whether a test catches it now
@@ -72,7 +72,7 @@ already passed.
 | mac, iphone | built | `apple/Harness` sections (`VultiHarness --one-device`, ...) | engine (both apps' engines, in one process) |
 | android | built | `android/engine-test/run.sh <mode>` | engine |
 | windows, linux | built, native calls unverified | the same Kotlin engine (engine-test), and `desktop` gradle tests | engine, ui (headless) |
-| chrome-ext | built | `flows/drivers/sites.mjs` (the loaded extension on 172 fake sites); `flows/drivers/extension.mjs`; Mac relay via `VultiHarness --relay <native host>`; `BrowserBridgeTest` | browser, logic, engine |
+| chrome-ext | built | `flows/drivers/sites.mjs` (the loaded extension on 173 fake sites); `flows/drivers/extension.mjs`; Mac relay via `VultiHarness --relay <native host>`; `BrowserBridgeTest` | browser, logic, engine |
 | safari-ext-mac | built, never run in Safari | the same worker cases (it is the same `background.js`) | logic |
 | safari-ext-iphone | **not built** | nothing | gap |
 | android-browser | built: Chrome on Android has no extensions, the route is the Android autofill service | `flows/drivers/android-sites.mjs` (Chromium on an emulator, the app's debug build, the sign-in and 2FA sites); Save and cards by hand | device |

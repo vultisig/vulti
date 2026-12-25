@@ -436,6 +436,13 @@ function cardFields(style) {
     case "placeholders":
       return '<input name="a1" placeholder="Card number" data-role="number"><input name="a2" placeholder="MM/YY" maxlength="5" data-role="expiry">' +
         '<input name="a3" placeholder="CVV" data-role="cvv"><label for="a4">Cardholder name</label><input id="a4" name="a4" data-role="holder">';
+    // A payment company's hosted page: the words lie over the boxes in elements of their own, tied to nothing;
+    // they move off a box when it is entered or left with something in it. The CVV is a password box.
+    case "hosted-overlay":
+      return [["b1", "Card Number", "tel", "number", ' autocomplete="cc-number"'], ["b2", "MM/YY", "tel", "expiry", ' autocomplete="cc-exp" maxlength="5"'],
+        ["b3", "CVV", "password", "cvv", ' autocomplete="off" maxlength="4"'], ["b4", "Cardholder Name", "text", "holder", ' autocomplete="off"']].map(([n, words, type, role, more]) =>
+        `<div data-over><span>${words}</span><input name="${n}" type="${type}" data-role="${role}"${more}></div>`).join("") +
+        '<div data-over><span>Email for the receipt</span><input name="b5" type="text" data-role="receipt"></div>';
     case "bank-names":
       return '<label for="cardholderName">Cardholder Name</label><input id="cardholderName" name="cardholderName" data-role="holder">' +
         '<label for="creditCardNumber">Credit Card Number</label><input id="creditCardNumber" name="creditCardNumber" maxlength="19" data-role="number">' +
@@ -488,6 +495,7 @@ function checkoutPage(v) {
   const fields = framed || cardFields(s);
   // Pay reads the frame's fields when it can (same site); a payment provider's frame it cannot.
   return page(v, "checkout", `<h3>Checkout — €12.00</h3><form>${fields}<button type="submit" data-submit>Pay</button></form><div id="err"></div>`,
+    (s === "hosted-overlay" ? `for (const el of document.querySelectorAll("[data-over] input")) for (const e of ["focus", "blur"]) el.addEventListener(e, () => el.parentElement.toggleAttribute("data-raised", e === "focus" || !!el.value));` : "") +
     `wire(document, 'form', '/api/pay', () => { const f = $('iframe'); try { return f ? collect(f.contentDocument) : {}; } catch { return {}; } });`);
 }
 
