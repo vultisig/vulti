@@ -110,7 +110,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         // 5 misses, then refused before the user check.
         val asked = d.platform.userCheck.asked
         // "new.com" above was the first miss.
-        repeat(GetThrottle.MISS_CAP.toInt() - 1) { i ->
+        repeat(4) { i ->
             d.model.get("nothing$i.com")
             d.screen<Screen.Home>("miss $i") { it.notFound == "nothing$i.com" }
         }

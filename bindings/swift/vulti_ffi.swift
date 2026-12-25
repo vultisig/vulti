@@ -541,6 +541,22 @@ fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
+    typealias FfiType = Double
+    typealias SwiftType = Double
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+        return try lift(readDouble(&buf))
+    }
+
+    public static func write(_ value: Double, into buf: inout [UInt8]) {
+        writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -8198,6 +8214,147 @@ public func FfiConverterTypeFoundLogin_lift(_ buf: RustBuffer) throws -> FoundLo
 
 
 /**
+ * What is left of the two allowances. `at` and `logged` are seconds since the
+ * device started, counting sleep.
+ */
+public struct GetLimit: Equatable, Hashable {
+    public var misses: Double
+    public var finds: Double
+    public var at: Double
+    /**
+     * When a refusal was last put in the activity box.
+     */
+    public var logged: Double?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(misses: Double, finds: Double, at: Double, 
+        /**
+         * When a refusal was last put in the activity box.
+         */logged: Double?) {
+        self.misses = misses
+        self.finds = finds
+        self.at = at
+        self.logged = logged
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension GetLimit: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGetLimit: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GetLimit {
+        return
+            try GetLimit(
+                misses: FfiConverterDouble.read(from: &buf), 
+                finds: FfiConverterDouble.read(from: &buf), 
+                at: FfiConverterDouble.read(from: &buf), 
+                logged: FfiConverterOptionDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GetLimit, into buf: inout [UInt8]) {
+        FfiConverterDouble.write(value.misses, into: &buf)
+        FfiConverterDouble.write(value.finds, into: &buf)
+        FfiConverterDouble.write(value.at, into: &buf)
+        FfiConverterOptionDouble.write(value.logged, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGetLimit_lift(_ buf: RustBuffer) throws -> GetLimit {
+    return try FfiConverterTypeGetLimit.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeGetLimit_lower(_ value: GetLimit) -> RustBuffer {
+    return FfiConverterTypeGetLimit.lower(value)
+}
+
+
+/**
+ * Whether a lookup may run now.
+ */
+public struct GetTurn: Equatable, Hashable {
+    /**
+     * To be kept, whatever the answer: so a restart cannot be used to refill.
+     */
+    public var state: GetLimit
+    /**
+     * Seconds until it may; 0 for now.
+     */
+    public var wait: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * To be kept, whatever the answer: so a restart cannot be used to refill.
+         */state: GetLimit, 
+        /**
+         * Seconds until it may; 0 for now.
+         */wait: UInt32) {
+        self.state = state
+        self.wait = wait
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension GetTurn: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGetTurn: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GetTurn {
+        return
+            try GetTurn(
+                state: FfiConverterTypeGetLimit.read(from: &buf), 
+                wait: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GetTurn, into buf: inout [UInt8]) {
+        FfiConverterTypeGetLimit.write(value.state, into: &buf)
+        FfiConverterUInt32.write(value.wait, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGetTurn_lift(_ buf: RustBuffer) throws -> GetTurn {
+    return try FfiConverterTypeGetTurn.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeGetTurn_lower(_ value: GetTurn) -> RustBuffer {
+    return FfiConverterTypeGetTurn.lower(value)
+}
+
+
+/**
  * One login a grant lets a bot use, or one secret key (`kind` "secret":
  * `password` is its secret, `title`, `key_type`, `passphrase` and
  * `public` its other fields; no host, username or notes).
@@ -14688,6 +14845,30 @@ fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
+    typealias SwiftType = Double?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterDouble.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterDouble.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
     typealias SwiftType = String?
 
@@ -14920,6 +15101,30 @@ fileprivate struct FfiConverterOptionTypeFoundItem: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFoundItem.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeGetLimit: FfiConverterRustBuffer {
+    typealias SwiftType = GetLimit?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeGetLimit.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeGetLimit.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -18451,6 +18656,44 @@ public func verifyHoldsShare(share: KeyShare, proof: Data, context: Data)throws 
 })
 }
 /**
+ * After a refusal: the state to keep if it goes in the activity box, or none
+ * if one did in the last 10 minutes.
+ */
+public func getRefused(stored: GetLimit?, now: Double) -> GetLimit?  {
+    return try!  FfiConverterOptionTypeGetLimit.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_get_refused(
+        FfiConverterOptionTypeGetLimit.lower(stored),
+        FfiConverterDouble.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * Asked before the user check. `stored`: what was kept, or none.
+ */
+public func getTurn(stored: GetLimit?, now: Double) -> GetTurn  {
+    return try!  FfiConverterTypeGetTurn_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_get_turn(
+        FfiConverterOptionTypeGetLimit.lower(stored),
+        FfiConverterDouble.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * The state to keep after a lookup that found something, or nothing.
+ */
+public func getUsed(stored: GetLimit?, now: Double, found: Bool) -> GetLimit  {
+    return try!  FfiConverterTypeGetLimit_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_get_used(
+        FfiConverterOptionTypeGetLimit.lower(stored),
+        FfiConverterDouble.lower(now),
+        FfiConverterBool.lower(found),uniffiCallStatus
+    )
+})
+}
+/**
  * What the breach check asks Have I Been Pwned for: the first five hex
  * characters of each distinct password's SHA-1, sorted. Fetch
  * `https://api.pwnedpasswords.com/range/<prefix>` with `Add-Padding: true`
@@ -19282,6 +19525,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_verify_holds_share() != 58527) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_get_refused() != 26723) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_get_turn() != 37669) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_get_used() != 49290) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_breach_prefixes() != 10004) {

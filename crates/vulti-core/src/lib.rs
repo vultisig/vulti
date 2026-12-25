@@ -25,6 +25,7 @@
 //! * [`health`] — password health: reused, weak, old, no code, breached.
 //! * [`sites`] — which site an address belongs to.
 //! * [`list_model`] — the vault's list: its order, sections, search and folders.
+//! * [`get_limit`] — the limit on locked lookups.
 //! * [`frost`] — the signing root: SSH keys that two devices sign with
 //!   together; [`ssh`] — the SSH formats, and what may be signed.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
@@ -42,6 +43,7 @@ pub mod emergency;
 pub mod error;
 pub mod frost;
 pub mod genpass;
+pub mod get_limit;
 mod group;
 pub mod health;
 pub mod idscan;

@@ -1117,6 +1117,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_verify_holds_share(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_get_refused(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_get_turn(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_get_used(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_breach_prefixes(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_change_password_url(
@@ -2200,6 +2206,12 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_func_verify_holds_share(`share`: Long,`proof`: RustBuffer.ByValue,`context`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_vulti_ffi_fn_func_get_refused(`stored`: RustBuffer.ByValue,`now`: Double,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_get_turn(`stored`: RustBuffer.ByValue,`now`: Double,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_get_used(`stored`: RustBuffer.ByValue,`now`: Double,`found`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_breach_prefixes(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_change_password_url(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2861,6 +2873,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_verify_holds_share() and 0xFFFF) != 58527) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_get_refused() and 0xFFFF) != 26723) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_get_turn() and 0xFFFF) != 37669) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_get_used() and 0xFFFF) != 49290) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_breach_prefixes() and 0xFFFF) != 10004) {
@@ -3640,6 +3661,29 @@ public object FfiConverterULong: FfiConverter<ULong, Long> {
 
     override fun write(value: ULong, buf: ByteBuffer) {
         buf.putLong(value.toLong())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterDouble: FfiConverter<Double, Double> {
+    override fun lift(value: Double): Double {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Double {
+        return buf.getDouble()
+    }
+
+    override fun lower(value: Double): Double {
+        return value
+    }
+
+    override fun allocationSize(value: Double) = 8UL
+
+    override fun write(value: Double, buf: ByteBuffer) {
+        buf.putDouble(value)
     }
 }
 
@@ -14345,6 +14389,108 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
 
 
 /**
+ * What is left of the two allowances. `at` and `logged` are seconds since the
+ * device started, counting sleep.
+ */
+data class GetLimit (
+    var `misses`: kotlin.Double
+    , 
+    var `finds`: kotlin.Double
+    , 
+    var `at`: kotlin.Double
+    , 
+    /**
+     * When a refusal was last put in the activity box.
+     */
+    var `logged`: kotlin.Double?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGetLimit: FfiConverterRustBuffer<GetLimit> {
+    override fun read(buf: ByteBuffer): GetLimit {
+        return GetLimit(
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GetLimit) = (
+            FfiConverterDouble.allocationSize(value.`misses`) +
+            FfiConverterDouble.allocationSize(value.`finds`) +
+            FfiConverterDouble.allocationSize(value.`at`) +
+            FfiConverterOptionalDouble.allocationSize(value.`logged`)
+    )
+
+    override fun write(value: GetLimit, buf: ByteBuffer) {
+            FfiConverterDouble.write(value.`misses`, buf)
+            FfiConverterDouble.write(value.`finds`, buf)
+            FfiConverterDouble.write(value.`at`, buf)
+            FfiConverterOptionalDouble.write(value.`logged`, buf)
+    }
+}
+
+
+
+/**
+ * Whether a lookup may run now.
+ */
+data class GetTurn (
+    /**
+     * To be kept, whatever the answer: so a restart cannot be used to refill.
+     */
+    var `state`: GetLimit
+    , 
+    /**
+     * Seconds until it may; 0 for now.
+     */
+    var `wait`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGetTurn: FfiConverterRustBuffer<GetTurn> {
+    override fun read(buf: ByteBuffer): GetTurn {
+        return GetTurn(
+            FfiConverterTypeGetLimit.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GetTurn) = (
+            FfiConverterTypeGetLimit.allocationSize(value.`state`) +
+            FfiConverterUInt.allocationSize(value.`wait`)
+    )
+
+    override fun write(value: GetTurn, buf: ByteBuffer) {
+            FfiConverterTypeGetLimit.write(value.`state`, buf)
+            FfiConverterUInt.write(value.`wait`, buf)
+    }
+}
+
+
+
+/**
  * One login a grant lets a bot use, or one secret key (`kind` "secret":
  * `password` is its secret, `title`, `key_type`, `passphrase` and
  * `public` its other fields; no host, username or notes).
@@ -19498,6 +19644,38 @@ public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalDouble: FfiConverterRustBuffer<kotlin.Double?> {
+    override fun read(buf: ByteBuffer): kotlin.Double? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterDouble.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Double?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterDouble.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Double?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterDouble.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
@@ -19808,6 +19986,38 @@ public object FfiConverterOptionalTypeFoundItem: FfiConverterRustBuffer<FoundIte
         } else {
             buf.put(1)
             FfiConverterTypeFoundItem.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeGetLimit: FfiConverterRustBuffer<GetLimit?> {
+    override fun read(buf: ByteBuffer): GetLimit? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeGetLimit.read(buf)
+    }
+
+    override fun allocationSize(value: GetLimit?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeGetLimit.allocationSize(value)
+        }
+    }
+
+    override fun write(value: GetLimit?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeGetLimit.write(value, buf)
         }
     }
 }
@@ -24123,6 +24333,53 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterTypeKeyShare.lower(`share`),
         FfiConverterByteArray.lower(`proof`),
         FfiConverterByteArray.lower(`context`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * After a refusal: the state to keep if it goes in the activity box, or none
+         * if one did in the last 10 minutes.
+         */ fun `getRefused`(`stored`: GetLimit?, `now`: kotlin.Double): GetLimit? {
+            return FfiConverterOptionalTypeGetLimit.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_get_refused(
+    
+        
+        FfiConverterOptionalTypeGetLimit.lower(`stored`),
+        FfiConverterDouble.lower(`now`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Asked before the user check. `stored`: what was kept, or none.
+         */ fun `getTurn`(`stored`: GetLimit?, `now`: kotlin.Double): GetTurn {
+            return FfiConverterTypeGetTurn.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_get_turn(
+    
+        
+        FfiConverterOptionalTypeGetLimit.lower(`stored`),
+        FfiConverterDouble.lower(`now`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The state to keep after a lookup that found something, or nothing.
+         */ fun `getUsed`(`stored`: GetLimit?, `now`: kotlin.Double, `found`: kotlin.Boolean): GetLimit {
+            return FfiConverterTypeGetLimit.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_get_used(
+    
+        
+        FfiConverterOptionalTypeGetLimit.lower(`stored`),
+        FfiConverterDouble.lower(`now`),
+        FfiConverterBoolean.lower(`found`),_status)
 }
     )
     }

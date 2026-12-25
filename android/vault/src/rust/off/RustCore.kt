@@ -13,4 +13,6 @@ object RustCore {
     val imports: Boolean = on
     /** The vault list (`list_model.rs`). */
     val list: Boolean = on
+    /** The limit on locked lookups (`get_limit.rs`). */
+    val limits: Boolean = on
 }

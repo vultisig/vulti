@@ -2110,6 +2110,21 @@ uint64_t uniffi_vulti_ffi_fn_func_share_without_cosigner(uint64_t share, uint8_t
 uint8_t uniffi_vulti_ffi_fn_func_verify_holds_share(uint64_t share, RustBuffer proof, RustBuffer context, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GET_REFUSED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GET_REFUSED
+RustBuffer uniffi_vulti_ffi_fn_func_get_refused(RustBuffer stored, double now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GET_TURN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GET_TURN
+RustBuffer uniffi_vulti_ffi_fn_func_get_turn(RustBuffer stored, double now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GET_USED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GET_USED
+RustBuffer uniffi_vulti_ffi_fn_func_get_used(RustBuffer stored, double now, int8_t found, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BREACH_PREFIXES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BREACH_PREFIXES
 RustBuffer uniffi_vulti_ffi_fn_func_breach_prefixes(RustBuffer entries, RustCallStatus *_Nonnull out_status
@@ -3483,6 +3498,24 @@ uint16_t uniffi_vulti_ffi_checksum_func_share_without_cosigner(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_VERIFY_HOLDS_SHARE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_VERIFY_HOLDS_SHARE
 uint16_t uniffi_vulti_ffi_checksum_func_verify_holds_share(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GET_REFUSED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GET_REFUSED
+uint16_t uniffi_vulti_ffi_checksum_func_get_refused(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GET_TURN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GET_TURN
+uint16_t uniffi_vulti_ffi_checksum_func_get_turn(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GET_USED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GET_USED
+uint16_t uniffi_vulti_ffi_checksum_func_get_used(void
     
 );
 #endif

@@ -266,6 +266,17 @@ enum FillTest {
         check(GetThrottled(seconds: 30).errorDescription == "Too many tries. Wait a minute."
               && GetThrottled(seconds: 541).errorDescription == "Too many tries. Wait 10 minutes.", "the refusal says how long")
 
+        // The core's rule and the Swift there was: the same state and wait, whatever is kept.
+        var state: GetLimit?, now = 100.0, same = true
+        for i in 0..<2000 {
+            now += [0, 1, 119.5, 600, 5000, -300][i * 7 % 6]
+            let t = getTurn(stored: state, now: now), b = GetThrottleBefore.turn(state, now)
+            same = same && t == b && getRefused(stored: state, now: now) == GetThrottleBefore.refused(state, now)
+                && getUsed(stored: state, now: now, found: i % 3 == 0) == GetThrottleBefore.used(state, now, i % 3 == 0)
+            state = i % 5 == 0 ? getRefused(stored: state, now: now) ?? t.state : getUsed(stored: state, now: now, found: i % 3 == 0)
+        }
+        check(same, "the core's rule and the Swift one refuse alike")
+
         // Through the quick tier: refused before the user check.
         let auth = CountingAuth()
         let tier = QuickTier(url: tmp.appendingPathComponent("limit-quick.bin"), key: SoftwareQuickKey(), auth: auth,
