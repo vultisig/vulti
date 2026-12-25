@@ -513,7 +513,8 @@ function cardInPage(hosts, card, providers = []) {
     const near = (el) => {
       let at = el;
       while (at.parentElement && at !== form && !boxes.some((b) => b !== el && at.parentElement.contains(b))) at = at.parentElement;
-      return at === el ? "" : at.textContent.trim().toLowerCase().slice(0, 200);
+      const said = at === el ? "" : at.textContent.trim().replace(/\s+/g, " ").toLowerCase();
+      return said.length <= 80 ? said : ""; // a box's name, not a sentence that mentions a CVV
     };
     for (const el of boxes) {
       if (!/^(text|tel|number|password)$/.test(el.type) || !visible(el) || el.disabled || el.readOnly || fields.some((f) => f.el === el)) continue;

@@ -439,7 +439,9 @@ function cardFields(style) {
     // A payment company's hosted page: the words lie over the boxes in elements of their own, tied to nothing;
     // they move off a box when it is entered or left with something in it. The CVV is a password box.
     case "hosted-overlay":
-      return [["b1", "Card Number", "tel", "number", ' autocomplete="cc-number"'], ["b2", "MM/YY", "tel", "expiry", ' autocomplete="cc-exp" maxlength="5"'],
+      // First, a password box beside a sentence that mentions the CVV: never filled.
+      return '<div data-over><span>Choose a password to pay faster next time. We never keep your CVV or the name on card, and you can remove the account at any time.</span><input name="b6" type="password" data-role="account"></div>' +
+        [["b1", "Card Number", "tel", "number", ' autocomplete="cc-number"'], ["b2", "MM/YY", "tel", "expiry", ' autocomplete="cc-exp" maxlength="5"'],
         ["b3", "CVV", "password", "cvv", ' autocomplete="off" maxlength="4"'], ["b4", "Cardholder Name", "text", "holder", ' autocomplete="off"']].map(([n, words, type, role, more]) =>
         `<div data-over><span>${words}</span><input name="${n}" type="${type}" data-role="${role}"${more}></div>`).join("") +
         '<div data-over><span>Email for the receipt</span><input name="b5" type="text" data-role="receipt"></div>';

@@ -969,9 +969,9 @@ async function runSite(b, server, app, v) {
         got.cvv[0] === CARD.cvv && +got.month[0] === +m && +got.year[0] % 100 === +y % 100 && got.holder[0] === CARD.holder, { got, status });
     }
     if (v.style === "hosted-overlay") {
-      const got = { expiry: await t.values("expiry"), cvv: await t.values("cvv"), holder: await t.values("holder"), receipt: await t.values("receipt") };
-      add("all", "the expiry, the CVV in its password box and the cardholder are filled too, and the email box is left alone", true,
-        got.expiry[0] === CARD.expiry && got.cvv[0] === CARD.cvv && got.holder[0] === CARD.holder && !got.receipt[0], { got, status });
+      const got = { expiry: await t.values("expiry"), cvv: await t.values("cvv"), holder: await t.values("holder"), receipt: await t.values("receipt"), account: await t.values("account") };
+      add("all", "the expiry, the CVV in its password box and the cardholder are filled too, and the email box and a password box beside a sentence about the CVV are left alone", true,
+        got.expiry[0] === CARD.expiry && got.cvv[0] === CARD.cvv && got.holder[0] === CARD.holder && !got.receipt[0] && !got.account[0], { got, status });
       const raised = await t.eval(`document.querySelectorAll("[data-raised]").length`);
       add("noticed", "the page saw each box entered and left: its words moved off the four filled boxes", true, raised === 4, { raised });
     }
