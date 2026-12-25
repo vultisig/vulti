@@ -11,8 +11,6 @@ object RustCore {
     const val imports = true
     /** The vault list (`list_model.rs`). */
     const val list = true
-    /** What items are called and saved as (`item.rs`). */
-    const val items = true
     /** When a device's pin may change (`roster.rs`). */
     const val roster = true
     /** Scan card (`card_scan.rs`). */

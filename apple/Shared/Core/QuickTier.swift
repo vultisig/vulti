@@ -1309,8 +1309,6 @@ enum RustCore {
     #endif
     /// The importer, and how a new login is made (PasswordImport.swift).
     static let imports = sites
-    /// What items are called and saved as (Items.swift).
-    static let items = sites
     /// When a device's pin may change (Refresh.swift).
     static let roster = sites
     /// Scan card (CardScan.swift).

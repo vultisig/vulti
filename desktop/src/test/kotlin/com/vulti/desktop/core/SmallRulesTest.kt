@@ -29,17 +29,6 @@ class SmallRulesTest {
         assertEquals(mapOf(1 to "Mac"), JoinProgress.parse(mapOf("1" to " Mac ", "4" to "x", "2" to "", "3" to 5)))
     }
 
-    // items
-    @Test fun anItemIsCalledAndSavedAlike() {
-        for (n in listOf("4111 1111 1111 4242", "12-34-56-78", "4111 42", "", "4111 1111 1111 4242\u00b2")) assertEquals(ItemsBefore.lastFour(n), cardLastFour(n))
-        for (k in Items.kinds.map { it.kind } + "later") for (title in listOf("", "Visa", "Card", "Item")) {
-            val item = Item(k, title, mapOf("type" to "API key", "ssid" to "Home"), "")
-            assertEquals(ItemsBefore.title(item), itemName(item).let { if (it.word) say(it.text) else it.text })
-            val keys = listOf("future", "photos") + (Items.kind(k)?.fields?.map { it.key } ?: emptyList())
-            assertEquals(ItemsBefore.draft(k, " $title ", " Taxes / 2026/", keys), itemDraft(k, " $title ", " Taxes / 2026/", keys))
-        }
-    }
-
     // roster
     @Test fun aPinIsRefreshedAlike() {
         fun pin(ec: Int, pq: Int, size: Int = Pins.FULL_LEN) = ByteArray(size) { (if (it == 0) 4 else if (it < 65) ec else pq).toByte() }

@@ -68,9 +68,7 @@ final class HeldList: Redacted {
     private lazy var index: EntryIndex = {
         // An item without a title is called, and sorted, by its kind in the app's language.
         var words: [String: String] = [:]
-        if RustCore.items {
-            for word in Items.kinds.flatMap({ $0.types + [$0.name] }) where say(word) != word { words[word] = say(word) }
-        }
+        for word in Items.kinds.flatMap({ $0.types + [$0.name] }) where say(word) != word { words[word] = say(word) }
         return entryIndex(list: number, words: words) ?? EntryIndex(entries: entries, words: words)
     }()
 

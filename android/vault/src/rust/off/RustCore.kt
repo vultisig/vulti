@@ -13,8 +13,6 @@ object RustCore {
     val imports: Boolean = on
     /** The vault list (`list_model.rs`). */
     val list: Boolean = on
-    /** What items are called and saved as (`item.rs`). */
-    val items: Boolean = on
     /** When a device's pin may change (`roster.rs`). */
     val roster: Boolean = on
     /** Scan card (`card_scan.rs`). */

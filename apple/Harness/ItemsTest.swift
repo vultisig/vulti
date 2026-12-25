@@ -3,20 +3,10 @@
 import Foundation
 
 enum ItemsTest {
-    /// The core's rules beside the ones that were written in Swift.
-    static func before() {
-        for n in ["4111 1111 1111 4242", "12-34-56-78", "4111 42", "", "٤١١١ ١١١١ ١١١١ ٤٢٤٢"] {
-            check(cardLastFour(number: n) == ItemsBefore.lastFour(n), "last four: the core's rule and the Swift one")
-        }
-        check(cardLastFour(number: "4111 1111 1111 4242²") == "4242" && ItemsBefore.lastFour("4111 1111 1111 4242²") == "242²",
-              "last four: a small raised 2 is no digit of a card")
-        for k in Items.kinds.map(\.kind) + ["later"] {
-            for (title, folder) in [(" Visa ", " Taxes / 2026/"), ("", "")] {
-                let keys = ["future", "photos"] + (Items.kind(k)?.fields.map(\.key) ?? [])
-                check(itemDraft(kind: k, title: title, folder: folder, keys: keys) == ItemsBefore.form(k, title, folder: folder, keys: keys),
-                      "\(k): saved alike by the core's rule and the Swift one")
-            }
-        }
+    /// What a card's last four are, and which names are words of the core.
+    static func rules() {
+        check(cardLastFour(number: "4111 1111 1111 4242²") == "4242" && cardLastFour(number: "4111 42").isEmpty,
+              "last four: a small raised 2 is no digit of a card, and a short number has none")
         let own = itemName(item: Item(kind: "card", title: "Card", fields: [:], folder: ""))
         let word = itemName(item: Item(kind: "card", title: "", fields: [:], folder: ""))
         check(own.text == "Card" && !own.word && word.text == "Card" && word.word, "a kind's name is a word to translate; the user's own is not")
@@ -24,7 +14,7 @@ enum ItemsTest {
 
     static func run() async throws {
         print("-- cards, IDs, Wi-Fi, notes and SSH keys")
-        before()
+        rules()
         let it = try await unlock(host: mac, guest: phone)
         check(await settled(it), "Mac and phone link")
         let loginsBefore = await it.host.session.contents.entries

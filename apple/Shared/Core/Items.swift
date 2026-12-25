@@ -12,7 +12,7 @@ enum Items {
     /// The last four digits of a card's number, to tell it by; none of a
     /// number under eight digits, where four would be most of it.
     static func lastFour(_ number: String) -> String {
-        RustCore.items ? cardLastFour(number: number) : ItemsBefore.lastFour(number)
+        cardLastFour(number: number)
     }
 
     /// "Card ending 4242", or "Card".
@@ -27,21 +27,15 @@ enum Items {
 
     /// What a row and the detail are called, in the app's language.
     static func called(_ item: Item) -> String {
-        guard RustCore.items else { return title(item) }
         let name = itemName(item: item)
         return name.word ? say(name.text) : name.text
-    }
-
-    private static func form(_ kind: String, _ title: String, folder: String = "", keys: [String] = []) -> ItemDraft {
-        RustCore.items ? itemDraft(kind: kind, title: title, folder: folder, keys: keys)
-            : ItemsBefore.form(kind, title, folder: folder, keys: keys)
     }
 
     /// A new item entry: no site, username or password, not quick, added now.
     /// `folder` places a note on the Files side ("" for the top).
     static func new(kind: String, title: String, fields: [String: String], notes: String,
                     folder: String = "", now: UInt64 = VaultOps.now()) -> Entry {
-        let f = form(kind, title, folder: folder)
+        let f = itemDraft(kind: kind, title: title, folder: folder, keys: [])
         return Entry(id: VaultOps.newId(), host: "", username: "", password: "", notes: notes, quick: false,
                      createdAt: now, updatedAt: now, deleted: false,
                      item: Item(kind: kind, title: f.title, fields: cleaned(fields), folder: f.folder))
@@ -52,7 +46,7 @@ enum Items {
     static func edited(_ e: Entry, title: String, fields: [String: String], notes: String) -> Entry {
         guard let old = e.item else { return e }
         let keys = Array(old.fields.keys)
-        let f = form(old.kind, title, keys: keys)
+        let f = itemDraft(kind: old.kind, title: title, folder: "", keys: keys)
         var all = fields
         for i in f.kept {
             let key = keys[Int(i)]
@@ -77,20 +71,6 @@ enum Items {
         !title.trimmingCharacters(in: .whitespaces).isEmpty
             || fields.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             || !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-}
-
-/// The rules as they were written here, for `RustCore.items` off.
-enum ItemsBefore {
-    static func lastFour(_ number: String) -> String {
-        let d = number.filter(\.isNumber)
-        return d.count < 8 ? "" : String(d.suffix(4))
-    }
-
-    static func form(_ kind: String, _ title: String, folder: String, keys: [String]) -> ItemDraft {
-        let known = Set(Items.kind(kind)?.fields.map(\.key) ?? [])
-        return ItemDraft(title: title.trimmingCharacters(in: .whitespaces), folder: kind == "note" ? folderPath(folder: folder) : "",
-                        kept: keys.indices.filter { !known.contains(keys[$0]) }.map(UInt32.init))
     }
 }
 
