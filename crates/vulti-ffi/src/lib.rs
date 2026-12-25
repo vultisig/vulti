@@ -46,6 +46,8 @@ mod list_model;
 pub use list_model::*;
 mod password_import;
 pub use password_import::*;
+mod roster;
+pub use roster::*;
 mod sites;
 pub use sites::*;
 

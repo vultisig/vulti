@@ -19,6 +19,8 @@ object RustCore {
     val limits: Boolean = on
     /** The joining screens' steps, and the names in them (`join_steps.rs`). */
     val joins: Boolean = on
+    /** When a device's pin may change (`roster.rs`). */
+    val roster: Boolean = on
     /** Scan card (`card_scan.rs`). */
     val cards: Boolean = on
 }

@@ -29,10 +29,20 @@ enum Repin {
     /// The roster with device `id`'s pin replaced by `pin`: whole, with the
     /// P-256 key the roster has for `id`, and no other device's.
     static func entry(_ roster: [UInt8: Data], id: UInt8, pin: Data) throws -> [UInt8: Data] {
-        guard let kept = roster[id] else { throw RefreshError.notThisVault }
-        guard Pin.valid(pin) else { throw ProtocolError.malformed("identity") }
-        guard Pin.same(kept, pin) else { throw RefreshError.newKey }
-        guard !roster.contains(where: { $0.key != id && Pin.same($0.value, pin) }) else { throw RefreshError.newKey }
+        if RustCore.roster {
+            do { try pinAllowed(roster: roster, id: id, pin: pin) } catch {
+                switch error as? PinRefused {
+                case .NotThisVault: throw RefreshError.notThisVault
+                case .Malformed: throw ProtocolError.malformed("identity")
+                default: throw RefreshError.newKey
+                }
+            }
+        } else {
+            guard let kept = roster[id] else { throw RefreshError.notThisVault }
+            guard Pin.valid(pin) else { throw ProtocolError.malformed("identity") }
+            guard Pin.same(kept, pin) else { throw RefreshError.newKey }
+            guard !roster.contains(where: { $0.key != id && Pin.same($0.value, pin) }) else { throw RefreshError.newKey }
+        }
         var r = roster
         r[id] = pin
         return r
@@ -41,8 +51,15 @@ enum Repin {
     /// The peer's pin is whole and differs from the roster's only in its
     /// ML-DSA key (one without an ML-DSA key is no change: it is refused).
     static func changed(_ roster: [UInt8: Data], id: UInt8, pin: Data) -> Bool {
-        guard let kept = roster[id], Pin.valid(pin) else { return false }
-        return kept != pin && Pin.same(kept, pin)
+        guard let kept = roster[id] else { return false }
+        return RustCore.roster ? pinRefreshed(kept: kept, pin: pin) : Pin.valid(pin) && kept != pin && Pin.same(kept, pin)
+    }
+
+    /// Device `id` is pinned again as `pin` once the vault has opened with it:
+    /// `changed`, and a pin `entry` takes.
+    static func toRefresh(_ roster: [UInt8: Data], id: UInt8, pin: Data) -> Bool {
+        RustCore.roster ? pinToRefresh(roster: roster, id: id, pin: pin)
+            : changed(roster, id: id, pin: pin) && (try? entry(roster, id: id, pin: pin)) != nil
     }
 
     /// After an unlock with `peerId` opened the vault (so it holds its
@@ -55,12 +72,12 @@ enum Repin {
         guard !stored.isDecoy else { return nil }
         var roster = stored.roster
         var who: [String] = []
-        if changed(roster, id: peerId, pin: peerPin), let r = try? entry(roster, id: peerId, pin: peerPin) {
-            roster = r
+        if toRefresh(roster, id: peerId, pin: peerPin) {
+            roster[peerId] = peerPin
             who.append(peerName)
         }
-        if changed(roster, id: stored.deviceId, pin: own), let r = try? entry(roster, id: stored.deviceId, pin: own) {
-            roster = r
+        if toRefresh(roster, id: stored.deviceId, pin: own) {
+            roster[stored.deviceId] = own
             who.append("this device")
         }
         guard roster != stored.roster, let saved = try? store.repinned(stored, roster: roster) else { return nil }

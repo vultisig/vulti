@@ -1171,6 +1171,14 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_plan_password_import(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_check_own_identity(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_pin_allowed(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_pin_refreshed(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_pin_to_refresh(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_site_clean(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_site_from_text(
@@ -2274,6 +2282,14 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_func_plan_password_import(`data`: RustBuffer.ByValue,`existing`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_func_check_own_identity(`own`: RustBuffer.ByValue,`pinned`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_pin_allowed(`roster`: RustBuffer.ByValue,`id`: Byte,`pin`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_vulti_ffi_fn_func_pin_refreshed(`kept`: RustBuffer.ByValue,`pin`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_vulti_ffi_fn_func_pin_to_refresh(`roster`: RustBuffer.ByValue,`id`: Byte,`pin`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_vulti_ffi_fn_func_site_clean(`address`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_site_from_text(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2982,6 +2998,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_plan_password_import() and 0xFFFF) != 1546) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_check_own_identity() and 0xFFFF) != 60595) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_pin_allowed() and 0xFFFF) != 57902) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_pin_refreshed() and 0xFFFF) != 7256) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_pin_to_refresh() and 0xFFFF) != 48979) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_site_clean() and 0xFFFF) != 35193) {
@@ -19517,6 +19545,53 @@ public object FfiConverterTypeLoginImportError : FfiConverterRustBuffer<LoginImp
 
 
 /**
+ * What the check of a device's own identity finds at launch.
+ */
+
+enum class OwnIdentityCheck {
+    
+    /**
+     * As pinned, or there is nothing to compare with.
+     */
+    SAME,
+    /**
+     * Another P-256 key: every pairing fails until Add device.
+     */
+    KEY_CHANGED,
+    /**
+     * The same P-256 key and another ML-DSA key: an unlock refreshes it.
+     */
+    PQ_CHANGED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOwnIdentityCheck: FfiConverterRustBuffer<OwnIdentityCheck> {
+    override fun read(buf: ByteBuffer) = try {
+        OwnIdentityCheck.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: OwnIdentityCheck) = 4UL
+
+    override fun write(value: OwnIdentityCheck, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * How a held save's password compares with the login it would update, for
  * the line the review shows: only `New` is a new password.
  */
@@ -19642,6 +19717,113 @@ public object FfiConverterTypePendingPassword : FfiConverterRustBuffer<PendingPa
 }
 
 
+
+
+
+
+
+/**
+ * Why an identity may not take a device's place in the roster.
+ */
+sealed class PinRefused: kotlin.Exception() {
+    
+    class NotThisVault(
+        ) : PinRefused() {
+        override val message
+            get() = ""
+    }
+    
+    class Malformed(
+        ) : PinRefused() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * Another P-256 key than the device has: Add device's.
+     */
+    class NewKey(
+        ) : PinRefused() {
+        override val message
+            get() = ""
+    }
+    
+    class AnotherDevice(
+        ) : PinRefused() {
+        override val message
+            get() = ""
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<PinRefused> {
+        override fun lift(error_buf: RustBuffer.ByValue): PinRefused = FfiConverterTypePinRefused.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePinRefused : FfiConverterRustBuffer<PinRefused> {
+    override fun read(buf: ByteBuffer): PinRefused {
+        
+
+        return when(buf.getInt()) {
+            1 -> PinRefused.NotThisVault()
+            2 -> PinRefused.Malformed()
+            3 -> PinRefused.NewKey()
+            4 -> PinRefused.AnotherDevice()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: PinRefused): ULong {
+        return when(value) {
+            is PinRefused.NotThisVault -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is PinRefused.Malformed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is PinRefused.NewKey -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is PinRefused.AnotherDevice -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: PinRefused, buf: ByteBuffer) {
+        when(value) {
+            is PinRefused.NotThisVault -> {
+                buf.putInt(1)
+                Unit
+            }
+            is PinRefused.Malformed -> {
+                buf.putInt(2)
+                Unit
+            }
+            is PinRefused.NewKey -> {
+                buf.putInt(3)
+                Unit
+            }
+            is PinRefused.AnotherDevice -> {
+                buf.putInt(4)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
 
 
 
@@ -25607,6 +25789,73 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterByteArray.lower(`data`),
         FfiConverterSequenceTypeEntry.lower(`existing`),
         FfiConverterULong.lower(`now`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * This device's identity against `pinned`, what the roster it keeps has for
+         * it: its own entry, or every entry where the app does not know which is its
+         * own.
+         */ fun `checkOwnIdentity`(`own`: kotlin.ByteArray, `pinned`: List<kotlin.ByteArray>): OwnIdentityCheck {
+            return FfiConverterTypeOwnIdentityCheck.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_check_own_identity(
+    
+        
+        FfiConverterByteArray.lower(`own`),
+        FfiConverterSequenceByteArray.lower(`pinned`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether device `id` of `roster` may be pinned as `pin`: a whole identity
+         * with the P-256 key it has, which no other device has.
+         */
+    @Throws(PinRefused::class) fun `pinAllowed`(`roster`: Map<kotlin.UByte, kotlin.ByteArray>, `id`: kotlin.UByte, `pin`: kotlin.ByteArray)
+        = 
+    uniffiRustCallWithError(PinRefused) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_pin_allowed(
+    
+        
+        FfiConverterMapUByteByteArray.lower(`roster`),
+        FfiConverterUByte.lower(`id`),
+        FfiConverterByteArray.lower(`pin`),_status)
+}
+    
+    
+
+        /**
+         * Whether `pin` is whole and differs from `kept`, the device's identity in
+         * the roster, only in its ML-DSA key.
+         */ fun `pinRefreshed`(`kept`: kotlin.ByteArray, `pin`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_pin_refreshed(
+    
+        
+        FfiConverterByteArray.lower(`kept`),
+        FfiConverterByteArray.lower(`pin`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The same, for the time the vault has opened with that device: whether it
+         * is to be pinned again as `pin`. False too for a key another device has.
+         */ fun `pinToRefresh`(`roster`: Map<kotlin.UByte, kotlin.ByteArray>, `id`: kotlin.UByte, `pin`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_pin_to_refresh(
+    
+        
+        FfiConverterMapUByteByteArray.lower(`roster`),
+        FfiConverterUByte.lower(`id`),
+        FfiConverterByteArray.lower(`pin`),_status)
 }
     )
     }
