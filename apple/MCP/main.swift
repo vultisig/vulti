@@ -41,8 +41,10 @@ final class Lines {
     }
 
     private static let chunk = 1 << 16
-    /// A whole line with its "\r\n", and one more read.
-    private let bytes = Bytes(maxFrame + 2 + chunk)
+    /// The most that is read ahead of the client: a whole line with its "\r\n", and one more read.
+    private static let ahead = maxFrame + 2 + chunk
+    /// One byte more, so that all an earlier helper had read fits with its end still to be seen (`handOver`).
+    private let bytes = Bytes(ahead + 1)
     /// Read and not answered: `start..<end`; the line in hand ends at `next`.
     private var start = 0, end = 0, next = 0
     /// Where to read, in turn: what the helper before an exec had read, then stdin.
@@ -97,24 +99,35 @@ final class Lines {
 
     /// Reads on. False at the end of the last of `from`.
     private func more() -> Bool {
+        makeRoom()
+        while !from.isEmpty { if readFirst() { return true } }
+        return false
+    }
+
+    /// Moves what is kept to the start when the room after it is short.
+    private func makeRoom() {
         moved = 0
-        if bytes.capacity - end < Self.chunk && start > 0 {
-            memmove(bytes.base, bytes.base + start, end - start)
-            memset_s(bytes.base + (end - start), bytes.capacity - (end - start), 0, start)
-            moved = start
-            end -= start
-            start = 0
+        guard Self.ahead - end < Self.chunk && start > 0 else { return }
+        memmove(bytes.base, bytes.base + start, end - start)
+        memset_s(bytes.base + (end - start), bytes.capacity - (end - start), 0, start)
+        moved = start
+        end -= start
+        next -= start
+        start = 0
+    }
+
+    /// One read from the first of `from`, and from no other: the client may
+    /// have nothing to say until it is answered. False: it was at its end, and is gone.
+    private func readFirst() -> Bool {
+        let fd = from[0]
+        let r = readSome(fd, bytes.base + end, (fd == STDIN_FILENO ? Self.ahead : bytes.capacity) - end)
+        if r > 0 {
+            end += r
+            bytes.used = max(bytes.used, end)
+            return true
         }
-        while let fd = from.first {
-            let r = readSome(fd, bytes.base + end, bytes.capacity - end)
-            if r > 0 {
-                end += r
-                bytes.used = max(bytes.used, end)
-                return true
-            }
-            from.removeFirst()
-            if fd != STDIN_FILENO { close(fd) }
-        }
+        from.removeFirst()
+        if fd != STDIN_FILENO { close(fd) }
         return false
     }
 
@@ -136,10 +149,14 @@ final class Lines {
     /// What is read and not answered, the line in hand first, in a socket
     /// for the program this process execs: held by the kernel, reachable by
     /// this process only, and at its end once it is read. nil: not possible.
+    /// Never reads from the client: the line in hand waits for its answer.
     func handOver() -> Int32? {
         // What an earlier helper handed over and is not read yet goes on too; it fits, as it did there.
-        while from.first != STDIN_FILENO, from.first != nil, end < bytes.capacity, more() {}
-        guard from.first == nil || from.first == STDIN_FILENO else { return nil }
+        while let fd = from.first, fd != STDIN_FILENO {
+            makeRoom()
+            guard end < bytes.capacity else { return nil }
+            _ = readFirst()
+        }
         var pair: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { return nil }
         defer { close(pair[1]) }

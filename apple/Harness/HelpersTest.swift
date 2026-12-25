@@ -1,7 +1,7 @@
 // The two helpers on their own (vulti-mcp, vulti-native-host), Debug
 // builds, against an app played here with no code check: ids echoed as
-// sent, too much input refused, and an update of the helper's file in the
-// middle of a burst of lines. The relays through the app's own check are
+// sent, too much input refused, and updates of the helper's file in the
+// middle of a burst of lines and two before one answer. The relays through the app's own check are
 // AgentTest.relay and BrowserRelayTest.
 import Darwin
 import Foundation
@@ -52,10 +52,11 @@ enum HelpersTest {
         private var text = Data()
         private let ended = DispatchSemaphore(value: 0)
 
-        init(_ helper: URL, _ environment: [String: String]) throws {
+        /// `reading`: its input, instead of the pipe.
+        init(_ helper: URL, _ environment: [String: String], reading: FileHandle? = nil) throws {
             p.executableURL = helper
             p.environment = environment.merging(["HOME": NSHomeDirectory()]) { a, _ in a }
-            p.standardInput = into
+            if let reading { p.standardInput = reading } else { p.standardInput = into }
             p.standardOutput = out
             try p.run()
             Thread.detachNewThread { [self] in
@@ -201,5 +202,34 @@ enum HelpersTest {
         check(served && last.clean && lines(last.out).map { RawJSON.member("id", in: Data($0.utf8)).map { String(decoding: $0, as: UTF8.self) } } == ["900", nil, "901"],
               "an update from an older helper: its line first, then the client's")
         check(!left.contains(secret), "and it is wiped from there")
+
+        // Two updates before one line is answered: the second helper has read all the first one had.
+        let turns = Box<[String]>()
+        let twice = try App() { body in
+            guard let id = RawJSON.member("id", in: body).map({ String(decoding: $0, as: UTF8.self) }) else { return Data() }
+            turns.value = (turns.value ?? []) + [id]
+            if (turns.value ?? []).filter({ $0 == id }).count <= 2, id == "0" {
+                try? replace()
+                return nil
+            }
+            return Data(#"{"id":\#(id),"n":\#(body.count)}"#.utf8)
+        }
+        defer { twice.stop() }
+        func answers(_ d: Data) -> [String] { lines(d).filter { !$0.contains("list_changed") } }
+        let waiting = try Running(installed, ["VULTI_AGENT_SOCKET": twice.path])
+        waiting.send(Data("{\"id\":0}\n".utf8))
+        let alone = await eventually { !answers(waiting.output).isEmpty }
+        let rest = waiting.finish(sending: Data("{\"id\":1}\n".utf8))
+        check(alone && rest.clean && answers(rest.out) == [#"{"id":0,"n":8}"#, #"{"id":1,"n":8}"#],
+              "two updates before one answer: it comes while the client waits, not at its next line")
+
+        // The same with all the helper can read ahead: a file gives that in one read, a pipe does not.
+        turns.value = nil
+        let many = (0..<20).map { #"{"id":\#($0),"p":"\#(String(repeating: "x", count: 100_000))"}"# }
+        let file = dir.appendingPathComponent("lines")
+        try Data((many.joined(separator: "\n") + "\n").utf8).write(to: file)
+        let full = try Running(installed, ["VULTI_AGENT_SOCKET": twice.path], reading: FileHandle(forReadingFrom: file)).finish()
+        check(full.clean && answers(full.out) == many.enumerated().map { #"{"id":\#($0),"n":\#($1.utf8.count)}"# },
+              "nor is a line lost when what goes over twice is as much as there can be")
     }
 }
