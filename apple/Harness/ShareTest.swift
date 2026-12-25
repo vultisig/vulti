@@ -48,7 +48,7 @@ enum ShareTest {
         let h = Task {
             try await ShareHost.run(server: server, identity: identity, device: owner, from: from,
                                     showQR: { shown.resolve($0) },
-                                    progress: { p in sent.value = (sent.value ?? []) + [p] },
+                                    progress: { p in sent.add(p) },
                                     ask: { asked.value = $0; return answer })
         }
         let qr = try await shown.wait()

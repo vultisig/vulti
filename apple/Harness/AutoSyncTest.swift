@@ -235,7 +235,7 @@ enum AutoSyncTest {
         let given = Box<[String]>()
         given.value = []
         for id in [UInt8(1), 2] {
-            net.asks[id]!.onGiven { site, m in given.value = (given.value ?? []) + ["\(id) \(site) \(m)"] }
+            net.asks[id]!.onGiven { site, m in given.add("\(id) \(site) \(m)") }
         }
         let shared: @Sendable (String, String) -> Bool = { h, u in h == "ask.example" && (u == "otto" || u.hasPrefix("rate")) }
         let to1 = AskPipe(member: member, owner: net.asks[1]!, allowed: shared)
@@ -287,8 +287,8 @@ enum AutoSyncTest {
         // The member was away when it was declined: asking again on a new session, it hears the answer again; another member does not.
         let back = Box<[JSON]>(), stray = Box<[JSON]>()
         back.value = []; stray.value = []
-        let again = net.asks[2]!.registerOwner(member: "member-1", send: { m in back.value = (back.value ?? []) + [m] }, isOpen: { true })
-        let other = net.asks[2]!.registerOwner(member: "member-9", send: { m in stray.value = (stray.value ?? []) + [m] }, isOpen: { true })
+        let again = net.asks[2]!.registerOwner(member: "member-1", send: { m in back.add(m) }, isOpen: { true })
+        let other = net.asks[2]!.registerOwner(member: "member-9", send: { m in stray.add(m) }, isOpen: { true })
         net.asks[2]!.take([["id": id2, "host": "ask.example", "username": "otto"]], member: "member-1", name: "Mia", session: again, allowed: shared)
         net.asks[2]!.take([["id": id2, "host": "ask.example", "username": "otto"]], member: "member-9", name: "Eve", session: other, allowed: shared)
         check(back.value?.count == 1 && back.value?.first?["t"] as? String == "code_declined" && back.value?.first?["id"] as? String == id2
@@ -388,7 +388,7 @@ enum AutoSyncTest {
         let member = CodeAsks(pieces: CodePieces())
         let given = Box<[String]>()
         given.value = []
-        for id in [UInt8(1), 3] { net.asks[id]!.onGiven { site, m in given.value = (given.value ?? []) + ["\(id) \(site) \(m)"] } }
+        for id in [UInt8(1), 3] { net.asks[id]!.onGiven { site, m in given.add("\(id) \(site) \(m)") } }
         let pipe = AskPipe(member: member, owner: net.asks[3]!, allowed: { h, u in h == "auto-code.example" && u == "otto" })
         let id = member.ask(host: "auto-code.example", username: "otto")
         check(net.asks[3]!.asks().count == 1 && net.asks[1]!.asks().isEmpty, "locked: the ask reaches the device the member reached")
@@ -508,7 +508,7 @@ enum AutoSyncTest {
             piece.piece = 1
             let arrived = Box<[CodePieces.Piece]>()
             arrived.value = []
-            CodePieces.shared.onArrived { p in arrived.value = (arrived.value ?? []) + [p] }
+            CodePieces.shared.onArrived { p in arrived.add(p) }
             defer { CodePieces.shared.onArrived { _ in } }
             func codeOnly(_ id: String, _ host: String) -> JSON { CodePieces.pieceMessage(id: id, host: host, username: "aj", totp: piece) }
             let toLockedId = UUID().uuidString, toUnlockedId = UUID().uuidString, memberId = UUID().uuidString
@@ -746,7 +746,7 @@ enum AutoSyncTest {
         let net3 = CodeNet([1, 3])
         let backs = Box<[CodePieces.CodeBack]>()
         backs.value = []
-        net3[3].onCodeBack { b in backs.value = (backs.value ?? []) + [b] }
+        net3[3].onCodeBack { b in backs.add(b) }
         let outs = box.addedCodesOut([logins[1]], back: true, notify: nil)
         let kept = box.takeCodesOut()
         check(outs.count == 1 && outs[0].back && kept.first?.back == true && kept.first?.id == outs[0].id,
@@ -962,7 +962,7 @@ enum AutoSyncTest {
         CodePieces.shared.onScanAsk({ _ in }, end: { _ in })
         let arrived = Box<[CodePieces.Piece]>()
         arrived.value = []
-        CodePieces.shared.onArrived { p in arrived.value = (arrived.value ?? []) + [p] }
+        CodePieces.shared.onArrived { p in arrived.add(p) }
         let sentPiece = CodePieces.shared.send(gotCode)
         let gotPiece = await eventually {
             (arrived.value ?? []).contains { $0.host == "auto-code.example" && $0.username == "otto" && $0.totp == mine }
@@ -1108,7 +1108,7 @@ enum AutoSyncTest {
         let memberName = ShareOps.state(await owner.session.contents).members.first { $0.id == memberId }!.name
         let given = Box<[String]>()
         given.value = []
-        CodeAsks.shared.onGiven { site, n in given.value = (given.value ?? []) + ["\(site) \(n)"] }
+        CodeAsks.shared.onGiven { site, n in given.add("\(site) \(n)") }
         let ask1 = CodeAsks.shared.ask(host: "auto-code.example", username: "otto")
         check(await eventually { CodeAsks.shared.asks().contains { $0.id == ask1 && $0.member == memberName && $0.memberId == memberId } },
               "asks: the ask reaches the unlocked owner over the open member session (code_ask), with the member's name")
@@ -1268,7 +1268,7 @@ enum AutoSyncTest {
         // Codes need two devices (SPEC.md 6.23): a piece goes over a link between unlocked devices too.
         let linkArrived = Box<[CodePieces.Piece]>()
         linkArrived.value = []
-        CodePieces.shared.onArrived { p in linkArrived.value = (linkArrived.value ?? []) + [p] }
+        CodePieces.shared.onArrived { p in linkArrived.add(p) }
         var linkPiece = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Gh", account: "u")
         linkPiece.piece = 1
         let linkSent = CodePieces.shared.send([Credential(username: "u", password: "p", totp: linkPiece)], host: "link-code.example")

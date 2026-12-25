@@ -126,7 +126,7 @@ enum HealthTest {
             c.start(queue: .global())
             c.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { d, _, _, _ in
                 let head = String(decoding: d ?? Data(), as: UTF8.self)
-                asked.value = (asked.value ?? []) + [head]
+                asked.add(head)
                 func answer(_ status: String, _ extra: String, _ n: Int) {
                     c.send(content: Data("HTTP/1.1 \(status)\r\n\(extra)Connection: close\r\n\r\n".utf8) + Data(repeating: 65, count: n),
                            contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })

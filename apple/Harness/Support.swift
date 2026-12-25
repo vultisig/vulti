@@ -612,3 +612,10 @@ func exportKeyLive(host: Device, typed: String, guests: [Device], form: Emergenc
         throw error
     }
 }
+
+private let adding = NSLock()
+extension Box {
+    /// `e` at the end of the list. Handlers are called on any thread, two at once too:
+    /// reading `value` and setting it again would lose one.
+    func add<E>(_ e: E) where T == [E] { adding.withLock { value = (value ?? []) + [e] } }
+}
