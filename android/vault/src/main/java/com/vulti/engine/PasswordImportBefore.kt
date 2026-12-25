@@ -210,7 +210,7 @@ object PasswordImportBefore {
             }
             for (line in leftover) notes = if (notes.isEmpty()) line else "$notes\n$line"
 
-            if (site.isEmpty() && row.password.isEmpty() && notes.isEmpty() && totp == null) { unusable++; continue }
+            if (site.isEmpty() && Sites.trim(row.username).isEmpty() && row.password.isEmpty() && notes.isEmpty() && totp == null) { unusable++; continue }
             val entry = newEntry(site, row.username, row.password, notes, quick = site.isNotEmpty(), totp = totp, loginPage = page, now = now)
             val k = key(entry)
             if (k in inVault) { duplicates++; continue }

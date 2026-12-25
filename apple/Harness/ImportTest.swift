@@ -258,6 +258,10 @@ enum ImportTest {
         check(try made(twoPasswords, existing: [two.entries[0]]).entries.count == 1, "and against the vault too")
         let sigma = try made("https://a.com,\u{39D}\u{399}\u{39A}\u{39F}\u{3A3},pw,,\nhttps://a.com,\u{3BD}\u{3B9}\u{3BA}\u{3BF}\u{3C3},pw,,\n")
         check(sigma.entries.count == 1 && sigma.repeated == 1, "a username is the same but for capitals, a Greek final sigma too")
+        let names = ",jo,,,\n,JO,,,\n, \u{200B},,,\n"
+        let jo = try made(names), known = try made(names, existing: jo.entries)
+        check(jo.entries.map(\.username) == ["jo"] && [jo.repeated, jo.unusable] == [1, 1], "a username alone is a login")
+        check([known.count, known.duplicates, known.unusable] == [0, 2, 1], "and is known the next time")
         for kept in ["\u{B}", "\u{C}", "\u{85}", "\u{2028}", "\u{2029}", "\u{A0}", "\u{200B}", "\t"] {
             check(try bytes(made("https://a.com,me,\"\(kept)pw\(kept)\",,\n").entries.first?.password) == bytes("\(kept)pw\(kept)"),
                   "only line breaks go from a password's ends")

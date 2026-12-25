@@ -16066,7 +16066,7 @@ data class LoginImportCounts (
     var `repeated`: kotlin.UInt
     , 
     /**
-     * Rows with no site, password, notes or code.
+     * Rows with nothing in them.
      */
     var `unusable`: kotlin.UInt
     , 

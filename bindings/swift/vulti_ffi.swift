@@ -10322,7 +10322,7 @@ public struct LoginImportCounts: Equatable, Hashable {
      */
     public var repeated: UInt32
     /**
-     * Rows with no site, password, notes or code.
+     * Rows with nothing in them.
      */
     public var unusable: UInt32
     /**
@@ -10344,7 +10344,7 @@ public struct LoginImportCounts: Equatable, Hashable {
          * Rows repeating an earlier row of the same file, imported once.
          */repeated: UInt32, 
         /**
-         * Rows with no site, password, notes or code.
+         * Rows with nothing in them.
          */unusable: UInt32, 
         /**
          * Not one row of the file has a password: the column may have a name

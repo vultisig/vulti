@@ -31,7 +31,7 @@ struct ImportPlan: Sendable {
     let duplicates: Int
     /// Rows repeating an earlier row of the same file, imported once.
     let repeated: Int
-    /// Rows with no site, password, notes or code.
+    /// Rows with nothing in them.
     let unusable: Int
     /// Items Vulti does not store (passkeys, cards, ...): from an app
     /// exchange only.
@@ -370,7 +370,7 @@ enum PasswordImportBefore {
             }
             for line in leftover { notes = notes.isEmpty ? line : "\(notes)\n\(line)" }
 
-            guard !site.isEmpty || !row.password.isEmpty || !notes.isEmpty || totp != nil else { plan.unusable += 1; continue }
+            guard !site.isEmpty || !Sites.trim(row.username).isEmpty || !row.password.isEmpty || !notes.isEmpty || totp != nil else { plan.unusable += 1; continue }
             let entry = newEntry(site: site, username: row.username, password: row.password, notes: notes,
                                  quick: !site.isEmpty, totp: totp, loginPage: page, now: now)
             let k = key(entry)

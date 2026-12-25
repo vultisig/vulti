@@ -59,7 +59,7 @@ pub struct Plan {
     pub duplicates: usize,
     /// Rows repeating an earlier row of the same file, imported once.
     pub repeated: usize,
-    /// Rows with no site, password, notes or code.
+    /// Rows with nothing in them.
     pub unusable: usize,
     /// Not one row of the file has a password: the column may have a name
     /// that is not known here.
@@ -500,7 +500,8 @@ impl<'r, R: CryptoRng> Planner<'r, R> {
             add_line(&mut notes, line);
         }
         let notes = notes.take();
-        if site.is_empty() && row.password.is_empty() && notes.is_empty() && totp.is_none() {
+        let nothing = [&site, trim(row.username), row.password, &notes];
+        if nothing.iter().all(|s| s.is_empty()) && totp.is_none() {
             self.plan.unusable += 1;
             return;
         }

@@ -1637,7 +1637,8 @@ title is its first line with words, without the marks. A note from before
   root domain, username and password as a login in the vault, so
   `login.example.com` matches `example.com`), **Repeated in the
   file** (the same as an earlier row, imported once) and **Empty rows
-  skipped**, then lists the new ones. A row without a password is the same
+  skipped** (nothing in them; a username alone is imported), then lists the
+  new ones. A row without a password is the same
   only if its notes and code match too, so different notes are all kept.
   Passwords are the same only character for character, usernames but for
   capitals. When not one row has a password (no such column, or a name

@@ -63,7 +63,7 @@ pub struct LoginImportCounts {
     pub duplicates: u32,
     /// Rows repeating an earlier row of the same file, imported once.
     pub repeated: u32,
-    /// Rows with no site, password, notes or code.
+    /// Rows with nothing in them.
     pub unusable: u32,
     /// Not one row of the file has a password: the column may have a name
     /// Vulti does not know. Never of an app exchange.

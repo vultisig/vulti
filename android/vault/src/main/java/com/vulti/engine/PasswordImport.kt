@@ -34,7 +34,7 @@ class ImportPlan private constructor(
     val count: Int,
     /** Rows already in the vault (same site, username and password). */
     val duplicates: Int,
-    /** Rows with no site, password, notes or code ("Empty rows skipped"). */
+    /** Rows with nothing in them ("Empty rows skipped"). */
     val unusable: Int,
     /** Rows repeating an earlier row of the same file, imported once. */
     val repeated: Int,

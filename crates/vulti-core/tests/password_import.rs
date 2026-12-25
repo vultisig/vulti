@@ -231,6 +231,20 @@ fn without_a_password_the_note_and_the_code_count() {
     assert_eq!(counts(&p), [2, 2, 0, 0]);
 }
 
+/// A username alone is something the user had.
+#[test]
+fn a_username_alone_is_a_login() {
+    let csv = "url,username,password\n,jo,\n,JO,\n, \u{200B},\n,,\n";
+    let p = made(csv);
+    assert_eq!(told(&p), [["", "jo", "", "", ""]]);
+    assert_eq!(counts(&p), [1, 0, 1, 2]);
+    assert!(!p.entries[0].quick);
+    assert_eq!(
+        counts(&plan(csv, &[login("", "jo", "")]).unwrap()),
+        [0, 2, 0, 2]
+    );
+}
+
 #[test]
 fn a_code_or_a_line_of_the_notes() {
     let code = |otp: &str| {
