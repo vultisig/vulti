@@ -234,6 +234,23 @@ class RemoteAgentTest : LoopbackHarness() {
         val (either, eitherErr) = call(mcp, "vulti_need_code", mapOf("site" to "subs.example"))
         assertTrue(eitherErr && subs.all { it.first in either }, "the site alone could be either: $either")
         assertTrue("No shared login" in call(mcp, "vulti_need_code", mapOf("site" to "mail.subs.example")).first, "another subdomain is not either of them")
+
+        // Answered while no call waits: the next call tells the answer, and nothing pops up again.
+        fun need() = call(mcp, "vulti_need_code", mapOf("site" to "otp.example", "wait_seconds" to 0)).first
+        assertTrue("Still waiting" in need())
+        d.await("asked with no call waiting") { it.memberAsk?.status == null && it.memberAsk != null }
+        d.model.declineAsk()
+        assertTrue(eventually(20_000) { agent.pendingCodeAsk() == null }, "the decline reaches the bot")
+        val later = need()
+        assertTrue(later.startsWith("The owner declined"), later)
+        Thread.sleep(1_000)
+        assertEquals(null, d.state.memberAsk, "nothing pops up again")
+        assertTrue("Still waiting" in need(), "a call after that asks anew")
+        d.await("a new ask") { it.memberAsk?.status == null && it.memberAsk != null }
+        d.model.sendAskCode()
+        assertTrue(eventually(20_000) { agent.pendingCodeAsk() == null }, "the code reaches the bot")
+        val sent = need()
+        assertTrue("\"code\":" in sent, sent)
     }
 
     /**
@@ -445,6 +462,60 @@ class RemoteAgentTest : LoopbackHarness() {
         assertTrue("declined" in no, no)
         assertTrue(call(mcp, "vulti_need_logins", mapOf("logins" to listOf(open.id), "purpose" to "use", "reason" to "x")).let { (t, e) -> e && "always available" in t })
     }
+
+    /**
+     * The owner answers while no vulti_need_logins call waits: the next call
+     * with the same arguments, as the bot is told to make, says what they
+     * answered and asks nothing. Only a call after that is a new ask.
+     */
+    @Test fun anAnswerGivenBetweenCallsIsToldNotAskedAgain() {
+        val (d, _, _) = newVault()
+        d.add("bank.example", "bot", "b4nk-pw")
+        val bank = login(d.state.entries, "bank.example")!!
+        d.model.setShared(bank.id, true)
+        d.await("shared") { bank.id in it.sharedIds }
+        val agent = agent(bot = true)
+        val mcp = AgentMcp(agent)
+        join(d, agent)
+        agent.startSync()
+        assertTrue(eventually(20_000) { agent.ownerUnlocked })
+        fun need(reason: String = "Pay  the bill") = call(mcp, "vulti_need_logins",
+            mapOf("logins" to listOf(bank.id), "purpose" to "use", "reason" to reason, "wait_seconds" to 0)).first
+        fun asked() = d.unlockedAsks("login_ask")
+
+        assertTrue("Still waiting" in need())
+        d.await("shown") { it.loginAsk != null }
+        d.model.declineLoginAsk()
+        assertTrue(eventually(20_000) { agent.pendingLoginAsk() == null }, "the decline reaches the bot")
+        val status = call(mcp, "vulti_status").first
+        assertTrue("The owner declined" in status, status)
+        val told = need()
+        assertTrue(told.startsWith("The owner declined"), told)
+        Thread.sleep(1_000)
+        assertEquals(null, d.state.loginAsk, "nothing pops up again")
+        assertEquals(1, asked())
+        assertFalse("The owner declined" in call(mcp, "vulti_status").first, "told once")
+
+        // Asked again after that (the owner told it to): a new ask.
+        assertTrue("Still waiting" in need())
+        d.await("a new ask") { it.loginAsk != null }
+        assertEquals(2, asked())
+        // Allowed between calls: the same.
+        assertTrue(d.model.auto.allowLogins(d.state.loginAsk!!.ask.id, listOf(bank.id), 1_440) != null)
+        assertTrue(eventually(20_000) { agent.grants().isNotEmpty() })
+        assertTrue(need().startsWith("Allowed until"))
+        assertEquals(2, asked())
+
+        // Another job is another ask, whatever was answered before.
+        need("Close the account")
+        d.await("another job") { it.loginAsk?.ask?.reason == "Close the account" }
+        d.model.declineLoginAsk()
+        assertTrue(eventually(20_000) { agent.pendingLoginAsk() == null })
+        assertTrue("Still waiting" in need("Check the balance"))
+    }
+
+    /** How many entries of [kind] the owner's activity log holds. */
+    private fun Desk.unlockedAsks(kind: String): Int = model.unlockedVault!!.contents.activity.count { it.kind == kind }
 
     /**
      * A grant for a year (SPEC.md 6.33): the bot restarts and still has it,
