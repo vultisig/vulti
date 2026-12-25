@@ -19788,22 +19788,22 @@ public func readCardFront(lines: [String]) -> CardFront  {
  * What an import does with each of `codes`: as `plan_code_import` has it, and
  * where that leaves a code to the user as `chosen` says (the code's place to
  * a login's id, empty for a new login). A code that has no place goes onto a
- * new login, so that none is lost. `guess`: as for `code_site`.
+ * new login, so that none is lost.
  */
-public func codeImportActions(entries: [Entry], codes: [Totp], chosen: [UInt32: String], guess: Bool) -> [CodeAction]  {
+public func codeImportActions(entries: [Entry], codes: [Totp], chosen: [UInt32: String]) -> [CodeAction]  {
     return try!  FfiConverterSequenceTypeCodeAction.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_code_import_actions(
         FfiConverterSequenceTypeEntry.lower(entries),
         FfiConverterSequenceTypeTotp.lower(codes),
-        FfiConverterDictionaryUInt32String.lower(chosen),
-        FfiConverterBool.lower(guess),uniffiCallStatus
+        FfiConverterDictionaryUInt32String.lower(chosen),uniffiCallStatus
     )
 })
 }
 /**
  * The site a new login starts with, from its code's issuer: the host it
- * names, or empty. With `guess` a bare name gets ".com".
+ * names, or empty. With `guess`, for a form where the user sees it and can
+ * correct it, a bare name gets ".com".
  */
 public func codeSite(issuer: String, guess: Bool) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
@@ -20996,10 +20996,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_read_card_front() != 61970) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_code_import_actions() != 42171) {
+    if (uniffi_vulti_ffi_checksum_func_code_import_actions() != 33240) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_code_site() != 44357) {
+    if (uniffi_vulti_ffi_checksum_func_code_site() != 16001) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_codes_not_held() != 19750) {

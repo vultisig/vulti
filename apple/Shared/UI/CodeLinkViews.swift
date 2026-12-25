@@ -77,7 +77,7 @@ struct AddCodeSheet: View {
     /// The normal + form, with the code and what the link says filled in.
     private func newLogin() {
         let t = totp
-        let site = CodeImport.site(t.issuer)
+        let site = CodeImport.site(t.issuer, guess: true)
         dismiss()
         // After this sheet has gone: SwiftUI presents one sheet at a time.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {

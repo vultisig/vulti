@@ -475,10 +475,11 @@ enum CodeImport {
         RustCore.codes ? codesNotHeld(held: held, fresh: fresh).map { fresh[Int($0)] } : CodeImportBefore.notHeld(held, fresh)
     }
 
-    /// A starting site for a new login: the issuer as a bare name with
-    /// ".com", to be corrected in the form.
-    static func site(_ issuer: String) -> String {
-        RustCore.codes ? codeSite(issuer: issuer, guess: true) : CodeImportBefore.site(issuer)
+    /// A starting site for a new login: the host the issuer names, or empty.
+    /// With `guess`, for a form where the user can correct it, a bare name
+    /// gets ".com".
+    static func site(_ issuer: String, guess: Bool = false) -> String {
+        RustCore.codes ? codeSite(issuer: issuer, guess: guess) : CodeImportBefore.site(issuer, guess: guess)
     }
 
     /// The logins to offer for code `i`, which the user places: those that fit
@@ -502,7 +503,7 @@ enum CodeImport {
     static func actions(_ entries: [Entry], _ codes: [Totp], choice: [Int: String]) -> [CodeAction] {
         guard RustCore.codes else { return CodeImportBefore.actions(entries, codes, choice: choice) }
         let chosen = Dictionary(uniqueKeysWithValues: choice.map { (UInt32($0.key), $0.value) })
-        return codeImportActions(entries: entries, codes: codes, chosen: chosen, guess: true)
+        return codeImportActions(entries: entries, codes: codes, chosen: chosen)
     }
 }
 
@@ -528,9 +529,9 @@ enum CodeImportBefore {
         return fresh.filter { seen.insert(key($0)).inserted }
     }
 
-    static func site(_ issuer: String) -> String {
+    static func site(_ issuer: String, guess: Bool = false) -> String {
         let s = issuer.lowercased().filter { !$0.isWhitespace }
-        return s.contains(".") ? s : (s.isEmpty ? "" : Sites.fullSite(s))
+        return s.contains(".") ? s : (guess && !s.isEmpty ? Sites.fullSite(s) : "")
     }
 
     static func actions(_ entries: [Entry], _ codes: [Totp], choice: [Int: String]) -> [CodeAction] {

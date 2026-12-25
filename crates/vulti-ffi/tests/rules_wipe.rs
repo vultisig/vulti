@@ -116,6 +116,6 @@ fn nothing_secret_is_left_or_answered() {
         login
     }];
     let (entries, codes) = (sent(entries.to_vec()), sent(twice));
-    let left = left_by(|| code_import_actions(taken(entries), taken(codes), HashMap::new(), true));
+    let left = left_by(|| code_import_actions(taken(entries), taken(codes), HashMap::new()));
     assert_eq!(left, 0, "placed");
 }

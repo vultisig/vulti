@@ -2039,7 +2039,7 @@ RustBuffer uniffi_vulti_ffi_fn_func_read_card_front(RustBuffer lines, RustCallSt
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_IMPORT_ACTIONS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_IMPORT_ACTIONS
-RustBuffer uniffi_vulti_ffi_fn_func_code_import_actions(RustBuffer entries, RustBuffer codes, RustBuffer chosen, int8_t guess, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vulti_ffi_fn_func_code_import_actions(RustBuffer entries, RustBuffer codes, RustBuffer chosen, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_SITE

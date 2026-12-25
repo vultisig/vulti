@@ -6,7 +6,6 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -89,9 +88,10 @@ class SmallRulesTest {
         val entries = listOf(jo, al, has)
         val codes = listOf(code("GitHub", "jo"), code("GitHub", "", "MZXW6YTBOI"), code("Acme Bank", "x"), has.totp!!, code("login.x.com", ""))
         for (choice in listOf(emptyMap(), mapOf(1 to al.id), mapOf(1 to ""), mapOf(1 to "gone"), mapOf(1 to has.id), mapOf(2 to al.id))) {
-            val now = codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() }, false)
+            val now = codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() })
             assertEquals(CodeImportBefore.actions(entries, codes, choice), now)
             assertEquals(CodeAction.NewLogin("login.x.com"), now[4])
+            if (2 !in choice) assertEquals(CodeAction.NewLogin(""), now[2])
         }
         // One code a login: jo's own first, wherever it stands, then those placed by hand.
         val three = listOf(code("GitHub", "", "MZXW6YTBOI"), code("GitHub", ""), code("GitHub", "jo", "KRSXG5CTMVRXEZLU"))
@@ -101,7 +101,7 @@ class SmallRulesTest {
             Triple(three, mapOf(0 to jo.id, 1 to al.id), listOf(null, al.id, jo.id)),
         )) {
             val placed = want.map { if (it == null) CodeAction.NewLogin("") else CodeAction.Attach(it) }
-            assertEquals(placed, codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() }, false))
+            assertEquals(placed, codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() }))
             assertEquals(placed, CodeImportBefore.actions(entries, codes, choice))
         }
         val again = listOf(code("github", "JO"), code("GitHub", "jo", "MZXW6YTBOI"), code("github", "jo", "mzxw6ytboi"))
@@ -113,6 +113,6 @@ class SmallRulesTest {
             assertNull(CodeImportBefore.read(t))
             assertTrue(runCatching { readScannedCode(t) }.exceptionOrNull() is CodeScanException)
         }
-        assertNotEquals(codeSite("GitHub", true), codeSite("GitHub", false), "a new login's site is guessed on Apple's only")
+        assertEquals(listOf("github.com", ""), listOf(codeSite("GitHub", true), codeSite("GitHub", false)), "a site is guessed only for a form")
     }
 }

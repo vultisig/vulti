@@ -43,7 +43,8 @@ pub fn codes_not_held(held: Wiped<Vec<Totp>>, fresh: Wiped<Vec<Totp>>) -> Vec<u3
 }
 
 /// The site a new login starts with, from its code's issuer: the host it
-/// names, or empty. With `guess` a bare name gets ".com".
+/// names, or empty. With `guess`, for a form where the user sees it and can
+/// correct it, a bare name gets ".com".
 #[uniffi::export]
 pub fn code_site(issuer: String, guess: bool) -> String {
     import::issuer_site(&issuer, guess)
@@ -63,18 +64,17 @@ pub enum CodeAction {
 /// What an import does with each of `codes`: as `plan_code_import` has it, and
 /// where that leaves a code to the user as `chosen` says (the code's place to
 /// a login's id, empty for a new login). A code that has no place goes onto a
-/// new login, so that none is lost. `guess`: as for `code_site`.
+/// new login, so that none is lost.
 #[uniffi::export]
 pub fn code_import_actions(
     entries: Wiped<Vec<Entry>>,
     codes: Wiped<Vec<Totp>>,
     chosen: HashMap<u32, String>,
-    guess: bool,
 ) -> Vec<CodeAction> {
     let entries: Vec<vault::Entry> = entries.0.into_iter().map(Into::into).collect();
     let (entries, codes) = (Zeroizing::new(entries), core(codes));
     let chosen = chosen.into_iter().map(|(i, id)| (i as usize, id)).collect();
-    import::actions(&entries, &codes, &chosen, guess)
+    import::actions(&entries, &codes, &chosen)
         .into_iter()
         .map(|a| match a {
             Action::Nothing => CodeAction::Nothing,

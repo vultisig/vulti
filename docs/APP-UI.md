@@ -1692,7 +1692,8 @@ title is its first line with words, without the marks. A note from before
   without a password.
 - Each code is matched to a login by its issuer (as a site or a site
   name) and account: a matching login with no code yet gets it; a code
-  with no login makes a **new login** (with the code, no password); when
+  with no login makes a **new login** (with the code, no password, and a
+  site only if the issuer is an address: none is guessed); when
   more than one login fits, or the one that fits already has a code, the
   code is listed for you to place: **New login** until you pick one, of the
   logins that fit and that no code is on or goes to. A login gets
@@ -2140,8 +2141,8 @@ Vulti opens `otpauth://` links, so it can be picked under "Set Up Codes In"
 link offers Vulti). A site's "set up two-factor" link or QR then opens
 **Add code to**: the code's issuer and account, Suggested logins (same site
 name as the issuer, or the same account), "New login with this code" (the
-+ form, prefilled), and All logins with a search. Picking a login puts the
-code on it; one that has a code says "Replaces its code". While locked the
++ form, prefilled; "GitHub" gives `github.com`, to check there), and All
+logins with a search. Picking a login puts the code on it; one that has a code says "Replaces its code". While locked the
 code waits in memory and the home says "Unlock to finish adding the code".
 
 A login's form, once it has a code, shows the live code, a switch **Code on

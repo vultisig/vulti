@@ -1202,7 +1202,8 @@ pub fn not_held(held: &[Totp], fresh: &[Totp]) -> Vec<usize> {
 }
 
 /// The site a new login starts with, from its code's issuer: the host it
-/// names, if it names one ("login.GitHub.com"), else none. With `guess` a bare
+/// names, if it names one ("login.GitHub.com"), else none. With `guess`, for a
+/// form where the user sees it and can correct it, a bare
 /// name gets ".com" ("GitHub").
 pub fn issuer_site(issuer: &str, guess: bool) -> String {
     let mut name = lower(issuer);
@@ -1234,12 +1235,7 @@ pub enum Action {
 /// `plan` attaches come first, wherever they stand, then the user's in their
 /// order. A code nobody placed, or whose login has a code by now, goes onto a
 /// new login, so that none is lost.
-pub fn actions(
-    entries: &[Entry],
-    codes: &[Totp],
-    chosen: &BTreeMap<usize, String>,
-    guess: bool,
-) -> Vec<Action> {
+pub fn actions(entries: &[Entry], codes: &[Totp], chosen: &BTreeMap<usize, String>) -> Vec<Action> {
     let mut free: HashSet<&str> = entries
         .iter()
         .filter(|e| e.totp.is_none() && !e.deleted)
@@ -1265,7 +1261,7 @@ pub fn actions(
             };
             match login {
                 Some(id) => Action::Attach(id),
-                None => Action::NewLogin(issuer_site(&code.issuer, guess)),
+                None => Action::NewLogin(issuer_site(&code.issuer, false)),
             }
         })
         .collect()
@@ -1439,22 +1435,23 @@ mod tests {
         let codes = [
             code("GitHub", "jo", "JBSWY3DPEHPK3PXP"),
             code("GitHub", "", "JBSWY3DPEHPK3PXQ"),
-            code("Other", "", "JBSWY3DPEHPK3PXR"),
+            code("Other.com", "", "JBSWY3DPEHPK3PXR"),
             mine,
         ];
         let acts = |chosen: &[(usize, &str)]| {
             let chosen = chosen.iter().map(|(i, id)| (*i, id.to_string())).collect();
-            actions(&entries, &codes, &chosen, true)
+            actions(&entries, &codes, &chosen)
         };
         let new = |s: &str| Action::NewLogin(s.into());
         let jo = || Action::Attach("jo".into());
         assert_eq!(
             acts(&[]),
-            [jo(), new("github.com"), new("other.com"), Action::Nothing]
+            [jo(), new(""), new("other.com"), Action::Nothing],
+            "a bare name may be somebody else's site: none is made of it"
         );
         assert_eq!(acts(&[(1, "al")])[1], Action::Attach("al".into()));
         for no_place in ["", "has", "gone"] {
-            assert_eq!(acts(&[(1, no_place)])[1], new("github.com"));
+            assert_eq!(acts(&[(1, no_place)])[1], new(""));
         }
         assert_eq!(
             acts(&[(0, "al"), (2, "al")])[..],
@@ -1474,10 +1471,10 @@ mod tests {
         let entries = [login("jo"), login("al")];
         let acts = |codes: &[Totp], chosen: &[(usize, &str)]| {
             let chosen = chosen.iter().map(|(i, id)| (*i, id.to_string())).collect();
-            actions(&entries, codes, &chosen, true)
+            actions(&entries, codes, &chosen)
         };
         let onto = |id: &str| Action::Attach(id.into());
-        let new = || Action::NewLogin("github.com".into());
+        let new = || Action::NewLogin(String::new());
         let any = |secret: &str| code("GitHub", "", secret);
         let (a, b) = (any("JBSWY3DPEHPK3PXP"), any("GEZDGNBVGY3TQOJQ"));
         let two = [a.clone(), b.clone()];

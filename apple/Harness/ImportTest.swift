@@ -132,9 +132,9 @@ enum ImportTest {
         let codes = [code("GitHub", "jo"), code("GitHub", "", "MZXW6YTBOI"), code("Acme Bank", "x"), has.totp!, code("login.x.com", "")]
         for choice in [[:], [1: al.id], [1: ""], [1: "gone"], [1: has.id], [2: al.id]] as [[Int: String]] {
             let chosen = Dictionary(uniqueKeysWithValues: choice.map { (UInt32($0.key), $0.value) })
-            let now = codeImportActions(entries: [jo, al, has], codes: codes, chosen: chosen, guess: true)
+            let now = codeImportActions(entries: [jo, al, has], codes: codes, chosen: chosen)
             check(now == CodeImportBefore.actions([jo, al, has], codes, choice: choice) && now[0] == .attach(entryId: jo.id)
-                  && now[2] == .newLogin(site: "acmebank.com") && now[3] == .nothing, "codes: placed alike by the core's rule and the Swift one")
+                  && now[2] == .newLogin(site: "") && now[4] == .newLogin(site: "login.x.com") && now[3] == .nothing, "codes: placed alike by the core's rule and the Swift one")
         }
         // One code a login: jo's own first, wherever it stands, then those placed by hand.
         let three = [code("GitHub", "", "MZXW6YTBOI"), code("GitHub", ""), code("GitHub", "jo", "KRSXG5CTMVRXEZLU")]
@@ -144,8 +144,8 @@ enum ImportTest {
             (three, [0: jo.id, 1: al.id], [nil, al.id, jo.id]),
         ] as [([Totp], [Int: String], [String?])] {
             let chosen = Dictionary(uniqueKeysWithValues: choice.map { (UInt32($0.key), $0.value) })
-            let placed: [CodeAction] = want.map { id in id.map { .attach(entryId: $0) } ?? .newLogin(site: "github.com") }
-            check(codeImportActions(entries: [jo, al], codes: codes, chosen: chosen, guess: true) == placed
+            let placed: [CodeAction] = want.map { id in id.map { CodeAction.attach(entryId: $0) } ?? CodeAction.newLogin(site: "") }
+            check(codeImportActions(entries: [jo, al], codes: codes, chosen: chosen) == placed
                   && CodeImportBefore.actions([jo, al], codes, choice: choice) == placed, "codes: a login gets one code")
         }
         // Offered for a code the user places: only logins that would take it.
@@ -155,6 +155,7 @@ enum ImportTest {
         var full = al
         full.totp = three[2]
         check(CodeImport.offered([jo, full], Array(plan.prefix(2)), choice: [:], 0) == [jo.id], "codes: a login with a code is not offered")
+        check(CodeImport.site("GitHub") == "" && CodeImport.site("GitHub", guess: true) == "github.com", "codes: a site is guessed only for a form")
         let again = [code("github", "JO"), code("GitHub", "jo", "MZXW6YTBOI"), code("github", "jo", "mzxw6ytboi")]
         check(codesNotHeld(held: codes, fresh: again) == [1] && CodeImportBefore.notHeld(codes, again) == [again[1]], "codes: a second scan adds none")
         let one = "otpauth://totp/A:b?secret=JBSWY3DPEHPK3PXP"

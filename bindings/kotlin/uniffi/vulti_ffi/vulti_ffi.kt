@@ -2208,7 +2208,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_read_card_front(`lines`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_vulti_ffi_fn_func_code_import_actions(`entries`: RustBuffer.ByValue,`codes`: RustBuffer.ByValue,`chosen`: RustBuffer.ByValue,`guess`: Byte,uniffi_out_err: Pointer, 
+    external fun uniffi_vulti_ffi_fn_func_code_import_actions(`entries`: RustBuffer.ByValue,`codes`: RustBuffer.ByValue,`chosen`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_code_site(`issuer`: RustBuffer.ByValue,`guess`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2893,10 +2893,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_read_card_front() and 0xFFFF) != 61970) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_code_import_actions() and 0xFFFF) != 42171) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_code_import_actions() and 0xFFFF) != 33240) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_code_site() and 0xFFFF) != 44357) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_code_site() and 0xFFFF) != 16001) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_codes_not_held() and 0xFFFF) != 19750) {
@@ -25445,8 +25445,8 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
          * What an import does with each of `codes`: as `plan_code_import` has it, and
          * where that leaves a code to the user as `chosen` says (the code's place to
          * a login's id, empty for a new login). A code that has no place goes onto a
-         * new login, so that none is lost. `guess`: as for `code_site`.
-         */ fun `codeImportActions`(`entries`: List<Entry>, `codes`: List<Totp>, `chosen`: Map<kotlin.UInt, kotlin.String>, `guess`: kotlin.Boolean): List<CodeAction> {
+         * new login, so that none is lost.
+         */ fun `codeImportActions`(`entries`: List<Entry>, `codes`: List<Totp>, `chosen`: Map<kotlin.UInt, kotlin.String>): List<CodeAction> {
             return FfiConverterSequenceTypeCodeAction.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_func_code_import_actions(
@@ -25454,8 +25454,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterSequenceTypeEntry.lower(`entries`),
         FfiConverterSequenceTypeTotp.lower(`codes`),
-        FfiConverterMapUIntString.lower(`chosen`),
-        FfiConverterBoolean.lower(`guess`),_status)
+        FfiConverterMapUIntString.lower(`chosen`),_status)
 }
     )
     }
@@ -25463,7 +25462,8 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 
         /**
          * The site a new login starts with, from its code's issuer: the host it
-         * names, or empty. With `guess` a bare name gets ".com".
+         * names, or empty. With `guess`, for a form where the user sees it and can
+         * correct it, a bare name gets ".com".
          */ fun `codeSite`(`issuer`: kotlin.String, `guess`: kotlin.Boolean): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->

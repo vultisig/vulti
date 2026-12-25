@@ -85,7 +85,7 @@ object CodeImport {
      * login so nothing is lost.
      */
     fun resolve(entries: List<Entry>, codes: List<Totp>, choice: Map<Int, String> = emptyMap()): Actions {
-        val actions = if (RustCore.codes) codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() }, guess = false)
+        val actions = if (RustCore.codes) codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() })
             else CodeImportBefore.actions(entries, codes, choice)
         val byId = entries.associateBy { it.id }
         val newLogins = ArrayList<Entry>()
