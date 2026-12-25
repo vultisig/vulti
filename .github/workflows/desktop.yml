@@ -23,6 +23,9 @@ on:
       run:
         description: Build nothing, check the installers of this desktop run (its number)
         type: string
+      from:
+        description: Update from this released version (26.6 if empty)
+        type: string
 
 permissions:
   contents: read
@@ -252,13 +255,13 @@ jobs:
           - os: ubuntu-24.04
             res: linux-x64
             old: vulti-linux-x64.deb
-            sha256: 275da3ffe005ad2b43fdec4c986c5b6c4218d8bfbbe23907b725acb5ddd3ca28
           - os: windows-2025
             res: windows-x64
             old: vulti-windows-x64.msi
-            sha256: bbd41574cd64636934e2c82c074b5f2748f9e6c46f4d5119fa947c42f6286127
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      FROM: ${{ inputs.from || '26.6' }}
     defaults:
       run:
         shell: bash
@@ -279,10 +282,8 @@ jobs:
           path: new
           run-id: ${{ inputs.run || github.run_id }}
           github-token: ${{ github.token }}
-      - name: The public 26.6
-        run: |
-          curl -fsSL --retry 5 -o "${{ matrix.old }}" "https://github.com/$GITHUB_REPOSITORY/releases/download/v26.6/${{ matrix.old }}"
-          echo "${{ matrix.sha256 }}  ${{ matrix.old }}" | sha256sum -c -
+      - name: The old version, as released
+        run: sh desktop/update-check/released.sh "$FROM" "${{ matrix.old }}" "${{ matrix.old }}"
       - name: Folders
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
@@ -299,15 +300,15 @@ jobs:
             sudo mkdir -p /usr/share/applications /usr/share/desktop-directories
           fi
 
-      - name: Install 26.6 (Linux)
+      - name: Install the old version (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get install -y "./${{ matrix.old }}"
-      - name: Install 26.6 (Windows)
+      - name: Install the old version (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: desktop/update-check/install.ps1 "${{ matrix.old }}"
 
-      - name: A vault made by 26.6
+      - name: A vault made by the old version
         run: |
           cp -r "$APP" "$TMP_DIR/old-app"
           (cd desktop/update-check && ../gradlew -p . jar -PappDir="$TMP_DIR/old-app" -Pout=old --no-daemon)
@@ -330,8 +331,7 @@ jobs:
       - name: The same with the .rpm, on Fedora
         if: runner.os == 'Linux' && !cancelled()
         run: |
-          curl -fsSL --retry 5 -o old.rpm "https://github.com/$GITHUB_REPOSITORY/releases/download/v26.6/vulti-linux-x64.rpm"
-          echo "9d3d9d2a62b9b96ee1f020469eeb3d21a48e3394892e7ecb95e0bfa9de993638  old.rpm" | sha256sum -c -
+          sh desktop/update-check/released.sh "$FROM" vulti-linux-x64.rpm old.rpm
           docker run --rm -v "$PWD:/w:ro" -v "$JAVA_HOME:/jdk:ro" -w /w fedora:41 \
             sh -c 'PATH=/jdk/bin:$PATH sh desktop/update-check/rpm.sh old.rpm new/rpm/*.rpm'
 
