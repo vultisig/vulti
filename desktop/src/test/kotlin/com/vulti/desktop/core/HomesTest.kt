@@ -1518,6 +1518,11 @@ class HomesModelTest : LoopbackHarness() {
         assertEquals("violet", front.homes.colour)
         assertEquals("gold", front.homes.other)
         assertEquals("1", Files.readString(store(d).resolve("front")))
+        // A task of the vault that was in front ends only now: the window keeps the colour of the one in front.
+        val pin = DesktopModel::class.java.getDeclaredField("pin").also { it.isAccessible = true }.get(d.model) as com.vulti.engine.HomePin
+        val raised = d.state.raise
+        pin.within(d.model.homes.home(0), flowing = false) { d.model.raise() }
+        assertEquals("violet", d.await("a late task's change shown") { it.raise > raised }.homes.colour)
         d.model.get("second")
         assertEquals(listOf("second.example"), d.screen<Screen.Home>("Get is the front vault's") { it.found != null }.found!!.logins.map { it.site })
         d.model.done()
