@@ -1432,6 +1432,8 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     check(eventually { bot.auto.myAsk(codeAsk)?.state == MyAsk.State.GIVEN } && bot.auto.myAsk(codeAsk)!!.current()?.first.let { c ->
         c == totpCode(totp, nowSeconds().toULong()).code || c == totpCode(totp, (nowSeconds() - 1).toULong()).code },
         "ask first: while the change grant runs, the bot's code ask is answered at once")
+    // Both phones may take the ask at the same moment: the one that answers second has nothing to ask either.
+    Thread.sleep(1_000)
     check(listOf(a, b).none { d -> d.codeAsks.any { it.id == codeAsk } }, "ask first: with no prompt on either owner phone")
     bot.auto.keepGrantsFor(setOf(mail.id))
     check(bot.auto.grantedLogin(bank.id) == null, "ask first: a package in which the login is no longer ask first drops its grant")
@@ -1449,6 +1451,17 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     val more = (6..10).map { i ->
         val id = bot.auto.askLogins(listOf(mail.id), "use", "Ask $i", "Auto Bot")!!
         check(eventually { a.auto.loginAsks().any { it.id == id } }, "ask first: ask $i of the hour reaches A")
+        if (i == 10) {
+            // Locked with the ask open, then the decoy: nothing of the real vault's shows there. The real vault again: it does.
+            a.lock(); b.lock()
+            check(a.auto.loginAsks().isEmpty(), "ask first: locked, no ask is listed")
+            val said = a.loginAskList.size
+            check(unlockBoth(a, b, "not home") && a.vault!!.isDecoy && eventually { a.vault!!.ready }, "ask first: the decoy opens")
+            Thread.sleep(2_000)
+            check(a.auto.loginAsks().isEmpty() && a.loginAskList.size == said, "ask first: the real vault's ask is not listed in the decoy, nor said there")
+            a.lock(); b.lock()
+            check(unlockBoth(a, b, "auto") && !a.vault!!.isDecoy && eventually { a.vault!!.ready && a.auto.loginAsks().any { it.id == id } }, "ask first: the real vault again: its ask is back")
+        }
         a.auto.declineLoginAsk(id)
         check(eventually { bot.auto.myLoginAsk(id)?.state == MyLoginAsk.State.DECLINED }, "ask first: and is declined")
         id

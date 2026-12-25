@@ -358,6 +358,9 @@ class HomeSync internal constructor(
         refresh(restart = true)
         // Already ready (its first contents came before this): its upkeep now, not at its next change.
         if (unlocked?.ready == true) thread(name = "vulti-upkeep", isDaemon = true) { keepUp(); adoptGrants(unlocked) }
+        // An ask taken before a lock and still open: said again, now that its vault can answer it.
+        sweepLogins()
+        loginAsks().forEach { try { listener.onLoginAsk(it) } catch (_: Exception) {} }
     }
 
     /**
@@ -2549,8 +2552,11 @@ class HomeSync internal constructor(
     // (adoptGrants), and a bot keeps its grants sealed to its own key
     // (GrantStore), so both outlast a restart.
 
-    /** An ask for logins taken here; [conn]: the member's session that brought it (null once it ended). */
-    private class HeldLoginAsk(val ask: LoginAsk, @Volatile var conn: Conn?)
+    /**
+     * An ask for logins taken here; [conn]: the member's session that brought it (null once it ended).
+     * [decoy]: taken by the home's decoy (in memory only, as [VaultSession.isDecoy]): it and the real vault never list the other's.
+     */
+    private class HeldLoginAsk(val ask: LoginAsk, val decoy: Boolean, @Volatile var conn: Conn?)
 
     private val loginLock = Any()
     /** Owner: open asks for logins, by id (at most one per member). */
@@ -2579,8 +2585,14 @@ class HomeSync internal constructor(
     /** How long an ask for logins stays open ([LOGIN_ASK_MS]; shorter in tests). */
     @Volatile internal var loginAskMs = LOGIN_ASK_MS
 
-    /** Owner: the asks for logins open here now, oldest first. */
-    fun loginAsks(): List<LoginAsk> = synchronized(loginLock) { loginAsks.values.map { it.ask } }
+    /**
+     * Owner: the asks for logins open here now, oldest first: those the open vault took itself.
+     * None while it is locked (another home's may be open), and none of the real vault's in its decoy.
+     */
+    fun loginAsks(): List<LoginAsk> {
+        val s = session?.takeIf { !it.isLocked } ?: return emptyList()
+        return synchronized(loginLock) { loginAsks.values.filter { it.decoy == s.isDecoy }.map { it.ask } }
+    }
 
     /** Owner: the Allows running now (member, logins, until), from this device or another of the vault. No passwords. */
     fun loginGrants(): List<RunningGrant> {
@@ -2707,7 +2719,7 @@ class HomeSync internal constructor(
             times.addLast(now)
             val old = loginAsks.values.filter { it.ask.memberId == mem.id }.map { it.ask.id }
             old.forEach { loginAsks.remove(it); loginAsksDone[it] = now }
-            loginAsks[id] = HeldLoginAsk(ask, conn)
+            loginAsks[id] = HeldLoginAsk(ask, s.isDecoy, conn)
             old
         }
         note("login ask taken")
@@ -2913,7 +2925,8 @@ class HomeSync internal constructor(
             }?.totp
         } catch (_: Exception) { null } ?: return false
         note("code ask answered by a change grant")
-        return giveCodeOf(ask.id, t) != null
+        // Not held any more: the vault's other device, which the grant lets answer too, was first. Nothing is left to ask here.
+        return giveCodeOf(ask.id, t) != null || synchronized(asksHeld) { ask.id !in asksHeld }
     }
 
     // member side (vulti-agent)

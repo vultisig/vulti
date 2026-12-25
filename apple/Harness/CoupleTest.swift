@@ -499,6 +499,8 @@ enum CoupleTest {
             check(none && opening && heard && CosignerBook.live(x0.store.main.keptCosigners()).count == 1
                   && watchStore.find(vaultKey: alphaStored.vaultPublicKey) != nil,
                   "couple [4]: left while alpha's session was opening, only beta's co-signer goes (none \(none), opening \(opening), heard \(heard))")
+            // Once that session has ended: while it is open the phone offers no other (WatchTest, the same).
+            check(await eventually { link.connected == nil }, "couple [4]: and that session ends")
             let back = await session(x0)
             check(back, "couple [4]: and the watch and the phone meet again for alpha")
         } else { check(false, "couple [4]: beta's co-signer was kept") }

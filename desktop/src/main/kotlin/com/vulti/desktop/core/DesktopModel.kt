@@ -5295,7 +5295,15 @@ class DesktopModel(
             val sent = share && sendBack(p, t)
             val waits = !sent && showThere(p, t)
             onMain {
-                if (codePiece === p) { if (sent) dismissCode() else { codeAsk = codeAsk?.copy(code = t, failed = t == null, back = waits); publish() } }
+                // The same piece may have come again during the check (a second Get there): the approval
+                // still counts. Another login's, another vault's or a changed code's piece is not it.
+                val now = codePiece
+                if (now != null && now.home == p.home && now.host == p.host && now.username == p.username && now.theirs == p.theirs) {
+                    // Another code field waits there by now: nothing was sent to that one, so its ask stays.
+                    val same = now.backId == p.backId
+                    if (!sent) { codeAsk = codeAsk?.copy(code = t, failed = t == null, back = if (same) waits else now.backId != null); publish() }
+                    else if (same) dismissCode()
+                }
                 if (t != null) auto { it.codeShown(p.host, p.username, p.home) }
             }
         }

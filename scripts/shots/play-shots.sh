@@ -27,3 +27,6 @@ for s in $shots; do
   i=$((i+1))
 done
 rm -rf $tmp
+# Play's banner shows two of the same captures.
+swift $root/scripts/shots/render-html.swift $root/scripts/shots/feature-graphic.html \
+  $root/docs/store/assets/play/feature-graphic.png 1024 500

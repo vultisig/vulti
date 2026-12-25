@@ -177,6 +177,11 @@ async function init() {
     fromList = false;
     openAccountPage(state.last.username, -1, state.last.hasCode, state.last.ownerCode === true);
     if (current && state.last.mark) current.mark = state.last.mark;
+    if (state.last.nothing) {
+      $("account-filled").textContent = tr("Nothing to fill on this page");
+      $("account-filled").classList.add("none");
+      $("account-filled").hidden = false;
+    }
     // Its code waits on another device; already unlocked here by now: this device gives it.
     if (state.last.elsewhere) { showCodeElsewhere(); codeButtons(); if (state.locked === false) unlocked(); }
     // An ask still waiting (or just answered) for this tab: carry on with it.

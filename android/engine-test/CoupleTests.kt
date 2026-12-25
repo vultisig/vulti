@@ -281,6 +281,30 @@ fun coupleTest(net: LocalNet) {
     check(x.homes.askFrom(heldB2.copy(mark = "0000000000000000"), x.vault) == null && x.homes.askFrom(heldB2.copy(home = 7), x.vault) == null,
         "couple: an ask of a vault that is no longer that home's, or of a home that is gone, is answered by none")
 
+    // ---- a bot's ask for logins: listed while its own vault is open, and at no other time ----
+    val bot = Device("Couple Bot", net, windowMs = 14_000)
+    bot.auto.openGrant = { sealed -> bot.key.authenticate(); openLoginGrant(bot.key, bot.key.publicKey, sealed) }
+    x.qrs.clear(); x.asked.clear()
+    val hostBot = x.hostShare(x0)
+    val qrBot = x.qrs.next()
+    val guestBot = bot.async { it.joinShare(readScan(qrBot).qr, "", agent = true) }
+    x.asked.next(); x.engine!!.answerShare(true)
+    val outBot = hostBot.next() to guestBot.next()
+    check(outBot.first is Outcome.SharedWith && outBot.second is Outcome.SharedBy, "couple: a bot joins alpha ($outBot)")
+    bot.auto.start()
+    val askL = bot.auto.askLogins(listOf(eA.id), "use", "Pay the bill", "Couple Bot")!!
+    check(eventually { x.auto.loginAsks().any { it.id == askL && it.home == 0 } && x.loginAsked.count { it.id == askL } == 1 }, "couple: alpha, open on X, takes the bot's ask")
+    x.lock(x0); mac = null
+    check(x.auto.loginAsks().isEmpty(), "couple: alpha locked: no ask is listed")
+    open(x1)
+    Thread.sleep(2_000)
+    check(x.auto.loginAsks().isEmpty() && x.loginAsked.count { it.id == askL } == 1, "couple: beta open: alpha's ask is not listed, nor said again")
+    open(x0)
+    check(eventually { x.auto.loginAsks().map { it.id } == listOf(askL) && x.loginAsked.count { it.id == askL } == 2 }, "couple: alpha open again: its ask is back, and said again")
+    check(x.auto.allowLogins(askL, listOf(eA.id), 15, 0) != null && eventually { bot.auto.myLoginAsk(askL)?.state == MyLoginAsk.State.ALLOWED } &&
+        bot.auto.grantedLogin(eA.id)?.password == "pw-A", "couple: and Allow still reaches the bot")
+    bot.auto.stop()
+
     // ---- a share of a vault the device already holds in its other home ----
     q.homes.bringToFront(1)
     x.qrs.clear(); x.asked.clear()

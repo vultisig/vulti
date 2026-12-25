@@ -1,0 +1,836 @@
+{
+  "about": "What each picture shows, for scripts/pictures.py. `code` draws it: a path, or path::Name for one type or function. `look` adds what gives every screen of that app its colours and buttons. `words` can be read in the picture. `taken` is written by the script.",
+  "not_screens": [
+    "site/logo.png",
+    "docs/store/assets/play/icon-512.png",
+    "docs/store/assets/chrome-web-store/icon-128.png"
+  ],
+  "looks": {
+    "apple": [
+      "apple/Shared/UI/Common.swift::Palette",
+      "apple/Shared/UI/Common.swift::PrimaryStyle",
+      "apple/Shared/UI/Common.swift::WordStyle"
+    ],
+    "android": [
+      "android/vault/src/main/java/com/vulti/app/ui/Theme.kt"
+    ]
+  },
+  "words_in": {
+    "apple": [
+      "apple/Shared",
+      "apple/Phone",
+      "apple/Mac",
+      "apple/Watch"
+    ],
+    "android": [
+      "android/vault/src/main"
+    ]
+  },
+  "pictures": {
+    "site-iphone-vault": {
+      "shows": "The unlocked list, on the site",
+      "files": [
+        "site/img/ios-vault-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/VaultViews.swift::VaultList",
+        "apple/Shared/UI/VaultViews.swift::ModeSwitch",
+        "apple/Shared/UI/VaultViews.swift::DecoyLabel",
+        "apple/Shared/UI/VaultViews.swift::RecentMark",
+        "apple/Shared/UI/VaultViews.swift::FloatingPlus",
+        "apple/Shared/UI/HealthViews.swift::HealthListRow"
+      ],
+      "words": [
+        "Password health",
+        "Recent",
+        "Search"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "1e75058944b7dbc8",
+        "files": "834dc2dd4174aaa2"
+      }
+    },
+    "site-iphone-locked": {
+      "shows": "The locked home, on the site",
+      "files": [
+        "site/img/ios-locked-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/RootView.swift::LockedHome",
+        "apple/Shared/UI/HelpViews.swift::Brand",
+        "apple/Shared/UI/InboxViews.swift::InboxButton"
+      ],
+      "words": [
+        "Site, App or File",
+        "Scan",
+        "Unlock"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "33e12a936421d65f",
+        "files": "1be6b88c974c269d"
+      }
+    },
+    "site-iphone-login": {
+      "shows": "A login, on the site",
+      "files": [
+        "site/img/ios-login-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/VaultViews.swift::EntryDetail",
+        "apple/Shared/UI/VaultViews.swift::LabelPicker",
+        "apple/Shared/UI/VaultViews.swift::UsageSection",
+        "apple/Shared/UI/VaultViews.swift::UsageBars",
+        "apple/Shared/UI/VaultViews.swift::OpenSiteSection",
+        "apple/Shared/UI/VaultViews.swift::TotpRow",
+        "apple/Shared/UI/VaultViews.swift::SharedSwitch",
+        "apple/Shared/UI/Common.swift::CopyRow",
+        "apple/Shared/UI/HealthViews.swift::HealthSection",
+        "apple/Shared/UI/HealthViews.swift::ChangePasswordButton"
+      ],
+      "words": [
+        "Change password on site",
+        "No label",
+        "Show in decoy"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "585a87bcedb86032",
+        "files": "6ec51c32c88086cd"
+      }
+    },
+    "site-iphone-files": {
+      "shows": "Files and folders, on the site",
+      "files": [
+        "site/img/ios-files-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/VaultViews.swift::VaultList",
+        "apple/Shared/UI/VaultViews.swift::FileExplorer",
+        "apple/Shared/UI/VaultViews.swift::ModeSwitch",
+        "apple/Shared/UI/VaultViews.swift::FloatingPlus"
+      ],
+      "words": [
+        "Files",
+        "Secure note"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "4f1512aa0fb4f38e",
+        "files": "fa692997cfdb8865"
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+    },
+    "site-iphone-health": {
+      "shows": "Password health, on the site",
+      "files": [
+        "site/img/ios-health-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/HealthViews.swift::HealthPage",
+        "apple/Shared/UI/HealthViews.swift::ReuseGroups",
+        "apple/Shared/UI/HealthViews.swift::HealthLoginRow",
+        "apple/Shared/UI/HealthViews.swift::HealthLoginLabel",
+        "apple/Shared/UI/HealthViews.swift::HealthIssue"
+      ],
+      "words": [
+        "Turn on the breach check in Settings.",
+        "Weak",
+        "No one-time code"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "dc5cb93636d06e82",
+        "files": "6a566e5add3a52c9"
+      }
+    },
+    "site-iphone-card": {
+      "shows": "A payment card, on the site",
+      "files": [
+        "site/img/ios-card-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/ItemViews.swift::ItemDetail",
+        "apple/Shared/UI/ItemViews.swift::ItemValueRow",
+        "apple/Shared/UI/VaultViews.swift::SharedSwitch"
+      ],
+      "words": [
+        "Show in decoy"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "3c34117b121bb03d",
+        "files": "a29400d272d9ece2"
+      }
+    },
+    "site-iphone-code": {
+      "shows": "A 2FA code on a locked iPhone, on the site",
+      "files": [
+        "site/img/ios-code-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/RootView.swift::FoundLogins",
+        "apple/Shared/UI/RootView.swift::LoginCard",
+        "apple/Shared/UI/RootView.swift::TotpCardRow",
+        "apple/Shared/UI/VaultViews.swift::CountdownRing"
+      ],
+      "words": [
+        "One-time code"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "b4f3ebe9d1c91c3b",
+        "files": "8463b3faf3bc8fce"
+      }
+    },
+    "site-iphone-settings": {
+      "shows": "Settings, on the site",
+      "files": [
+        "site/img/ios-settings-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/VaultViews.swift::SettingsView",
+        "apple/Shared/UI/HealthViews.swift::BreachCheckSection",
+        "apple/Shared/UI/VaultViews.swift::SettingText"
+      ],
+      "words": [
+        "Remind me about unsynced passwords",
+        "Safari and apps",
+        "Check for breached passwords",
+        "Use retired logins as decoy",
+        "Colour"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "444181b98935cda9",
+        "files": "e13ed37b722bad84"
+      }
+    },
+    "site-iphone-unlock": {
+      "shows": "Unlock, asking for the vault name, on the site",
+      "files": [
+        "site/img/ios-unlock-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/RootView.swift::VaultNameView",
+        "apple/Shared/UI/Common.swift::CapsuleField"
+      ],
+      "words": [
+        "Vault name",
+        "Unlock vault"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "c03e1783c631364f",
+        "files": "0bf3424761132960"
+      }
+    },
+    "site-iphone-keypick": {
+      "shows": "Choosing the picture for the emergency key, on the site",
+      "files": [
+        "site/img/ios-keypick-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/EmergencyViews.swift::PictureChoice",
+        "apple/Shared/UI/EmergencyViews.swift::EmergencyPictureScreen",
+        "crates/vulti-core/src/picture/hidden/gallery.rs"
+      ],
+      "words": [
+        "Your emergency key",
+        "Choose a picture to hide it in",
+        "Upload a picture",
+        "Or pick one"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "b886910e40a70d57",
+        "files": "de9fd984cc3cb4f3"
+      }
+    },
+    "site-iphone-key": {
+      "shows": "The picture with the emergency key in it, on the site",
+      "files": [
+        "site/img/ios-key-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/EmergencyViews.swift::EmergencyPictureScreen",
+        "apple/Shared/UI/EmergencyViews.swift::Warning"
+      ],
+      "words": [
+        "Your emergency key",
+        "With one of your devices, this picture opens the vault.",
+        "Save image",
+        "Save to Files"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "f774ac7cbd0a8087",
+        "files": "836284c8213d3a99"
+      }
+    },
+    "site-mac-vault": {
+      "shows": "The unlocked list on a Mac, on the site",
+      "files": [
+        "site/img/vault-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/VaultViews.swift::VaultList",
+        "apple/Shared/UI/VaultViews.swift::ModeSwitch",
+        "apple/Shared/UI/VaultViews.swift::DecoyLabel",
+        "apple/Shared/UI/VaultViews.swift::RecentMark",
+        "apple/Shared/UI/VaultViews.swift::FloatingPlus",
+        "apple/Shared/UI/HealthViews.swift::HealthListRow"
+      ],
+      "words": [
+        "Password health",
+        "Recent",
+        "Search"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "1e75058944b7dbc8",
+        "files": "70cbbf7eceb866c1"
+      }
+    },
+    "site-mac-setup": {
+      "shows": "The setup code on a Mac",
+      "files": [
+        "site/img/setup-*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/RootView.swift::JoinSteps",
+        "apple/Shared/UI/Common.swift::QRImage"
+      ],
+      "words": [
+        "Second device",
+        "Waiting to join",
+        "Scan with your other device"
+      ],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "e0c03887208ecf2c",
+        "files": "25c0e17efae7f18c"
+      }
+    },
+    "site-share-image": {
+      "shows": "The locked home and the list, in the link preview",
+      "files": [
+        "site/og.png"
+      ],
+      "look": null,
+      "code": [
+        "scripts/og-image.html",
+        "site/img/ios-locked-light.png",
+        "site/img/ios-vault-light.png",
+        "site/logo.png"
+      ],
+      "words": [],
+      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "4392f1a26a0f6c10",
+        "files": "7a9dcf98b3fbb6f4"
+      }
+    },
+    "app-store-locked": {
+      "shows": "The locked home, App Store",
+      "files": [
+        "docs/store/assets/app-store/6.*/*/01-locked.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/RootView.swift::LockedHome",
+        "apple/Shared/UI/HelpViews.swift::Brand",
+        "apple/Shared/UI/InboxViews.swift::InboxButton"
+      ],
+      "words": [
+        "Site, App or File",
+        "Scan",
+        "Unlock"
+      ],
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "33e12a936421d65f",
+        "files": "75d924479d680d43"
+      }
+    },
+    "app-store-list": {
+      "shows": "The unlocked list, App Store",
+      "files": [
+        "docs/store/assets/app-store/6.*/*/02-list.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/VaultViews.swift::VaultList",
+        "apple/Shared/UI/VaultViews.swift::ModeSwitch",
+        "apple/Shared/UI/VaultViews.swift::DecoyLabel",
+        "apple/Shared/UI/VaultViews.swift::RecentMark",
+        "apple/Shared/UI/VaultViews.swift::FloatingPlus",
+        "apple/Shared/UI/HealthViews.swift::HealthListRow"
+      ],
+      "words": [
+        "Password health",
+        "Recent",
+        "Search"
+      ],
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "1e75058944b7dbc8",
+        "files": "ff0023ac1c977001"
+      }
+    },
+    "app-store-detail": {
+      "shows": "A login, App Store",
+      "files": [
+        "docs/store/assets/app-store/6.*/*/03-detail.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/VaultViews.swift::EntryDetail",
+        "apple/Shared/UI/VaultViews.swift::LabelPicker",
+        "apple/Shared/UI/VaultViews.swift::UsageSection",
+        "apple/Shared/UI/VaultViews.swift::UsageBars",
+        "apple/Shared/UI/VaultViews.swift::OpenSiteSection",
+        "apple/Shared/UI/VaultViews.swift::TotpRow",
+        "apple/Shared/UI/VaultViews.swift::SharedSwitch",
+        "apple/Shared/UI/Common.swift::CopyRow",
+        "apple/Shared/UI/HealthViews.swift::HealthSection",
+        "apple/Shared/UI/HealthViews.swift::ChangePasswordButton"
+      ],
+      "words": [
+        "Change password on site",
+        "No label",
+        "Show in decoy"
+      ],
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "585a87bcedb86032",
+        "files": "18ea344904528a91"
+      }
+    },
+    "app-store-code": {
+      "shows": "A 2FA code on a locked iPhone, App Store",
+      "files": [
+        "docs/store/assets/app-store/6.*/*/04-code.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/RootView.swift::FoundLogins",
+        "apple/Shared/UI/RootView.swift::LoginCard",
+        "apple/Shared/UI/RootView.swift::TotpCardRow",
+        "apple/Shared/UI/VaultViews.swift::CountdownRing"
+      ],
+      "words": [
+        "One-time code"
+      ],
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "b4f3ebe9d1c91c3b",
+        "files": "35740dc035b03e5c"
+      }
+    },
+    "app-store-setup-qr": {
+      "shows": "The setup code, App Store",
+      "files": [
+        "docs/store/assets/app-store/6.*/*/05-setup-qr.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/RootView.swift::JoinSteps",
+        "apple/Shared/UI/Common.swift::QRImage"
+      ],
+      "words": [
+        "Second device",
+        "Waiting to join",
+        "Scan with your other device"
+      ],
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "e0c03887208ecf2c",
+        "files": "8b6006bd5ccea9f5"
+      }
+    },
+    "app-store-health": {
+      "shows": "Password health, App Store",
+      "files": [
+        "docs/store/assets/app-store/6.*/*/06-health.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/HealthViews.swift::HealthPage",
+        "apple/Shared/UI/HealthViews.swift::ReuseGroups",
+        "apple/Shared/UI/HealthViews.swift::HealthLoginRow",
+        "apple/Shared/UI/HealthViews.swift::HealthLoginLabel",
+        "apple/Shared/UI/HealthViews.swift::HealthIssue"
+      ],
+      "words": [
+        "Turn on the breach check in Settings.",
+        "Weak",
+        "No one-time code"
+      ],
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "dc5cb93636d06e82",
+        "files": "1a38aa5cde11d4b4"
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+    },
+    "app-store-files": {
+      "shows": "Files and folders, App Store",
+      "files": [
+        "docs/store/assets/app-store/6.*/*/07-files.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/VaultViews.swift::VaultList",
+        "apple/Shared/UI/VaultViews.swift::FileExplorer",
+        "apple/Shared/UI/VaultViews.swift::ModeSwitch",
+        "apple/Shared/UI/VaultViews.swift::FloatingPlus"
+      ],
+      "words": [
+        "Files",
+        "Secure note"
+      ],
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "4f1512aa0fb4f38e",
+        "files": "404f00d1505dc13b"
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+    },
+    "app-store-card": {
+      "shows": "A payment card, App Store",
+      "files": [
+        "docs/store/assets/app-store/6.*/*/08-card.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/ItemViews.swift::ItemDetail",
+        "apple/Shared/UI/ItemViews.swift::ItemValueRow",
+        "apple/Shared/UI/VaultViews.swift::SharedSwitch"
+      ],
+      "words": [
+        "Show in decoy"
+      ],
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "taken": {
+        "code": "3c34117b121bb03d",
+        "files": "69b7c583a91619cc"
+      }
+    },
+    "app-store-watch": {
+      "shows": "The watch app",
+      "files": [
+        "docs/store/assets/app-store/watch/*.png"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Watch/WatchHome.swift"
+      ],
+      "words": [
+        "Help {0} unlock?",
+        "Ready",
+        "Unlocked",
+        "Code sent"
+      ],
+      "retake": "zsh scripts/shots/watch.sh (Mac)",
+      "taken": {
+        "code": "50fded95cdf86a9b",
+        "files": "f83b8de119616d3b"
+      }
+    },
+    "app-review-video": {
+      "shows": "Setup, unlock and a Get, for the App Store's reviewers",
+      "files": [
+        "docs/store/assets/app-store/review-video.mp4"
+      ],
+      "look": "apple",
+      "code": [
+        "apple/Shared/UI/RootView.swift::LockedHome",
+        "apple/Shared/UI/RootView.swift::SetupChoice",
+        "apple/Shared/UI/RootView.swift::VaultNameView",
+        "apple/Shared/UI/RootView.swift::JoinSteps",
+        "apple/Shared/UI/VaultViews.swift::VaultList"
+      ],
+      "words": [],
+      "retake": "by hand in the iPhone simulator (Mac)",
+      "taken": {
+        "code": "e5cfd18336aa5c54",
+        "files": "6e409d94b0adc4d5"
+      },
+      "same": "Every step is as in 26.7. The locked home is 26.6's, with a smaller logo and no +; only Apple's reviewers see it"
+    },
+    "play-get": {
+      "shows": "Two logins found while locked, Google Play",
+      "files": [
+        "docs/store/assets/play/raw/get-*.png",
+        "docs/store/assets/play/phone/*/01-get.png"
+      ],
+      "look": "android",
+      "code": [
+        "android/vault/src/main/java/com/vulti/app/ui/Screens.kt::LockedHomeContent",
+        "android/vault/src/main/java/com/vulti/app/ui/Screens.kt::FoundList",
+        "android/vault/src/main/java/com/vulti/app/ui/Screens.kt::FoundCard"
+      ],
+      "words": [
+        "2FA code on your other device",
+        "Get"
+      ],
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "taken": {
+        "code": "1fbabc6b938f7807",
+        "files": "9baf894e71b1d0da"
+      }
+    },
+    "play-list": {
+      "shows": "The unlocked list, Google Play",
+      "files": [
+        "docs/store/assets/play/raw/list-*.png",
+        "docs/store/assets/play/phone/*/02-list.png"
+      ],
+      "look": "android",
+      "code": [
+        "android/vault/src/main/java/com/vulti/app/ui/VaultList.kt::VaultList",
+        "android/vault/src/main/java/com/vulti/app/ui/VaultList.kt::EntryRow",
+        "android/vault/src/main/java/com/vulti/app/ui/VaultList.kt::SearchField",
+        "android/vault/src/main/java/com/vulti/app/ui/VaultList.kt::DecoyPill",
+        "android/vault/src/main/java/com/vulti/app/ui/VaultList.kt::EmergencyStatus",
+        "android/vault/src/main/java/com/vulti/app/ui/HealthScreens.kt::HealthBanner",
+        "android/vault/src/main/java/com/vulti/app/ui/FileExplorer.kt::ModeSwitch"
+      ],
+      "words": [
+        "Lock",
+        "Password health",
+        "Opened with your key"
+      ],
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "taken": {
+        "code": "1a33e88a70666335",
+        "files": "36063df4129a6250"
+      }
+    },
+    "play-detail": {
+      "shows": "A login, Google Play",
+      "files": [
+        "docs/store/assets/play/raw/detail-*.png",
+        "docs/store/assets/play/phone/*/03-detail.png"
+      ],
+      "look": "android",
+      "code": [
+        "android/vault/src/main/java/com/vulti/app/ui/EntryScreens.kt::EntryDetail",
+        "android/vault/src/main/java/com/vulti/app/ui/EntryScreens.kt::LabelRow",
+        "android/vault/src/main/java/com/vulti/app/ui/EntryScreens.kt::UsageCard",
+        "android/vault/src/main/java/com/vulti/app/ui/EntryScreens.kt::TotpRow",
+        "android/vault/src/main/java/com/vulti/app/ui/EntryScreens.kt::SharedSwitch",
+        "android/vault/src/main/java/com/vulti/app/ui/HealthScreens.kt::HealthCard",
+        "android/vault/src/main/java/com/vulti/app/ui/Screens.kt::ValueRow"
+      ],
+      "words": [
+        "Change password on site",
+        "Show in decoy"
+      ],
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "taken": {
+        "code": "c626caedb6688da7",
+        "files": "1ad0fd8c1967b93f"
+      }
+    },
+    "play-keypick": {
+      "shows": "Choosing the picture for the picture key, Google Play",
+      "files": [
+        "docs/store/assets/play/raw/keypick-*.png",
+        "docs/store/assets/play/phone/*/04-keypick.png"
+      ],
+      "look": "android",
+      "code": [
+        "android/vault/src/main/java/com/vulti/app/ui/Screens.kt::KeyPictureScreen",
+        "android/vault/src/main/java/com/vulti/app/ui/Screens.kt::PictureChoice",
+        "crates/vulti-core/src/picture/hidden/gallery.rs"
+      ],
+      "words": [
+        "Your picture key",
+        "Choose a picture to hide it in",
+        "Upload a picture"
+      ],
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "taken": {
+        "code": "e84508c8f94cbdcc",
+        "files": "9647397dc296b9ad"
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+    },
+    "play-health": {
+      "shows": "Password health, Google Play",
+      "files": [
+        "docs/store/assets/play/raw/health-*.png",
+        "docs/store/assets/play/phone/*/05-health.png"
+      ],
+      "look": "android",
+      "code": [
+        "android/vault/src/main/java/com/vulti/app/ui/HealthScreens.kt::HealthScreen",
+        "android/vault/src/main/java/com/vulti/app/ui/HealthScreens.kt::HealthRow",
+        "android/vault/src/main/java/com/vulti/app/ui/HealthScreens.kt::HealthIssue"
+      ],
+      "words": [
+        "Turn on the breach check in Settings.",
+        "Reused",
+        "Weak"
+      ],
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "taken": {
+        "code": "7ee130dbed25bc7a",
+        "files": "75cee03b6cea2642"
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+    },
+    "play-files": {
+      "shows": "Files, Google Play",
+      "files": [
+        "docs/store/assets/play/raw/files-*.png",
+        "docs/store/assets/play/phone/*/06-files.png"
+      ],
+      "look": "android",
+      "code": [
+        "android/vault/src/main/java/com/vulti/app/ui/VaultList.kt::VaultList",
+        "android/vault/src/main/java/com/vulti/app/ui/FileExplorer.kt::FilesTopRow",
+        "android/vault/src/main/java/com/vulti/app/ui/FileExplorer.kt::FileExplorer",
+        "android/vault/src/main/java/com/vulti/app/ui/FileExplorer.kt::ExplorerFileRow",
+        "android/vault/src/main/java/com/vulti/app/ui/FileExplorer.kt::ModeSwitch"
+      ],
+      "words": [
+        "Files",
+        "Search"
+      ],
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "taken": {
+        "code": "4c7cef53f810e2c5",
+        "files": "1b7bc5dca8fc014d"
+      }
+    },
+    "play-feature": {
+      "shows": "Get and the list, in Play's banner",
+      "files": [
+        "docs/store/assets/play/feature-graphic.png"
+      ],
+      "look": null,
+      "code": [
+        "scripts/shots/feature-graphic.html",
+        "docs/store/assets/play/raw/get-light.png",
+        "docs/store/assets/play/raw/list-light.png"
+      ],
+      "words": [],
+      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "taken": {
+        "code": "16f6ae654da2fc54",
+        "files": "c14454672d33cfc1"
+      }
+    },
+    "chrome-home": {
+      "shows": "The extension's popup, home, Chrome Web Store",
+      "files": [
+        "docs/store/assets/chrome-web-store/01-home.png"
+      ],
+      "look": null,
+      "code": [
+        "extension/popup.html",
+        "extension/popup.js",
+        "scripts/shots/chrome/shot.html"
+      ],
+      "words": [],
+      "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
+      "taken": {
+        "code": "bf3069193389c382",
+        "files": "c76883934829746a"
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+    },
+    "chrome-account": {
+      "shows": "The extension's popup, account, Chrome Web Store",
+      "files": [
+        "docs/store/assets/chrome-web-store/02-account.png"
+      ],
+      "look": null,
+      "code": [
+        "extension/popup.html",
+        "extension/popup.js",
+        "scripts/shots/chrome/shot.html"
+      ],
+      "words": [],
+      "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
+      "taken": {
+        "code": "bf3069193389c382",
+        "files": "094a3422299c19f7"
+      }
+    },
+    "chrome-list": {
+      "shows": "The extension's popup, list, Chrome Web Store",
+      "files": [
+        "docs/store/assets/chrome-web-store/03-list.png"
+      ],
+      "look": null,
+      "code": [
+        "extension/popup.html",
+        "extension/popup.js",
+        "scripts/shots/chrome/shot.html"
+      ],
+      "words": [],
+      "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
+      "taken": {
+        "code": "bf3069193389c382",
+        "files": "e8bcfab8cc10a45a"
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+    },
+    "chrome-search": {
+      "shows": "The extension's popup, search, Chrome Web Store",
+      "files": [
+        "docs/store/assets/chrome-web-store/04-search.png"
+      ],
+      "look": null,
+      "code": [
+        "extension/popup.html",
+        "extension/popup.js",
+        "scripts/shots/chrome/shot.html"
+      ],
+      "words": [],
+      "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
+      "taken": {
+        "code": "bf3069193389c382",
+        "files": "8bf4b123eb0cdeb9"
+      },
+      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+    },
+    "chrome-promo": {
+      "shows": "The promo tiles, Chrome Web Store",
+      "files": [
+        "docs/store/assets/chrome-web-store/promo-*.png"
+      ],
+      "look": null,
+      "code": [
+        "extension/popup.html",
+        "extension/popup.js",
+        "scripts/shots/chrome/tile.html",
+        "scripts/shots/chrome/marquee.html"
+      ],
+      "words": [],
+      "retake": "zsh scripts/shots/chrome/chrome-shots.sh (Mac)",
+      "taken": {
+        "code": "5b35089bb3af0c20",
+        "files": "3af45f8b522e5976"
+      }
+    }
+  }
+}

@@ -255,7 +255,7 @@ A("ext_app_missing", "Use the extension while the app is not installed / running
   EXT_POPUP, needs=("ext",), expect="The popup says the app is missing; nothing filled",
   checks=("ext.app_missing",))
 A("ext_fill_one", "Get on a sign-in page with one login", ("locked", "unlocked"), SAME, "happy", FILL_SURFACES,
-  needs=("ext", "items"), expect="One approval; filled", checks=("ext.get_single", "ext.shortcut_single", "apple.browser_relay",
+  needs=("ext", "items"), expect="One approval; filled", checks=("ext.get_single", "ext.shortcut_single", "ext.frame_left_alone_says_so", "apple.browser_relay",
                                                                "desktop.browser_bridge", "apple.fill", "manual.android_autofill", "sites.login",
                                                                "android_sites.login"))
 A("ext_fill_choose", "Get with several logins; pick one", ("locked", "unlocked"), SAME, "happy", FILL_SURFACES,
@@ -285,7 +285,7 @@ A("ext_generate", "Generate a password on a sign-up form", ("locked", "unlocked"
 A("ext_change_password", "Change a password from the popup", "unlocked", SAME, "happy", EXT_POPUP,
   needs=("ext", "items"), expect="Saved; the change form filled", checks=("ext.change_password", "sites.change"))
 A("ext_fill_card", "Fill a card on a checkout page", "unlocked", SAME, "happy", EXT_POPUP + ("android-browser",),
-  needs=("ext", "items"), expect="Card fields filled after the app's check", checks=("ext.fill_card", "manual.android_autofill", "sites.checkout"))
+  needs=("ext", "items"), expect="Card fields filled after the app's check", checks=("ext.fill_card", "ext.frames_exact_host", "ext.frames_beside_each_other", "manual.android_autofill", "sites.checkout"))
 A("ext_fill_card_locked", "Fill a card while locked", "locked", SAME, "bad", EXT_POPUP,
   needs=("ext", "items"), expect="No cards offered while locked", checks=("ext.fill_card",))
 

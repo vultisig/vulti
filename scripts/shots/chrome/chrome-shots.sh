@@ -10,7 +10,12 @@ tmp=${TMPDIR:-/tmp}/vulti-cws-$$
 mkdir -p $tmp/popup/icons $out
 cp extension/popup.js $tmp/popup/
 cp extension/icons/*.png $tmp/popup/icons/
-cp scripts/shots/chrome/stub.js scripts/shots/chrome/scene.js $tmp/popup/
+cp scripts/shots/chrome/scene.js $tmp/popup/
+# The popup stops at "Vulti was updated" unless the worker answers with its own API number.
+api=$(sed -n 's/^const API = \([0-9][0-9]*\);.*/\1/p' extension/popup.js)
+[ -n "$api" ] || { echo "no API number in extension/popup.js" >&2; exit 1; }
+sed "s/POPUP_API/$api/" scripts/shots/chrome/stub.js > $tmp/popup/stub.js
+grep -q "api: $api," $tmp/popup/stub.js || { echo "no POPUP_API in stub.js" >&2; exit 1; }
 # The stand-in goes in before popup.js, the presses after it.
 sed 's|<script src="popup.js"></script>|<script src="stub.js"></script><script src="popup.js"></script><script src="scene.js"></script>|' \
   extension/popup.html > $tmp/popup/popup.html

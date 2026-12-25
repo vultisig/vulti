@@ -25,7 +25,10 @@ const POPUP = "chrome-extension://vulti/popup.html";
 
 // ------------------------------------------------------------------ the world
 
-function world({ app = {}, tabUrl = "https://shop.example/login", page = {} } = {}) {
+// `frames`: the addresses of the frames the page shows. The page's own document
+// then has no box, and each frame has a sign-in and a card form: what went into
+// which address is kept in `w.put`.
+function world({ app = {}, tabUrl = "https://shop.example/login", page = {}, frames = null } = {}) {
   let skew = 0;
   const RealDate = Date;
   class FakeDate extends RealDate {
@@ -37,7 +40,7 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {} } = 
   let onMessage, onCommand;
   const tab = { id: 7, windowId: 1, url: tabUrl, active: true };
   const w = {
-    tab, native, badges, session, page,
+    tab, native, badges, session, page, put: [],
     app: { missing: false, ...app },
     // The tab navigates while the app is asking: tabs.get sees this url.
     navigateDuringAsk: null,
@@ -83,7 +86,31 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {} } = 
       onUpdated: { addListener() {} },
     },
     scripting: {
-      async executeScript({ func, args }) {
+      async executeScript({ target, func, args }) {
+        if (frames) {
+          // As the page functions themselves do it: each checks its own host, and https.
+          const docs = [tab.url, ...frames].map((u, i) => ({ i, u: new URL(u) }))
+            .filter((d) => target.allFrames || (target.frameIds || [0]).includes(d.i));
+          return docs.map(({ i, u }) => {
+            const here = u.protocol === "https:" && args?.length > 0 && [].concat(args[0]).includes(u.hostname);
+            const put = (what) => { w.put.push(`${what} ${u.href}`); };
+            if (!args?.length) return { result: /location\.hostname/.test(String(func)) ? u.hostname : null };
+            if (!here) return { result: func.name === "shownFrames" ? [] : { moved: true } };
+            switch (func.name) {
+              case "shownFrames": return { result: i ? [] : frames.map((f) => new URL(f).hostname) };
+              case "fillInPage":
+                if (!i) return { result: { found: false, frames: frames.map((f) => new URL(f).hostname) } };
+                put("login");
+                return { result: { found: true, filledUser: true, filledPassword: true } };
+              case "cardInPage":
+                if (!i) return { result: {} };
+                if (!args[1]) return { result: { cardForm: true, host: u.hostname } };
+                put("card");
+                return { result: { filled: ["number", "expiry", "cvv"] } };
+              default: return { result: null };
+            }
+          });
+        }
         const host = new URL(tab.url).hostname;
         // The frames' hosts (cardHosts): this page's own.
         if (!args?.length && func.name !== "stepProbe" && func.name !== "agentProbe" && /location\.hostname/.test(String(func))) return [{ result: host }];
@@ -121,6 +148,7 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {} } = 
   });
   w.popup = (msg) => send(msg, { url: POPUP });
   w.page_ = (msg) => send(msg, { tab: { ...tab }, frameId: 0, url: tab.url });
+  w.frame_ = (msg, n) => send(msg, { tab: { ...tab }, frameId: n, url: frames[n - 1] });
   w.shortcut = () => onCommand("fill", { ...tab });
   w.flush = () => new Promise((r) => setTimeout(r, 5));
   return w;
@@ -259,6 +287,59 @@ const CASES = {
     const cards = await w.popup({ type: "cards" });
     const r = await w.popup({ type: "fill-card", card: cards.cards[0] });
     check(r.ok && r.filled.includes("number"), "the card's fields are filled");
+  },
+  async frames_exact_host() {
+    // [page, frame, filled]
+    for (const [page, frame, fills] of [
+      ["https://shop.example/login", "https://shop.example/box", true],
+      ["https://www.shop.example/login", "https://id.shop.example/box", false],
+      ["https://shop.example/login", "https://www.shop.example/box", false],
+      ["https://a.unknown.zz/login", "https://b.unknown.zz/box", false],
+      ["https://a.github.io/login", "https://b.github.io/box", false],
+      ["https://shop.example/login", "https://other.example/box", false],
+      ["https://account.apple.com/", "https://idmsa.apple.com/box", true],
+      ["https://apple.com/", "https://idmsa.apple.com/box", true],
+      ["https://account.apple.com/", "http://idmsa.apple.com/box", false],
+      ["https://account.apple.com/", "https://notapple.com/box", false],
+      ["https://account.apple.com/", "https://id.notapple.com/box", false],
+      ["https://account.apple.com/", "https://apple.com.example/box", false],
+      ["https://account.apple.com/", "https://idmsa.apple.com.example/box", false],
+      ["https://www.notapple.com/", "https://idmsa.apple.com/box", false],
+      ["https://apple.com.example/", "https://idmsa.apple.com/box", false],
+      ["https://account.apple.com.example/", "https://idmsa.apple.com.example/box", false],
+    ]) {
+      const says = `${new URL(frame).protocol}//${new URL(frame).hostname} in ${new URL(page).hostname}: ${fills ? "filled" : "left alone"}`;
+      const login = world({ app: one, tabUrl: page, frames: [frame] });
+      const r = await login.popup({ type: "fill" });
+      check(r.ok && !!r.filledPassword === fills && login.put.length === (fills ? 1 : 0), `login, ${says}`);
+      const card = world({ tabUrl: page, frames: [frame] });
+      const st = await card.popup({ type: "state" });
+      const c = await card.popup({ type: "fill-card", card: { number: "4111111111111111" } });
+      check(!!st.cardForm === fills && (c.filled.length > 0) === fills && card.put.length === (fills ? 1 : 0), `card, ${says}`);
+      const agent = world({ app: { "agent-fill": { ok: true, fill: { rotation: "r1", form: "login", username: "ana", current: "pw-1" } } }, tabUrl: page, frames: [frame] });
+      await agent.frame_({ type: "agent-check" }, 1);
+      check(agent.put.length === (fills ? 1 : 0) && agent.native.some((m) => m.type === "agent-fill") === fills, `agent, ${says}`);
+    }
+  },
+  async frames_beside_each_other() {
+    const w = world({ app: one, frames: ["https://bad.example/box", "https://shop.example/box", "https://x.shop.example/box"] });
+    const r = await w.popup({ type: "fill" });
+    check(r.filledPassword && w.put.join() === "login https://shop.example/box", "beside other frames, only the one on the page's own host is filled");
+    const c = world({ tabUrl: "https://www.paypal.com/pay", frames: ["https://js.stripe.com/box", "https://bad.example/box"] });
+    await c.popup({ type: "fill-card", card: { number: "4111111111111111" } });
+    check(c.put.join() === "card https://js.stripe.com/box", "a known payment provider's frame still takes a card, and no other host's");
+  },
+  async frame_left_alone_says_so() {
+    const w = world({ app: one, frames: ["https://id.shop.example/box"] });
+    await w.shortcut();
+    await w.flush();
+    check(w.popupOpened === true && w.put.length === 0, "the shortcut that fills nothing opens the popup");
+    check((await w.popup({ type: "state" })).last?.nothing === true, "which is told that nothing was filled");
+    w.advance(6000);
+    check((await w.popup({ type: "state" })).last?.nothing === false, "and no longer says so when opened later");
+    const a = world({ app: { "agent-fill": { ok: true, fill: { rotation: "r1", form: "login", username: "ana", current: "pw-1" } } }, frames: ["https://id.shop.example/box"] });
+    await a.page_({ type: "agent-check" });
+    check(a.native.find((m) => m.type === "agent-filled")?.filled.reason === "other_site_frame", "an agent is told the box is in another host's frame");
   },
   async shortcut_single() {
     const w = world({ app: one });

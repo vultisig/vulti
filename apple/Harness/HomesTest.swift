@@ -22,6 +22,8 @@ enum HomesTest {
 
     static func run() async throws {
         try await moveIn()
+        try moveCutShort()
+        try moveKilled()
         try await twoRoots()
         try await round3()
         try await round4()
@@ -173,6 +175,126 @@ enum HomesTest {
               "[P5] the public bytes are written at the next try, and the home has its vault")
         let h5again = Homes(dir: a5, secrets: MemorySecrets(), shared: g5)
         check(h5again.count == 2 && !h5again.isNew(h5again.home(1)!), "and a start keeps it")
+    }
+
+    /// Files for every name an earlier version could have at a root, the
+    /// app's own and the App Group's, each with bytes of its own.
+    private static func oldDevice(_ name: String) throws -> (URL, URL) {
+        let fm = FileManager.default
+        let app = tmp.appendingPathComponent("\(name)-app"), group = tmp.appendingPathComponent("\(name)-group")
+        for (root, names) in [(app, Homes.perHome.prefix(3)), (group, Homes.perHome.dropFirst(3))] {
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            for n in names {
+                let u = root.appendingPathComponent(n)
+                if ["slots", "blobs", "inbox", "member"].contains(n) {
+                    try fm.createDirectory(at: u.appendingPathComponent("deep"), withIntermediateDirectories: true)
+                    for f in ["one", "two", "deep/three"] { try Data("\(n) \(f)".utf8).write(to: u.appendingPathComponent(f)) }
+                } else {
+                    try Data("bytes of \(n)".utf8).write(to: u)
+                }
+            }
+            try Data("the device's own".utf8).write(to: root.appendingPathComponent("device-name"))
+        }
+        return (app, group)
+    }
+
+    /// The files a start leaves, but for the lock and the colour's file (a
+    /// home with none is shown in its default colour).
+    private static func afterStart(_ root: URL) -> [String: Data] {
+        files(root).filter { !["/homes.lock", "/homes/0/home.json"].contains($0.key) }
+    }
+
+    /// The move of a device of the earlier version, cut after every one of
+    /// its steps: the next start ends where one that ran through does.
+    static func moveCutShort() throws {
+        print("-- homes: the move into homes/0, cut after every step")
+        let fm = FileManager.default
+        let (wholeApp, wholeGroup) = try oldDevice("cut-none")
+        let before = [files(wholeApp), files(wholeGroup)]
+        _ = Homes(dir: wholeApp, secrets: MemorySecrets(), shared: wholeGroup)
+        let whole = [afterStart(wholeApp), afterStart(wholeGroup)]
+        check(zip(before, whole).allSatisfy { b, w in
+            b.allSatisfy { w[($0.key == "/device-name" ? "" : "/homes/0") + $0.key] == $0.value } && w.count == b.count + 1
+        }, "a move that runs through leaves every file in homes/0, byte for byte, and homes/moved (\(before[0].count) and \(before[1].count) files)")
+
+        // The steps of `Homes.moveIn` at one root, in its order.
+        func steps(_ root: URL) -> [() throws -> Void] {
+            let zero = Homes.folder(root, 0)
+            var out: [() throws -> Void] = [
+                { try fm.createDirectory(at: Homes.homesDir(root), withIntermediateDirectories: false) },
+                { try fm.createDirectory(at: zero, withIntermediateDirectories: false) },
+            ]
+            for n in Homes.perHome where exists(root.appendingPathComponent(n)) {
+                out.append { try fm.moveItem(at: root.appendingPathComponent(n), to: zero.appendingPathComponent(n)) }
+            }
+            out.append { try Wire.json(["v": 1, "colour": "gold"]).write(to: zero.appendingPathComponent("home.json")) }
+            out.append { try Data().write(to: Homes.movedURL(root)) }
+            return out
+        }
+        let count = steps(wholeApp).count + steps(wholeGroup).count + Homes.perHome.count
+        for cut in 0...count {
+            let (app, group) = try oldDevice("cut-\(cut)")
+            let all = steps(app) + steps(group)
+            if cut == 0 { check(all.count == count, "every name moves in a step of its own (\(count) steps over the two roots)") }
+            for s in all.prefix(cut) { try s() }
+            // An extension that starts first moves nothing and removes nothing.
+            let left = files(group)
+            _ = Homes(shared: group, secrets: MemorySecrets())
+            let untouched = files(group).filter { $0.key != "/homes.lock" } == left.filter { $0.key != "/homes.lock" }
+            let h = Homes(dir: app, secrets: MemorySecrets(), shared: group)
+            let now = [afterStart(app), afterStart(group)]
+            let fine = untouched && now == whole && !h.storageUnread && h.count == 1 && h.front.number == 0 && h.colour(of: h.front) == .gold
+            _ = Homes(dir: app, secrets: MemorySecrets(), shared: group)
+            let stays = [afterStart(app), afterStart(group)] == whole
+            if !fine || !stays || cut == count {
+                check(fine && stays, "cut after any of the \(count) steps, the next start ends as one that ran through, and the start after it changes nothing (step \(cut))")
+            }
+            try fm.removeItem(at: app)
+            try fm.removeItem(at: group)
+        }
+    }
+
+    /// `VultiHarness --move-in <app> <group>`: one start, in a process of its own that `moveKilled` kills.
+    static func moveChild(_ app: String, _ group: String) {
+        _ = Homes(dir: URL(fileURLWithPath: app), secrets: MemorySecrets(), shared: URL(fileURLWithPath: group))
+    }
+
+    /// The real move, killed while it runs: thousands of files join the
+    /// folders `homes/0` already has, so each is a step of its own.
+    static func moveKilled() throws {
+        print("-- homes: the move into homes/0, its process killed")
+        let fm = FileManager.default
+        let many = 1500
+        var midway = 0
+        for (i, at) in [("slots", 0.01), ("slots", 0.5), ("blobs", 0.1), ("blobs", 0.6), ("inbox", 0.2), ("inbox", 0.7)].enumerated() {
+            let (app, group) = try oldDevice("killed-\(i)")
+            let roots = ["slots": app, "blobs": app, "inbox": group]
+            for (n, root) in roots {
+                for f in 0..<many { try Data("\(n) \(f)".utf8).write(to: root.appendingPathComponent("\(n)/f\(f)")) }
+                try fm.createDirectory(at: Homes.folder(root, 0).appendingPathComponent(n), withIntermediateDirectories: true)
+            }
+            let before = [files(app), files(group)]
+            let watched = roots[at.0]!.appendingPathComponent(at.0).path
+            let child = Process()
+            child.executableURL = Bundle.main.executableURL
+            child.arguments = ["--move-in", app.path, group.path]
+            try child.run()
+            while child.isRunning, let left = try? fm.contentsOfDirectory(atPath: watched).count, Double(left) > Double(many) * (1 - at.1) {}
+            kill(child.processIdentifier, SIGKILL)
+            child.waitUntilExit()
+            let cut = !exists(Homes.movedURL(group))
+            if cut && [app, group].contains(where: { files($0).keys.contains { $0.hasPrefix("/homes/0/") } }) { midway += 1 }
+            let h = Homes(dir: app, secrets: MemorySecrets(), shared: group)
+            let now = [afterStart(app), afterStart(group)]
+            let fine = zip(before, now).allSatisfy { b, a in
+                b.allSatisfy { a[($0.key == "/device-name" ? "" : "/homes/0") + $0.key] == $0.value } && a.count == b.count + 1
+            }
+            check(fine && !h.storageUnread && h.count == 1 && h.front.number == 0,
+                  "killed \(cut ? "in the middle" : "after its end") (\(at.0)): the next start has every file in homes/0, byte for byte")
+            try fm.removeItem(at: app)
+            try fm.removeItem(at: group)
+        }
+        check(midway > 0, "the kill came in the middle of the move in \(midway) of 6 runs")
     }
 
     /// What an earlier version kept at the root moves into `homes/0`, once,

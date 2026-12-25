@@ -94,9 +94,8 @@ fn reads_a_photographed_print() {
 
 /// What the app does: a gallery picture of any size is scaled to 2048,
 /// checked, and the key read back from a far photo of its print and from
-/// a small screenshot. Slow without optimisation.
+/// a small screenshot.
 #[test]
-#[cfg_attr(debug_assertions, ignore)]
 fn hide_then_find_after_print_and_screenshot() {
     let k = key(9);
     let (w, h) = (900, 600);
@@ -454,9 +453,12 @@ fn every_scramble_reads_back() {
 }
 
 /// Every gallery picture holds a key: the app offers the gallery when a
-/// picture can't. Slow without optimisation.
+/// picture can't. Takes many minutes, so it is run before a release
+/// (docs/RELEASE-CHECK.md): `cargo test --release -p vulti-core --lib
+/// every_gallery_picture -- --ignored`. `every_gallery_style_carries_a_key`
+/// runs every time.
 #[test]
-#[cfg_attr(debug_assertions, ignore)]
+#[ignore]
 fn every_gallery_picture_holds_a_key() {
     let (w, h) = (1024, 768);
     for i in 0..gallery::GALLERY {
