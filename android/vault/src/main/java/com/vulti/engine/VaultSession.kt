@@ -730,6 +730,13 @@ class VaultSession(
     /** What this vault shares and with whom; a vault that never shared shares nothing. */
     fun sharedState(): SharedState = contents.shared ?: SharedState(false, emptyList(), emptyList(), 0u, 0u)
 
+    /**
+     * The members, or null while they are not known: before the first reconcile ([ready]), and once the
+     * vault is locked. A lock empties [contents] at any moment, so [isLocked] is read after them. Only
+     * this may decide that a device is a member no more, since one told so deletes what it was given.
+     */
+    fun membersNow(): List<SharedMember>? = if (!ready) null else sharedState().members.takeIf { !isLocked }
+
     /** What member [memberId] gets (`memberShare`): its own choice if it has one, else the default. */
     fun sharedState(memberId: String): SharedState = memberShare(sharedState(), memberId)
 

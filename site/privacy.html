@@ -38,7 +38,7 @@
   <div class="title">
     <h1>Privacy policy</h1>
     <p>You don't need a Vulti account. We host no copy of your vault and receive neither your passwords nor your vault name. Your devices can use third-party relays to connect.</p>
-    <p class="muted">Last updated 24 December 2026.</p>
+    <p class="muted">Last updated 25 December 2026.</p>
   </div>
   <div class="prose">
     <h2>Who we are</h2>
@@ -60,7 +60,7 @@
       <li><b>Relayed connections.</b> Devices may send encrypted traffic through relays run by Tailscale (tailcat) or by n0, the company behind iroh. Operators can see connection identifiers, IP addresses, timing and traffic volume. Vault contents stay encrypted between devices. Tailscale's own privacy policy applies to its relays.</li>
       <li><b>The breach check, if you turn it on.</b> "Check for breached passwords" is off by default. When it is on, Vulti sends the first 5 characters of each password's SHA-1 hash to Have I Been Pwned and compares the answers on your device. The password and its full hash are never sent. Have I Been Pwned can see your IP address, and its privacy policy applies.</li>
       <li><b>Sharing, when you choose it.</b> Recipients get encrypted copies of the items you share and can keep what they receive. A shared login includes its password and notes. The 2FA secret stays with the owner. Approving a code request sends the current and next codes.</li>
-      <li><b>AI agents.</b> A local agent can read selected login notes and may see passwords filled into a page it can read. A server bot receives the passwords and notes of the shared logins you allow it, for the time you pick or always, and keeps its keys and shared data on its server. Removing it cannot recall copies.</li>
+      <li><b>AI agents.</b> A local agent can read selected login notes and may see passwords filled into a page it can read. A server bot receives the passwords and notes of the shared logins you allow it, for the time you pick or always. When you allow a login, it also receives that login's 2FA codes for the next 5 minutes, or for 8 hours if you allow it to change the password. It keeps its keys and shared data on its server. Removing it cannot recall copies.</li>
       <li><b>Help pages.</b> Opening Docs, Privacy or Terms downloads help from vulti.org. The host can see your IP address and the files requested. Vulti sends no vault contents with these requests.</li>
       <li><b>Filling in other apps (Android).</b> When you pick a login to fill in an app Vulti doesn't yet remember for that site, Vulti asks the login's own website for its public list of apps. The site can see your IP address and that the request came from Vulti. Vulti doesn't send the app's name, your username or your password with this request. The apps you approve are remembered, encrypted, on that phone only.</li>
       <li><b>Opening a site.</b> "Open site" and "Change password on site" open that address in your browser.</li>

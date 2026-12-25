@@ -348,7 +348,7 @@
        "On the other device, **Send code** sends the code back and fills it where it was asked.",
        "The Show menu (Mac, iPhone) lists logins by their second factor: a Vulti code, each email address, each phone number, other or none.",
        "Turn on **Code on one device** in a login's Edit form so any device shows and fills its code alone.",
-       "People and agents you share a login with don't hold its code. They choose **Ask for code**, and your devices show **Send code** and **Decline**. A locked device needs your other device to approve too. The ask shows on every one of your devices for two minutes, so the next one you pick up can send it."
+       "People and agents you share a login with don't hold its 2FA key. They choose **Ask for code**, and your devices show **Send code** and **Decline**. A locked device needs your other device to approve too. The ask shows on every one of your devices for two minutes, so the next one you pick up can send it."
       ]
      }
     ],
@@ -818,7 +818,7 @@
       ]
      },
      {
-      "p": "Confirm with **Share** when your device asks. A bot starts on **Ask first**: it sees which logins it may use but no passwords, and asks with its reason. Your unlocked device shows the ask: tick logins, pick 1 day, 1 week, 1 month or 1 year, and **Allow**. The bot's page shows what it uses until when, with **End access**. Mark a login, or the whole bot, **Always available** to skip the ask. The bot can then get, add and edit those logins; its edits wait under pending saves. For a 2FA code, it [asks your devices](#codes). It can also read a login's notes and add a line under them, label logins, and ask you to retire unused ones."
+      "p": "Confirm with **Share** when your device asks. A bot starts on **Ask first**: it sees which logins it may use but no passwords, and asks with its reason. Your unlocked device shows the ask: tick logins, pick 1 day, 1 week, 1 month or 1 year, and **Allow**. The bot's page shows what it uses until when, with **End access**. Mark a login, or the whole bot, **Always available** to skip the ask. The bot can then get, add and edit those logins; its edits wait under pending saves. If a login you allow has a 2FA code, **Allow** also covers its codes for the next 5 minutes, or for 8 hours if the bot asked to change the password. After that, the bot [asks your devices](#codes) for each code. It can also read a login's notes and add a line under them, label logins, and ask you to retire unused ones."
      },
      {
       "p": "**What you can ask.**"
@@ -846,7 +846,7 @@
       "p": "No password crosses the MCP connection. A page still holds the filled passwords, so an agent that reads field values or runs page script could see them; its instructions forbid this, but nothing enforces it."
      },
      {
-      "p": "**Server.** `vulti-agent` is a command-line Vulti member. It joins like a phone, holds the shared-logins package under software keys in `~/.vulti-agent`, and syncs with your devices over the local network or tailcat. Tools: `vulti_list`, `vulti_get`, `vulti_add`, `vulti_edit`, `vulti_retire`, `vulti_label`, `vulti_note`, `vulti_generate_password`, `vulti_need_code`, `vulti_status`, `vulti_cancel`. Retire and label take up to 2,000 logins in one call. `vulti_note` adds one line under the owner's notes, and replaces them only if it read them first. `vulti_need_code` waits up to 90 seconds for your answer. `vulti_status` shows each save as waiting, delivered or kept; `vulti_cancel` withdraws one not yet delivered. It sees every password it is given; on a server with no user check, whoever can read that folder has them."
+      "p": "**Server.** `vulti-agent` is a command-line Vulti member. It joins like a phone, holds the shared-logins package under software keys in `~/.vulti-agent`, and syncs with your devices over the local network or tailcat. Tools: `vulti_list`, `vulti_get`, `vulti_add`, `vulti_edit`, `vulti_retire`, `vulti_label`, `vulti_note`, `vulti_generate_password`, `vulti_need_code`, `vulti_status`, `vulti_cancel`. Retire and label take up to 2,000 logins in one call. `vulti_note` adds one line under the owner's notes, and replaces them only if it read them first. `vulti_need_code` gives a code that came with an Allow, or waits up to 90 seconds for your answer. `vulti_status` shows each save as waiting, delivered or kept; `vulti_cancel` withdraws one not yet delivered. It sees every password it is given; on a server with no user check, whoever can read that folder has them."
      }
     ]
    },
@@ -1161,6 +1161,22 @@
     "use": [
      {
       "p": "Downloads are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
+     },
+     {
+      "h": "26.8 · 25 December 2026"
+     },
+     {
+      "ul": [
+       "**One Allow gives a bot a password and its 2FA code.** The request says so, and the codes work for 5 minutes. Later sign-ins ask you again.",
+       "A bot's 2FA request for a login on a subdomain, such as accounts.google.com, now shows on iPhone and Mac, and always sends that login's own code.",
+       "A bot's request that was open when Vulti locked comes back after you unlock.",
+       "Fill card fills the CVV and the cardholder name on more payment pages.",
+       "A card's CVV is no longer offered for saving as a password.",
+       "When a site refuses a password an agent filled, the agent is told, even if the page shows the error at once.",
+       "Windows and Linux: with two vaults, the window no longer keeps the other vault's colour after you switch.",
+       "Android, Windows and Linux: locking Vulti just as someone you share with connects no longer makes their device, or a bot, drop the shared logins.",
+       "**For a bot on a server,** get the new `vulti-agent` there too. When you haven't seen its request, it tells you to unlock Vulti, and the request then shows within seconds. If you answer while it isn't waiting, it hears your answer instead of asking again."
+      ]
      },
      {
       "h": "26.7 · 25 December 2026"
@@ -1574,7 +1590,7 @@
   "intro": [
    "You don't need a Vulti account. We host no copy of your vault and receive neither your passwords nor your vault name. Your devices can use third-party relays to connect."
   ],
-  "updated": "Last updated 24 December 2026.",
+  "updated": "Last updated 25 December 2026.",
   "note": null,
   "body": [
    {
@@ -1614,7 +1630,7 @@
      "**Relayed connections.** Devices may send encrypted traffic through relays run by Tailscale (tailcat) or by n0, the company behind iroh. Operators can see connection identifiers, IP addresses, timing and traffic volume. Vault contents stay encrypted between devices. Tailscale's own privacy policy applies to its relays.",
      "**The breach check, if you turn it on.** \"Check for breached passwords\" is off by default. When it is on, Vulti sends the first 5 characters of each password's SHA-1 hash to Have I Been Pwned and compares the answers on your device. The password and its full hash are never sent. Have I Been Pwned can see your IP address, and its privacy policy applies.",
      "**Sharing, when you choose it.** Recipients get encrypted copies of the items you share and can keep what they receive. A shared login includes its password and notes. The 2FA secret stays with the owner. Approving a code request sends the current and next codes.",
-     "**AI agents.** A local agent can read selected login notes and may see passwords filled into a page it can read. A server bot receives the passwords and notes of the shared logins you allow it, for the time you pick or always, and keeps its keys and shared data on its server. Removing it cannot recall copies.",
+     "**AI agents.** A local agent can read selected login notes and may see passwords filled into a page it can read. A server bot receives the passwords and notes of the shared logins you allow it, for the time you pick or always. When you allow a login, it also receives that login's 2FA codes for the next 5 minutes, or for 8 hours if you allow it to change the password. It keeps its keys and shared data on its server. Removing it cannot recall copies.",
      "**Help pages.** Opening Docs, Privacy or Terms downloads help from vulti.org. The host can see your IP address and the files requested. Vulti sends no vault contents with these requests.",
      "**Filling in other apps (Android).** When you pick a login to fill in an app Vulti doesn't yet remember for that site, Vulti asks the login's own website for its public list of apps. The site can see your IP address and that the request came from Vulti. Vulti doesn't send the app's name, your username or your password with this request. The apps you approve are remembered, encrypted, on that phone only.",
      "**Opening a site.** \"Open site\" and \"Change password on site\" open that address in your browser."
@@ -1786,5 +1802,5 @@
    }
   ]
  },
- "updated": "24 December 2026"
+ "updated": "25 December 2026"
 }

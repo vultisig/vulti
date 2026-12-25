@@ -10,10 +10,13 @@ store launch, and where each piece is. Copy is in
 
 Published by Vulti Holdings Limited. Order: Google Play, the Apple App
 Store, then the Chrome Web Store. Every app is `org.vulti.app`. iPhone
-and Android 26.6 (6) were sent for review 2026-12-24; both wait for the
-owner to release them after approval. Chrome is a draft. Versions go by
+and Android 26.7 (7) were sent for review 2026-12-25; both wait for the
+owner to release them after approval. 26.7 replaces 26.6 (6), which must not
+go public on its own: 26.7 moves the vault to new storage. 26.8 (8) is
+prepared, and goes to the stores only once 26.7 is approved and public: a new
+submission before that restarts 26.7's review. Chrome is a draft. Versions go by
 year and build (26.N is always build N, on every app): the stores launch on
-26.6 (6). A build number is spent once a file is uploaded to a store, even in
+26.7 (7). A build number is spent once a file is uploaded to a store, even in
 a draft.
 
 ### Apple App Store (iPhone)
@@ -27,7 +30,7 @@ You (Vulti Holdings):
    assessment report. Content rights saved 2026-12-24. App Privacy
    ("Data Not Collected") published the same day. Build 26.1 (1) was
    uploaded 2026-12-24 and is not used; 26.6 (6) was submitted for review
-   the same day. The review notes need no Mac: one or two iPhones.
+   the same day and taken out 2026-12-25 for 26.7 (7). The review notes need no Mac: one or two iPhones.
 2. Review video: done, attached to the review information 2026-12-24
    (assets/app-store/review-video.mp4). Recorded in the iOS Simulator, so
    the camera scan is not shown.
@@ -78,7 +81,8 @@ in. 0.1.25 (version code 3) is live in internal testing, for the owner
 only: https://play.google.com/apps/internaltest/4699785822352708338
 Version code 5 (26.1) was discarded unsent; it stays in Play's library, so
 the number is spent. 26.6 (6) was sent for review 2026-12-24 with managed
-publishing on. Uploaded builds are in `releases/` in the
+publishing on, and approved but not published; 26.7 (7) followed 2026-12-25.
+Press Publish only once 26.7 is approved too. Uploaded builds are in `releases/` in the
 main checkout.
 
 Google signs with three certificates (the first key, its upgraded key and a
@@ -108,7 +112,7 @@ Status: ✅ ready · ✏️ drafted, owner to confirm · ❌ missing
 | Support URL | ✅ | https://vulti.org/docs.html |
 | Contact email (public on Play) | ✏️ | info@vultisig.com, as on the site; a vulti.org address may be wanted |
 | Review demo video (two-device flow) | ✅ | assets/app-store/review-video.mp4 (1920 × 1080, 1 min 51 s, 4.5 MB, no sound): setup, joining, emergency key, a login, AutoFill, unlock. iOS Simulator, demo vault. Attached at Apple |
-| Version | ✏️ | 26.6 (build 6) at launch, the same on every store; Apple's version page says so |
+| Version | ✏️ | 26.7 (build 7) at launch, the same on every store; Apple's version page says so |
 
 ## Apple App Store (iPhone app only)
 
@@ -119,8 +123,8 @@ notarized download, not on the Mac App Store.
 | Item | Status | Where |
 |---|---|---|
 | App icon 1024 | ✅ | apple/Phone/Assets.xcassets/AppIcon.appiconset/icon-1024.png (in the build) |
-| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`; what is uploaded is still the 26.6 set |
-| Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, retaken for 26.7; what is uploaded is still the 26.6 set. Retake: `zsh scripts/shots/watch.sh` |
+| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`, and uploaded 2026-12-25; the locked home retaken for 26.8, not uploaded yet |
+| Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, retaken for 26.8, not uploaded yet (26.7's were uploaded 2026-12-25). Retake: `zsh scripts/shots/watch.sh` |
 | Name, subtitle, promo text, description, keywords | ✏️ | store-listing.md |
 | Category, age rating answers | ✏️ | store-listing.md |
 | App Privacy answers | ✅ | store-listing.md ("Data Not Collected", published 2026-12-24) |
@@ -135,7 +139,7 @@ notarized download, not on the Mac App Store.
 | Package name | ✏️ | `org.vulti.app` (android/vault), as on Apple. Permanent after the first upload; a new Play app, since `com.vulti.app` was the internal test's. (`com.vulti.devicetest` is the test module, android/app, never uploaded) |
 | App icon 512 × 512 | ✅ | assets/play/icon-512.png (from the iOS 1024 icon) |
 | Feature graphic 1024 × 500 | ✅ | assets/play/feature-graphic.png (headline is draft copy) |
-| Phone screenshots (2–8, 9:16) | ✅ | assets/play/phone/light (6, 1080 × 1920, captioned; captions are draft copy), dark the same. Retaken 2026-12-24 for 26.7; what is uploaded is still the 26.6 set. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
+| Phone screenshots (2–8, 9:16) | ✅ | assets/play/phone/light (6, 1080 × 1920, captioned; captions are draft copy), dark the same. Retaken 2026-12-24 for 26.7, and uploaded 2026-12-25. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
 | Title, short and full description | ✏️ | store-listing.md |
 | Category, content rating (IARC) answers | ✏️ | store-listing.md |
 | Data safety answers | ✏️ | store-listing.md (Device ID, processed ephemerally) |

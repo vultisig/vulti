@@ -93,10 +93,11 @@ A later change, on 24 December 2026:
 
 - **V-01 on Windows.** The Windows app now accepts only its own helper, and answers an agent's fill only when a browser installed in Program Files started that helper. This closes the last open part of V-01. Windows releases up to 26.6 do not have it.
 
-Three findings below also describe behaviour that has since changed:
+Four findings below also describe behaviour that has since changed:
 
 - **B9.** An unlocked vault locks after 15 minutes idle, and there is no setting. The choice of 1, 5 or 15 minutes is gone.
 - **F13 and V-10.** The Android app no longer asks for location.
+- **H7.** From 26.8, allowing a bot a login also sends it that login's 2FA codes for the next five minutes. The prompt says so. An ask to change passwords covers codes for 8 hours, as before, and its prompt now says that too. Later codes ask the owner, and the bot never gets the 2FA secret.
 - **H1.** The owner picks 1 hour, 1 day or 1 week for a local agent, not 15 minutes to 2 hours.
 
 Four more, found when the code was read again on 24 December 2026:

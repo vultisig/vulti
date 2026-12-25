@@ -341,9 +341,10 @@
       "words": [],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "4392f1a26a0f6c10",
+        "code": "7d75e0be0241953f",
         "files": "7a9dcf98b3fbb6f4"
-      }
+      },
+      "same": "Rendered again for 26.8: it came out the same, the version number is behind the other phone"
     },
     "app-store-locked": {
       "shows": "The locked home, App Store",

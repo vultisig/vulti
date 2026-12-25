@@ -91,6 +91,89 @@ checkout of what the site was deployed from.
 
 Newest first.
 
+### 26.8 (25 December 2026, before the tag)
+
+**Found and fixed before the release**
+
+- Locking Android, Windows, Linux or vulti-agent just as a member's device
+  connected could tell that device it was removed, and it then deleted the
+  shared logins. 26.6 and 26.7 have this too; Mac and iPhone do not. One of
+  two builds of the same commit showed it, in
+  `automaticSyncWithTheDesktopAsHost`. With a delay added by hand it failed
+  every time, and with the fix never.
+- With two vaults, the Windows and Linux window could keep the other vault's
+  colour after a switch.
+- A new rule for the CVV would have offered it for saving as a password. It
+  never shipped.
+
+**Right**
+
+- `release-check.py before`: versions, builds, app IDs, changelog, policies,
+  pictures, claims, tests, languages, store text lengths and links.
+- Advisories, from OSV's bulk files of the same day: seven match what ships,
+  and `docs/DEPENDENCIES.md` answers each.
+- At 9e6ad59 (only the ledger and docs changed after it), every `desktop` and
+  `flows` job, twice for `desktop`. The engine: 1,515 checks in the whole run,
+  161 for two devices each in both vaults.
+- The 26.8 installers over the public 26.6 with a vault in it: Windows 24 of
+  24, the `.deb` 23 of 23, the `.rpm` 2 of 2, with the update cut off part way
+  too. An agent changed a password with the installed app: in Chrome on both,
+  in Brave on Windows.
+- The extension on the 174 test sites, with the code of this release: all
+  pass. Its own checks pass.
+- Read for security: every change since 26.7. No personal data in them. The
+  retaken pictures of the locked home and the watch were looked at.
+- On a Mac, the Mac and iPhone code at 56c395b (9e6ad59 changes none of it):
+  `test-apple.sh`, 2,531 checks in 13 runs; `vflows.py daily` for the Mac and
+  iPhone, 28 checks, then `apple.fetch` by itself. The ledger's six failing
+  pairs pass: none is failing now.
+- The first of those runs failed, in `whole`, `records`, `apple.full` and
+  `apple.key_change`. The Mac had gone to sleep in the middle; the first two
+  stopped as it woke. Kept awake, every one passed, with the same build.
+- On a Mac at 9e6ad59: the Android engine, 2,413 checks, tailcat and iroh
+  included; `interop-inbox.sh`, both ways.
+- The store builds, signed: iPhone with the watch at 56c395b, Android and Wear
+  OS at 9e6ad59.
+- By hand in the Simulator and an emulator, on the bot fixes before they were
+  merged: a password request with its 2FA code, the codes ending after 5
+  minutes, a code on a subdomain, a request back after a lock.
+
+**Known, for the next release**
+
+- A member removed and added again, or with a new key, may connect to another
+  of the owner's devices before that one has synced. It is then told it was
+  removed, and deletes its copy. All platforms, as in 26.6.
+- V-04, V-11, V-24 and V-26 in `docs/AUDIT.md`.
+
+**Not checked from here**
+
+- An update on a real Mac, iPhone, Android phone or watch, or from 26.7 in the
+  Simulator or an emulator.
+- Fill card on the payment page that was reported: only a test page made like
+  it.
+- The extension in Safari, and in branded Chrome on a Mac.
+- 43 of 413 feature and platform pairs have never been covered by a check.
+
+### 26.7 (25 December 2026, once live)
+
+**Right**
+
+- `release-check.py after`: 26.7 is the latest release, all 11 downloads open
+  under both addresses, and every page of vulti.org is the one in the repo.
+- Every download is 26.7: the five `vulti-agent` archives, the `.deb`, `.rpm`
+  and `.msi` files. The Linux x64 agent starts with no Java installed and
+  answers an agent. The agents and the `.deb` files carry the licences.
+- With the real installers, on this code: 26.6 with a vault in it, updated on
+  Windows, with the `.deb` and with the `.rpm`; and an agent's password change
+  in Chrome and Brave (the `installed` job, not in the tag's own run yet).
+
+**Not checked**
+
+- Store listings: not public yet.
+- The Windows `.exe`'s own version, and the Windows, macOS and Arm programs
+  beyond the version in their files.
+- An update on each real device.
+
 ### 26.7 (25 December 2026, before the tag)
 
 **Found and fixed before the release**
@@ -127,6 +210,14 @@ Newest first.
 - An update from 26.6 with a made-up vault: Android, from the shipped app, on
   an emulator (logins, files, 2FA code, picture key, a locked Get); iPhone,
   both built from source, in the Simulator (the same, but no files).
+- With both updated: a login saved while locked in 26.6 and still waiting
+  joins the vault at the first unlock, on Android and iPhone. An Android and
+  an iPhone paired in 26.6 unlock together and sync a new login each way.
+  AutoFill with the vault locked fills in Chrome on the emulator and in
+  Safari in the Simulator.
+- vulti-agent at 4ca6c2e on a Mac: `RemoteAgentTest`, with a joined agent
+  asked for its status while a request waits. The packaged agent answers too,
+  but was only run without a vault.
 
 **Known, for the next release**
 
@@ -140,13 +231,9 @@ Newest first.
 - An update on a real Mac, iPhone, Android phone or watch.
 - An update of the Mac app itself: only the harness's move of the files.
 - The extension in Safari, and in branded Chrome on a Mac.
-- A login saved while locked in 26.6 and still waiting at the update, in an
-  app (the harness moves one).
+- An update of the watch app, and a real watch unlocking a real phone.
 - A second vault synced between real devices.
-- The move of the files with the real installers, on the final commit. It
-  passed on Windows and with the `.deb` earlier, and that code has not
-  changed since.
-- 68 of 413 feature and platform pairs have never been covered by a check.
+- 43 of 413 feature and platform pairs have never been covered by a check.
 
 ### 26.6 (24 December 2026, checked after its release)
 

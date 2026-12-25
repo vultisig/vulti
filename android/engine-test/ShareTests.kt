@@ -238,7 +238,16 @@ fun shareTest(net: LocalNet) {
     a.lock(); b.lock()
     var link = unlockWithHub(hub, a, "home")
     check(eventually { hub.sharedState()?.members?.size == 2 && hub.entries().any { it.id == shopEntry!!.id } }, "share: the Mac catches up with the state and the member's login")
+    // A lock empties the vault while a member's session may be reading it: the members are then not known, never
+    // none, since a member told it is one no more deletes what it was given.
+    val open = a.vault!!
+    check(eventually { open.membersNow()?.size == 2 }, "share: an open vault knows its members")
+    val readings = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+    val reader = Thread { while (true) readings.add(open.membersNow()?.size ?: break) }.also { it.start() }
+    check(eventually { readings.isNotEmpty() }, "share: the members are read while the vault is open")
     a.lock()
+    reader.join(5_000)
+    check(!reader.isAlive && open.membersNow() == null && readings.all { it == 2 }, "share: a vault that locks never says it has no members (${readings.toSet()})")
     check(eventually { link.ended == "bye" || link.ended == "closed" }, "share: the phone locks; the Mac's link has stopped reading (${link.ended})")
     val heldQuick = m.store.sharedQuick
     val seqBefore = m.vaults.membership()!!.seq
