@@ -992,8 +992,28 @@ async function runSite(b, server, app, v) {
       add("all", "nothing of the card is in the frame on the payments host, and Fill card is not offered", true, !offered && !got.some((x) => x), { got, status });
       return judge(v, checks);
     }
+    if (v.style === "with-account") {
+      await t.type('[data-role="email"]', ACCOUNT.username);
+      await t.type('[data-role="account"]', ACCOUNT.password);
+    }
     await t.click("[data-submit]");
     await sleep(300); await t.settle();
+    // What the popup offers to save after paying: a new account's password, never a CVV.
+    const saveOffer = async () => { const q = await openPopup(b); const text = (await q.visible("pending")) ? await q.text("pending-text") : ""; if (text && v.style === "with-account") { await q.click("pending-save"); await q.waitFor(`!vis('pending') || txt('notice')`, 4000); } await q.close(); return text; };
+    const offer = await saveOffer();
+    if (v.style === "with-account") {
+      const saved = app.saved.at(-1);
+      add("save", "the account's own password is offered for saving, not the CVV", true, !!offer && saved?.username === ACCOUNT.username && saved?.password === ACCOUNT.password, { offer });
+    } else add("no-offer", "nothing of the card is offered for saving as a login", false, !!offer, { offer });
+    if (v.style === "hosted-overlay") {
+      await t.goto(`${base}/checkout`);
+      await sleep(300);
+      for (const role of ["number", "expiry", "cvv", "holder"]) await t.type(`[data-role="${role}"]`, CARD[role]);
+      await t.click("[data-submit]");
+      await sleep(300); await t.settle();
+      const typed = await saveOffer();
+      add("no-offer-typed", "nor a CVV the person typed", false, !!typed, { typed });
+    }
     const ev = await events(server, v);
     add("paid", v.expect.paid ? "the payment went through" : "nothing sent to another site's frame", v.expect.paid, ev.some((e) => e.type === "paid"), ev.at(-1));
   }

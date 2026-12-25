@@ -299,6 +299,7 @@ for (const [layout, extra, more] of [
 // (Last, so the sites before it keep their numbers.)
 add({ kind: "checkout", style: "hosted-overlay", title: "Checkout: a payment company's hosted page: words over the boxes tied to none of them, the CVV a password box",
   expect: { paid: true } });
+add({ kind: "checkout", style: "with-account", title: "Checkout: an account made while paying, its password and the CVV both password boxes", expect: { paid: true } });
 
 export const SITES = variants;
 export const SITE_BY_ID = Object.fromEntries(variants.map((v) => [v.id, v]));

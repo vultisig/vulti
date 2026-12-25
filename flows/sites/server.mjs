@@ -445,6 +445,12 @@ function cardFields(style) {
         ["b3", "CVV", "password", "cvv", ' autocomplete="off" maxlength="4"'], ["b4", "Cardholder Name", "text", "holder", ' autocomplete="off"']].map(([n, words, type, role, more]) =>
         `<div data-over><span>${words}</span><input name="${n}" type="${type}" data-role="${role}"${more}></div>`).join("") +
         '<div data-over><span>Email for the receipt</span><input name="b5" type="text" data-role="receipt"></div>';
+    // An account made while paying: its password box first, the CVV's (a password box too) last.
+    case "with-account":
+      return '<label for="em">Email</label><input id="em" name="email" type="email" autocomplete="email" data-role="email">' +
+        '<label for="np">Choose a password</label><input id="np" name="np" type="password" data-role="account">' +
+        '<label for="cn">Card number</label><input id="cn" name="cardnumber" data-role="number"><label for="ex">Expiry</label><input id="ex" name="exp-date" placeholder="MM/YY" data-role="expiry">' +
+        '<label for="ch">Name on card</label><input id="ch" name="ch" data-role="holder"><label for="sc">Security code</label><input id="sc" name="sc" type="password" maxlength="4" data-role="cvv">';
     case "bank-names":
       return '<label for="cardholderName">Cardholder Name</label><input id="cardholderName" name="cardholderName" data-role="holder">' +
         '<label for="creditCardNumber">Credit Card Number</label><input id="creditCardNumber" name="creditCardNumber" maxlength="19" data-role="number">' +

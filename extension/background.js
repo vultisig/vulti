@@ -451,7 +451,8 @@ function fillInPage(host, username, password, code, codeOnly = false, submit = f
 // by autocomplete (cc-number, cc-exp, cc-exp-month, cc-exp-year, cc-csc,
 // cc-name), else by an unmistakable name or id (android CardFill.kt's
 // rules), else by its label or the text drawn around it. `card` null: only
-// says whether the frame has a card number field.
+// says whether the frame has a card number field. (content.js isCvv knows a
+// CVV by the same signs: change both.)
 // Otherwise fills them: number, expiry (whole, or month and year, text or a
 // list), CVV and cardholder. Never submits.
 // `providers`: the hosts among them that are a payment provider's: there a
