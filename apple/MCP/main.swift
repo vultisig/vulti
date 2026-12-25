@@ -33,78 +33,166 @@ import Foundation
 
 /// The id of a line too long to keep, found as the line goes by: wherever in
 /// it the id is (many clients write it last), and the same one however the
-/// line is cut into reads. It follows only the strings and the depth of the
-/// text; whether a member is the id, and is one, is for RawJSON.
+/// line is cut into reads. None for a line that is not JSON to its end, as
+/// RawJSON has it (RFC 8259, at most 512 deep), or whose id is over 64 KiB.
+/// `crates/vulti-relay/src/json.rs` is the same for Windows and Linux.
 final class PassingId {
-    /// The last one the line had so far, as it was sent.
-    private(set) var id: Data?
+    /// As it was sent, once the line was read to its end.
+    var id: Data? {
+        guard case .end = next, whole, kept.used <= Self.longest else { return nil }
+        let text = UnsafeRawBufferPointer(start: kept.base, count: kept.used)
+        guard !text.elementsEqual("null".utf8), String(bytes: text, encoding: .utf8) != nil else { return nil }
+        return Data(text)
+    }
 
-    private enum Part { case before, name, id, other, after }
-    private var part = Part.before
-    private var depth = 0, inString = false, escaped = false
-    /// "{" and the member at hand: its name, and its value if that is the id. Wiped like the lines.
-    private let kept = Bytes(maxFrame)
+    private static let longest = 1 << 16
+    private static let deepest = 512
+
+    private enum Escape { case none, begun, hex(Int) }
+    private enum Number { case minus, zero, whole, point, fraction, e, sign, exponent }
+    /// What comes next in the text. `first`: a closing bracket may come instead.
+    private enum Next {
+        case object, name(first: Bool), colon, value(first: Bool), afterValue
+        case text(name: Bool, Escape), number(Number), word(StaticString, Int)
+        case end, broken
+    }
+    private var next = Next.object
+    /// What is open, the object itself first: true for an object, false for an array.
+    private var open: [Bool] = []
+    /// The name at hand with its quotes, as far as it can be "id": each letter as \uXXXX at most.
+    private let name = Bytes(14 + 1)
+    /// The member at hand is an id; its value is being read; one was read whole.
+    private var wanted = false, taking = false, whole = false
+    /// The last id so far. One byte over tells that it was too long. Wiped like the lines.
+    private let kept = Bytes(longest + 1)
 
     func read(_ text: UnsafeRawBufferPointer) {
-        for c in text where part != .after { take(c) }
+        for c in text {
+            if case .broken = next { return }
+            next = after(c)
+        }
     }
 
-    private func take(_ c: UInt8) {
-        if inString {
-            if escaped { escaped = false } else if c == UInt8(ascii: "\\") { escaped = true } else if c == UInt8(ascii: "\"") { inString = false }
-            return keep(c)
+    private func after(_ c: UInt8) -> Next {
+        switch next {
+        case .text(let isName, let escape):
+            if isName && open.count == 1 { keep(c, in: name) } else { take(c) }
+            switch (escape, c) {
+            case (.none, 0x22):
+                guard isName else { return valueEnded() }
+                wanted = open.count == 1 && isId()
+                return .colon
+            case (.none, 0x5C): return .text(name: isName, .begun)
+            case (.none, 0x20...): return .text(name: isName, .none)
+            case (.begun, UInt8(ascii: "u")): return .text(name: isName, .hex(4))
+            case (.begun, _) where "\"\\/bfnrt".utf8.contains(c): return .text(name: isName, .none)
+            case (.hex(let n), 0x30...0x39), (.hex(let n), 0x41...0x46), (.hex(let n), 0x61...0x66):
+                return .text(name: isName, n == 1 ? .none : .hex(n - 1))
+            default: return .broken
+            }
+        case .number(let n):
+            if let n = Self.number(n, c) { take(c); return .number(n) }
+            switch n {
+            case .zero, .whole, .fraction, .exponent:
+                // What ends a number is not part of it.
+                next = valueEnded()
+                return between(c)
+            default: return .broken
+            }
+        case .word(let w, let at):
+            guard c == w.utf8Start[at] else { return .broken }
+            take(c)
+            return at + 1 == w.utf8CodeUnitCount ? valueEnded() : .word(w, at + 1)
+        default: return between(c)
         }
-        let space = c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D
-        if part == .before {
-            if space { return }
-            guard c == UInt8(ascii: "{") else { part = .after; return }
-            depth = 1
-            return member()
+    }
+
+    /// The number with `c` after it; nil when `c` is no part of it.
+    private static func number(_ n: Number, _ c: UInt8) -> Number? {
+        switch (n, c) {
+        case (.minus, 0x30): return .zero
+        case (.minus, 0x31...0x39), (.whole, 0x30...0x39): return .whole
+        case (.zero, 0x2E), (.whole, 0x2E): return .point
+        case (.point, 0x30...0x39), (.fraction, 0x30...0x39): return .fraction
+        case (.zero, 0x65), (.zero, 0x45), (.whole, 0x65), (.whole, 0x45), (.fraction, 0x65), (.fraction, 0x45): return .e
+        case (.e, 0x2B), (.e, 0x2D): return .sign
+        case (.e, 0x30...0x39), (.sign, 0x30...0x39), (.exponent, 0x30...0x39): return .exponent
+        default: return nil
         }
+    }
+
+    /// A byte outside texts, numbers and words.
+    private func between(_ c: UInt8) -> Next {
+        if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D { take(c); return next }
+        switch (next, c) {
+        case (.object, UInt8(ascii: "{")):
+            open.append(true)
+            return .name(first: true)
+        case (.name, 0x22):
+            if open.count == 1 { name.wipe(); keep(c, in: name) } else { take(c) }
+            return .text(name: true, .none)
+        case (.name(first: true), UInt8(ascii: "}")), (.value(first: true), UInt8(ascii: "]")): return closed(c)
+        case (.colon, UInt8(ascii: ":")):
+            take(c)
+            return .value(first: false)
+        case (.value, _): return value(c)
+        case (.afterValue, UInt8(ascii: ",")):
+            take(c)
+            return open.last == true ? .name(first: false) : .value(first: false)
+        case (.afterValue, UInt8(ascii: "}")) where open.last == true: return closed(c)
+        case (.afterValue, UInt8(ascii: "]")) where open.last == false: return closed(c)
+        default: return .broken
+        }
+    }
+
+    private func value(_ c: UInt8) -> Next {
+        guard open.count <= Self.deepest else { return .broken }
+        if open.count == 1 && wanted {
+            // The last of two ids counts, as in RawJSON.
+            kept.wipe()
+            (taking, whole) = (true, false)
+        }
+        take(c)
         switch c {
-        case UInt8(ascii: "\""): inString = true
-        case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
-        case UInt8(ascii: "}"), UInt8(ascii: "]"):
-            depth -= 1
-            if depth == 0 { ended(); part = .after; return }
-        case UInt8(ascii: ",") where depth == 1:
-            ended()
-            return member()
-        case UInt8(ascii: ":") where part == .name:
-            part = with(":0}", { RawJSON.member("id", in: $0) != nil }) ? .id : .other
-        default: if space && part == .name { return }
+        case UInt8(ascii: "{"): open.append(true); return .name(first: true)
+        case UInt8(ascii: "["): open.append(false); return .value(first: true)
+        case 0x22: return .text(name: false, .none)
+        case UInt8(ascii: "t"): return .word("true", 1)
+        case UInt8(ascii: "f"): return .word("false", 1)
+        case UInt8(ascii: "n"): return .word("null", 1)
+        case UInt8(ascii: "-"): return .number(.minus)
+        case 0x30: return .number(.zero)
+        case 0x31...0x39: return .number(.whole)
+        default: return .broken
         }
-        keep(c)
     }
 
-    /// A member begins.
-    private func member() {
-        kept.wipe()
-        part = .name
-        keep(UInt8(ascii: "{"))
+    private func closed(_ c: UInt8) -> Next {
+        open.removeLast()
+        if open.isEmpty { return .end }
+        take(c)
+        return valueEnded()
     }
 
-    /// The member at hand is whole. The last of two ids counts, as in RawJSON.
-    private func ended() {
-        if part == .id { id = with("}") { text in RawJSON.requestId(text).map { Data(text[$0]) } } }
+    private func valueEnded() -> Next {
+        if open.count == 1 && taking { (taking, whole) = (false, true) }
+        return .afterValue
     }
 
-    private func keep(_ c: UInt8) {
-        guard part == .name || part == .id else { return }
-        // Room for what `with` adds. An id longer than that is none.
-        guard kept.used < kept.capacity - 3 else {
-            if part == .id { id = nil }
-            part = .other
-            return
-        }
-        kept.base.storeBytes(of: c, toByteOffset: kept.used, as: UInt8.self)
-        kept.used += 1
+    /// Whether the name at hand is "id", escapes read.
+    private func isId() -> Bool {
+        guard name.used < name.capacity else { return false }
+        let text = Data(UnsafeRawBufferPointer(start: name.base, count: name.used))
+        return RawJSON.member("id", in: Data("{".utf8) + text + Data(":0}".utf8)) != nil
     }
 
-    /// What is kept, with `end` after it for as long as `body` runs.
-    private func with<T>(_ end: StaticString, _ body: (UnsafeRawBufferPointer) -> T) -> T {
-        memcpy(kept.base + kept.used, end.utf8Start, end.utf8CodeUnitCount)
-        return body(UnsafeRawBufferPointer(start: kept.base, count: kept.used + end.utf8CodeUnitCount))
+    /// A byte of the id at hand, if there is one.
+    private func take(_ c: UInt8) { if taking { keep(c, in: kept) } }
+
+    private func keep(_ c: UInt8, in b: Bytes) {
+        guard b.used < b.capacity else { return }
+        b.base.storeBytes(of: c, toByteOffset: b.used, as: UInt8.self)
+        b.used += 1
     }
 }
 

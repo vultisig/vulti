@@ -154,6 +154,14 @@ enum HelpersTest {
             (long(p, #"","id":7"#, most + 1000), "null"),
             (long(#"[{"id":1,"p":""#, #""}]"#, most + 1000), "null"),
             (long("", "", most + 1), "null"),
+            // Not JSON to its end: no id can be told for sure.
+            (long(#"{"id":7,"p":""#, "", most + 1000), "null"),
+            (long(#"{"id":7,"p":""#, #"","x":tru}"#, most + 1000), "null"),
+            (long(#"{"id":7,"p":""#, #"","x":[1}}"#, most + 1000), "null"),
+            (long(#"{"id":7,"p":""#, #""} x"#, most + 1000), "null"),
+            // An id is kept up to 64 KiB.
+            (long(#"{"p":""#, #"","id":\#(String(repeating: "9", count: 1 << 16))}"#, most + 1000), String(repeating: "9", count: 1 << 16)),
+            (long(#"{"p":""#, #"","id":\#(String(repeating: "9", count: (1 << 16) + 1))}"#, most + 1000), "null"),
         ]
         let whole = late.map { $0.line + "\n" }.joined()
         let inOne = try Running(mcp, ["VULTI_AGENT_SOCKET": app.path]).finish(sending: Data(whole.utf8))
