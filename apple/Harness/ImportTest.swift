@@ -101,10 +101,40 @@ enum ImportTest {
         }
     }
 
+    /// Placing imported one-time codes: the core's rule and the Swift one.
+    static func codes() throws {
+        func code(_ issuer: String, _ account: String, _ secret: String = "JBSWY3DPEHPK3PXP") -> Totp {
+            Totp(secret: secret, issuer: issuer, account: account, digits: 6, period: 30, algorithm: .sha1)
+        }
+        let jo = EntryList.new(site: "github.com", username: "jo", password: "p"), al = EntryList.new(site: "github.com", username: "al", password: "p")
+        var has = EntryList.new(site: "bank.com", username: "jo", password: "p")
+        has.totp = code("Bank", "jo", "GEZDGNBVGY3TQOJQ")
+        let codes = [code("GitHub", "jo"), code("GitHub", "", "MZXW6YTBOI"), code("Acme Bank", "x"), has.totp!, code("login.x.com", "")]
+        for choice in [[:], [1: al.id], [1: ""], [1: "gone"], [1: has.id], [2: al.id]] as [[Int: String]] {
+            let chosen = Dictionary(uniqueKeysWithValues: choice.map { (UInt32($0.key), $0.value) })
+            let now = codeImportActions(entries: [jo, al, has], codes: codes, chosen: chosen, guess: true)
+            check(now == CodeImportBefore.actions([jo, al, has], codes, choice: choice) && now[0] == .attach(entryId: jo.id)
+                  && now[2] == .newLogin(site: "acmebank.com") && now[3] == .nothing, "codes: placed alike by the core's rule and the Swift one")
+        }
+        let again = [code("github", "JO"), code("GitHub", "jo", "MZXW6YTBOI"), code("github", "jo", "mzxw6ytboi")]
+        check(codesNotHeld(held: codes, fresh: again) == [1] && CodeImportBefore.notHeld(codes, again) == [again[1]], "codes: a second scan adds none")
+        let one = "otpauth://totp/A:b?secret=JBSWY3DPEHPK3PXP"
+        check(try readScannedCode(text: " \(one)\n") == CodeImportBefore.read(one), "codes: a link read alike")
+        for text in ["hello", "otpauth://totp/x", "otpauth-migration://offline?data=%"] {
+            func failure(_ read: (String) throws -> ImportedCodes) -> CodeScanError? { do { _ = try read(text); return nil } catch { return error as? CodeScanError } }
+            check(failure { try readScannedCode(text: $0) } != nil && failure { try readScannedCode(text: $0) } == failure(CodeImportBefore.read),
+                  "codes: what does not read is said alike")
+        }
+        // Where they differ: names that only look the same are two (é composed or not).
+        let two = [code("\u{e9}", "a"), code("e\u{301}", "a")]
+        check(codesNotHeld(held: [], fresh: two) == [0, 1] && CodeImportBefore.notHeld([], two).count == 1, "codes: é written two ways is two issuers")
+    }
+
     static func run(_ second: SetupHost.Result) async throws {
         print("-- password import")
         try before()
         try held()
+        try codes()
         let csv = "\u{FEFF}Title,URL,Username,Password,Notes,OTPAuth\r\n"
             + "Bank,https://www.Bank.example/login,alice,\"p,w\"\"1\",\"line one\nline two\",\r\n"
             + "Mail,https://mail.example,bob,  spaced  ,,otpauth://totp/Mail:bob?secret=GEZDGNBVGY3TQOJQ\r\n"

@@ -90,4 +90,32 @@ fn nothing_secret_is_left_or_answered() {
         folder: String::new(),
     });
     assert_eq!(left_by(|| item_name(taken(card))), 0, "a card's name");
+
+    let link = format!("otpauth://totp/GitHub:jo?secret={SECRET}&issuer=GitHub");
+    let codes = read_scanned_code(link).unwrap().codes;
+    let twice = [codes.clone(), codes.clone()].concat();
+    let (held, fresh) = (sent(codes.clone()), sent(twice.clone()));
+    assert_eq!(
+        left_by(|| codes_not_held(taken(held), taken(fresh))),
+        0,
+        "gathered"
+    );
+    let mut login = new_login(
+        "github.com".into(),
+        "al".into(),
+        SECRET.into(),
+        SECRET.into(),
+        false,
+        None,
+        String::new(),
+        0,
+    )
+    .0;
+    let entries = [login.clone(), {
+        login.totp = Some(codes[0].clone());
+        login
+    }];
+    let (entries, codes) = (sent(entries.to_vec()), sent(twice));
+    let left = left_by(|| code_import_actions(taken(entries), taken(codes), HashMap::new(), true));
+    assert_eq!(left, 0, "placed");
 }

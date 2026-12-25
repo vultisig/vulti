@@ -77,7 +77,7 @@ struct AddCodeSheet: View {
     /// The normal + form, with the code and what the link says filled in.
     private func newLogin() {
         let t = totp
-        let site = CodeMatch.site(t.issuer)
+        let site = CodeImport.site(t.issuer)
         dismiss()
         // After this sheet has gone: SwiftUI presents one sheet at a time.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -99,12 +99,5 @@ enum CodeMatch {
         if nameMatch { return true }
         let account = t.account.lowercased()
         return issuer.isEmpty && !account.isEmpty && e.username.lowercased() == account
-    }
-
-    /// A starting site for a new login: the issuer as a bare name, to be
-    /// corrected in the form.
-    static func site(_ issuer: String) -> String {
-        let s = issuer.lowercased().filter { !$0.isWhitespace }
-        return s.contains(".") ? s : (s.isEmpty ? "" : Sites.fullSite(s))
     }
 }

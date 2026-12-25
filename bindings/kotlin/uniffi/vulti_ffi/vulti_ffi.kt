@@ -1089,6 +1089,14 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_read_card_front(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_code_import_actions(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_code_site(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_codes_not_held(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_read_scanned_code(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_cosign_unlock(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_cosigner_first_id(
@@ -2200,6 +2208,14 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_read_card_front(`lines`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_code_import_actions(`entries`: RustBuffer.ByValue,`codes`: RustBuffer.ByValue,`chosen`: RustBuffer.ByValue,`guess`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_code_site(`issuer`: RustBuffer.ByValue,`guess`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_codes_not_held(`held`: RustBuffer.ByValue,`fresh`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_read_scanned_code(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_cosign_unlock(`share`: Long,`challenge`: RustBuffer.ByValue,`allowed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_cosigner_first_id(uniffi_out_err: Pointer, 
@@ -2875,6 +2891,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_read_card_front() and 0xFFFF) != 61970) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_code_import_actions() and 0xFFFF) != 42171) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_code_site() and 0xFFFF) != 44357) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_codes_not_held() and 0xFFFF) != 19750) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_read_scanned_code() and 0xFFFF) != 32889) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_cosign_unlock() and 0xFFFF) != 51890) {
@@ -18687,6 +18715,115 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
 
 
 /**
+ * What an import does with one code.
+ */
+sealed class CodeAction {
+    
+    /**
+     * It is in the vault already.
+     */
+    object Nothing : CodeAction()
+    
+    
+    /**
+     * Onto this login, which has no code.
+     */
+    data class Attach(
+        val `entryId`: kotlin.String) : CodeAction()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Onto a new login with this site, or none.
+     */
+    data class NewLogin(
+        val `site`: kotlin.String) : CodeAction()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCodeAction : FfiConverterRustBuffer<CodeAction>{
+    override fun read(buf: ByteBuffer): CodeAction {
+        return when(buf.getInt()) {
+            1 -> CodeAction.Nothing
+            2 -> CodeAction.Attach(
+                FfiConverterString.read(buf),
+                )
+            3 -> CodeAction.NewLogin(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: CodeAction): ULong = when(value) {
+        is CodeAction.Nothing -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CodeAction.Attach -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`entryId`)
+            )
+        }
+        is CodeAction.NewLogin -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`site`)
+            )
+        }
+    }
+
+    override fun write(value: CodeAction, buf: ByteBuffer) {
+        when(value) {
+            is CodeAction.Nothing -> {
+                buf.putInt(1)
+                Unit
+            }
+            is CodeAction.Attach -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`entryId`, buf)
+                Unit
+            }
+            is CodeAction.NewLogin -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`site`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
  * Where `plan_code_import` puts one code.
  */
 sealed class CodePlacement {
@@ -18830,6 +18967,101 @@ public object FfiConverterTypeCodePlacement : FfiConverterRustBuffer<CodePlaceme
 }
 
 
+
+
+
+
+
+/**
+ * Why a scanned QR code gives no one-time code.
+ */
+sealed class CodeScanException: kotlin.Exception() {
+    
+    /**
+     * A Google Authenticator transfer code that does not read.
+     */
+    class Transfer(
+        ) : CodeScanException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * An `otpauth://` link that does not read.
+     */
+    class Link(
+        ) : CodeScanException() {
+        override val message
+            get() = ""
+    }
+    
+    class NoCode(
+        ) : CodeScanException() {
+        override val message
+            get() = ""
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<CodeScanException> {
+        override fun lift(error_buf: RustBuffer.ByValue): CodeScanException = FfiConverterTypeCodeScanError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCodeScanError : FfiConverterRustBuffer<CodeScanException> {
+    override fun read(buf: ByteBuffer): CodeScanException {
+        
+
+        return when(buf.getInt()) {
+            1 -> CodeScanException.Transfer()
+            2 -> CodeScanException.Link()
+            3 -> CodeScanException.NoCode()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: CodeScanException): ULong {
+        return when(value) {
+            is CodeScanException.Transfer -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CodeScanException.Link -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CodeScanException.NoCode -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: CodeScanException, buf: ByteBuffer) {
+        when(value) {
+            is CodeScanException.Transfer -> {
+                buf.putInt(1)
+                Unit
+            }
+            is CodeScanException.Link -> {
+                buf.putInt(2)
+                Unit
+            }
+            is CodeScanException.NoCode -> {
+                buf.putInt(3)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
 
 
 
@@ -22451,6 +22683,34 @@ public object FfiConverterSequenceTypeUsageRecord: FfiConverterRustBuffer<List<U
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeCodeAction: FfiConverterRustBuffer<List<CodeAction>> {
+    override fun read(buf: ByteBuffer): List<CodeAction> {
+        val len = buf.getInt()
+        return List<CodeAction>(len) {
+            FfiConverterTypeCodeAction.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CodeAction>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCodeAction.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CodeAction>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCodeAction.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeCodePlacement: FfiConverterRustBuffer<List<CodePlacement>> {
     override fun read(buf: ByteBuffer): List<CodePlacement> {
         val len = buf.getInt()
@@ -22547,6 +22807,45 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         value.forEach { (k, v) ->
             FfiConverterUByte.write(k, buf)
             FfiConverterByteArray.write(v, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterMapUIntString: FfiConverterRustBuffer<Map<kotlin.UInt, kotlin.String>> {
+    override fun read(buf: ByteBuffer): Map<kotlin.UInt, kotlin.String> {
+        val len = buf.getInt()
+        return buildMap<kotlin.UInt, kotlin.String>(len) {
+            repeat(len) {
+                val k = FfiConverterUInt.read(buf)
+                val v = FfiConverterString.read(buf)
+                this[k] = v
+            }
+        }
+    }
+
+    override fun allocationSize(value: Map<kotlin.UInt, kotlin.String>): ULong {
+        val spaceForMapSize = 4UL
+        val spaceForChildren = value.map { (k, v) ->
+            FfiConverterUInt.allocationSize(k) +
+            FfiConverterString.allocationSize(v)
+        }.sum()
+        return spaceForMapSize + spaceForChildren
+    }
+
+    override fun write(value: Map<kotlin.UInt, kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        // The parens on `(k, v)` here ensure we're calling the right method,
+        // which is important for compatibility with older android devices.
+        // Ref https://blog.danlew.net/2017/03/16/kotlin-puzzler-whose-line-is-it-anyways/
+        value.forEach { (k, v) ->
+            FfiConverterUInt.write(k, buf)
+            FfiConverterString.write(v, buf)
         }
     }
 }
@@ -25121,6 +25420,74 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterSequenceString.lower(`lines`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What an import does with each of `codes`: as `plan_code_import` has it, and
+         * where that leaves a code to the user as `chosen` says (the code's place to
+         * a login's id, empty for a new login). A code that has no place goes onto a
+         * new login, so that none is lost. `guess`: as for `code_site`.
+         */ fun `codeImportActions`(`entries`: List<Entry>, `codes`: List<Totp>, `chosen`: Map<kotlin.UInt, kotlin.String>, `guess`: kotlin.Boolean): List<CodeAction> {
+            return FfiConverterSequenceTypeCodeAction.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_code_import_actions(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterSequenceTypeTotp.lower(`codes`),
+        FfiConverterMapUIntString.lower(`chosen`),
+        FfiConverterBoolean.lower(`guess`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The site a new login starts with, from its code's issuer: the host it
+         * names, or empty. With `guess` a bare name gets ".com".
+         */ fun `codeSite`(`issuer`: kotlin.String, `guess`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_code_site(
+    
+        
+        FfiConverterString.lower(`issuer`),
+        FfiConverterBoolean.lower(`guess`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Which of `fresh`, by their place, are not among `held` or earlier in
+         * `fresh`: a QR code may be scanned twice.
+         */ fun `codesNotHeld`(`held`: List<Totp>, `fresh`: List<Totp>): List<kotlin.UInt> {
+            return FfiConverterSequenceUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_codes_not_held(
+    
+        
+        FfiConverterSequenceTypeTotp.lower(`held`),
+        FfiConverterSequenceTypeTotp.lower(`fresh`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * One scanned QR code: a Google Authenticator transfer code (one of several,
+         * see `parse_code_transfer`), or a single `otpauth://` link.
+         */
+    @Throws(CodeScanException::class) fun `readScannedCode`(`text`: kotlin.String): ImportedCodes {
+            return FfiConverterTypeImportedCodes.lift(
+    uniffiRustCallWithError(CodeScanException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_read_scanned_code(
+    
+        
+        FfiConverterString.lower(`text`),_status)
 }
     )
     }

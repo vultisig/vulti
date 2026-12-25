@@ -2037,6 +2037,26 @@ RustBuffer uniffi_vulti_ffi_fn_func_unseen_devices(RustBuffer behind, uint8_t me
 RustBuffer uniffi_vulti_ffi_fn_func_read_card_front(RustBuffer lines, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_IMPORT_ACTIONS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_IMPORT_ACTIONS
+RustBuffer uniffi_vulti_ffi_fn_func_code_import_actions(RustBuffer entries, RustBuffer codes, RustBuffer chosen, int8_t guess, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_SITE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODE_SITE
+RustBuffer uniffi_vulti_ffi_fn_func_code_site(RustBuffer issuer, int8_t guess, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODES_NOT_HELD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CODES_NOT_HELD
+RustBuffer uniffi_vulti_ffi_fn_func_codes_not_held(RustBuffer held, RustBuffer fresh, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_READ_SCANNED_CODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_READ_SCANNED_CODE
+RustBuffer uniffi_vulti_ffi_fn_func_read_scanned_code(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_COSIGN_UNLOCK
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_COSIGN_UNLOCK
 RustBuffer uniffi_vulti_ffi_fn_func_cosign_unlock(uint64_t share, RustBuffer challenge, RustBuffer allowed, RustCallStatus *_Nonnull out_status
@@ -3469,6 +3489,30 @@ uint16_t uniffi_vulti_ffi_checksum_func_unseen_devices(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_READ_CARD_FRONT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_READ_CARD_FRONT
 uint16_t uniffi_vulti_ffi_checksum_func_read_card_front(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CODE_IMPORT_ACTIONS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CODE_IMPORT_ACTIONS
+uint16_t uniffi_vulti_ffi_checksum_func_code_import_actions(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CODE_SITE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CODE_SITE
+uint16_t uniffi_vulti_ffi_checksum_func_code_site(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CODES_NOT_HELD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CODES_NOT_HELD
+uint16_t uniffi_vulti_ffi_checksum_func_codes_not_held(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_READ_SCANNED_CODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_READ_SCANNED_CODE
+uint16_t uniffi_vulti_ffi_checksum_func_read_scanned_code(void
     
 );
 #endif

@@ -13880,6 +13880,97 @@ public func FfiConverterTypeVaultContents_lift(_ buf: RustBuffer) throws -> Vaul
 
 
 /**
+ * What an import does with one code.
+ */
+
+public enum CodeAction: Equatable, Hashable {
+    
+    /**
+     * It is in the vault already.
+     */
+    case nothing
+    /**
+     * Onto this login, which has no code.
+     */
+    case attach(entryId: String
+    )
+    /**
+     * Onto a new login with this site, or none.
+     */
+    case newLogin(site: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension CodeAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCodeAction: FfiConverterRustBuffer {
+    typealias SwiftType = CodeAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CodeAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .nothing
+        
+        case 2: return .attach(entryId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .newLogin(site: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CodeAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .nothing:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .attach(entryId):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(entryId, into: &buf)
+            
+        
+        case let .newLogin(site):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(site, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCodeAction_lift(_ buf: RustBuffer) throws -> CodeAction {
+    return try FfiConverterTypeCodeAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCodeAction_lower(_ value: CodeAction) -> RustBuffer {
+    return FfiConverterTypeCodeAction.lower(value)
+}
+
+
+
+/**
  * Where `plan_code_import` puts one code.
  */
 
@@ -13985,6 +14076,98 @@ public func FfiConverterTypeCodePlacement_lift(_ buf: RustBuffer) throws -> Code
     return FfiConverterTypeCodePlacement.lower(value)
 }
 
+
+
+/**
+ * Why a scanned QR code gives no one-time code.
+ */
+public 
+enum CodeScanError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * A Google Authenticator transfer code that does not read.
+     */
+    case Transfer
+    /**
+     * An `otpauth://` link that does not read.
+     */
+    case Link
+    case NoCode
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension CodeScanError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCodeScanError: FfiConverterRustBuffer {
+    typealias SwiftType = CodeScanError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CodeScanError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Transfer
+        case 2: return .Link
+        case 3: return .NoCode
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CodeScanError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .Transfer:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .Link:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .NoCode:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCodeScanError_lift(_ buf: RustBuffer) throws -> CodeScanError {
+    return try FfiConverterTypeCodeScanError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCodeScanError_lower(_ value: CodeScanError) -> RustBuffer {
+    return FfiConverterTypeCodeScanError.lower(value)
+}
 
 
 /**
@@ -17410,6 +17593,31 @@ fileprivate struct FfiConverterSequenceTypeUsageRecord: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeCodeAction: FfiConverterRustBuffer {
+    typealias SwiftType = [CodeAction]
+
+    public static func write(_ value: [CodeAction], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCodeAction.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CodeAction] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CodeAction]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCodeAction.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeCodePlacement: FfiConverterRustBuffer {
     typealias SwiftType = [CodePlacement]
 
@@ -17478,6 +17686,32 @@ fileprivate struct FfiConverterDictionaryUInt8Data: FfiConverterRustBuffer {
         for _ in 0..<len {
             let key = try FfiConverterUInt8.read(from: &buf)
             let value = try FfiConverterData.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryUInt32String: FfiConverterRustBuffer {
+    public static func write(_ value: [UInt32: String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterUInt32.write(key, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32: String] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [UInt32: String]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterUInt32.read(from: &buf)
+            let value = try FfiConverterString.read(from: &buf)
             dict[key] = value
         }
         return dict
@@ -19531,6 +19765,61 @@ public func readCardFront(lines: [String]) -> CardFront  {
 })
 }
 /**
+ * What an import does with each of `codes`: as `plan_code_import` has it, and
+ * where that leaves a code to the user as `chosen` says (the code's place to
+ * a login's id, empty for a new login). A code that has no place goes onto a
+ * new login, so that none is lost. `guess`: as for `code_site`.
+ */
+public func codeImportActions(entries: [Entry], codes: [Totp], chosen: [UInt32: String], guess: Bool) -> [CodeAction]  {
+    return try!  FfiConverterSequenceTypeCodeAction.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_code_import_actions(
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterSequenceTypeTotp.lower(codes),
+        FfiConverterDictionaryUInt32String.lower(chosen),
+        FfiConverterBool.lower(guess),uniffiCallStatus
+    )
+})
+}
+/**
+ * The site a new login starts with, from its code's issuer: the host it
+ * names, or empty. With `guess` a bare name gets ".com".
+ */
+public func codeSite(issuer: String, guess: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_code_site(
+        FfiConverterString.lower(issuer),
+        FfiConverterBool.lower(guess),uniffiCallStatus
+    )
+})
+}
+/**
+ * Which of `fresh`, by their place, are not among `held` or earlier in
+ * `fresh`: a QR code may be scanned twice.
+ */
+public func codesNotHeld(held: [Totp], fresh: [Totp]) -> [UInt32]  {
+    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_codes_not_held(
+        FfiConverterSequenceTypeTotp.lower(held),
+        FfiConverterSequenceTypeTotp.lower(fresh),uniffiCallStatus
+    )
+})
+}
+/**
+ * One scanned QR code: a Google Authenticator transfer code (one of several,
+ * see `parse_code_transfer`), or a single `otpauth://` link.
+ */
+public func readScannedCode(text: String)throws  -> ImportedCodes  {
+    return try  FfiConverterTypeImportedCodes_lift(try rustCallWithError(FfiConverterTypeCodeScanError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_read_scanned_code(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
  * A co-signer's answer to an unlock ask: its partial and `k_j`, as
  * `KeyShare.partial_unlock` gives, but only for one of the vault's own
  * unlock challenges (`allowed`, what the co-signer got at enrollment:
@@ -20685,6 +20974,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_read_card_front() != 61970) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_code_import_actions() != 42171) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_code_site() != 44357) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_codes_not_held() != 19750) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_read_scanned_code() != 32889) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_cosign_unlock() != 51890) {

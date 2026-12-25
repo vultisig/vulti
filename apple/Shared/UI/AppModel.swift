@@ -2697,8 +2697,6 @@ final class AppModel: ObservableObject {
         /// Google transfer batches seen, by batch id: the indexes in and the
         /// size, so the scanner knows when an export is complete.
         var batches: [UInt32: (have: Set<UInt32>, size: UInt32)] = [:]
-        /// issuer\0account\0secret of every code held, to drop a re-scan.
-        var seen: Set<String> = []
         /// A batch has been started but not every QR of it scanned yet.
         var batchIncomplete: Bool { batches.contains { $0.value.have.count < Int($0.value.size) } }
     }
@@ -2706,10 +2704,6 @@ final class AppModel: ObservableObject {
     @Published var codeImport: CodeImportState?
     /// How many codes the last import added, for the done sheet.
     @Published var codeImportDone: Int?
-
-    private static func codeKey(_ t: Totp) -> String {
-        "\(t.issuer.lowercased())\u{0}\(t.account.lowercased())\u{0}\(t.secret.uppercased())"
-    }
 
     /// Start gathering codes (Settings → Import codes).
     func beginCodeImport(source: String) {
@@ -2722,25 +2716,22 @@ final class AppModel: ObservableObject {
     /// scanner to show, or nil when it was taken.
     @discardableResult
     func addImportCode(_ text: String) -> String? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var state = codeImport ?? CodeImportState(source: tr("Scan"))
-        let fresh: [Totp]
-        if isCodeTransfer(text: trimmed) {
-            guard let batch = try? parseCodeTransfer(uri: trimmed) else { return tr("That transfer code can't be read.") }
-            if batch.batchSize > 1 {
-                var have = state.batches[batch.batchId]?.have ?? []
-                have.insert(batch.batchIndex)
-                state.batches[batch.batchId] = (have, batch.batchSize)
+        let batch: ImportedCodes
+        do { batch = try CodeImport.read(text) } catch {
+            switch error as? CodeScanError {
+            case .Transfer: return tr("That transfer code can't be read.")
+            case .Link: return tr("That one-time-code link can't be read.")
+            default: return tr("That QR isn't a one-time code.")
             }
-            fresh = batch.codes
-            state.skipped += batch.skipped
-        } else if trimmed.lowercased().hasPrefix("otpauth://") {
-            guard let t = try? parseOtpauth(uri: trimmed) else { return tr("That one-time-code link can't be read.") }
-            fresh = [t]
-        } else {
-            return tr("That QR isn't a one-time code.")
         }
-        for c in fresh where state.seen.insert(Self.codeKey(c)).inserted { state.codes.append(c) }
+        if batch.batchSize > 1 {
+            var have = state.batches[batch.batchId]?.have ?? []
+            have.insert(batch.batchIndex)
+            state.batches[batch.batchId] = (have, batch.batchSize)
+        }
+        state.skipped += batch.skipped
+        state.codes += CodeImport.notHeld(state.codes, batch.codes)
         codeImport = state
         return nil
     }
@@ -2753,7 +2744,6 @@ final class AppModel: ObservableObject {
             var state = CodeImportState(source: source)
             state.codes = got.codes
             state.skipped = got.skipped
-            state.seen = Set(got.codes.map(Self.codeKey))
             codeImport = state
         } catch {
             self.error = FailureText.describe(error)
@@ -2772,27 +2762,18 @@ final class AppModel: ObservableObject {
     /// chosen. Returns how many were added, or nil on failure.
     func applyCodeImport(choice: [Int: String]) async -> Int? {
         guard let device, let state = codeImport else { return nil }
-        let plan = planCodeImport(entries: contents.entries, codes: state.codes)
+        let entries = contents.entries
         var news: [Entry] = []
         var edits: [Entry] = []
-        func attachOrNew(_ code: Totp, to id: String?) {
-            if let id, let e = contents.entries.first(where: { $0.id == id }), e.totp == nil, !e.deleted {
+        for (code, action) in zip(state.codes, CodeImport.actions(entries, state.codes, choice: choice)) {
+            switch action {
+            case .nothing: continue
+            case .attach(let id):
+                guard let e = entries.first(where: { $0.id == id }) else { continue }
                 edits.append(EntryList.edited(e, site: e.host, username: e.username, password: e.password,
                                               notes: e.notes, quick: e.quick, totp: code))
-                return
-            }
-            let site = CodeMatch.site(code.issuer)
-            news.append(EntryList.new(site: site, username: code.account, password: "", quick: !site.isEmpty, totp: code))
-        }
-        for (i, code) in state.codes.enumerated() {
-            switch plan[i] {
-            case .alreadyThere: continue
-            case .attach(let id): attachOrNew(code, to: id)
-            case .newLogin: attachOrNew(code, to: nil)
-            case .place:
-                // Unresolved placements default to a new login, so nothing is lost.
-                let chosen = choice[i]
-                attachOrNew(code, to: (chosen?.isEmpty ?? true) ? nil : chosen)
+            case .newLogin(let site):
+                news.append(EntryList.new(site: site, username: code.account, password: "", quick: !site.isEmpty, totp: code))
             }
         }
         do {
