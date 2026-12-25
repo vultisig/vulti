@@ -1173,6 +1173,7 @@
        "Fill card fills the CVV and the cardholder name on more payment pages.",
        "A card's CVV is no longer offered for saving as a password.",
        "When a site refuses a password an agent filled, the agent is told, even if the page shows the error at once.",
+       "Windows and Linux: after you switch vaults, the window no longer keeps the other vault's colour.",
        "**For a bot on a server,** get the new `vulti-agent` there too. When you haven't seen its request, it tells you to unlock Vulti, and the request then shows within seconds. If you answer while it isn't waiting, it hears your answer instead of asking again."
       ]
      },
