@@ -72,7 +72,14 @@ fn nothing_secret_is_left_behind() {
 
     let plan = |s: &str| plan_file(file(s), &[], 0, &mut OsRng);
     assert_eq!(plan(&twice).unwrap_or_else(|_| panic!()).repeated, 200);
-    for (what, s) in [("apple", &twice), ("keeper", &keeper)] {
+    // Each login four times, with other notes and codes: they are put together.
+    let more = |i: usize| {
+        let (site, turn) = (i % 50, i / 50);
+        format!("Site,site{site}.com,me,{secret},\"{secret} {turn}\n{secret} {i}\",\"{link}&digits={}\n{secret}!{turn}\",\r\n", 6 + turn % 3)
+    };
+    let merged = header + &(0..200).map(more).collect::<String>();
+    assert_eq!(plan(&merged).unwrap_or_else(|_| panic!()).added, 150);
+    for (what, s) in [("apple", &twice), ("keeper", &keeper), ("merged", &merged)] {
         let known = plan(s).unwrap_or_else(|_| panic!("{what}"));
         assert!(known.entries.len() >= 50, "{what}");
         let entries = || known.entries.iter().map(|e| &**e);

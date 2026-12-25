@@ -29,8 +29,12 @@ struct ImportPlan: Sendable {
     let listed: [ListedLogin]
     /// Rows already in the vault (same site, username and password).
     let duplicates: Int
+    /// Of those, the rows with a note or a code the vault's login has not.
+    let other: Int
     /// Rows repeating an earlier row of the same file, imported once.
     let repeated: Int
+    /// Of those, the rows whose note or code was added to the first's.
+    let added: Int
     /// Rows with nothing in them.
     let unusable: Int
     /// Items Vulti does not store (passkeys, cards, ...): from an app
@@ -54,7 +58,9 @@ struct ImportPlan: Sendable {
         count = Int(c.new)
         listed = core.listed(most: UInt32(Self.most))
         duplicates = Int(c.duplicates)
+        other = Int(c.other)
         repeated = Int(c.repeated)
+        added = Int(c.added)
         unusable = Int(c.unusable)
         noPasswords = c.noPasswords
         logins = .core(core)
@@ -64,7 +70,9 @@ struct ImportPlan: Sendable {
         count = p.entries.count
         listed = p.entries.prefix(Self.most).map { ListedLogin(host: $0.host, username: $0.username) }
         duplicates = p.duplicates
+        other = p.other
         repeated = p.repeated
+        added = p.added
         unusable = p.unusable
         noPasswords = p.noPasswords
         logins = .before(p.entries)
@@ -148,7 +156,9 @@ enum PasswordImportBefore {
     struct Plan {
         var entries: [Entry]
         var duplicates: Int
+        var other = 0
         var repeated: Int = 0
+        var added = 0
         var unusable: Int
         var noPasswords = false
     }
@@ -320,14 +330,38 @@ enum PasswordImportBefore {
     private static func key(_ e: Entry) -> Data {
         let base = "\(EntryList.rootKey(e.host))\u{0}\(Sites.lower(e.username))\u{0}\(e.password)"
         guard e.password.isEmpty else { return Data(base.utf8) }
-        // The core keeps a new code's setup key in one form; one kept before is as it was typed.
-        let secret = e.totp.map { t in (try? totpFromSecret(secret: t.secret, issuer: "", account: ""))?.secret ?? t.secret } ?? ""
-        return Data("\(base)\u{0}\(Sites.trim(e.notes))\u{0}\(secret)".utf8)
+        return Data("\(base)\u{0}\(Sites.trim(e.notes))\u{0}\(e.totp.map(secret) ?? "")".utf8)
     }
 
-    private static func keys(_ entries: [Entry]) -> Set<Data> {
-        Set(entries.filter { $0.file == nil && !$0.deleted }.map(key))
+    /// A code's setup key: the core keeps a new one in one form; one kept
+    /// before is as it was typed.
+    private static func secret(_ t: Totp) -> String {
+        (try? totpFromSecret(secret: t.secret, issuer: "", account: ""))?.secret ?? t.secret
     }
+
+    /// Whether both give the same numbers; not known, so no, of one device's
+    /// piece of a code and of a fixed value.
+    private static func sameCode(_ a: Totp, _ b: Totp) -> Bool {
+        func period(_ t: Totp) -> UInt32 { t.period == 0 ? 30 : t.period }
+        func digits(_ t: Totp) -> UInt8 { min(max(t.digits, 6), 8) }
+        return a.piece == 0 && b.piece == 0 && !a.fixed && !b.fixed && a.algorithm == b.algorithm
+            && digits(a) == digits(b) && period(a) == period(b) && secret(a) == secret(b)
+    }
+
+    /// Whether `part`'s lines are in `notes`, one after another, whatever the
+    /// spaces at a line's ends. As bytes, as `key`.
+    private static func has(_ notes: String, _ part: String) -> Bool {
+        func lines(_ s: String) -> Data {
+            let each = s.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map { Sites.trim(String($0)) }
+            return Data("\n\(each.joined(separator: "\n"))\n".utf8)
+        }
+        let p = Sites.trim(part)
+        return p.isEmpty || lines(notes).range(of: lines(p)) != nil
+    }
+
+    private static func live(_ e: Entry) -> Bool { e.file == nil && !e.deleted }
+
+    private static func keys(_ entries: [Entry]) -> Set<Data> { Set(entries.filter(live).map(key)) }
 
     /// An `otpauth://totp/` URI, or a bare base32 setup key (some exports
     /// carry only the secret). nil for anything else, e.g. HOTP.
@@ -344,8 +378,9 @@ enum PasswordImportBefore {
 
     /// Rows as new entries, minus duplicates of `existing` and of each other.
     static func plan(_ rows: [ImportRow], existing: [Entry], now: UInt64 = VaultOps.now()) -> Plan {
-        let inVault = keys(existing)
-        var inFile = Set<Data>()
+        let inVault = Dictionary(grouping: existing.filter(live), by: key)
+        // Each login's place among the entries.
+        var inFile: [Data: Int] = [:]
         var plan = Plan(entries: [], duplicates: 0, unusable: 0)
 
         for row in rows {
@@ -357,28 +392,62 @@ enum PasswordImportBefore {
             let page = site.isEmpty ? "" : row.url
             if site.isEmpty, !title.isEmpty, !title.unicodeScalars.contains(" ") { site = Sites.clean(title) }
 
-            var notes = Sites.trim(row.notes).isEmpty ? "" : row.notes
-            if site.isEmpty && !title.isEmpty { notes = notes.isEmpty ? title : "\(title)\n\(notes)" }
+            // What the notes are put together from.
+            var said: [String] = []
+            if site.isEmpty { said.append(title) }
+            if !Sites.trim(row.notes).isEmpty { said.append(row.notes) }
             // The first one-time-code setup that reads becomes the login's
             // code; any other (a second code, or one that does not parse)
             // is kept in the notes so nothing is lost.
             var totp: Totp?
-            var leftover: [String] = []
+            var setup = ""
             for line in otp.unicodeScalars.split(whereSeparator: { $0 == "\r" || $0 == "\n" }).map({ Sites.trim(String($0)) })
             where !line.isEmpty {
-                if totp == nil, let t = oneTimeCode(line, title: title, username: row.username) { totp = t } else { leftover.append(line) }
+                if totp == nil, let t = oneTimeCode(line, title: title, username: row.username) { totp = t; setup = line } else { said.append(line) }
             }
-            for line in leftover { notes = notes.isEmpty ? line : "\(notes)\n\(line)" }
+            let notes = said.filter { !$0.isEmpty }.joined(separator: "\n")
 
             guard !site.isEmpty || !Sites.trim(row.username).isEmpty || !row.password.isEmpty || !notes.isEmpty || totp != nil else { plan.unusable += 1; continue }
             let entry = newEntry(site: site, username: row.username, password: row.password, notes: notes,
                                  quick: !site.isEmpty, totp: totp, loginPage: page, now: now)
             let k = key(entry)
-            if inVault.contains(k) { plan.duplicates += 1; continue }
-            guard inFile.insert(k).inserted else { plan.repeated += 1; continue }
+            if let held = inVault[k] {
+                plan.duplicates += 1
+                // One of them has each of these notes, and one the code; or the notes its setup text.
+                func there(_ part: String) -> Bool { held.contains { has($0.notes, part) } }
+                let code = totp.map { t in held.contains { $0.totp.map { sameCode($0, t) } ?? false } || there(setup) } ?? true
+                if !code || !said.allSatisfy(there) { plan.other += 1 }
+                continue
+            }
+            if let at = inFile[k] {
+                plan.repeated += 1
+                if merge(into: &plan.entries[at], said, totp, setup: setup) { plan.added += 1 }
+                continue
+            }
+            inFile[k] = plan.entries.count
             plan.entries.append(entry)
         }
         return plan
+    }
+
+    /// Adds what a row that repeats `first` says and it does not have: notes,
+    /// and its code. A code beside another goes to the notes, as a second one
+    /// in a row does. Whether there was anything.
+    private static func merge(into first: inout Entry, _ said: [String], _ totp: Totp?, setup: String) -> Bool {
+        var said = said, added = false
+        if let totp {
+            if let mine = first.totp {
+                if !sameCode(mine, totp) { said.append(setup) }
+            } else {
+                first.totp = totp
+                added = true
+            }
+        }
+        for part in said where !has(first.notes, part) {
+            first.notes = first.notes.isEmpty ? part : "\(first.notes)\n\(part)"
+            added = true
+        }
+        return added
     }
 
     /// What `EntryList.new` was.

@@ -65,6 +65,11 @@ impl Text {
         Self(Zeroizing::new(String::with_capacity(n)))
     }
 
+    /// To go on with `s`.
+    pub(crate) fn of(s: String) -> Self {
+        Self(Zeroizing::new(s))
+    }
+
     /// The text, for its next owner to wipe.
     pub(crate) fn take(mut self) -> String {
         std::mem::take(&mut *self.0)

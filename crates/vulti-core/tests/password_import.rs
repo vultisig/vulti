@@ -231,6 +231,62 @@ fn without_a_password_the_note_and_the_code_count() {
     assert_eq!(counts(&p), [2, 2, 0, 0]);
 }
 
+/// What a later row of a login says that the first does not is kept; what the
+/// vault's login does not have is counted.
+#[test]
+fn a_repeated_login_keeps_its_other_notes_and_codes() {
+    let head = "url,username,password,notes,otp\n";
+    let other = "KRSXG5CTMVRXEZLU";
+    let link = format!("otpauth://totp/B:me?secret={other}");
+    let sums = |p: &Plan| [p.entries.len(), p.repeated, p.added, p.duplicates, p.other];
+    let csv = format!(
+        "{head}a.com,me,pw,\"one\ntwo \",\n\
+         www.a.com,ME,pw,\" one\r\ntwo\",{SEED}\n\
+         a.com,me,pw,two,\n\
+         a.com,me,pw,\"two\nthree\",{link}\n\
+         a.com,me,pw,three,{link}\n\
+         a.com,me,pw,,\"{}\nnot a key!\"\n",
+        SEED.to_lowercase()
+    );
+    let p = made(&csv);
+    let notes = format!("one\ntwo \ntwo\nthree\n{link}\nnot a key!");
+    assert_eq!(told(&p), [["a.com", "me", "pw", &*notes, SEED]]);
+    assert_eq!(sums(&p), [1, 5, 3, 0, 0]);
+    // Known the next time, all of it.
+    let vault = [Entry::clone(&p.entries[0])];
+    let again = plan(&csv, &vault).unwrap();
+    assert_eq!(sums(&again), [0, 0, 0, 6, 0]);
+    // What the vault's login does not have is counted, and not added.
+    let more = format!(
+        "{head}a.com,me,pw,four,\na.com,me,pw,one,{SEED}\n\
+         a.com,me,pw,,GEZDGNBVGY3TQOJR\na.com,me,pw,wo,\n"
+    );
+    assert_eq!(sums(&plan(&more, &vault).unwrap()), [0, 0, 0, 4, 3]);
+    // Two of them there: what one of them has is there.
+    let mut two = [login("a.com", "me", "pw"), login("a.com", "me", "pw")];
+    two[0].notes = "four\nwo".into();
+    two[1].totp = Some(Totp::from_secret("gezd gnbv gy3t qojr", "", "").unwrap());
+    let p = plan(&more, &two).unwrap();
+    assert_eq!(sums(&p), [0, 0, 0, 4, 1]);
+    // But not one that starts in the one's notes and ends in the other's.
+    two[1].notes = "five".into();
+    let across = format!("{head}a.com,me,pw,\"wo\nfive\",\na.com,me,pw,\"four\nwo\",\n");
+    assert_eq!(sums(&plan(&across, &two).unwrap()), [0, 0, 0, 2, 1]);
+    // The same key with other settings is another code, and one device's
+    // piece of a code cannot be told.
+    let eight = format!("otpauth://totp/B:me?secret={SEED}&digits=8");
+    let p = made(&format!(
+        "{head}a.com,me,pw,,{SEED}\na.com,me,pw,,{eight}\n"
+    ));
+    assert_eq!((p.added, &p.entries[0].notes), (1, &eight));
+    let mut piece = login("a.com", "me", "pw");
+    piece.totp = Some(Totp::from_secret(SEED, "", "").unwrap());
+    let row = format!("{head}a.com,me,pw,,{SEED}\n");
+    assert_eq!(plan(&row, &[piece.clone()]).unwrap().other, 0);
+    piece.totp.as_mut().unwrap().piece = 1;
+    assert_eq!(plan(&row, &[piece]).unwrap().other, 1);
+}
+
 /// A username alone is something the user had.
 #[test]
 fn a_username_alone_is_a_login() {
@@ -475,6 +531,22 @@ fn the_largest_files_take_a_time_in_proportion() {
             "{what}: {quarter} s, {whole} s"
         );
     }
+    // One login over and over, each time with another note: new, and known.
+    let time = |n: usize| {
+        let mut csv = head.to_owned();
+        for i in 0..n / 20 {
+            csv += &format!("a.com,m,p,{i:07}\n");
+        }
+        let at = Instant::now();
+        let new = made(&csv);
+        assert_eq!((new.repeated, new.added), (n / 20 - 1, n / 20 - 1));
+        let known = plan(&csv, &[Entry::clone(&new.entries[0])]).unwrap();
+        assert_eq!((known.duplicates, known.other), (n / 20, 0));
+        at.elapsed().as_secs_f64()
+    };
+    let (quarter, whole) = (time(MAX_BYTES / 4), time(MAX_BYTES));
+    println!("one login's notes: {quarter:.3} s, {whole:.3} s");
+    assert!(whole < 10.0 * quarter + 0.5, "{quarter} s, {whole} s");
     let over = Zeroizing::new(vec![b'a'; MAX_BYTES + 1]);
     let r = plan_file(over, &[], 0, &mut OsRng);
     assert_eq!(r.err(), Some(ImportError::TooLarge));

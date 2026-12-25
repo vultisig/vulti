@@ -16061,9 +16061,19 @@ data class LoginImportCounts (
     var `duplicates`: kotlin.UInt
     , 
     /**
+     * Of those, the ones with a note or a code the vault's login has not.
+     */
+    var `other`: kotlin.UInt
+    , 
+    /**
      * Rows repeating an earlier row of the same file, imported once.
      */
     var `repeated`: kotlin.UInt
+    , 
+    /**
+     * Of those, the ones whose note or code was added to the first's.
+     */
+    var `added`: kotlin.UInt
     , 
     /**
      * Rows with nothing in them.
@@ -16095,6 +16105,8 @@ public object FfiConverterTypeLoginImportCounts: FfiConverterRustBuffer<LoginImp
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
         )
     }
@@ -16102,7 +16114,9 @@ public object FfiConverterTypeLoginImportCounts: FfiConverterRustBuffer<LoginImp
     override fun allocationSize(value: LoginImportCounts) = (
             FfiConverterUInt.allocationSize(value.`new`) +
             FfiConverterUInt.allocationSize(value.`duplicates`) +
+            FfiConverterUInt.allocationSize(value.`other`) +
             FfiConverterUInt.allocationSize(value.`repeated`) +
+            FfiConverterUInt.allocationSize(value.`added`) +
             FfiConverterUInt.allocationSize(value.`unusable`) +
             FfiConverterBoolean.allocationSize(value.`noPasswords`)
     )
@@ -16110,7 +16124,9 @@ public object FfiConverterTypeLoginImportCounts: FfiConverterRustBuffer<LoginImp
     override fun write(value: LoginImportCounts, buf: ByteBuffer) {
             FfiConverterUInt.write(value.`new`, buf)
             FfiConverterUInt.write(value.`duplicates`, buf)
+            FfiConverterUInt.write(value.`other`, buf)
             FfiConverterUInt.write(value.`repeated`, buf)
+            FfiConverterUInt.write(value.`added`, buf)
             FfiConverterUInt.write(value.`unusable`, buf)
             FfiConverterBoolean.write(value.`noPasswords`, buf)
     }

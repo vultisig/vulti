@@ -161,13 +161,28 @@ object PasswordImportBefore {
     private fun key(e: Entry): String {
         val base = "${rootSiteKey(e.host)}\u0000${Sites.lower(e.username)}\u0000${e.password}"
         if (e.password.isNotEmpty()) return base
-        // The core keeps a new code's setup key in one form; one kept before is as it was typed.
-        val secret = e.totp?.secret?.let { try { totpFromSecret(it, "", "").secret } catch (x: Exception) { it } } ?: ""
-        return "$base\u0000${Sites.trim(e.notes)}\u0000$secret"
+        return "$base\u0000${Sites.trim(e.notes)}\u0000${e.totp?.let(::secret) ?: ""}"
     }
 
-    private fun keys(entries: List<Entry>): Set<String> =
-        entries.filter { it.file == null && !it.deleted }.mapTo(HashSet()) { key(it) }
+    /** A code's setup key: the core keeps a new one in one form; one kept before is as it was typed. */
+    private fun secret(t: Totp): String = try { totpFromSecret(t.secret, "", "").secret } catch (e: Exception) { t.secret }
+
+    /** Whether both give the same numbers; not known, so no, of one device's piece of a code and of a fixed value. */
+    private fun sameCode(a: Totp, b: Totp): Boolean {
+        fun made(t: Totp) = listOf(secret(t), t.algorithm, t.digits.toInt().coerceIn(6, 8), if (t.period == 0u) 30u else t.period)
+        return listOf(a, b).none { it.piece.toInt() != 0 || it.fixed } && made(a) == made(b)
+    }
+
+    /** Whether [part]'s lines are in [notes], one after another, whatever the spaces at a line's ends. */
+    private fun has(notes: String, part: String): Boolean {
+        fun lines(s: String) = s.split('\n').joinToString("\n", "\n", "\n") { Sites.trim(it) }
+        val p = Sites.trim(part)
+        return p.isEmpty() || lines(p) in lines(notes)
+    }
+
+    private fun live(e: Entry) = e.file == null && !e.deleted
+
+    private fun keys(entries: List<Entry>): Set<String> = entries.filter(::live).mapTo(HashSet()) { key(it) }
 
     /** An `otpauth://totp/` URI, or a bare base32 setup key (some exports carry only the secret); null for anything else. */
     fun oneTimeCode(s: String, title: String, username: String): Totp? = try {
@@ -184,12 +199,15 @@ object PasswordImportBefore {
 
     /** Rows as new entries, minus duplicates of [existing] and of each other. */
     private fun plan(rows: List<ImportRow>, existing: List<Entry>, now: Long, noPasswords: Boolean): ImportPlan {
-        val inVault = keys(existing)
-        val inFile = HashSet<String>()
+        val inVault = existing.filter(::live).groupBy(::key)
+        // Each login's place among the entries.
+        val inFile = HashMap<String, Int>()
         val entries = ArrayList<Entry>()
         var duplicates = 0
         var repeated = 0
         var unusable = 0
+        var added = 0
+        var other = 0
         for (row in rows) {
             val title = Sites.trim(row.title)
             val otp = Sites.trim(row.otp)
@@ -198,26 +216,54 @@ object PasswordImportBefore {
             val page = if (site.isEmpty()) "" else row.url
             if (site.isEmpty() && title.isNotEmpty() && ' ' !in title) site = Sites.clean(title)
 
-            var notes = if (Sites.trim(row.notes).isEmpty()) "" else row.notes
-            if (site.isEmpty() && title.isNotEmpty()) notes = if (notes.isEmpty()) title else "$title\n$notes"
+            // What the notes are put together from.
+            val said = ArrayList<String>()
+            if (site.isEmpty()) said.add(title)
+            if (Sites.trim(row.notes).isNotEmpty()) said.add(row.notes)
             // The first one-time-code setup that reads becomes the login's code; any other
             // (a second code, or one that does not parse) is kept in the notes so nothing is lost.
             var totp: Totp? = null
-            val leftover = ArrayList<String>()
+            var setup = ""
             for (line in otp.lines().map(Sites::trim).filter { it.isNotEmpty() }) {
                 val t = if (totp == null) oneTimeCode(line, title, row.username) else null
-                if (t != null) totp = t else leftover.add(line)
+                if (t != null) { totp = t; setup = line } else said.add(line)
             }
-            for (line in leftover) notes = if (notes.isEmpty()) line else "$notes\n$line"
+            val notes = said.filter { it.isNotEmpty() }.joinToString("\n")
 
             if (site.isEmpty() && Sites.trim(row.username).isEmpty() && row.password.isEmpty() && notes.isEmpty() && totp == null) { unusable++; continue }
             val entry = newEntry(site, row.username, row.password, notes, quick = site.isNotEmpty(), totp = totp, loginPage = page, now = now)
             val k = key(entry)
-            if (k in inVault) { duplicates++; continue }
-            if (!inFile.add(k)) { repeated++; continue }
+            val held = inVault[k]
+            if (held != null) {
+                duplicates++
+                // One of them has each of these notes, and one the code; or the notes its setup text.
+                fun there(part: String) = held.any { has(it.notes, part) }
+                if (!said.all(::there) || (totp != null && held.none { it.totp?.let { t -> sameCode(t, totp) } == true } && !there(setup))) other++
+                continue
+            }
+            val at = inFile[k]
+            if (at != null) {
+                repeated++
+                val first = entries[at]
+                val now = merged(first, said, totp, setup)
+                if (now != first) { entries[at] = now; added++ }
+                continue
+            }
+            inFile[k] = entries.size
             entries.add(entry)
         }
-        return ImportPlan(entries, duplicates, unusable, repeated, noPasswords)
+        return ImportPlan(entries, duplicates, unusable, repeated, noPasswords, added, other)
+    }
+
+    /**
+     * [first] with what a row that repeats it says and it does not have: notes, and its code. A code beside another
+     * goes to the notes, as a second one in a row does.
+     */
+    private fun merged(first: Entry, said: List<String>, totp: Totp?, setup: String): Entry {
+        val mine = first.totp
+        val parts = if (mine != null && totp != null && !sameCode(mine, totp)) said + setup else said
+        val notes = parts.fold(first.notes) { n, p -> if (has(n, p)) n else if (n.isEmpty()) p else "$n\n$p" }
+        return first.copy(notes = notes, totp = mine ?: totp)
     }
 
     /** A new entry as the + form makes it: new id, added now, the site cleaned, the username trimmed, [loginPage] as the core keeps it (SPEC.md 6.20). */

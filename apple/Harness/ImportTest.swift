@@ -16,7 +16,7 @@ enum ImportTest {
             return [e.host, e.username, e.password, e.notes, e.loginUrl ?? "-", e.totp?.secret ?? "-", "\(e)"].map { Array($0.utf8) }
         }
         func says(_ p: ImportPlan) -> [[[UInt8]]] {
-            [[Array("\(p.count) \(p.duplicates) \(p.repeated) \(p.unusable) \(p.noPasswords)".utf8)]]
+            [[Array("\(p.count) \(p.duplicates) \(p.repeated) \(p.unusable) \(p.noPasswords) \(p.added) \(p.other)".utf8)]]
                 + p.listed.map { [Array($0.host.utf8), Array($0.username.utf8)] } + p.entries.map(says)
         }
         func answer(_ f: () throws -> ImportPlan) -> [[[UInt8]]] {
@@ -74,6 +74,26 @@ enum ImportTest {
             if says(made) != says(old) || made.id.count != 32 { differ += 1 }
         }
         check(differ == 0 && planned > 2_000, "4,000 files and rows: the same plan from \(RustCore.sites ? "both" : "the app and the Swift") (\(differ) differ, \(planned) logins)")
+        // Logins that repeat, in the file and in the vault, with other notes and codes.
+        let notes = ["", "", "a", " a ", "b", "\"a\nb\"", "\" a \r\nb\n\"", "\"b\na\"", "\"a\n\nb\"", "ab"]
+        let setups = ["", "", "GEZDGNBVGY3TQOJQ", "gezd gnbv gy3t qojq", "KRSXG5CTMVRXEZLU", "otpauth://totp/B:me?secret=GEZDGNBVGY3TQOJQ&digits=8",
+                      "\"KRSXG5CTMVRXEZLU\nnot a key!\"", "a"]
+        func file() -> Data {
+            var csv = "title,url,username,password,notes,otp\n"
+            for _ in 0..<Int.random(in: 1...6, using: &random) {
+                csv += [["T", "U"], ["a.com", ""], ["me"], ["pw", "pw", ""], notes, setups].map { $0.randomElement(using: &random)! }.joined(separator: ",") + "\n"
+            }
+            return Data(csv.utf8)
+        }
+        var added = 0, other = 0, apart = 0
+        for i in 0..<2_000 {
+            let existing = Array(try PasswordImportBefore.plan(file(), existing: [], now: 5).entries.prefix(i % 4)), csv = file()
+            let was = ImportPlan(try PasswordImportBefore.plan(csv, existing: existing, now: 5))
+            if says(was) != answer({ try core(csv, existing) }) { apart += 1 }
+            added += was.added
+            other += was.other
+        }
+        check(apart == 0 && added > 400 && other > 400, "repeated logins are put together alike (\(apart) differ, \(added) added to, \(other) known otherwise)")
         check(UInt64(PasswordImport.maxBytes) == maxPasswordImport(), "one size limit")
     }
 
@@ -258,6 +278,12 @@ enum ImportTest {
         check(try made(twoPasswords, existing: [two.entries[0]]).entries.count == 1, "and against the vault too")
         let sigma = try made("https://a.com,\u{39D}\u{399}\u{39A}\u{39F}\u{3A3},pw,,\nhttps://a.com,\u{3BD}\u{3B9}\u{3BA}\u{3BF}\u{3C3},pw,,\n")
         check(sigma.entries.count == 1 && sigma.repeated == 1, "a username is the same but for capitals, a Greek final sigma too")
+        let twice = "a.com,me,pw,one,\na.com,me,pw,two,GEZDGNBVGY3TQOJQ\na.com,me,pw,one,KRSXG5CTMVRXEZLU\n"
+        let put = try made(twice)
+        check(put.entries.map(\.notes) == ["one\ntwo\nKRSXG5CTMVRXEZLU"] && put.entries.first?.totp?.secret == "GEZDGNBVGY3TQOJQ"
+              && [put.repeated, put.added, put.other] == [2, 2, 0], "a later row's other note and code are kept, a second code as its setup text")
+        let left = try made(twice, existing: [EntryList.new(site: "a.com", username: "me", password: "pw", notes: "one")])
+        check([left.count, left.duplicates, left.other] == [0, 3, 2], "a login in the vault is left as it is, and the rows that say more are counted")
         let names = ",jo,,,\n,JO,,,\n, \u{200B},,,\n"
         let jo = try made(names), known = try made(names, existing: jo.entries)
         check(jo.entries.map(\.username) == ["jo"] && [jo.repeated, jo.unusable] == [1, 1], "a username alone is a login")

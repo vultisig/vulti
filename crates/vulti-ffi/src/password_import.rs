@@ -61,8 +61,12 @@ pub struct LoginImportCounts {
     pub new: u32,
     /// Rows already in the vault (same site, username and password).
     pub duplicates: u32,
+    /// Of those, the ones with a note or a code the vault's login has not.
+    pub other: u32,
     /// Rows repeating an earlier row of the same file, imported once.
     pub repeated: u32,
+    /// Of those, the ones whose note or code was added to the first's.
+    pub added: u32,
     /// Rows with nothing in them.
     pub unusable: u32,
     /// Not one row of the file has a password: the column may have a name
@@ -192,7 +196,9 @@ impl LoginImport {
             counts: LoginImportCounts {
                 new: plan.entries.len() as u32,
                 duplicates: plan.duplicates as u32,
+                other: plan.other as u32,
                 repeated: plan.repeated as u32,
+                added: plan.added as u32,
                 unusable: plan.unusable as u32,
                 no_passwords: plan.no_passwords,
             },
@@ -489,7 +495,9 @@ mod tests {
         let counts = LoginImportCounts {
             new: 2,
             duplicates: 0,
+            other: 0,
             repeated: 1,
+            added: 0,
             unusable: 1,
             no_passwords: false,
         };

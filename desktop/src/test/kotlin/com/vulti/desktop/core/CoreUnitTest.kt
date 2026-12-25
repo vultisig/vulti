@@ -297,6 +297,13 @@ class PasswordImportTest {
         assertEquals(1, plan(twoPasswords, existing = listOf(plan(twoPasswords).entries[0])).entries.size)
         // A username but for capitals, a Greek final sigma too.
         assertEquals(listOf(1, 0, 1, 0), counts(plan("https://a.com,\u039D\u0399\u039A\u039F\u03A3,pw,,\nhttps://a.com,\u03BD\u03B9\u03BA\u03BF\u03C3,pw,,\n")))
+        // A later row's other note and code are kept, a second code as its setup text; a login in the vault is left as it is.
+        val twice = "a.com,me,pw,one,\na.com,me,pw,two,GEZDGNBVGY3TQOJQ\na.com,me,pw,one,KRSXG5CTMVRXEZLU\n"
+        val put = plan(twice)
+        assertEquals("one\ntwo\nKRSXG5CTMVRXEZLU" to "GEZDGNBVGY3TQOJQ", put.entries.single().let { it.notes to it.totp?.secret })
+        assertEquals(listOf(2, 2, 0), listOf(put.repeated, put.added, put.other))
+        val known = plan(twice, existing = listOf(PasswordImport.newEntry("a.com", "me", "pw", "one")))
+        assertEquals(listOf(0, 3, 2), listOf(known.count, known.duplicates, known.other))
         // A username alone is something the user had.
         val alone = ",jo,,,\n,JO,,,\n, \u200B,,,\n"
         assertEquals(listOf(1, 0, 1, 1), counts(plan(alone)))

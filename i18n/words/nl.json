@@ -98,6 +98,7 @@
  "Allow for 15 minutes": "Sta 15 minuten toe",
  "Allow it on every website: Edit Websites, then Allow for Other Websites. Otherwise Safari asks on each site.": "Sta het toe op elke website: Wijzig websites, en kies bij Andere websites Sta toe. Anders vraagt Safari het op elke site.",
  "Already in Vulti": "Al in Vulti",
+ "Already in Vulti, with other notes or codes": "Al in Vulti, met andere notities of codes",
  "Already saved in Vulti": "Al bewaard in Vulti",
  "Already set up": "Al ingesteld",
  "Also used on {0} other logins": {
@@ -814,6 +815,7 @@
  "Note": "Notitie",
  "Note added: {0}": "Notitie toegevoegd: {0}",
  "Notes": "Notities",
+ "Notes or codes added from repeated rows": "Notities of codes toegevoegd uit dubbele rijen",
  "Notes removed": "Notities verwijderd",
  "Notes: {0}": "Notities: {0}",
  "Nothing changed": "Niets gewijzigd",

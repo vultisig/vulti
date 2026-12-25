@@ -392,7 +392,9 @@ fun ImportSheetView(sheet: ImportSheet, a: DesktopActions) = Overlay({ a.closeIm
             VCard {
                 SettingRow(tr("New")) { TrailingValue(trn(plan.count, "{0} logins")) }
                 if (plan.duplicates > 0) { CardDivider(); SettingRow(tr("Already in Vulti")) { TrailingValue("${plan.duplicates}") } }
+                if (plan.other > 0) { CardDivider(); SettingRow(tr("Already in Vulti, with other notes or codes")) { TrailingValue("${plan.other}") } }
                 if (plan.repeated > 0) { CardDivider(); SettingRow(tr("Repeated in the file")) { TrailingValue("${plan.repeated}") } }
+                if (plan.added > 0) { CardDivider(); SettingRow(tr("Notes or codes added from repeated rows")) { TrailingValue("${plan.added}") } }
                 if (plan.unusable > 0) { CardDivider(); SettingRow(tr("Empty rows skipped")) { TrailingValue("${plan.unusable}") } }
             }
             if (plan.noPasswords) Text(tr("No row of this file has a password. If it should have them, export it again."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)

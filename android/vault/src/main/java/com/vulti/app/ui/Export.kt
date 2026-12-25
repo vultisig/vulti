@@ -153,7 +153,9 @@ internal fun ImportScreen(sheet: ImportView?, a: Actions) {
             item {
                 ImportCount(tr("New"), trn(sheet.new, "{0} logins"))
                 if (sheet.duplicates > 0) ImportCount(tr("Already in Vulti"), "${sheet.duplicates}")
+                if (sheet.other > 0) ImportCount(tr("Already in Vulti, with other notes or codes"), "${sheet.other}")
                 if (sheet.repeated > 0) ImportCount(tr("Repeated in the file"), "${sheet.repeated}")
+                if (sheet.added > 0) ImportCount(tr("Notes or codes added from repeated rows"), "${sheet.added}")
                 if (sheet.unusable > 0) ImportCount(tr("Empty rows skipped"), "${sheet.unusable}")
                 if (sheet.noPasswords) ImportError(tr("No row of this file has a password. If it should have them, export it again."))
                 sheet.error?.let { ImportError(it) }

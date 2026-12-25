@@ -97,6 +97,7 @@
  "Allow for 15 minutes": "15분 동안 허용",
  "Allow it on every website: Edit Websites, then Allow for Other Websites. Otherwise Safari asks on each site.": "모든 웹 사이트에서 허용하세요. ‘웹 사이트 편집’에서 ‘기타 웹 사이트’를 ‘허용’으로 설정하세요. 그렇지 않으면 Safari가 사이트마다 묻습니다.",
  "Already in Vulti": "이미 Vulti에 있음",
+ "Already in Vulti, with other notes or codes": "이미 Vulti에 있음(다른 메모 또는 코드)",
  "Already saved in Vulti": "이미 Vulti에 저장되어 있습니다",
  "Already set up": "이미 설정되어 있습니다",
  "Also used on {0} other logins": {
@@ -799,6 +800,7 @@
  "Note": "메모",
  "Note added: {0}": "메모 추가됨: {0}",
  "Notes": "메모",
+ "Notes or codes added from repeated rows": "중복된 행에서 추가한 메모 또는 코드",
  "Notes removed": "메모 제거됨",
  "Notes: {0}": "메모: {0}",
  "Nothing changed": "변경 사항 없음",

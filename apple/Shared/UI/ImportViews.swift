@@ -29,7 +29,9 @@ struct ImportSheet: View {
                     Section {
                         LabeledContent(tr("New"), value: Self.logins(plan.count))
                         if plan.duplicates > 0 { LabeledContent(tr("Already in Vulti"), value: "\(plan.duplicates)") }
+                        if plan.other > 0 { LabeledContent(tr("Already in Vulti, with other notes or codes"), value: "\(plan.other)") }
                         if plan.repeated > 0 { LabeledContent(tr("Repeated in the file"), value: "\(plan.repeated)") }
+                        if plan.added > 0 { LabeledContent(tr("Notes or codes added from repeated rows"), value: "\(plan.added)") }
                         if plan.unusable > 0 { LabeledContent(tr("Empty rows skipped"), value: "\(plan.unusable)") }
                         if plan.unsupported > 0 { LabeledContent(tr("Passkeys and other items skipped"), value: "\(plan.unsupported)") }
                     } header: {

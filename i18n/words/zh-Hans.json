@@ -97,6 +97,7 @@
  "Allow for 15 minutes": "允许 15 分钟",
  "Allow it on every website: Edit Websites, then Allow for Other Websites. Otherwise Safari asks on each site.": "在所有网站上允许它：编辑网站，然后将“其他网站”设为“允许”。否则 Safari 会在每个网站上询问。",
  "Already in Vulti": "已在 Vulti 中",
+ "Already in Vulti, with other notes or codes": "已在 Vulti 中，但笔记或验证码不同",
  "Already saved in Vulti": "已保存在 Vulti 中",
  "Already set up": "已设置",
  "Also used on {0} other logins": {
@@ -799,6 +800,7 @@
  "Note": "笔记",
  "Note added: {0}": "已添加笔记：{0}",
  "Notes": "笔记",
+ "Notes or codes added from repeated rows": "从重复行添加的笔记或验证码",
  "Notes removed": "已移除笔记",
  "Notes: {0}": "笔记：{0}",
  "Nothing changed": "没有更改",

@@ -629,9 +629,13 @@ class ImportView(
     val busy: Boolean = false,
     /** Not one row of the file has a password: a line says so. */
     val noPasswords: Boolean = false,
+    /** Of [repeated], the rows whose note or code was added to the first's. */
+    val added: Int = 0,
+    /** Of [duplicates], the rows with a note or a code the vault's login has not. */
+    val other: Int = 0,
 ) {
     fun copy(imported: Int? = this.imported, discarded: Boolean = this.discarded, error: String? = this.error, busy: Boolean = false) =
-        ImportView(source, new, duplicates, repeated, unusable, rows, imported, discarded, error, busy, noPasswords)
+        ImportView(source, new, duplicates, repeated, unusable, rows, imported, discarded, error, busy, noPasswords, added, other)
     override fun toString() = "ImportView"
 }
 

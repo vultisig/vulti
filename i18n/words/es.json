@@ -98,6 +98,7 @@
  "Allow for 15 minutes": "Permitir durante 15 minutos",
  "Allow it on every website: Edit Websites, then Allow for Other Websites. Otherwise Safari asks on each site.": "Permítelo en todos los sitios web: Editar sitios web y, en Otros sitios web, Permitir. Si no, Safari preguntará en cada sitio.",
  "Already in Vulti": "Ya están en Vulti",
+ "Already in Vulti, with other notes or codes": "Ya están en Vulti, con otras notas o códigos",
  "Already saved in Vulti": "Ya está guardado en Vulti",
  "Already set up": "Ya está configurado",
  "Also used on {0} other logins": {
@@ -814,6 +815,7 @@
  "Note": "Nota",
  "Note added: {0}": "Nota añadida: {0}",
  "Notes": "Notas",
+ "Notes or codes added from repeated rows": "Notas o códigos añadidos de filas repetidas",
  "Notes removed": "Notas quitadas",
  "Notes: {0}": "Notas: {0}",
  "Nothing changed": "No hay cambios",

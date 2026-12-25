@@ -18,7 +18,9 @@ use crate::sites::{clean, key as site_key, lower_chars, to_store, trim};
 use crate::totp::{parse_otpauth, Totp};
 use crate::vault::Entry;
 use rand_core::CryptoRng;
-use std::collections::HashSet;
+use std::borrow::Borrow;
+use std::collections::hash_map::Entry as Slot;
+use std::collections::{HashMap, HashSet};
 use zeroize::{Zeroize, Zeroizing};
 
 /// Largest file read: a password export is far smaller.
@@ -57,8 +59,12 @@ pub struct Plan {
     pub entries: Vec<Zeroizing<Entry>>,
     /// Rows already in the vault (same site, username and password).
     pub duplicates: usize,
+    /// Of those, the ones with a note or a code the vault's login has not.
+    pub other: usize,
     /// Rows repeating an earlier row of the same file, imported once.
     pub repeated: usize,
+    /// Of those, the ones whose note or code was added to the first's.
+    pub added: usize,
     /// Rows with nothing in them.
     pub unusable: usize,
     /// Not one row of the file has a password: the column may have a name
@@ -401,6 +407,12 @@ pub fn not_in<'a>(
 #[derive(PartialEq, Eq, Hash)]
 struct Key(String);
 
+impl Borrow<str> for Key {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
 impl Drop for Key {
     fn drop(&mut self) {
         self.0.zeroize();
@@ -426,20 +438,123 @@ fn key(e: &Entry) -> Key {
         k.push_str(trim(&e.notes));
         k.push('\0');
         if let Some(t) = &e.totp {
-            // A new code's setup key is kept in one form; one kept before is
-            // as it was typed.
-            match Totp::from_secret(&t.secret, "", "").map(Zeroizing::new) {
-                Ok(new) => k.push_str(&new.secret),
-                Err(_) => k.push_str(&t.secret),
-            }
+            k.push_str(&secret(t));
         }
     }
     Key(k.take())
 }
 
+/// A code's setup key: a new one is kept in one form, one kept before is as it
+/// was typed.
+fn secret(t: &Totp) -> Zeroizing<String> {
+    let new = Totp::from_secret(&t.secret, "", "").map(Zeroizing::new);
+    Zeroizing::new(new.map_or_else(|_| t.secret.clone(), |mut n| std::mem::take(&mut n.secret)))
+}
+
+/// Whether both give the same numbers. A stored code's odd digits or period
+/// count as `Totp::code_at` takes them. Not known, so no, of one device's
+/// piece of a code and of a fixed value.
+fn same_code(a: &Totp, b: &Totp) -> bool {
+    let whole = |t: &Totp| t.piece == 0 && !t.fixed;
+    let period = |t: &Totp| if t.period == 0 { 30 } else { t.period };
+    whole(a)
+        && whole(b)
+        && a.algorithm == b.algorithm
+        && a.digits.clamp(6, 8) == b.digits.clamp(6, 8)
+        && period(a) == period(b)
+        && secret(a) == secret(b)
+}
+
+/// The entries an import compares with.
+fn live(e: &&Entry) -> bool {
+    e.file.is_none() && !e.deleted
+}
+
 fn keys<'e>(entries: impl IntoIterator<Item = &'e Entry>) -> HashSet<Key> {
-    let live = |e: &&Entry| e.file.is_none() && !e.deleted;
     entries.into_iter().filter(live).map(key).collect()
+}
+
+/// A login's notes, to be asked what is in them. They may be long and asked
+/// often, so a line is looked up, not searched for.
+struct Notes {
+    /// Every line, without the space at its ends, after a line end; and one
+    /// more line end.
+    text: Text,
+    lines: HashSet<Key>,
+}
+
+impl Notes {
+    fn of(notes: &str) -> Self {
+        let mut n = Self {
+            text: Text::of("\n".to_owned()),
+            lines: HashSet::new(),
+        };
+        n.add(notes);
+        n
+    }
+
+    fn add(&mut self, part: &str) {
+        for line in part.split('\n').map(trim) {
+            self.text.push_str(line);
+            self.text.push('\n');
+            if !self.lines.contains(line) {
+                self.lines.insert(Key(line.to_owned()));
+            }
+        }
+    }
+
+    /// Whether `part`'s lines are in them, one after another, whatever the
+    /// space at a line's ends.
+    fn have(&self, part: &str) -> bool {
+        let part = trim(part);
+        if !part.contains('\n') {
+            return part.is_empty() || self.lines.contains(part);
+        }
+        let mut lines = Text::of("\n".to_owned());
+        for line in part.split('\n').map(trim) {
+            if !self.lines.contains(line) {
+                return false;
+            }
+            lines.push_str(line);
+            lines.push('\n');
+        }
+        self.text.as_str().contains(lines.as_str())
+    }
+}
+
+/// The vault's logins of one [`key`].
+struct Held<'e> {
+    entries: Vec<&'e Entry>,
+    /// Of all of them, once asked for.
+    notes: Option<Notes>,
+}
+
+impl Held<'_> {
+    /// Whether one of them has each of these notes, and one the code; or the
+    /// notes its setup text.
+    fn have(&mut self, notes: &[&str], code: Option<(&Totp, &str)>) -> bool {
+        let held = self.notes.get_or_insert_with(|| {
+            let mut all = Notes::of("");
+            for e in &self.entries {
+                all.add(&e.notes);
+                // No line: the end of one's and the start of the next's are
+                // not one after another.
+                all.text.push_str("\0\n");
+            }
+            all
+        });
+        let mut codes = self.entries.iter().filter_map(|e| e.totp.as_ref());
+        notes.iter().all(|n| held.have(n))
+            && code.is_none_or(|(t, setup)| codes.any(|c| same_code(c, t)) || held.have(setup))
+    }
+}
+
+/// A login of the file, for the rows that repeat it.
+struct First {
+    /// Its place among the plan's entries.
+    at: usize,
+    /// Its notes, once it is repeated.
+    notes: Option<Notes>,
 }
 
 /// An `otpauth://totp/` URI, or a bare base32 setup key (some exports carry
@@ -453,19 +568,65 @@ fn one_time_code(line: &str, title: &str, username: &str) -> Option<Totp> {
     }
 }
 
-struct Planner<'r, R> {
-    in_vault: HashSet<Key>,
-    in_file: HashSet<Key>,
+impl First {
+    /// Adds what a row that repeats this login says and `into` does not have:
+    /// notes, and its code. A code beside another goes to the notes, as a
+    /// second one in a row does. Whether there was anything.
+    fn take<'a>(
+        &mut self,
+        into: &mut Entry,
+        mut said: Vec<&'a str>,
+        code: Option<Totp>,
+        setup: &'a str,
+    ) -> bool {
+        let held = self.notes.get_or_insert_with(|| Notes::of(&into.notes));
+        let mut added = false;
+        match (&into.totp, code) {
+            (None, Some(code)) => {
+                into.totp = Some(code);
+                added = true;
+            }
+            (Some(old), Some(code)) => {
+                if !same_code(old, &Zeroizing::new(code)) {
+                    said.push(setup);
+                }
+            }
+            (_, None) => {}
+        }
+        let mut notes = Text::of(std::mem::take(&mut into.notes));
+        for part in said {
+            if !held.have(part) {
+                add_line(&mut notes, part);
+                held.add(part);
+                added = true;
+            }
+        }
+        into.notes = notes.take();
+        added
+    }
+}
+
+struct Planner<'e, 'r, R> {
+    in_vault: HashMap<Key, Held<'e>>,
+    in_file: HashMap<Key, First>,
     plan: Plan,
     now: u64,
     rng: &'r mut R,
 }
 
-impl<'r, R: CryptoRng> Planner<'r, R> {
-    fn new<'e>(existing: impl IntoIterator<Item = &'e Entry>, now: u64, rng: &'r mut R) -> Self {
+impl<'e, 'r, R: CryptoRng> Planner<'e, 'r, R> {
+    fn new(existing: impl IntoIterator<Item = &'e Entry>, now: u64, rng: &'r mut R) -> Self {
+        let mut in_vault = HashMap::new();
+        for e in existing.into_iter().filter(live) {
+            let held = in_vault.entry(key(e)).or_insert_with(|| Held {
+                entries: Vec::new(),
+                notes: None,
+            });
+            held.entries.push(e);
+        }
         Self {
-            in_vault: keys(existing),
-            in_file: HashSet::new(),
+            in_vault,
+            in_file: HashMap::new(),
             plan: Plan::default(),
             now,
             rng,
@@ -481,24 +642,25 @@ impl<'r, R: CryptoRng> Planner<'r, R> {
         if site.is_empty() && !title.contains(' ') {
             site = clean(title);
         }
-        let mut notes = Text::with_capacity(0);
-        if site.is_empty() {
-            add_line(&mut notes, title);
-        }
-        add_line(&mut notes, unless_blank(row.notes));
+        // What the notes are put together from.
+        let mut said = vec![if site.is_empty() { title } else { "" }];
+        said.push(unless_blank(row.notes));
         // The first one-time-code setup that reads becomes the login's code;
         // any other (a second code, or one that does not parse) is kept in
         // the notes so nothing is lost.
-        let mut totp = None;
+        let (mut totp, mut setup) = (None, "");
         for line in row.otp.split(['\r', '\n']).map(trim) {
             if totp.is_none() {
                 totp = one_time_code(line, title, row.username);
                 if totp.is_some() {
+                    setup = line;
                     continue;
                 }
             }
-            add_line(&mut notes, line);
+            said.push(line);
         }
+        let mut notes = Text::with_capacity(0);
+        said.iter().for_each(|s| add_line(&mut notes, s));
         let notes = notes.take();
         let nothing = [&site, trim(row.username), row.password, &notes];
         if nothing.iter().all(|s| s.is_empty()) && totp.is_none() {
@@ -516,13 +678,27 @@ impl<'r, R: CryptoRng> Planner<'r, R> {
         };
         let mut entry = login.entry(self.now);
         let key = key(&entry);
-        if self.in_vault.contains(&key) {
+        if let Some(held) = self.in_vault.get_mut(&key) {
             self.plan.duplicates += 1;
-        } else if !self.in_file.insert(key) {
-            self.plan.repeated += 1;
-        } else {
-            entry.id = new_id(self.rng);
-            self.plan.entries.push(entry);
+            let code = entry.totp.as_ref().map(|t| (t, setup));
+            self.plan.other += usize::from(!held.have(&said, code));
+            return;
+        }
+        match self.in_file.entry(key) {
+            Slot::Vacant(slot) => {
+                slot.insert(First {
+                    at: self.plan.entries.len(),
+                    notes: None,
+                });
+                entry.id = new_id(self.rng);
+                self.plan.entries.push(entry);
+            }
+            Slot::Occupied(mut slot) => {
+                self.plan.repeated += 1;
+                let first = slot.get_mut();
+                let into = &mut self.plan.entries[first.at];
+                self.plan.added += usize::from(first.take(into, said, entry.totp.take(), setup));
+            }
         }
     }
 }

@@ -1636,7 +1636,11 @@ title is its first line with words, without the marks. A note from before
 - A sheet (Android: a page, **Import passwords**) shows how many logins are **New**, **Already in Vulti** (same
   root domain, username and password as a login in the vault, so
   `login.example.com` matches `example.com`), **Repeated in the
-  file** (the same as an earlier row, imported once) and **Empty rows
+  file** (the same as an earlier row, imported once; a note or a code it has
+  and the first does not is added to the first, a second code as its setup
+  text in the notes, and **Notes or codes added from repeated rows** counts
+  such rows), **Already in Vulti, with other notes or codes** (counted only:
+  an import never changes a login of the vault) and **Empty rows
   skipped** (nothing in them; a username alone is imported), then lists the
   new ones. A row without a password is the same
   only if its notes and code match too, so different notes are all kept.

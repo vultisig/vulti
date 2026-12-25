@@ -10318,9 +10318,17 @@ public struct LoginImportCounts: Equatable, Hashable {
      */
     public var duplicates: UInt32
     /**
+     * Of those, the ones with a note or a code the vault's login has not.
+     */
+    public var other: UInt32
+    /**
      * Rows repeating an earlier row of the same file, imported once.
      */
     public var repeated: UInt32
+    /**
+     * Of those, the ones whose note or code was added to the first's.
+     */
+    public var added: UInt32
     /**
      * Rows with nothing in them.
      */
@@ -10341,8 +10349,14 @@ public struct LoginImportCounts: Equatable, Hashable {
          * Rows already in the vault (same site, username and password).
          */duplicates: UInt32, 
         /**
+         * Of those, the ones with a note or a code the vault's login has not.
+         */other: UInt32, 
+        /**
          * Rows repeating an earlier row of the same file, imported once.
          */repeated: UInt32, 
+        /**
+         * Of those, the ones whose note or code was added to the first's.
+         */added: UInt32, 
         /**
          * Rows with nothing in them.
          */unusable: UInt32, 
@@ -10352,7 +10366,9 @@ public struct LoginImportCounts: Equatable, Hashable {
          */noPasswords: Bool) {
         self.new = new
         self.duplicates = duplicates
+        self.other = other
         self.repeated = repeated
+        self.added = added
         self.unusable = unusable
         self.noPasswords = noPasswords
     }
@@ -10375,7 +10391,9 @@ public struct FfiConverterTypeLoginImportCounts: FfiConverterRustBuffer {
             try LoginImportCounts(
                 new: FfiConverterUInt32.read(from: &buf), 
                 duplicates: FfiConverterUInt32.read(from: &buf), 
+                other: FfiConverterUInt32.read(from: &buf), 
                 repeated: FfiConverterUInt32.read(from: &buf), 
+                added: FfiConverterUInt32.read(from: &buf), 
                 unusable: FfiConverterUInt32.read(from: &buf), 
                 noPasswords: FfiConverterBool.read(from: &buf)
         )
@@ -10384,7 +10402,9 @@ public struct FfiConverterTypeLoginImportCounts: FfiConverterRustBuffer {
     public static func write(_ value: LoginImportCounts, into buf: inout [UInt8]) {
         FfiConverterUInt32.write(value.new, into: &buf)
         FfiConverterUInt32.write(value.duplicates, into: &buf)
+        FfiConverterUInt32.write(value.other, into: &buf)
         FfiConverterUInt32.write(value.repeated, into: &buf)
+        FfiConverterUInt32.write(value.added, into: &buf)
         FfiConverterUInt32.write(value.unusable, into: &buf)
         FfiConverterBool.write(value.noPasswords, into: &buf)
     }

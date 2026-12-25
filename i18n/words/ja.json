@@ -97,6 +97,7 @@
  "Allow for 15 minutes": "15分間許可",
  "Allow it on every website: Edit Websites, then Allow for Other Websites. Otherwise Safari asks on each site.": "すべてのWebサイトで許可してください。「Webサイトを編集」を開き、「その他のWebサイト」を「許可」にします。そうしないと、Safariがサイトごとに確認します。",
  "Already in Vulti": "Vultiに登録済み",
+ "Already in Vulti, with other notes or codes": "Vultiに登録済み（別のメモやコードあり）",
  "Already saved in Vulti": "Vultiに保存済みです",
  "Already set up": "すでに設定済みです",
  "Also used on {0} other logins": {
@@ -799,6 +800,7 @@
  "Note": "メモ",
  "Note added: {0}": "メモを追加: {0}",
  "Notes": "メモ",
+ "Notes or codes added from repeated rows": "重複した行から追加したメモやコード",
  "Notes removed": "メモを削除",
  "Notes: {0}": "メモ: {0}",
  "Nothing changed": "変更はありません",

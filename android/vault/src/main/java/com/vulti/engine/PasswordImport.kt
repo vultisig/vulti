@@ -42,13 +42,17 @@ class ImportPlan private constructor(
     val noPasswords: Boolean,
     /** The first [LISTED] new logins, as (site, username): no sheet lists more. */
     val listed: List<Pair<String, String>>,
+    /** Of [repeated], the rows whose note or code was added to the first's. */
+    val added: Int,
+    /** Of [duplicates], the rows with a note or a code the vault's login has not. */
+    val other: Int,
 ) {
-    constructor(entries: List<Entry>, duplicates: Int, unusable: Int, repeated: Int = 0, noPasswords: Boolean = false) :
-        this(null, entries, entries.size, duplicates, unusable, repeated, noPasswords, entries.take(LISTED).map { it.host to it.username })
+    constructor(entries: List<Entry>, duplicates: Int, unusable: Int, repeated: Int = 0, noPasswords: Boolean = false, added: Int = 0, other: Int = 0) :
+        this(null, entries, entries.size, duplicates, unusable, repeated, noPasswords, entries.take(LISTED).map { it.host to it.username }, added, other)
 
     internal constructor(core: LoginImport, c: LoginImportCounts = core.counts()) :
         this(core, emptyList(), c.new.toInt(), c.duplicates.toInt(), c.unusable.toInt(), c.repeated.toInt(), c.noPasswords,
-            core.listed(LISTED.toUInt()).map { it.host to it.username })
+            core.listed(LISTED.toUInt()).map { it.host to it.username }, c.added.toInt(), c.other.toInt())
 
     /** The new entries, with their passwords. */
     val entries: List<Entry> get() = core?.toSave(emptyList()) ?: before

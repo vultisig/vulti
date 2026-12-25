@@ -12,13 +12,13 @@ import kotlin.test.assertTrue
 class PasswordImportBeforeTest {
     /** All of a plan but the ids, which are random; or why there is none. */
     private fun says(f: () -> ImportPlan): Any = try {
-        f().let { p -> listOf(p.count, p.duplicates, p.repeated, p.unusable, p.noPasswords, p.listed, p.entries.map { it.copy(id = "") }) }
+        f().let { p -> listOf(p.count, p.duplicates, p.repeated, p.unusable, p.noPasswords, p.added, p.other, p.listed, p.entries.map { it.copy(id = "") }) }
     } catch (e: ImportException) { e.message!! }
 
     private fun core(csv: ByteArray, existing: List<Entry>): ImportPlan = try {
         planPasswordImport(csv, existing, 5uL).let { c ->
             val n = c.counts()
-            ImportPlan(c.toSave(emptyList()), n.duplicates.toInt(), n.unusable.toInt(), n.repeated.toInt(), n.noPasswords).also { p ->
+            ImportPlan(c.toSave(emptyList()), n.duplicates.toInt(), n.unusable.toInt(), n.repeated.toInt(), n.noPasswords, n.added.toInt(), n.other.toInt()).also { p ->
                 assertEquals(p.count, n.new.toInt())
                 assertEquals(p.listed, c.listed(500u).map { it.host to it.username })
             }
@@ -67,6 +67,33 @@ class PasswordImportBeforeTest {
             assertEquals(PasswordImportBefore.notIn(existing, first), importNotIn(existing, first).map { first[it.toInt()] }, "file $i")
         }
         assertTrue(planned > 5_000, "$planned")
+    }
+
+    @Test fun `repeated logins are put together alike`() {
+        val random = Random(2)
+        val notes = listOf("", "", "a", " a ", "b", "\"a\nb\"", "\" a \r\nb\n\"", "\"b\na\"", "\"a\n\nb\"", "ab")
+        val codes = listOf("", "", "GEZDGNBVGY3TQOJQ", "gezd gnbv gy3t qojq", "KRSXG5CTMVRXEZLU", "otpauth://totp/B:me?secret=GEZDGNBVGY3TQOJQ&digits=8",
+            "\"KRSXG5CTMVRXEZLU\nnot a key!\"", "a")
+        var added = 0
+        var other = 0
+        fun file() = ("title,url,username,password,notes,otp\n" + List(1 + random.nextInt(6)) {
+            "${listOf("T", "U").random(random)},${listOf("a.com", "").random(random)},me,${listOf("pw", "pw", "").random(random)},${notes.random(random)},${codes.random(random)}\n"
+        }.joinToString("")).toByteArray()
+        repeat(5_000) { i ->
+            var existing = PasswordImportBefore.plan(file(), emptyList(), 5).entries.take(i % 4)
+            if (i % 5 == 0) existing = existing.map { e -> e.copy(totp = e.totp?.copy(secret = "gezd gnbv gy3t qojq", digits = 9u, period = 0u)) }
+            if (i % 7 == 0) existing = existing.map { e -> e.copy(totp = e.totp?.copy(piece = 1u)) }
+            if (i % 3 == 0) existing = existing + existing.map { it.copy(notes = "b", totp = null) }
+            val csv = file()
+            val was = PasswordImportBefore.plan(csv, existing, 5)
+            assertEquals(says { was }, says { core(csv, existing) }, "file $i")
+            added += was.added
+            other += was.other
+            // Nothing of it is left to say once it is in the vault.
+            val again = PasswordImportBefore.plan(csv, was.entries, 5)
+            assertEquals(0, again.other, "file $i again")
+        }
+        assertTrue(added > 1_000 && other > 1_000, "$added $other")
     }
 
     @Test fun `a new login is the same, by the core and by the Kotlin`() {
