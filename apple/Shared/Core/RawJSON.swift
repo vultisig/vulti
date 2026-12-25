@@ -8,18 +8,17 @@ import Foundation
 enum RawJSON {
     /// Where the value of the object's member `key` is in `bytes`. nil: no
     /// such member, or the text is not one JSON object. A key given twice:
-    /// the last one. `cut`: the text may end early (the start of a message
-    /// that is too long); a member that is there whole is then found.
-    static func member(_ key: String, in bytes: UnsafeRawBufferPointer, cut: Bool = false) -> Range<Int>? {
+    /// the last one.
+    static func member(_ key: String, in bytes: UnsafeRawBufferPointer) -> Range<Int>? {
         let all = Scanner(b: bytes)
         var p = all, found: Range<Int>?
         let whole = p.object { name, value in if all.isKey(name, key) { found = value } }
-        return whole || cut ? found : nil
+        return whole ? found : nil
     }
 
     /// The same, in a Data.
-    static func member(_ key: String, in data: Data, cut: Bool = false) -> Data? {
-        data.withUnsafeBytes { raw in member(key, in: raw, cut: cut).map { Data(raw[$0]) } }
+    static func member(_ key: String, in data: Data) -> Data? {
+        data.withUnsafeBytes { raw in member(key, in: raw).map { Data(raw[$0]) } }
     }
 
     /// The text of a member that is a string. nil: not there, or something else.
@@ -28,8 +27,8 @@ enum RawJSON {
     }
 
     /// A JSON-RPC request's id as it was sent. nil: a notification (no id, or null).
-    static func requestId(_ bytes: UnsafeRawBufferPointer, cut: Bool = false) -> Range<Int>? {
-        guard let r = member("id", in: bytes, cut: cut), !bytes[r].elementsEqual("null".utf8),
+    static func requestId(_ bytes: UnsafeRawBufferPointer) -> Range<Int>? {
+        guard let r = member("id", in: bytes), !bytes[r].elementsEqual("null".utf8),
               String(bytes: bytes[r], encoding: .utf8) != nil else { return nil }
         return r
     }
@@ -60,7 +59,6 @@ enum RawJSON {
                     guard value() else { return false }
                     let to = i
                     space()
-                    // A number at the end of a cut text may go on: only what is followed counts.
                     if take(",") { each(named, from..<to); continue }
                     guard take("}") else { return false }
                     each(named, from..<to)

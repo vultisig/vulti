@@ -68,6 +68,9 @@ enum HelpersTest {
         /// From another thread: the helper answers while it reads.
         func send(_ d: Data) { Thread.detachNewThread { [into] in try? into.fileHandleForWriting.write(contentsOf: d) } }
 
+        /// From this one, once the helper has read enough of it.
+        func write(_ d: Data) throws { try into.fileHandleForWriting.write(contentsOf: d) }
+
         var output: Data { lock.withLock { text } }
 
         /// Closes its input and gives all it wrote, and how it ended.
@@ -134,8 +137,44 @@ enum HelpersTest {
         func refused(_ id: String) -> String { #"{"jsonrpc":"2.0","id":"# + id + #","error":{"code":-32600,"message":"Message too large: 1 MiB at most"}}"# }
         let got = lines(r.out)
         check(r.clean && got.map { $0.utf8.count > 200 ? "\($0.utf8.count)" : $0 }
-                == [#"{"n":\#(most)}"#, refused("2.50"), #"{"n":8}"#, refused("null"), "\(most)", #"{"n":8}"#],
+                == [#"{"n":\#(most)}"#, refused("2.50"), #"{"n":8}"#, refused("4"), "\(most)", #"{"n":8}"#],
               "vulti-mcp: a line of 1 MiB goes through, a longer one is refused by its id, and the next is read as usual")
+
+        // Its id is wherever the client writes it, and the line comes in whatever pieces the pipe gives.
+        let p = #"{"p":""#
+        let late: [(line: String, id: String)] = [
+            (long(p, #"","id":7}"#, most + 1), "7"),
+            (long(p, #"","id":"a\u0041\"}" }"#, most + 1000), #""a\u0041\"}""#),
+            (long(p, #"\\","\u0069d" : [1, {"id":2}] ,"x":{"id":3}}"#, 2 * most), #"[1, {"id":2}]"#),
+            (long(p, #"","id":1,"id":-1e999}"#, most + 70_000), "-1e999"),
+            // None of its own, or none that is one.
+            (long(p, #"","x":{"id":3},"y":[{"id":4}],"z":"\"id\":5"}"#, most + 1000), "null"),
+            (long(p, #"","id":null}"#, most + 1000), "null"),
+            (long(p, #"","id":01}"#, most + 1000), "null"),
+            (long(p, #"","id":7"#, most + 1000), "null"),
+            (long(#"[{"id":1,"p":""#, #""}]"#, most + 1000), "null"),
+            (long("", "", most + 1), "null"),
+        ]
+        let whole = late.map { $0.line + "\n" }.joined()
+        let inOne = try Running(mcp, ["VULTI_AGENT_SOCKET": app.path]).finish(sending: Data(whole.utf8))
+        check(inOne.clean && lines(inOne.out) == late.map { refused($0.id) }, "a line too long is refused by its id, at the end of the line too")
+        // Cut near the limit and near the end, with time for the helper to read each piece alone.
+        var same = true
+        for (line, id) in late {
+            let d = Data((line + "\n").utf8)
+            for cuts in [[most + 1], [most + 2, d.count - 4], [most / 2, d.count - 9, d.count - 6, d.count - 1]] {
+                let h = try Running(mcp, ["VULTI_AGENT_SOCKET": app.path])
+                var from = 0
+                for to in cuts + [d.count] where to > from {
+                    try h.write(d[from..<to])
+                    try await Task.sleep(nanoseconds: 30_000_000)
+                    from = to
+                }
+                let r = h.finish()
+                same = same && r.clean && lines(r.out) == [refused(id)]
+            }
+        }
+        check(same, "and by the same id however the line arrives")
 
         func frame(_ s: String) -> Data { var n = UInt32(s.utf8.count).littleEndian; return Data(bytes: &n, count: 4) + Data(s.utf8) }
         let h = try Running(host, ["VULTI_BROWSER_SOCKET": app.path]).finish(sending: sent.map(frame).reduce(Data(), +))

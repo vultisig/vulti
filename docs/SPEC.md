@@ -2613,8 +2613,8 @@ frame, and the reply frame comes back as one line; an empty frame (a
 notification's) writes nothing. A request's `id` is the client's own text:
 the helpers, the app and `vulti-agent` return it exactly as it was sent,
 never as a number they read. On the Mac a line
-over 1 MiB is refused with a JSON-RPC error (-32600; `id` null when it is
-not near the start of the line), and the next is read as usual. It starts
+over 1 MiB is refused with a JSON-RPC error (-32600, with the line's `id`
+wherever in it that is; null when it has none), and the next is read as usual. It starts
 the app if needed. The app
 accepts the socket only from the helper at its bundled path, with the
 helper's identifier and, when signed by a team, the app's team

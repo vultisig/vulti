@@ -31,11 +31,88 @@
 import Darwin
 import Foundation
 
+/// The id of a line too long to keep, found as the line goes by: wherever in
+/// it the id is (many clients write it last), and the same one however the
+/// line is cut into reads. It follows only the strings and the depth of the
+/// text; whether a member is the id, and is one, is for RawJSON.
+final class PassingId {
+    /// The last one the line had so far, as it was sent.
+    private(set) var id: Data?
+
+    private enum Part { case before, name, id, other, after }
+    private var part = Part.before
+    private var depth = 0, inString = false, escaped = false
+    /// "{" and the member at hand: its name, and its value if that is the id. Wiped like the lines.
+    private let kept = Bytes(maxFrame)
+
+    func read(_ text: UnsafeRawBufferPointer) {
+        for c in text where part != .after { take(c) }
+    }
+
+    private func take(_ c: UInt8) {
+        if inString {
+            if escaped { escaped = false } else if c == UInt8(ascii: "\\") { escaped = true } else if c == UInt8(ascii: "\"") { inString = false }
+            return keep(c)
+        }
+        let space = c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D
+        if part == .before {
+            if space { return }
+            guard c == UInt8(ascii: "{") else { part = .after; return }
+            depth = 1
+            return member()
+        }
+        switch c {
+        case UInt8(ascii: "\""): inString = true
+        case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
+        case UInt8(ascii: "}"), UInt8(ascii: "]"):
+            depth -= 1
+            if depth == 0 { ended(); part = .after; return }
+        case UInt8(ascii: ",") where depth == 1:
+            ended()
+            return member()
+        case UInt8(ascii: ":") where part == .name:
+            part = with(":0}", { RawJSON.member("id", in: $0) != nil }) ? .id : .other
+        default: if space && part == .name { return }
+        }
+        keep(c)
+    }
+
+    /// A member begins.
+    private func member() {
+        kept.wipe()
+        part = .name
+        keep(UInt8(ascii: "{"))
+    }
+
+    /// The member at hand is whole. The last of two ids counts, as in RawJSON.
+    private func ended() {
+        if part == .id { id = with("}") { text in RawJSON.requestId(text).map { Data(text[$0]) } } }
+    }
+
+    private func keep(_ c: UInt8) {
+        guard part == .name || part == .id else { return }
+        // Room for what `with` adds. An id longer than that is none.
+        guard kept.used < kept.capacity - 3 else {
+            if part == .id { id = nil }
+            part = .other
+            return
+        }
+        kept.base.storeBytes(of: c, toByteOffset: kept.used, as: UInt8.self)
+        kept.used += 1
+    }
+
+    /// What is kept, with `end` after it for as long as `body` runs.
+    private func with<T>(_ end: StaticString, _ body: (UnsafeRawBufferPointer) -> T) -> T {
+        memcpy(kept.base + kept.used, end.utf8Start, end.utf8CodeUnitCount)
+        return body(UnsafeRawBufferPointer(start: kept.base, count: kept.used + end.utf8CodeUnitCount))
+    }
+}
+
 /// The client's lines, read ahead into memory that is wiped line by line.
 final class Lines {
     enum Got {
         case line(UnsafeRawBufferPointer)
-        /// Over `maxFrame`, and gone. Its id, when it was near enough to the start to be found.
+        /// Over `maxFrame`, and gone. Its id, if it had one.
         case tooLong(id: Data?)
         case end
     }
@@ -87,9 +164,10 @@ final class Lines {
         if n > 0, bytes.base.load(fromByteOffset: at - 1, as: UInt8.self) == 0x0D { n -= 1 }
         let text = UnsafeRawBufferPointer(start: bytes.base + start, count: n)
         guard n <= maxFrame else {
-            let id = idOf(text)
+            let passing = PassingId()
+            passing.read(text)
             done()
-            return .tooLong(id: id)
+            return .tooLong(id: passing.id)
         }
         return .line(text)
     }
@@ -131,19 +209,16 @@ final class Lines {
         return false
     }
 
-    /// Drops the rest of a line too long to keep.
+    /// Drops a line too long to keep, to its end.
     private func drop() -> Got {
-        let id = idOf(UnsafeRawBufferPointer(start: bytes.base + start, count: end - start))
+        let passing = PassingId()
         while true {
             let at = newline(after: start)
+            passing.read(UnsafeRawBufferPointer(start: bytes.base + start, count: (at ?? end) - start))
             next = at.map { $0 + 1 } ?? end
             done()
-            if at != nil || !more() { return .tooLong(id: id) }
+            if at != nil || !more() { return .tooLong(id: passing.id) }
         }
-    }
-
-    private func idOf(_ text: UnsafeRawBufferPointer) -> Data? {
-        RawJSON.requestId(text, cut: true).map { Data(text[$0]) }
     }
 
     /// What is read and not answered, the line in hand first, in a socket
