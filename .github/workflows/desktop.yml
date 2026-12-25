@@ -16,6 +16,13 @@ on:
   pull_request:
     paths: ["**", "!site/**", "!docs/**", "!**/*.md", "site/help.json"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: Build as this version (26.7) and check the installers
+        type: string
+      run:
+        description: Build nothing, check the installers of this desktop run (its number)
+        type: string
 
 permissions:
   contents: read
