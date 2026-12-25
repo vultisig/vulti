@@ -1928,10 +1928,14 @@ final class AutoSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
         let memberId = sh["member"] as? String ?? ""
         let key = (try? sh.bytes("key")) ?? Data()
         let state = ShareOps.state(device.state.contents)
-        // No question here: anything but a current member gets share_removed.
-        guard !memberId.isEmpty, let member = state.members.first(where: { $0.id == memberId }),
-              Pin.same(member.identity, peer), member.key == key else {
-            try? ch.send(["t": "share_removed"])
+        // No question here. Only a member the owner removed is told so, or
+        // another device under a member's id. One not known here, or with
+        // another key, was added or changed on a device this one has not
+        // synced with yet: it keeps what it has and comes again.
+        let known = memberId.isEmpty ? nil : state.members.first(where: { $0.id == memberId })
+        guard let member = known, Pin.same(member.identity, peer), member.key == key else {
+            let removed = known.map { !Pin.same($0.identity, peer) } ?? ShareOps.removed(device.state.contents, member: memberId)
+            try? ch.send(["t": removed ? "share_removed" : "sync_none"])
             ch.closeSoon()
             return
         }
@@ -1966,8 +1970,8 @@ final class AutoSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
             let contents = device.state.contents
             guard let m = ShareOps.state(contents).members.first(where: { $0.id == memberId }),
                   Pin.same(m.identity, peer), m.key == key else {
-                // Removed while connected.
-                send(["t": "share_removed"])
+                // Removed while connected; or its key changed, which it is not told as a removal.
+                send(["t": ShareOps.removed(contents, member: memberId) ? "share_removed" : "sync_none"])
                 session.close()
                 return
             }
@@ -2592,6 +2596,9 @@ final class AutoSyncGuest: @unchecked Sendable {
                 // A member holds no blob of the owner's: `blob_none` for each.
                 return await pieces.handle(msg)
             case "share_removed":
+                // Removed and added again since this session began: that ends
+                // the old membership, not the one it has now.
+                guard member.membership()?.member == m.member else { return false }
                 member.leave(blobs: memberBlobs)
                 events(.removed)
                 return false

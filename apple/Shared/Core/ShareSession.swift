@@ -98,6 +98,12 @@ enum ShareHost {
                 // The same device with a new quick key (Android moved it out of
                 // StrongBox): the package is sealed to the new one.
                 member = m.key == key ? m : (try await device.updateMemberKey(m.id, key) ?? m)
+            } else if !state.members.contains(where: { $0.id == memberId }), !memberRemoved(state: state, memberId: memberId) {
+                // Never a member as far as this device knows: it may not have
+                // synced since the member was added.
+                try? ch.send(["t": "share_denied"])
+                ch.closeSoon()
+                throw ShareError.denied
             } else {
                 try? ch.send(["t": "share_removed"])
                 ch.closeSoon()

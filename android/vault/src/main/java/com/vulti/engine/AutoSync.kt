@@ -945,8 +945,16 @@ class HomeSync internal constructor(
 
     /** Tests: this device's guest also connects to a host it has a session with (as a peer with an orphan session does). */
     @Volatile internal var twiceForTest = false
+    /** Tests: how many members this vault does not know came, and were sent away without a word of removal. */
+    @Volatile internal var strangersForTest = 0
     /** Tests: device [id] counts as linked, as while an old link is still closing, until what this returns is called. */
-    internal fun holdLinkForTest(id: Int): () -> Unit { val t = Any(); check(claim(id, t)); return { unclaim(id, t) } }
+    internal fun holdLinkForTest(id: Int): () -> Unit {
+        val t = Any()
+        // The link before may have said it ended and still be letting go of its claim.
+        val end = System.currentTimeMillis() + 10_000
+        while (!claim(id, t)) { check(System.currentTimeMillis() < end) { "device $id is still linked" }; Thread.sleep(10) }
+        return { unclaim(id, t) }
+    }
     internal fun dialAgainForTest() {
         val gen = generation
         instances.values.filter { it.name != instance }.forEach { inst ->
@@ -3638,7 +3646,11 @@ class HomeSync internal constructor(
             val id = h["member"] as? String ?: ""
             val known = members.firstOrNull { it.id == id && id.isNotEmpty() }
             if (known == null || !Pins.same(known.identity, peer) || !known.key.contentEquals(key)) {
-                finish(mapOf("t" to "share_removed")); return
+                // Not known here, or with another key: added or changed on a device this one has not synced with
+                // yet. It keeps what it has and comes again.
+                val removed = if (known == null) session.wasRemoved(id) else !Pins.same(known.identity, peer)
+                if (!removed) strangersForTest++
+                finish(mapOf("t" to if (removed) "share_removed" else "sync_none")); return
             }
             member = known
             shown(known.name)
@@ -3683,7 +3695,7 @@ class HomeSync internal constructor(
             val mem = member ?: return
             val members = session.membersNow() ?: run { end(); return }
             // Removed while connected: told at once.
-            if (members.none { it.id == mem.id }) { finish(mapOf("t" to "share_removed")); return }
+            if (members.none { it.id == mem.id }) { finish(mapOf("t" to if (session.wasRemoved(mem.id)) "share_removed" else "sync_none")); return }
             if (session.packageSig(mem.id) != lastSig) sendShare(lastSeq)
             sendGrants()
         }
@@ -4109,10 +4121,10 @@ class HomeSync internal constructor(
                 "login_declined" -> takeLoginDeclined(msg, this)
                 "login_end" -> takeLoginEnd(msg)
                 "share_removed" -> {
-                    dropMyLogins()
-                    vaults.leave()
+                    val left = vaults.leave(m.member)
+                    if (left) dropMyLogins()
                     finish()
-                    listener.onNoLongerShared(vaults.home)
+                    if (left) listener.onNoLongerShared(vaults.home)
                 }
                 "share_package" -> {
                     shown(m.from)

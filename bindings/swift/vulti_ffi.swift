@@ -14562,6 +14562,21 @@ public func maxFileSize() -> UInt64  {
 })
 }
 /**
+ * Whether the owner removed member `member_id`: it is not in `state`, and
+ * the record says it was taken out. An id the record has never held is not
+ * removed: this device may not have heard of the member yet. Only a removed
+ * member is told so, because it deletes what it was given.
+ */
+public func memberRemoved(state: SharedState, memberId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_member_removed(
+        FfiConverterTypeSharedState_lower(state),
+        FfiConverterString.lower(memberId),uniffiCallStatus
+    )
+})
+}
+/**
  * What member `member_id` gets: `state` with its `all`, `ids` and `kinds`
  * replaced by the member's own choice when it has one (`SharedMember.own`),
  * else `state` as it is (the default). Give the answer, not `state`, to
@@ -16279,6 +16294,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_max_file_size() != 47553) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_member_removed() != 16899) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_member_share() != 65007) {

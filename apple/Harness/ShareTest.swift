@@ -508,6 +508,16 @@ enum ShareTest {
         let pose = try await scan(owner, identity: mac.identity, m2)
         check(shareError(pose.guest) == .removed && shareError(pose.host) == .removed && m2.store.member.membership() == nil,
               "another phone with a member's id gets share_removed")
+        // A member this device has not heard of: added on another of the owner's devices it has not synced with.
+        let known = m1.store.member.membership()!
+        var newer = known
+        newer.member = "a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5"
+        try m1.store.member.saveMembership(newer)
+        let unheard = try await scan(owner, identity: mac.identity, m1)
+        check(shareError(unheard.guest) == .denied && shareError(unheard.host) == .denied && unheard.asked == nil
+              && m1.store.member.membership()?.member == newer.member && m1.store.hasVault,
+              "a member the owner's device has not heard of is not told it was removed, and keeps everything")
+        try m1.store.member.saveMembership(known)
 
         // Removed.
         try await owner.removeMember(m1Member.id)

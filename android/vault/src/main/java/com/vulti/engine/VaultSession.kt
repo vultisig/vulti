@@ -737,6 +737,16 @@ class VaultSession(
      */
     fun membersNow(): List<SharedMember>? = if (!ready) null else sharedState().members.takeIf { !isLocked }
 
+    /**
+     * Whether the owner removed member [id] (`memberRemoved`): only then is it told so. A member not
+     * known here may be new, with this device yet to hear of it. False while the members are not known.
+     */
+    fun wasRemoved(id: String): Boolean {
+        if (id.isEmpty() || !ready) return false
+        val removed = memberRemoved(sharedState(), id)
+        return removed && !isLocked
+    }
+
     /** What member [memberId] gets (`memberShare`): its own choice if it has one, else the default. */
     fun sharedState(memberId: String): SharedState = memberShare(sharedState(), memberId)
 
