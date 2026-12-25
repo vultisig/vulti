@@ -866,3 +866,122 @@ fn a_waiting_save_names_no_login_that_is_gone() {
         assert_eq!(p.matches, ["real"], "not {}", copy.id);
     }
 }
+
+/// Two logins become one when the first is given the second's password. A
+/// new password the second got meanwhile, on a device that had not heard, is
+/// newer than the login it was given to, not than the first's change: it is
+/// still there, whichever device reads first.
+#[test]
+fn a_new_password_outlives_the_joining_of_its_login_elsewhere() {
+    let (v, u) = setup();
+    let mut one = VaultLog::default();
+    let first = login("a", "bank.com", "al", "one", 10);
+    let second = login("b", "bank.com", "al", "two", 20);
+    save(&v, &u, &mut one, &first);
+    save(&v, &u, &mut one, &second);
+    assert_eq!(read(&v, &u, &mut one, NOW).entries.len(), 2);
+    let mut two = one.clone();
+    let change = |log: &mut VaultLog, e: &Entry, password: &str, at: u64| {
+        let mut new = e.clone();
+        new.password = password.into();
+        new.updated_at = at;
+        new.carry_password_history(e, at);
+        save(&v, &u, log, &new);
+        read(&v, &u, log, at + 1).entries.len()
+    };
+    assert_eq!(change(&mut two, &second, "three", NOW + 5), 2);
+    assert_eq!(change(&mut one, &first, "two", NOW + 10), 1);
+    sync(&v, &mut one, &mut two);
+    for log in [&mut one, &mut two] {
+        read(&v, &u, log, NOW + 20);
+        let got = read(&v, &u, log, NOW + 21);
+        let mut now: Vec<&str> = got.entries.iter().map(|e| e.password.as_str()).collect();
+        now.sort_unstable();
+        assert_eq!(now, ["three", "two"]);
+    }
+}
+
+/// What a device finds that reads a fold and a rename of the login at once:
+/// the copy's password waits as an Edit for a login of the old name, and the
+/// only thing deleted under that name is the copy. Nobody deleted the login,
+/// so the Edit is kept. If the login is deleted, it goes with it.
+#[test]
+fn a_folded_password_outlives_a_rename_but_not_a_deletion() {
+    for deleted in [false, true] {
+        let (v, u) = setup();
+        let mut one = VaultLog::default();
+        early_and_real(&v, &u, &mut one);
+        let mut two = one.clone();
+        let real = login("real", "bank.com", "al", "real", 10);
+        save(&v, &u, &mut one, &real);
+        assert_eq!(read(&v, &u, &mut one, NOW + 1).entries.len(), 1);
+        let next = Entry {
+            username: if deleted { "" } else { "al2" }.into(),
+            deleted,
+            updated_at: NOW + 5,
+            ..real.clone()
+        };
+        // The version that was "al" is still there: this device was not
+        // the one that replaced it.
+        save(&v, &u, &mut one, &next);
+        sync(&v, &mut one, &mut two);
+        let kept = |got: Reconciled| {
+            let entries = got.entries.iter().map(|e| e.password.clone());
+            let mut all = entries.chain(got.pending.iter().map(|p| p.password.clone()));
+            all.any(|p| p == "early")
+        };
+        for log in [&mut two, &mut one] {
+            for i in 6..9 {
+                assert_eq!(kept(read(&v, &u, log, NOW + i)), !deleted);
+            }
+        }
+    }
+}
+
+/// Several saves for a login that was renamed before they came: the new
+/// login has all their passwords, also where the renamed one, once a locked
+/// save itself, has the id such a login gets.
+#[test]
+fn saves_for_a_renamed_login_all_leave_their_passwords() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let mut renamed = early_and_real(&v, &u, &mut log);
+    renamed.username = "al2".into();
+    renamed.updated_at = NOW + 5;
+    save(&v, &u, &mut log, &renamed);
+    locked_save(&v, &mut log, &login("y", "bank.com", "al", "second", 30));
+    locked_save(&v, &mut log, &login("z", "bank.com", "al", "third", 40));
+    for i in 6..9 {
+        let got = read(&v, &u, &mut log, NOW + i);
+        assert_eq!((got.entries.len(), got.pending.len()), (2, 0));
+        let new = got.entries.iter().find(|e| e.username == "al").unwrap();
+        assert_eq!(new.password, "third");
+        assert_eq!(new.password_history.len(), 1);
+        assert_eq!(new.password_history[0].password, "second");
+    }
+}
+
+/// The same with a login joined to another: a change that waited for it is
+/// not dropped because the one that stayed has been renamed.
+#[test]
+fn a_waiting_change_outlives_a_joining_and_a_rename() {
+    let (v, u) = setup();
+    let mut one = VaultLog::default();
+    save(&v, &u, &mut one, &login("a", "bank.com", "al", "pw", 10));
+    save(&v, &u, &mut one, &login("b", "bank.com", "al", "pw", NOW));
+    let change = login("x", "bank.com", "al", "waits", NOW - 5);
+    let mut two = one.clone();
+    locked_save(&v, &mut two, &edit(&change, &["password"], NOW - 5));
+    let mut renamed = read(&v, &u, &mut one, NOW + 1).entries.remove(0);
+    assert_eq!(renamed.id, "a");
+    renamed.username = "al2".into();
+    renamed.updated_at = NOW + 10;
+    save(&v, &u, &mut one, &renamed);
+    sync(&v, &mut one, &mut two);
+    for log in [&mut two, &mut one] {
+        for i in 11..14 {
+            let got = read(&v, &u, log, NOW + i);
+            assert!(got.entries.iter().any(|e| e.password == "waits"));
+        }
+    }
+}

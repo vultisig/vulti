@@ -148,6 +148,44 @@ fn a_decoy_copy_never_holds_a_replaced_password() {
     }
 }
 
+/// Opened by its own password after a sync, the decoy reads two copies of a
+/// login as edits (it cannot know what it is), and the replaced password goes
+/// into a history. The real vault's next unlock takes it out.
+#[test]
+fn a_mirror_empties_the_history_of_a_copy() {
+    let p = Pair::new();
+    let mirror = |log: &VaultLog, password: &str, now| {
+        let e = vault::Entry {
+            id: "e".into(),
+            host: "news.example".into(),
+            username: "reader".into(),
+            password: password.into(),
+            created_at: 5,
+            updated_at: 10,
+            ..Default::default()
+        };
+        p.unlocked
+            .mirror(&p.vault, log, vec![e.into()], now)
+            .unwrap()
+    };
+    let history = |log: &VaultLog, now| {
+        let got = p.unlocked.reconcile(&p.vault, log, now).unwrap();
+        assert_eq!(got.entries[0].password, "second");
+        got.entries[0].password_history.len()
+    };
+    mirror(&p.a, "first", 10);
+    mirror(&p.b, "first", 12);
+    mirror(&p.a, "second", 20);
+    let delta = p.a.delta_for(p.b.summary().unwrap()).unwrap();
+    p.b.apply(&p.vault, delta).unwrap();
+    history(&p.b, 30);
+    assert!(mirror(&p.b, "second", 40));
+    assert_eq!(history(&p.b, 50), 0);
+    assert!(!mirror(&p.b, "second", 60));
+    p.sync(70);
+    assert_eq!((history(&p.a, 80), history(&p.b, 80)), (0, 0));
+}
+
 #[test]
 fn a_share_and_a_new_member_written_in_the_same_second_both_survive() {
     let p = Pair::new();

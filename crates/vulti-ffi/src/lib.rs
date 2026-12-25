@@ -3079,6 +3079,7 @@ impl UnlockedVault {
                         && e.notes == w.notes
                         && e.item == item
                         && e.login_url == w.login_url
+                        && e.password_history.is_empty()
                 });
                 if !same {
                     // Never a password history: not the real vault's, and
