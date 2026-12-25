@@ -957,7 +957,13 @@ class HomesModelTest : LoopbackHarness() {
         val after = d.await("settled", 60_000) { it.screen is Screen.Home && (it.homes.two || it.homes.canAdd) }
         if (after.homes.two) assertTrue(Files.list(store(d).resolve("homes/1/slots")).use { it.count() } > 0 && !Files.exists(store(d).resolve("homes/1/new")))
         else assertTrue(eventually { !Files.exists(store(d).resolve("homes/1")) }, "nothing of the new home stays")
-        if (after.homes.two) { d.model.switchHome(); d.await("the first vault in front") { it.homes.front == 0 } }
+        if (after.homes.two) {
+            // The home screen shows a moment before the run lets go of its vault; a click on the other logo does nothing until then.
+            val atRest = DesktopModel::class.java.getDeclaredMethod("atRest").also { it.isAccessible = true }
+            assertTrue(eventually(20_000) { atRest.invoke(d.model) == true }, "the run lets go of its vault")
+            d.model.switchHome()
+            d.await("the first vault in front") { it.homes.front == 0 }
+        }
         unlockHosted(d, a)
         assertTrue(d.state.entries.any { it.host == "first.example" }, "the first vault is as it was")
         lockBoth(d, a)
