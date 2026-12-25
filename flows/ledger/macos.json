@@ -9,12 +9,16 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 2.2
+   "seconds": 1.1
   },
   "apple.agent": {
    "history": [
@@ -25,12 +29,28 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 2.1
+   "seconds": 0.8
+  },
+  "apple.auto": {
+   "history": [
+    [
+     "2026-12-25",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-25",
+   "last_pass": "2026-12-25",
+   "result": "pass",
+   "seconds": 42.5
   },
   "apple.backup": {
    "history": [
@@ -41,15 +61,23 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 10.1
+   "seconds": 5.0
   },
   "apple.card_scan": {
    "history": [
+    [
+     "2026-12-25",
+     "pass"
+    ],
     [
      "2026-12-25",
      "pass"
@@ -62,6 +90,10 @@
   },
   "apple.codes": {
    "history": [
+    [
+     "2026-12-25",
+     "pass"
+    ],
     [
      "2026-12-25",
      "pass"
@@ -81,12 +113,16 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 49.6
+   "seconds": 44.3
   },
   "apple.emergency": {
    "history": [
@@ -97,22 +133,32 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 155.8
+   "seconds": 63.8
   },
   "apple.fetch": {
    "history": [
     [
      "2026-12-25",
      "fail"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
-   "result": "fail",
+   "last_pass": "2026-12-25",
+   "result": "pass",
+   "seconds": 48.1,
    "tail": [
     "ok    three devices: no picture key, every connection closed",
     "-- getting the vault: progress",
@@ -129,29 +175,41 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 19.7
+   "seconds": 13.0
   },
   "apple.full": {
    "history": [
     [
      "2026-12-21",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
-   "last": "2026-12-21",
-   "last_pass": "2026-12-21",
+   "last": "2026-12-25",
+   "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 483.0
+   "seconds": 852.3
   },
   "apple.health": {
    "history": [
     [
      "2026-12-21",
+     "pass"
+    ],
+    [
+     "2026-12-25",
      "pass"
     ],
     [
@@ -173,12 +231,16 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 5.4
+   "seconds": 3.1
   },
   "apple.import": {
    "history": [
@@ -189,12 +251,16 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 4.8
+   "seconds": 2.9
   },
   "apple.items": {
    "history": [
@@ -205,17 +271,25 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 29.4
+   "seconds": 24.5
   },
   "apple.join_steps": {
    "history": [
     [
      "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-25",
      "pass"
     ],
     [
@@ -233,10 +307,16 @@
     [
      "2026-12-25",
      "fail"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
-   "result": "fail",
+   "last_pass": "2026-12-25",
+   "result": "pass",
+   "seconds": 30.6,
    "tail": [
     "ok    and it unlocks with the device it had missed",
     "ok    past a commit a host waits 15 s for each saved and a guest 30 s for done, then \"No answer\": Android's limits",
@@ -257,15 +337,7 @@
     [
      "2026-12-25",
      "pass"
-    ]
-   ],
-   "last": "2026-12-25",
-   "last_pass": "2026-12-25",
-   "result": "pass",
-   "seconds": 0.2
-  },
-  "apple.locked_drop": {
-   "history": [
+    ],
     [
      "2026-12-25",
      "pass"
@@ -274,7 +346,23 @@
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 4.9
+   "seconds": 0.1
+  },
+  "apple.locked_drop": {
+   "history": [
+    [
+     "2026-12-25",
+     "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-25",
+   "last_pass": "2026-12-25",
+   "result": "pass",
+   "seconds": 1.3
   },
   "apple.locked_inbox": {
    "history": [
@@ -285,15 +373,7 @@
     [
      "2026-12-25",
      "pass"
-    ]
-   ],
-   "last": "2026-12-25",
-   "last_pass": "2026-12-25",
-   "result": "pass",
-   "seconds": 31.0
-  },
-  "apple.long_list": {
-   "history": [
+    ],
     [
      "2026-12-25",
      "pass"
@@ -302,12 +382,12 @@
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 0.9
+   "seconds": 20.5
   },
-  "apple.one_device": {
+  "apple.long_list": {
    "history": [
     [
-     "2026-12-19",
+     "2026-12-25",
      "pass"
     ],
     [
@@ -318,10 +398,18 @@
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 76.9
+   "seconds": 0.3
   },
-  "apple.records": {
+  "apple.one_device": {
    "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
+    ],
     [
      "2026-12-25",
      "pass"
@@ -330,7 +418,23 @@
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 65.6
+   "seconds": 27.7
+  },
+  "apple.records": {
+   "history": [
+    [
+     "2026-12-25",
+     "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-25",
+   "last_pass": "2026-12-25",
+   "result": "pass",
+   "seconds": 47.7
   },
   "apple.relay": {
    "history": [
@@ -353,12 +457,16 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 4.2
+   "seconds": 1.9
   },
   "apple.share": {
    "history": [
@@ -369,12 +477,16 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 40.8
+   "seconds": 18.0
   },
   "apple.ssh": {
    "history": [
@@ -385,27 +497,23 @@
     [
      "2026-12-25",
      "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
     ]
    ],
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 3.5
+   "seconds": 2.3
   },
   "apple.tailcat": {
    "history": [
     [
      "2026-12-25",
      "pass"
-    ]
-   ],
-   "last": "2026-12-25",
-   "last_pass": "2026-12-25",
-   "result": "pass",
-   "seconds": 22.5
-  },
-  "apple.two_device": {
-   "history": [
+    ],
     [
      "2026-12-25",
      "pass"
@@ -414,10 +522,30 @@
    "last": "2026-12-25",
    "last_pass": "2026-12-25",
    "result": "pass",
-   "seconds": 119.0
+   "seconds": 19.1
+  },
+  "apple.two_device": {
+   "history": [
+    [
+     "2026-12-25",
+     "pass"
+    ],
+    [
+     "2026-12-25",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-25",
+   "last_pass": "2026-12-25",
+   "result": "pass",
+   "seconds": 67.2
   },
   "apple.wifi_scan": {
    "history": [
+    [
+     "2026-12-25",
+     "pass"
+    ],
     [
      "2026-12-25",
      "pass"
@@ -1279,6 +1407,752 @@
     "apple.tailcat": "pass",
     "apple.two_device": "pass",
     "apple.wifi_scan": "pass"
+   }
+  },
+  {
+   "date": "2026-12-25",
+   "manual": [
+    [
+     "restore_retired",
+     "mac"
+    ],
+    [
+     "copy_password",
+     "iphone"
+    ],
+    [
+     "install_no_biometrics",
+     "mac"
+    ],
+    [
+     "agent_need_logins_other_device",
+     "mac"
+    ],
+    [
+     "install",
+     "iphone"
+    ]
+   ],
+   "pairs": [
+    [
+     "replace_lost_device",
+     "iphone",
+     "apple.key_change"
+    ],
+    [
+     "replace_lost_device",
+     "mac",
+     "apple.key_change"
+    ],
+    [
+     "key_change_interrupted",
+     "iphone",
+     "apple.key_change"
+    ],
+    [
+     "key_change_interrupted",
+     "mac",
+     "apple.key_change"
+    ],
+    [
+     "unlock_pair",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "unlock_pair",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "unlock_typo_name",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "create_cancel_auth",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "auto_lock",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "create_peer_drops",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "add_second_vault",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "switch_main_vault",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "create_three_device",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "create_cancel_auth",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "switch_main_vault",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "lock",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "lose_device",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "lock",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "lose_device",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "add_passkey",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "unlock_cancel_auth",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "decoy_browse",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "decoy_browse",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "add_second_vault",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "unlock_peer_denies",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "auto_lock",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "unlock_peer_offline",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "unlock_cancel_auth",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "unlock_peer_offline",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "add_passkey",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "create_peer_drops",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "unlock_typo_name",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "unlock_peer_denies",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "create_three_device",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "add_wifi",
+     "mac",
+     "apple.items"
+    ],
+    [
+     "unlock_picture_key",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "restore_bad_backup",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "add_card_scan",
+     "mac",
+     "apple.card_scan"
+    ],
+    [
+     "locked_sync_other_device",
+     "iphone",
+     "apple.auto"
+    ],
+    [
+     "unlock_merges_pending",
+     "iphone",
+     "apple.locked_drop"
+    ],
+    [
+     "add_file_too_big",
+     "mac",
+     "apple.files"
+    ],
+    [
+     "ssh_sign",
+     "mac",
+     "apple.ssh"
+    ],
+    [
+     "add_card_scan",
+     "iphone",
+     "apple.items"
+    ],
+    [
+     "make_emergency_key",
+     "iphone",
+     "apple.emergency"
+    ],
+    [
+     "edit_login",
+     "mac",
+     "apple.records"
+    ],
+    [
+     "add_file",
+     "mac",
+     "apple.files"
+    ],
+    [
+     "import_passwords",
+     "mac",
+     "apple.import"
+    ],
+    [
+     "ssh_sign_denied",
+     "mac",
+     "apple.ssh"
+    ],
+    [
+     "health_review",
+     "iphone",
+     "apple.health"
+    ],
+    [
+     "import_passwords",
+     "iphone",
+     "apple.import"
+    ],
+    [
+     "import_codes",
+     "mac",
+     "apple.codes"
+    ],
+    [
+     "locked_add",
+     "iphone",
+     "apple.locked_inbox"
+    ],
+    [
+     "unlock_wrong_picture",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "locked_add",
+     "mac",
+     "apple.locked_inbox"
+    ],
+    [
+     "lose_everything_two_device",
+     "mac",
+     "apple.emergency"
+    ],
+    [
+     "create_bad_name",
+     "iphone",
+     "apple.rename"
+    ],
+    [
+     "unlock_wrong_emergency",
+     "iphone",
+     "apple.emergency"
+    ],
+    [
+     "create_two_device",
+     "iphone",
+     "apple.two_device"
+    ],
+    [
+     "search_list",
+     "iphone",
+     "apple.list"
+    ],
+    [
+     "share_with_member",
+     "mac",
+     "apple.share"
+    ],
+    [
+     "unlock_emergency",
+     "iphone",
+     "apple.emergency"
+    ],
+    [
+     "join_unreachable",
+     "mac",
+     "apple.tailcat"
+    ],
+    [
+     "add_device",
+     "mac",
+     "apple.add_device"
+    ],
+    [
+     "lose_only_device",
+     "mac",
+     "apple.backup"
+    ],
+    [
+     "import_codes",
+     "iphone",
+     "apple.codes"
+    ],
+    [
+     "add_file_too_big",
+     "iphone",
+     "apple.files"
+    ],
+    [
+     "share_revoke",
+     "mac",
+     "apple.share"
+    ],
+    [
+     "restore_one_device_without_device",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "create_two_device",
+     "mac",
+     "apple.two_device"
+    ],
+    [
+     "make_emergency_key",
+     "mac",
+     "apple.emergency"
+    ],
+    [
+     "locked_drop_file",
+     "iphone",
+     "apple.locked_drop"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "locked_get_none",
+     "iphone",
+     "apple.records"
+    ],
+    [
+     "create_one_device",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "unlock_merges_pending",
+     "mac",
+     "apple.locked_drop"
+    ],
+    [
+     "join_unreachable",
+     "iphone",
+     "apple.tailcat"
+    ],
+    [
+     "export_backup",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "import_bad_file",
+     "mac",
+     "apple.import"
+    ],
+    [
+     "lose_everything_two_device",
+     "iphone",
+     "apple.emergency"
+    ],
+    [
+     "export_backup",
+     "mac",
+     "apple.backup"
+    ],
+    [
+     "add_bad_otp",
+     "mac",
+     "apple.codes"
+    ],
+    [
+     "retire_login",
+     "mac",
+     "apple.decoy_retired"
+    ],
+    [
+     "add_bad_otp",
+     "iphone",
+     "apple.codes"
+    ],
+    [
+     "unlock_decoy",
+     "iphone",
+     "apple.full"
+    ],
+    [
+     "rename_vault",
+     "iphone",
+     "apple.rename"
+    ],
+    [
+     "rename_peer_offline",
+     "iphone",
+     "apple.rename"
+    ],
+    [
+     "health_review",
+     "mac",
+     "apple.health"
+    ],
+    [
+     "agent_rotate",
+     "mac",
+     "apple.agent"
+    ],
+    [
+     "locked_get_none",
+     "mac",
+     "apple.records"
+    ],
+    [
+     "member_asks_code",
+     "iphone",
+     "apple.share"
+    ],
+    [
+     "unlock_picture_key",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "locked_get",
+     "mac",
+     "apple.records"
+    ],
+    [
+     "add_note",
+     "mac",
+     "apple.items"
+    ],
+    [
+     "import_bad_file",
+     "iphone",
+     "apple.import"
+    ],
+    [
+     "add_id_scan",
+     "iphone",
+     "apple.id_scan"
+    ],
+    [
+     "decoy_from_retired",
+     "mac",
+     "apple.decoy_retired"
+    ],
+    [
+     "add_file",
+     "iphone",
+     "apple.files"
+    ],
+    [
+     "restore_bad_backup",
+     "mac",
+     "apple.backup"
+    ],
+    [
+     "join_vault",
+     "mac",
+     "apple.join_steps"
+    ],
+    [
+     "share_wrong_code",
+     "iphone",
+     "apple.share"
+    ],
+    [
+     "member_asks_code",
+     "mac",
+     "apple.share"
+    ],
+    [
+     "search_list",
+     "mac",
+     "apple.long_list"
+    ],
+    [
+     "share_with_member",
+     "iphone",
+     "apple.share"
+    ],
+    [
+     "share_wrong_code",
+     "mac",
+     "apple.share"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "unlock_wrong_emergency",
+     "mac",
+     "apple.emergency"
+    ],
+    [
+     "create_bad_name",
+     "mac",
+     "apple.rename"
+    ],
+    [
+     "rename_peer_offline",
+     "mac",
+     "apple.rename"
+    ],
+    [
+     "unlock_qr",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "agent_rotation_refused",
+     "mac",
+     "apple.agent"
+    ],
+    [
+     "add_wifi",
+     "iphone",
+     "apple.wifi_scan"
+    ],
+    [
+     "add_note",
+     "iphone",
+     "apple.items"
+    ],
+    [
+     "retire_login",
+     "iphone",
+     "apple.decoy_retired"
+    ],
+    [
+     "locked_get",
+     "iphone",
+     "apple.records"
+    ],
+    [
+     "unlock_qr",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "add_login",
+     "mac",
+     "apple.list"
+    ],
+    [
+     "edit_login",
+     "iphone",
+     "apple.records"
+    ],
+    [
+     "add_id_scan",
+     "mac",
+     "apple.id_scan"
+    ],
+    [
+     "agent_allow",
+     "mac",
+     "apple.agent"
+    ],
+    [
+     "decoy_from_retired",
+     "iphone",
+     "apple.decoy_retired"
+    ],
+    [
+     "create_one_device",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "lose_only_device",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "add_otp",
+     "mac",
+     "apple.codes"
+    ],
+    [
+     "add_login",
+     "iphone",
+     "apple.list"
+    ],
+    [
+     "rename_vault",
+     "mac",
+     "apple.rename"
+    ],
+    [
+     "unlock_decoy",
+     "mac",
+     "apple.full"
+    ],
+    [
+     "join_vault",
+     "iphone",
+     "apple.join_steps"
+    ],
+    [
+     "unlock_emergency",
+     "mac",
+     "apple.emergency"
+    ],
+    [
+     "unlock_wrong_picture",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "restore_one_device_without_device",
+     "mac",
+     "apple.backup"
+    ],
+    [
+     "add_otp",
+     "iphone",
+     "apple.codes"
+    ],
+    [
+     "add_device",
+     "iphone",
+     "apple.add_device"
+    ],
+    [
+     "locked_sync_other_device",
+     "mac",
+     "apple.auto"
+    ],
+    [
+     "share_revoke",
+     "iphone",
+     "apple.share"
+    ]
+   ],
+   "results": {
+    "apple.add_device": "pass",
+    "apple.agent": "pass",
+    "apple.auto": "pass",
+    "apple.backup": "pass",
+    "apple.card_scan": "pass",
+    "apple.codes": "pass",
+    "apple.decoy_retired": "pass",
+    "apple.emergency": "pass",
+    "apple.files": "pass",
+    "apple.full": "pass",
+    "apple.health": "pass",
+    "apple.id_scan": "pass",
+    "apple.import": "pass",
+    "apple.items": "pass",
+    "apple.join_steps": "pass",
+    "apple.key_change": "pass",
+    "apple.list": "pass",
+    "apple.locked_drop": "pass",
+    "apple.locked_inbox": "pass",
+    "apple.long_list": "pass",
+    "apple.one_device": "pass",
+    "apple.records": "pass",
+    "apple.rename": "pass",
+    "apple.share": "pass",
+    "apple.ssh": "pass",
+    "apple.tailcat": "pass",
+    "apple.two_device": "pass",
+    "apple.wifi_scan": "pass"
+   }
+  },
+  {
+   "date": "2026-12-25",
+   "manual": [],
+   "pairs": [
+    [
+     "unlock_pair",
+     "mac",
+     "apple.fetch"
+    ],
+    [
+     "unlock_pair",
+     "iphone",
+     "apple.fetch"
+    ]
+   ],
+   "results": {
+    "apple.fetch": "pass"
    }
   }
  ],
