@@ -118,17 +118,15 @@ object CodeImportBefore {
 
     fun actions(entries: List<Entry>, codes: List<Totp>, choice: Map<Int, String>): List<CodeAction> {
         val plan = planCodeImport(entries, codes)
-        val byId = entries.associateBy { it.id }
-        fun attachOrNew(code: Totp, id: String?): CodeAction {
-            val old = id?.let { byId[it] }
-            return if (old != null && old.totp == null && !old.deleted) CodeAction.Attach(old.id) else CodeAction.NewLogin(site(code.issuer))
-        }
+        // A login gets one code: those the plan attaches come first, then the user's in their order.
+        val free = entries.filter { it.totp == null && !it.deleted }.mapTo(HashSet()) { it.id }
+        for (p in plan) if (p is CodePlacement.Attach) free.remove(p.entryId)
         return codes.mapIndexed { i, code ->
             when (val p = plan.getOrElse(i) { CodePlacement.NewLogin("") }) {
                 is CodePlacement.AlreadyThere -> CodeAction.Nothing
-                is CodePlacement.Attach -> attachOrNew(code, p.entryId)
-                is CodePlacement.NewLogin -> attachOrNew(code, null)
-                is CodePlacement.Place -> attachOrNew(code, choice[i]?.ifEmpty { null })
+                is CodePlacement.Attach -> CodeAction.Attach(p.entryId)
+                is CodePlacement.NewLogin -> CodeAction.NewLogin(site(code.issuer))
+                is CodePlacement.Place -> choice[i]?.takeIf(free::remove)?.let(CodeAction::Attach) ?: CodeAction.NewLogin(site(code.issuer))
             }
         }
     }

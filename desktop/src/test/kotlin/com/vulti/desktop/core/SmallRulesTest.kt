@@ -93,6 +93,17 @@ class SmallRulesTest {
             assertEquals(CodeImportBefore.actions(entries, codes, choice), now)
             assertEquals(CodeAction.NewLogin("login.x.com"), now[4])
         }
+        // One code a login: jo's own first, wherever it stands, then those placed by hand.
+        val three = listOf(code("GitHub", "", "MZXW6YTBOI"), code("GitHub", ""), code("GitHub", "jo", "KRSXG5CTMVRXEZLU"))
+        for ((codes, choice, want) in listOf(
+            Triple(three.take(2), mapOf(0 to jo.id, 1 to jo.id), listOf(jo.id, null)),
+            Triple(three.take(2), mapOf(0 to jo.id, 1 to al.id), listOf(jo.id, al.id)),
+            Triple(three, mapOf(0 to jo.id, 1 to al.id), listOf(null, al.id, jo.id)),
+        )) {
+            val placed = want.map { if (it == null) CodeAction.NewLogin("") else CodeAction.Attach(it) }
+            assertEquals(placed, codeImportActions(entries, codes, choice.mapKeys { it.key.toUInt() }, false))
+            assertEquals(placed, CodeImportBefore.actions(entries, codes, choice))
+        }
         val again = listOf(code("github", "JO"), code("GitHub", "jo", "MZXW6YTBOI"), code("github", "jo", "mzxw6ytboi"))
         assertEquals(listOf(1u), codesNotHeld(codes, again))
         assertEquals(listOf(again[1]), CodeImportBefore.notHeld(codes, again))

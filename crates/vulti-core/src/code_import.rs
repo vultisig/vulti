@@ -1230,30 +1230,41 @@ pub enum Action {
 
 /// What an import does with each of `codes`: as [`plan`] has it, and where
 /// that leaves the code to the user, as `chosen` says (the code's place, and
-/// the id of a login, or empty for a new one). A code nobody placed, or whose
-/// login has a code by now, goes onto a new login, so that none is lost.
+/// the id of a login, or empty for a new one). A login gets one code: those
+/// `plan` attaches come first, wherever they stand, then the user's in their
+/// order. A code nobody placed, or whose login has a code by now, goes onto a
+/// new login, so that none is lost.
 pub fn actions(
     entries: &[Entry],
     codes: &[Totp],
     chosen: &BTreeMap<usize, String>,
     guess: bool,
 ) -> Vec<Action> {
-    let free: HashSet<&str> = entries
+    let mut free: HashSet<&str> = entries
         .iter()
         .filter(|e| e.totp.is_none() && !e.deleted)
         .map(|e| e.id.as_str())
         .collect();
-    let planned = plan(entries, codes).into_iter().zip(codes).enumerate();
+    let planned = plan(entries, codes);
+    for place in &planned {
+        if let Placement::Attach(id) = place {
+            free.remove(id.as_str());
+        }
+    }
+    let planned = planned.into_iter().zip(codes).enumerate();
     planned
         .map(|(i, (place, code))| {
-            let login = match &place {
+            let login = match place {
                 Placement::AlreadyThere(_) => return Action::Nothing,
                 Placement::Attach(id) => Some(id),
-                Placement::Place(_) => chosen.get(&i),
+                Placement::Place(_) => chosen
+                    .get(&i)
+                    .filter(|id| free.remove(id.as_str()))
+                    .cloned(),
                 Placement::NewLogin(_) => None,
             };
-            match login.filter(|id| free.contains(id.as_str())) {
-                Some(id) => Action::Attach(id.clone()),
+            match login {
+                Some(id) => Action::Attach(id),
                 None => Action::NewLogin(issuer_site(&code.issuer, guess)),
             }
         })
@@ -1450,6 +1461,39 @@ mod tests {
             acts(&[])[..],
             "only where it was asked"
         );
+    }
+
+    #[test]
+    fn a_login_gets_one_code() {
+        let login = |id: &str| Entry {
+            id: id.into(),
+            host: "github.com".into(),
+            username: id.into(),
+            ..Entry::default()
+        };
+        let entries = [login("jo"), login("al")];
+        let acts = |codes: &[Totp], chosen: &[(usize, &str)]| {
+            let chosen = chosen.iter().map(|(i, id)| (*i, id.to_string())).collect();
+            actions(&entries, codes, &chosen, true)
+        };
+        let onto = |id: &str| Action::Attach(id.into());
+        let new = || Action::NewLogin("github.com".into());
+        let any = |secret: &str| code("GitHub", "", secret);
+        let (a, b) = (any("JBSWY3DPEHPK3PXP"), any("GEZDGNBVGY3TQOJQ"));
+        let two = [a.clone(), b.clone()];
+        assert_eq!(acts(&two, &[(0, "jo"), (1, "jo")]), [onto("jo"), new()]);
+        assert_eq!(
+            acts(&two, &[(0, "jo"), (1, "al")]),
+            [onto("jo"), onto("al")]
+        );
+        // The code that is jo's by its account gets there, first or last.
+        let jos = code("GitHub", "jo", "JBSWY3DPEHPK3PXQ");
+        let last = [a.clone(), b.clone(), jos.clone()];
+        assert_eq!(
+            acts(&last, &[(0, "jo"), (1, "al")]),
+            [new(), onto("al"), onto("jo")]
+        );
+        assert_eq!(acts(&[jos, a], &[(1, "jo")]), [onto("jo"), new()]);
     }
 
     #[test]

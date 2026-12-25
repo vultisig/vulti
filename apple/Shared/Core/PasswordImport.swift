@@ -450,19 +450,18 @@ enum CodeImportBefore {
 
     static func actions(_ entries: [Entry], _ codes: [Totp], choice: [Int: String]) -> [CodeAction] {
         let plan = planCodeImport(entries: entries, codes: codes)
-        func attachOrNew(_ code: Totp, to id: String?) -> CodeAction {
-            if let id, let e = entries.first(where: { $0.id == id }), e.totp == nil, !e.deleted { return .attach(entryId: id) }
-            return .newLogin(site: site(code.issuer))
-        }
+        // A login gets one code: those the plan attaches come first, then the user's in their order.
+        var free = Set(entries.filter { $0.totp == nil && !$0.deleted }.map(\.id))
+        for case .attach(let id) in plan { free.remove(id) }
         return codes.enumerated().map { i, code in
             switch plan[i] {
             case .alreadyThere: return .nothing
-            case .attach(let id): return attachOrNew(code, to: id)
-            case .newLogin: return attachOrNew(code, to: nil)
+            case .attach(let id): return .attach(entryId: id)
+            case .newLogin: return .newLogin(site: site(code.issuer))
             case .place:
                 // Unresolved placements default to a new login, so nothing is lost.
-                let chosen = choice[i]
-                return attachOrNew(code, to: (chosen?.isEmpty ?? true) ? nil : chosen)
+                if let id = choice[i], free.remove(id) != nil { return .attach(entryId: id) }
+                return .newLogin(site: site(code.issuer))
             }
         }
     }
