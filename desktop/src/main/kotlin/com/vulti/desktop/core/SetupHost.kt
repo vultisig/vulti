@@ -127,7 +127,9 @@ class SetupHost(
             val members = if (twoDevices) listOf(1, 2, EMERGENCY) else listOf(1, 2, 3)
             val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "names" to JoinProgress.wire(join.joined)) +
                 (if (twoDevices) mapOf("members" to members) else emptyMap()) + host.tcsField(tcs, 1)
-            phones.forEach { it.send(rosterMsg) }
+            // The phone that waits first: phone 2 opens the peer link as soon as it has the roster, and its
+            // offer must not reach phone 3 before that has its own.
+            phones.asReversed().forEach { it.send(rosterMsg) }
 
             // 8. Dealings. A phone too old for two devices fails at the roster (it wants ids 1, 2 and 3).
             val dealings = mutableMapOf(1 to me.dealing())

@@ -2206,7 +2206,8 @@ class Engine(
             val knownTcs = state.tcs.filterKeys { it != lost && it in roster.keys } + (newTc?.let { mapOf(lost to it) } ?: emptyMap())
             val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "public_shares" to B64.encode(oldPublic),
                 "names" to JoinProgress.wire(join.joined)) + tcsField(knownTcs, h)
-            gS.send(rosterMsg); gN.send(rosterMsg)
+            // First to the guest with the higher id, which waits for the other's offer (as in setup).
+            (if (s < lost) listOf(gN, gS) else listOf(gS, gN)).forEach { it.send(rosterMsg) }
 
             // 5. Dealings: the host's and the other device's.
             val pair = listOf(h, s).sorted()
@@ -2638,7 +2639,9 @@ class Engine(
             if (!two) { joined[0].relayTo = joined[1]; joined[1].relayTo = joined[0] }
             val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "names" to JoinProgress.wire(join.joined)) +
                 (if (two) mapOf("members" to listOf(1, 2, EMERGENCY_ID)) else emptyMap()) + tcsField(tcs, 1)
-            joined.forEach { it.send(rosterMsg) }
+            // The guest that waits first: the other, with the lower id, opens the peer link as soon as it has
+            // the roster, and its offer must not reach the third device before that has its own.
+            joined.asReversed().forEach { it.send(rosterMsg) }
 
             // 8. Dealings. A device too old for two devices answers as for three and fails at the roster.
             val dealings = sortedMapOf(1 to me.dealing())
