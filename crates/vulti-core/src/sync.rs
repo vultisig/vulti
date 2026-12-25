@@ -39,7 +39,7 @@ use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// What a record is sealed under (`crate::vault`).
 const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
@@ -1600,8 +1600,25 @@ impl UnlockedVault {
         rng: &mut impl CryptoRng,
     ) -> Result<Entry> {
         let stamped = self.stamped(entry);
-        log.add(&self.seal_exact(vault, &stamped, rng)?);
+        self.write_exact(vault, log, &stamped, rng)?;
         Ok(stamped)
+    }
+
+    /// [`Self::write`] with the change times as given; the record's id. The
+    /// session has read it then: the next save of the entry is stamped
+    /// against it, not against one of the versions it was merged from.
+    fn write_exact(
+        &self,
+        vault: &VaultPublic,
+        log: &mut VaultLog,
+        entry: &Entry,
+        rng: &mut impl CryptoRng,
+    ) -> Result<String> {
+        let sealed = self.seal_exact(vault, entry, rng)?;
+        log.add(&sealed);
+        // Opened now instead of at the next read of the log, as any record.
+        wipe(&mut self.open_record_cached(&sealed)?.0);
+        Ok(record_id(&sealed))
     }
 
     /// A login taken in from a locked save before the login that save was
@@ -1709,7 +1726,7 @@ impl UnlockedVault {
             // Its earlier passwords go to the login, where there is room:
             // the change that waits for review names only the last.
             if let Some(entry) = with_past_of(to, copy) {
-                self.seal_exact(vault, &entry, rng).map(|s| log.add(&s))?;
+                self.write_exact(vault, log, &entry, rng)?;
                 live[login] = entry;
             }
             self.write(vault, log, &tombstone, rng)?;
@@ -1870,9 +1887,9 @@ impl UnlockedVault {
                         updated_at: later(now, newest.entry.updated_at),
                         ..merged
                     };
-                    let sealed = self.seal_entry(vault, &entry, rng)?;
-                    log.add(&sealed);
-                    drop.push(std::mem::replace(&mut newest.record, record_id(&sealed)));
+                    let stamped = Zeroizing::new(self.stamped(&entry));
+                    let record = self.write_exact(vault, log, &stamped, rng)?;
+                    drop.push(std::mem::replace(&mut newest.record, record));
                     newest.entry = entry;
                 }
             }
@@ -1901,9 +1918,8 @@ impl UnlockedVault {
                     updated_at: crate::merge::after(newest.entry.updated_at),
                     ..merged
                 };
-                let sealed = self.seal_exact(vault, &entry, rng)?;
-                log.add(&sealed);
-                drop.push(std::mem::replace(&mut newest.record, record_id(&sealed)));
+                let record = self.write_exact(vault, log, &entry, rng)?;
+                drop.push(std::mem::replace(&mut newest.record, record));
                 wipe(&mut newest.entry);
                 newest.entry = entry;
             }
@@ -1918,9 +1934,8 @@ impl UnlockedVault {
             let mut bare = marker(&v.entry);
             if bare != v.entry {
                 bare.updated_at += 1;
-                let sealed = self.seal_exact(vault, &bare, rng)?;
-                log.add(&sealed);
-                drop.push(std::mem::replace(&mut v.record, record_id(&sealed)));
+                let record = self.write_exact(vault, log, &bare, rng)?;
+                drop.push(std::mem::replace(&mut v.record, record));
                 wipe(&mut v.entry);
                 v.entry = bare;
             }
@@ -2234,7 +2249,7 @@ impl UnlockedVault {
                 created_at: keep.created_at,
                 ..filled_in(one, &logins)
             };
-            self.seal_exact(vault, &one, rng).map(|s| log.add(&s))?;
+            self.write_exact(vault, log, &one, rng)?;
             // Each deletion is dated by what it deletes, not by the newest of
             // them all: a change made to that login on another device
             // meanwhile is newer, and stays.

@@ -3690,7 +3690,8 @@ edit wrote its whole older copy, and the notes were gone.
   `item`, `file`, `login_url`, `retired_at`, `second_factor`, `label`,
   `alt_hosts`), the Unix seconds it last changed. `UnlockedVault::seal_entry`
   sets them: a field that differs from the session's newest version of the
-  entry changed at the new `updated_at`, the others keep theirs. Only the
+  entry (a merge it wrote itself included) changed at the new `updated_at`,
+  the others keep theirs. Only the
   stamps older than the version's `updated_at` are written; a field without
   one changed at `updated_at`, so a new entry carries none. The apps
   never set or see them (reconcile hands entries out without). A deletion
