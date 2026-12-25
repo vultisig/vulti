@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{locked_save, login, save, setup, sync};
+use common::{create, dkg_k, locked_save, login, save, setup, sync, unlock, MEMBERS};
 use std::time::{Duration, Instant};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::{Merge, Reconciled, Resolution, VaultLog};
@@ -1057,5 +1057,54 @@ fn known_limitation_a_login_deleted_by_a_clock_that_is_behind_comes_back_with_th
             );
             assert!(got.pending.is_empty());
         }
+    }
+}
+
+/// Two devices edit one login in the same second. The next save made on a
+/// device that read both is stamped against the one every device takes for
+/// the newer (the date, then the record id), not against either by chance.
+#[test]
+fn a_save_after_two_in_one_second_has_the_same_change_times_every_time() {
+    let (s, k) = dkg_k(&MEMBERS);
+    let v = create(&s, &k).0;
+    let session = || unlock(&v, &s[0], &s[1]);
+    let base = login("a", "bank.com", "al", "pw", NOW);
+    // Either may have the higher record id: enough logs to have both.
+    for _ in 0..6 {
+        let mut log = VaultLog::default();
+        save(&v, &session(), &mut log, &base);
+        let mut other = log.clone();
+        for (log, password, notes) in [(&mut log, "new", ""), (&mut other, "pw", "note")] {
+            let u = session();
+            read(&v, &u, log, NOW);
+            let e = Entry {
+                password: password.into(),
+                notes: notes.into(),
+                updated_at: NOW + 10,
+                ..base.clone()
+            };
+            save(&v, &u, log, &e);
+        }
+        sync(&v, &mut log, &mut other);
+
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..12 {
+            let (u, mut log) = (session(), log.clone());
+            // Copies are not merged: the newer stays, whole.
+            let got = u.reconcile_copies(&v, &mut log, NOW + 20, &mut OsRng);
+            let newer = got.unwrap().entries.remove(0);
+            let mut next = Entry {
+                label: "work".into(),
+                updated_at: NOW + 30,
+                ..newer.clone()
+            };
+            next.stamps.clear();
+            let sealed = u.seal_entry(&v, &next, &mut OsRng).unwrap();
+            let next = u.open_entry(&sealed).unwrap();
+            let changed = |f: &&str| vulti_core::merge::stamp(&next, f) > NOW + 10;
+            let fields = vulti_core::merge::FIELDS.iter().copied();
+            seen.insert(fields.filter(changed).collect::<Vec<_>>());
+        }
+        assert_eq!(seen, [vec!["label"]].into(), "what changed with the label");
     }
 }

@@ -913,14 +913,14 @@ impl UnlockedVault {
     }
 
     /// This session's newest authenticated version of entry `id`, among
-    /// the records it has read.
+    /// the records it has read. Of two with one date, the one with the
+    /// higher record id, as every device reads the log (`sync`).
     fn cached_version(&self, id: &str) -> Option<Entry> {
         self.cache()
-            .values()
-            .filter(|(e, authenticated)| *authenticated && e.id == id)
-            .map(|(e, _)| &**e)
-            .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
-            .cloned()
+            .iter()
+            .filter(|(_, (e, authenticated))| *authenticated && e.id == id)
+            .max_by_key(|(record, (e, _))| (e.updated_at, *record))
+            .map(|(_, (e, _))| Entry::clone(e))
     }
 
     /// [`Self::seal_entry`] with its change times as given: a merge of
