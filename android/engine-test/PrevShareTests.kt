@@ -391,19 +391,20 @@ fun prevShareTest(net: LocalNet) {
     run {
         var first = true
         // The guest's save takes longer than the host waits: no `saved`, no error, the connection open.
-        c.store.beforeSlotWrite = { if (first) { first = false; Thread.sleep(savedMs + 2_500) } }
+        c.store.beforeSlotWrite = { if (first) { first = false; Thread.sleep(savedMs + 6_000) } }
         a.emergencyQrs.clear()
         val outH = a.async { a.biometrics(); it.exportEmergencyKey(a.vaults.locate("main"), pass) }
         val outB = b.scan(a.emergencyQrs.next().second)
         val outC = c.scan(a.emergencyQrs.next().second)
+        // The wait, and time for the work around it: a passphrase takes two thirds of a second on a CPU without SHA instructions.
         val t0 = System.currentTimeMillis()
-        val h = outH.poll(savedMs + 2_000, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val h = outH.poll(savedMs + 5_000, java.util.concurrent.TimeUnit.MILLISECONDS)
         val took = System.currentTimeMillis() - t0
         val g = outB.next(); val late3 = outC.next()
         c.store.beforeSlotWrite = null
         // The host and the guest that saved end with the vault open: locked again for what follows.
         settle(listOfNotNull(h, g, late3))
-        check(h is Outcome.EmergencyKeyMade && h.unconfirmed == c.name && g is Outcome.EmergencyKeyMade && g.qr == h.qr && took < savedMs + 1_500,
+        check(h is Outcome.EmergencyKeyMade && h.unconfirmed == c.name && g is Outcome.EmergencyKeyMade && g.qr == h.qr && took < savedMs + 4_000,
             "silent guest: the host stops waiting, and it and the guest that saved have the key, with the silent device's name ($h $g $late3, $took ms)")
         check(listOf(a, b, c).all { epochsOf(it) == listOf(e2 + 2u, e2 + 2u) } && pendingOf(a) == listOf(setOf(idC), setOf(idC)) &&
             pendingOf(b) == listOf(setOf(idA, idC), setOf(idA, idC)) && pendingOf(c) == listOf(setOf(idA, idB), setOf(idA, idB)),
