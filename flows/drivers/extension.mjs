@@ -119,6 +119,8 @@ function world({ app = {}, tabUrl = "https://shop.example/login", page = {}, fra
           case "fillInPage": return [{ result: page.fill || { filledUser: true, filledPassword: true, filledCode: !!(args[3]) } }];
           case "fillChangeInPage": return [{ result: page.change || { current: true, newFields: 2 } }];
           case "cardInPage": return [{ result: args[1] ? { filled: ["number", "expiry", "cvv"] } : { cardForm: !!page.cardForm } }];
+          // `page.probes`: what each look after an agent's fill finds, the last one from then on.
+          case "agentProbe": return [{ frameId: 0, result: page.probes ? (page.probes.length > 1 ? page.probes.shift() : page.probes[0]) : null }];
           default: return [{ result: null }];
         }
       },
@@ -360,6 +362,24 @@ const CASES = {
     check(!JSON.stringify(done).includes('"b"'), "the report carries no password");
     await w.page_({ type: "submitted", username: "x", password: "b" });
     check(!(await w.popup({ type: "state" })).pending, "the agent's own submit is not offered for saving");
+    // The page took the form away before the second look: its answer is on the page by then.
+    const seen = (o) => ({ doc: 1, password: 0, error: 0, alerts: 0, marks: 0, code: false, ...o });
+    const sent = async (...probes) => {
+      const p = world({ app: { "agent-fill": { ok: true, fill: { rotation: "r1", form: "change", current: "a", new: "b" } } }, page: { probes } });
+      await p.page_({ type: "agent-check" });
+      await new Promise((r) => setTimeout(r, 2600));
+      return p.native.filter((m) => m.type === "agent-filled").map((m) => m.filled.after_submit).find(Boolean);
+    };
+    const [marked, announced, quiet, old] = await Promise.all([
+      sent(seen({ password: 1 }), seen({ marks: 30 })),
+      sent(seen({ password: 1 }), seen({ alerts: 30 })),
+      sent(seen({ password: 1 }), seen()),
+      sent(seen({ password: 1, marks: 30 }), seen({ marks: 30 })),
+    ]);
+    check(marked?.left_form === true && marked.error_shown === true, "a refusal shown at once, the form gone, is reported as an error");
+    check(announced === undefined, "something announced at once, the form gone, is not reported as a form left without an error");
+    check(quiet?.left_form === true && quiet.error_shown === false, "a form gone at once with nothing said is reported as left");
+    check(old?.left_form === true && old.error_shown === false, "an error that was there before the fill is not the page's answer");
   },
   async code_ask_owner() {
     let state = "asking";

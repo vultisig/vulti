@@ -450,7 +450,9 @@ function fillInPage(host, username, password, code, codeOnly = false, submit = f
 // self-contained. A payment-card form (SPEC.md 6.24): its fields told apart
 // by autocomplete (cc-number, cc-exp, cc-exp-month, cc-exp-year, cc-csc,
 // cc-name), else by an unmistakable name or id (android CardFill.kt's
-// rules). `card` null: only says whether the frame has a card number field.
+// rules), else by its label or the text drawn around it. `card` null: only
+// says whether the frame has a card number field. (content.js isCvv knows a
+// CVV by the same signs: change both.)
 // Otherwise fills them: number, expiry (whole, or month and year, text or a
 // list), CVV and cardholder. Never submits.
 // `providers`: the hosts among them that are a payment provider's: there a
@@ -498,10 +500,30 @@ function cardInPage(hosts, card, providers = []) {
     return out;
   };
   const fields = deep(document, "input, select")
-    .filter((el) => visible(el) && !el.disabled && !el.readOnly && el.type !== "hidden" && el.type !== "password")
+    .filter((el) => visible(el) && !el.disabled && !el.readOnly && el.type !== "hidden")
     .map((el) => ({ el, kind: kindOf(el) }))
-    .filter((f) => f.kind);
+    // Many payment pages dot the CVV out: the only password box that is a card's.
+    .filter((f) => f.kind && (f.el.type !== "password" || f.kind === "cvv"));
   const has = fields.some((f) => f.kind === "number");
+  // A CVV or cardholder box named by nothing of its own: by the text drawn
+  // around it, up to the element that holds another box too. Only in the
+  // card number's form.
+  if (has) {
+    const form = fields.find((f) => f.kind === "number").el.form;
+    const boxes = deep(form || document, "input, select, textarea").filter((el) => el.type !== "hidden");
+    const near = (el) => {
+      let at = el;
+      while (at.parentElement && at !== form && !boxes.some((b) => b !== el && at.parentElement.contains(b))) at = at.parentElement;
+      const said = at === el ? "" : at.textContent.trim().replace(/\s+/g, " ").toLowerCase();
+      return said.length <= 80 ? said : ""; // a box's name, not a sentence that mentions a CVV
+    };
+    for (const el of boxes) {
+      if (!/^(text|tel|number|password)$/.test(el.type) || !visible(el) || el.disabled || el.readOnly || fields.some((f) => f.el === el)) continue;
+      const said = near(el);
+      const kind = /\b(cvv|cvc|cvn|csc|cvv2)\b|security code/.test(said) ? "cvv" : /card ?holder|name on (the )?card/.test(said) ? "holder" : null;
+      if (kind && !fields.some((f) => f.kind === kind) && (el.type !== "password" || kind === "cvv")) fields.push({ el, kind });
+    }
+  }
   // Expiry as two lists that say nothing of themselves ("Expiry Date" over
   // both): in the card number's form, the list of the twelve months and
   // the list of years.
@@ -515,17 +537,22 @@ function cardInPage(hosts, card, providers = []) {
   }
   if (!card) return { cardForm: has, host: location.hostname };
   if (!has && !(provider && fields.length)) return { filled: [] };
+  // As a person's typing is seen: the box is entered, changed and left. Pages
+  // move a label off the box, and check it, on focus and blur.
+  const tell = (el, type, bubbles) => el.dispatchEvent(new FocusEvent(type, { bubbles, composed: true }));
   const set = (el, value) => {
     if (el.tagName === "SELECT") {
       const opt = [...el.options].find((o) => value.match(o));
       if (!opt) return false;
       el.value = opt.value;
     } else {
+      tell(el, "focus", false); tell(el, "focusin", true);
       const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
       setter ? setter.call(el, value.text) : (el.value = value.text);
       el.dispatchEvent(new Event("input", { bubbles: true }));
     }
     el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (el.tagName !== "SELECT") { tell(el, "blur", false); tell(el, "focusout", true); }
     return true;
   };
   const text = (t) => ({ text: t, match: (o) => o.value.trim() === t || o.text.trim() === t });
@@ -820,6 +847,8 @@ async function watchAfter(tabId, rotation, filled, frameId) {
   }
   if (!base) return filledPage && frameId !== null ? frameGone() : drop();
   if (filledPage && base.doc !== filledPage.doc) return other(base, filledPage.alerts);
+  // A form gone by now was sent, and the page may show its answer already: what is new is new since the fill.
+  const before = filledPage?.password && !base.password ? filledPage : base;
   let gone = 0, missed = 0;
   for (let i = 0; i < 80; i++) {
     await sleep(700);
@@ -836,7 +865,7 @@ async function watchAfter(tabId, rotation, filled, frameId) {
       // In a frame, the page around it may say it instead.
       const out = frameId === null ? null : await around();
       if (out && outside?.doc === out.doc && (out.marks > outside.marks || (out.alerts > 0 && out.alerts !== outside.alerts))) return went(out, outside);
-      return went(p, base);
+      return went(p, before);
     }
     gone = 0;
     if (p.error > base.error || (p.alerts > 0 && p.alerts !== base.alerts)) return say(false, true, false);

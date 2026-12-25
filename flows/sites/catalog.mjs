@@ -265,7 +265,7 @@ const CHECKOUT = [
   ["split-select", "expiry as month and year lists"],
   ["split-text", "expiry as MM and YY boxes"],
   ["yyyy", "one expiry box asking MM/YYYY"],
-  ["names", "no autocomplete: cardnumber, exp-date, cvc, cardholder"],
+  ["names", "no autocomplete, number boxes of type tel: cardnumber, exp-date, cvc, cardholder"],
   ["frame-same", "the card fields in a same-site frame"],
   ["frame-psp", "the card fields in a payment provider's frame (another site)"],
   ["frame-provider", "a known payment provider's frames, one box to a frame, beside a frame from an unknown site"],
@@ -295,6 +295,11 @@ for (const [layout, extra, more] of [
 ]) {
   add({ kind: "agent", layout, user: "ac-username", submit: "form", twofa: "none", extras: [extra], title: `Agent fill: ${more}`, expect: {} });
 }
+
+// (Last, so the sites before it keep their numbers.)
+add({ kind: "checkout", style: "hosted-overlay", title: "Checkout: a payment company's hosted page: words over the boxes tied to none of them, the CVV a password box",
+  expect: { paid: true } });
+add({ kind: "checkout", style: "with-account", title: "Checkout: an account made while paying, its password and the CVV both password boxes", expect: { paid: true } });
 
 export const SITES = variants;
 export const SITE_BY_ID = Object.fromEntries(variants.map((v) => [v.id, v]));

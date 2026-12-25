@@ -968,6 +968,13 @@ async function runSite(b, server, app, v) {
       add("all", "the CVV, the expiry month and year lists and the cardholder are filled too", true,
         got.cvv[0] === CARD.cvv && +got.month[0] === +m && +got.year[0] % 100 === +y % 100 && got.holder[0] === CARD.holder, { got, status });
     }
+    if (v.style === "hosted-overlay") {
+      const got = { expiry: await t.values("expiry"), cvv: await t.values("cvv"), holder: await t.values("holder"), receipt: await t.values("receipt"), account: await t.values("account") };
+      add("all", "the expiry, the CVV in its password box and the cardholder are filled too, and the email box and a password box beside a sentence about the CVV are left alone", true,
+        got.expiry[0] === CARD.expiry && got.cvv[0] === CARD.cvv && got.holder[0] === CARD.holder && !got.receipt[0] && !got.account[0], { got, status });
+      const raised = await t.eval(`document.querySelectorAll("[data-raised]").length`);
+      add("noticed", "the page saw each box entered and left: its words moved off the four filled boxes", true, raised === 4, { raised });
+    }
     if (v.style === "frame-provider") {
       // Three frames of the provider (number, expiry, CVC) and one of an unknown site with a whole card form.
       await sleep(400);
@@ -985,8 +992,31 @@ async function runSite(b, server, app, v) {
       add("all", "nothing of the card is in the frame on the payments host, and Fill card is not offered", true, !offered && !got.some((x) => x), { got, status });
       return judge(v, checks);
     }
+    if (v.style === "with-account") {
+      await t.type('[data-role="email"]', ACCOUNT.username);
+      await t.type('[data-role="account"]', ACCOUNT.password);
+    }
     await t.click("[data-submit]");
     await sleep(300); await t.settle();
+    // A username kept for a later password step: never a box of a card form.
+    const kept = await b.harness.eval(`chrome.storage.session.get(null).then((all) => Object.entries(all).filter(([k]) => k.startsWith("ident:")).map(([, x]) => x.username))`);
+    add("no-username", "nothing of the card is kept as a username", true, Array.isArray(kept) && !kept.length, { kept: Array.isArray(kept) ? kept.length : kept });
+    // What the popup offers to save after paying: a new account's password, never a CVV.
+    const saveOffer = async () => { const q = await openPopup(b); const text = (await q.visible("pending")) ? await q.text("pending-text") : ""; if (text && v.style === "with-account") { await q.click("pending-save"); await q.waitFor(`!vis('pending') || txt('notice')`, 4000); } await q.close(); return text; };
+    const offer = await saveOffer();
+    if (v.style === "with-account") {
+      const saved = app.saved.at(-1);
+      add("save", "the account's own password is offered for saving, not the CVV", true, !!offer && saved?.username === ACCOUNT.username && saved?.password === ACCOUNT.password, { offer });
+    } else add("no-offer", "nothing of the card is offered for saving as a login", false, !!offer, { offer });
+    if (v.style === "hosted-overlay") {
+      await t.goto(`${base}/checkout`);
+      await sleep(300);
+      for (const role of ["number", "expiry", "cvv", "holder"]) await t.type(`[data-role="${role}"]`, CARD[role]);
+      await t.click("[data-submit]");
+      await sleep(300); await t.settle();
+      const typed = await saveOffer();
+      add("no-offer-typed", "nor a CVV the person typed", false, !!typed, { typed });
+    }
     const ev = await events(server, v);
     add("paid", v.expect.paid ? "the payment went through" : "nothing sent to another site's frame", v.expect.paid, ev.some((e) => e.type === "paid"), ev.at(-1));
   }
