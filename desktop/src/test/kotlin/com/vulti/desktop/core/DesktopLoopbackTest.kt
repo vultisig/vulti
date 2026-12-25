@@ -817,7 +817,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertTrue(BrowserRequests.credential(open).containsKey("totp"), "the extension gets the code")
         d.lock()
         val locked = d.model.browserActions.query("site.com").getOrThrow().single()
-        assertTrue((locked.totp?.piece?.toInt() ?: 0) != 0, "locked: only this device's piece")
+        assertTrue((locked.totp?.piece?.toInt() ?: 0) != 0, "locked: only this device's piece, not ${locked.totp?.let { "piece ${it.piece}" } ?: "no code"}")
         assertEquals(true, BrowserRequests.credential(locked)["codeElsewhere"], "the code shows on the other device")
         unlockHosted(d, a)
         lockBoth(d, a)

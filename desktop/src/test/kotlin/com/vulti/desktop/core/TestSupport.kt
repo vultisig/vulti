@@ -48,6 +48,8 @@ fun softIdentity(): SoftIdentityKey = Ec.generate().let { SoftIdentityKey(Ec.x96
 
 /** A phone's files, in memory: opaque blobs by tag, as the real ones. */
 class MemoryStore : DeviceStore {
+    /** Runs first whenever the main vault is asked for: a test can hold a thread there. */
+    @Volatile var onLoadMain: () -> Unit = {}
     private var slots: MutableMap<String, ByteArray>? = null
     @Volatile var main: ByteArray? = null
     @Volatile var quick: ByteArray? = null
@@ -61,7 +63,7 @@ class MemoryStore : DeviceStore {
     @Synchronized override fun writeSlot(tag: String, blob: ByteArray) { slots!![tag] = blob }
     @Synchronized override fun deleteSlot(tag: String) { slots!!.remove(tag) }
     @Synchronized override fun deleteAllSlots() { slots = null }
-    override fun loadMain() = main
+    override fun loadMain(): ByteArray? { onLoadMain(); return main }
     override fun saveMain(vault: ByteArray?) { main = vault }
     override fun loadQuick() = quick
     @Synchronized override fun saveQuick(bytes: ByteArray?) { quick = bytes }
