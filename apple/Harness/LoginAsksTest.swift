@@ -391,6 +391,11 @@ enum LoginAsksTest {
               && codes.first == first
               && codes[1] == second,
               "codes: the codes of the next five minutes go with the grant, for that login only")
+        // Sent again on the bot's next session: with the time of that send, as the bot may have a wrong clock.
+        a.take([otpAsk], member: otpBot, session: s4, now: at.addingTimeInterval(100))
+        let grants = toOtpBot.sent("login_grant")
+        check(grants.count == 2 && grants.first?["now"] as? Int == Int(secs) && grants.last?["now"] as? Int == Int(secs) + 100,
+              "codes: each send of the grant says this device's time")
         check(og?.ids == ["otp-1", "plain-1"] && [a, b].allSatisfy { !$0.changing(member: "bot-4", login: "otp-1") },
               "codes: after those, a grant to use answers no code ask: the owner is asked")
 

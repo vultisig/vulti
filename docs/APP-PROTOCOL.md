@@ -3336,8 +3336,9 @@ that member opens within the ask's 10 minutes). For each login allowed that
 has a code the owner keeps (`ownerCode`, when the prompt showed it and
 still), that message also carries its codes of the next five minutes:
 `"codes":[{"id":"<entry id>","until":<Unix seconds>,"period":<seconds>,"codes":["<6-8 digits>",...]}]`,
-the first good until `until`, each one after it `period` seconds more, at
-least 2 and at most 20 for a login; `code_given` is recorded for each. They
+and `"now":<Unix seconds>`, that device's time as it sends the message (each
+time it sends it). The first is good until `until`, each one after it `period` seconds more, at
+least 2 and at most 20 for a login. `code_given` is recorded for each. They
 go to the member only: `login_ask_done` has none, nor does a `login_grant`
 sent again with new values. An older member ignores `codes`; an older owner
 device sends none. It sends
@@ -3371,7 +3372,8 @@ ask first for the member) and sends `login_grant` again, same `id` and
 device key, checks `member`, `id` and that every login is one it asked for,
 and keeps it until `until`: over a restart too, stored only sealed to its
 own device key. `codes` of the grant's own logins it keeps in memory only,
-while it holds the grant and until they run out; it uses the one good now
+while it holds the grant and until they run out, each `until` moved by
+its own time less `now` (a server's clock may be wrong); it uses the one good now
 and sends a `code_ask` when none is left (or only the last, with 10
 seconds or less). It takes them from the grant's first message that has them,
 as one with the same grant and no codes may come just before. An ask that ran out unanswered still takes its grant. A

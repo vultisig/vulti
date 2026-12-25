@@ -303,6 +303,8 @@ sealed class Outcome {
 class EngineConfig(
     /** How long to wait for the host's reply to `hello`, and for a guest's `hello`. */
     val helloTimeoutMs: Int = 15_000,
+    /** Member: this device's clock (Unix seconds) for the 2FA codes that came with a grant; a test sets it wrong. */
+    val codesClock: () -> Long = ::nowSeconds,
     /** Guest: how long, at least, a host on the local network that could not be reached is tried again. */
     val reachAgainMs: Long = 5_000,
     val pingMs: Long = 20_000,

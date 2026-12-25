@@ -97,15 +97,29 @@ internal data class CodesAhead(val untilSec: Long, val period: Long, val codes: 
             CodesAhead(until, period, listOf(first.code) + (0 until more).map { totpCode(t, (until + it * period).toULong()).code })
         } catch (_: Exception) { null }
 
-        /** A `login_grant`'s `codes`, by login id: only of [logins], and only well-formed ones. */
-        fun read(v: Any?, logins: Set<String>): Map<String, CodesAhead> = (v as? List<*>).orEmpty().take(LOGIN_ASK_MAX).mapNotNull { o ->
-            val m = o as? Map<*, *> ?: return@mapNotNull null
-            val id = (m["id"] as? String)?.takeIf { it in logins } ?: return@mapNotNull null
-            val codes = (m["codes"] as? List<*>).orEmpty().take(CODES_AHEAD_MAX).map { askCode(it) ?: return@mapNotNull null }
-            val until = (m["until"] as? Number)?.toLong() ?: return@mapNotNull null
-            val period = (m["period"] as? Number)?.toLong()?.takeIf { it in 1..3600 } ?: return@mapNotNull null
-            if (codes.isEmpty()) null else id to CodesAhead(until, period, codes)
-        }.toMap()
+        /**
+         * `login_grant` [grant] as it goes out at [nowSec]: with codes, it says
+         * the owner device's time, on every send, so that one sent again later
+         * does not make its codes look fresh.
+         */
+        fun sentAt(grant: JsonObject, nowSec: Long): JsonObject = if (grant["codes"] == null) grant else grant + ("now" to nowSec)
+
+        /**
+         * The `codes` of `login_grant` [grant], by login id: only of [logins], and
+         * only well-formed ones. Its `now` is the owner's clock, [nowSec] this
+         * device's as it comes: the ends are put on this one, which may be wrong.
+         */
+        fun read(grant: JsonObject, logins: Set<String>, nowSec: Long): Map<String, CodesAhead> {
+            val ahead = (grant["now"] as? Number)?.let { nowSec - it.toLong() } ?: 0
+            return (grant["codes"] as? List<*>).orEmpty().take(LOGIN_ASK_MAX).mapNotNull { o ->
+                val m = o as? Map<*, *> ?: return@mapNotNull null
+                val id = (m["id"] as? String)?.takeIf { it in logins } ?: return@mapNotNull null
+                val codes = (m["codes"] as? List<*>).orEmpty().take(CODES_AHEAD_MAX).map { askCode(it) ?: return@mapNotNull null }
+                val until = (m["until"] as? Number)?.toLong() ?: return@mapNotNull null
+                val period = (m["period"] as? Number)?.toLong()?.takeIf { it in 1..3600 } ?: return@mapNotNull null
+                if (codes.isEmpty()) null else id to CodesAhead(until + ahead, period, codes)
+            }.toMap()
+        }
     }
 }
 

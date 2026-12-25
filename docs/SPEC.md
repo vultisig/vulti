@@ -3480,7 +3480,7 @@ a password only when the owner approves its use, for a time.
   "Includes 2FA codes for the next 5 minutes." Allow then sends the bot, with
   the password, the codes of those five minutes for each such login ticked:
   the digits, never the secret or a piece. The bot types the one good at that
-  moment, so a sign-in takes one approval even when the owner's phone is locked
+  moment by the owner device's clock, whatever the server's says, so a sign-in takes one approval even when the owner's phone is locked
   again by then. The bot keeps them in memory only, and End access drops
   them. Later sign-ins under the same grant ask the owner for a code each
   time (6.30), however long the password is allowed. Each login whose codes

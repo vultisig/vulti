@@ -1294,9 +1294,19 @@ private fun codesAheadTest(totp: Totp) {
         "codes ahead: at each second of the five minutes, the code of that second")
     check(at(0)!!.next == totpCode(totp, ahead.untilSec.toULong()).code && at(CODES_AHEAD_SEC + ahead.period) == null &&
         ahead.at(ahead.untilSec + (ahead.codes.size - 1) * ahead.period - 1)!!.next.isEmpty(), "codes ahead: each with the next one, and none after the last")
-    val wire = listOf(ahead.json("x"), ahead.json("other"), mapOf("id" to "y", "until" to 1, "period" to 30, "codes" to listOf("12a456")))
-    check(CodesAhead.read(wire, setOf("x", "y")) == mapOf("x" to ahead) && CodesAhead.read(null, setOf("x")).isEmpty(),
+    val wire = mapOf("t" to "login_grant", "now" to t0, "codes" to listOf(ahead.json("x"), ahead.json("other"), mapOf("id" to "y", "until" to 1, "period" to 30, "codes" to listOf("12a456"))))
+    check(CodesAhead.read(wire, setOf("x", "y"), t0) == mapOf("x" to ahead) && CodesAhead.read(wire - "codes", setOf("x"), t0).isEmpty(),
         "codes ahead: read back for the grant's own logins, and a malformed one is dropped")
+    // A bot whose clock is wrong, and the message sent again 100 s after the Allow: still the code of that second.
+    val kept = wire - "now"
+    check(listOf(-86_400L, -90L, -20L, 20L, 90L, 86_400L).all { off ->
+        listOf(0L, 100L).all { sent ->
+            val got = CodesAhead.read(CodesAhead.sentAt(kept, t0 + sent), setOf("x"), t0 + sent + off).getValue("x")
+            (sent..CODES_AHEAD_SEC).all { s -> got.at(t0 + s + off)?.code == totpCode(totp, (t0 + s).toULong()).code } &&
+                got.at(t0 + CODES_AHEAD_SEC + ahead.period + off) == null
+        }
+    }, "codes ahead: a bot with a wrong clock gives the code good now by the owner's, and none after the last")
+    check(CodesAhead.sentAt(kept - "codes", t0) == kept - "codes", "codes ahead: a grant without codes says no time")
 }
 
 /**
@@ -1315,7 +1325,10 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     val always = a.vault!!.add("always.example", "bot", "4lw4ys-there-long-enough", "")
     listOf(bank, mail, always).forEach { a.vault!!.setShared(a.entry(it.id)!!, true) }
 
-    val bot = Device("Auto Bot", net, windowMs = 14_000)
+    // Its clock is 90 s slow for the codes that come with a grant.
+    val slow = EngineConfig(helloTimeoutMs = fast.helloTimeoutMs, codesClock = { nowSeconds() - 90 }, pingMs = fast.pingMs, deadMs = fast.deadMs,
+        bindAddress = fast.bindAddress, autoYieldMs = fast.autoYieldMs, autoRetryMs = fast.autoRetryMs, tailcat = false)
+    val bot = Device("Auto Bot", net, windowMs = 14_000, config = slow)
     bot.auto.openGrant = { sealed -> bot.key.authenticate(); openLoginGrant(bot.key, bot.key.publicKey, sealed) }
     a.qrs.clear(); a.asked.clear()
     val h = a.hostShare()
@@ -1381,7 +1394,7 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
         "ask first: as the activity log says it")
     // The 2FA code came with the Allow (SPEC.md 6.33): the one good now, for five minutes, and no prompt.
     check(eventually { bot.auto.grantedCode(bank.id) != null } && nowSeconds().let { t -> bot.auto.grantedCode(bank.id)!!.code in listOf(t - 1, t, t + 1).map { totpCode(totp, it.toULong()).code } },
-        "ask first: the login's 2FA code comes with the Allow, the one good now")
+        "ask first: the login's 2FA code comes with the Allow, the one good now, though the bot's clock is 90 s slow")
     check(bot.auto.grantedCode(mail.id) == null && listOf(a, b).all { it.codeAsks.isEmpty() }, "ask first: none for the other login, and no second prompt")
     check(a.vault!!.contents.activity.any { it.kind == "code_given" && it.site == "bank.example" && it.name == "Auto Bot" }, "ask first: A's activity log says a code was sent")
     // Later than that the owner is asked, though the grant still runs.

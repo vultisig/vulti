@@ -16,7 +16,7 @@
 // own devices, each of which does the same.
 //
 //   login_ask       {"t":"login_ask","id","logins":[id],"purpose":"use"|"change","reason","agent"}
-//   login_grant     {"t":"login_grant","id","grant":"<b64 sealed LoginGrant>","codes"?:[{"id","until","period","codes":[code]}]}
+//   login_grant     {"t":"login_grant","id","grant":"<b64 sealed LoginGrant>","codes"?:[{"id","until","period","codes":[code]}],"now"?}
 //   login_declined  {"t":"login_declined","id"}
 //
 // Each of the three may carry "mark", the mark of the vault it is about
@@ -389,7 +389,7 @@ final class LoginAsks: @unchecked Sendable {
                     // Answered while the member was away: the answer again, on this session.
                     guard let session, let a = answers[id], a.member == member.id,
                           let peer = sessions[session]?.peer else { return .drop }
-                    return .again(peer, a.msg)
+                    return .again(peer, Self.sentAt(a.msg, now))
                 }
                 guard !logins.isEmpty, (taken[member.id]?.count ?? 0) < Self.perHour else { return .drop }
                 // One open ask per member: a new one replaces it.
@@ -508,7 +508,7 @@ final class LoginAsks: @unchecked Sendable {
             byId[lid]?.totp.flatMap { Self.ahead($0, login: lid, now: UInt64(now.timeIntervalSince1970)) }
         }
         if !ahead.isEmpty { msg["codes"] = ahead }
-        for s in peers(holding: id) { s.send(msg) }
+        for s in peers(holding: id) { s.send(Self.sentAt(msg, now)) }
         let g = Grant(id: id, memberId: p.memberId, purpose: p.purpose, ids: chosen.map(\.id), until: until,
                       keys: chosen.filter { $0.kind == Login.secretKind }.count, mark: p.mark, at: now)
         var done: JSON = ["t": "login_ask_done", "id": id, "member": p.memberId, "at": Int(now.timeIntervalSince1970), "until": Int(untilSecs),
@@ -546,6 +546,15 @@ final class LoginAsks: @unchecked Sendable {
             at += period
         }
         return ["id": login, "until": Int(until), "period": Int(period), "codes": codes]
+    }
+
+    /// `msg` as it goes out at `now`: a grant with codes says this device's
+    /// time, on every send, as the bot's clock may be wrong.
+    private static func sentAt(_ msg: JSON, _ now: Date) -> JSON {
+        guard msg["codes"] != nil else { return msg }
+        var m = msg
+        m["now"] = Int(now.timeIntervalSince1970)
+        return m
     }
 
     /// Decline: `login_declined` to the member, `login_ask_done` declined to
