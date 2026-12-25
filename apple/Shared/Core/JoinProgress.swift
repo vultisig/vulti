@@ -97,24 +97,28 @@ struct JoinProgress: Equatable, Sendable {
     /// place ("Second device"), or "New device", so a lost device's name
     /// is never shown.
     var steps: [Step] {
-        let order = self.order.filter { $0 != newcomer } + (newcomer.map { [$0] } ?? [])
-        let places = [tr("First device"), tr("Second device"), tr("Third device")]
-        var current = false
-        return order.enumerated().map { i, id in
-            let isNew = id == newcomer
-            let name = joined[id]
-            let done = name != nil && (!isNew || complete)
-            let state: Step.State = done ? .done : (current ? .next : .now)
-            if !done { current = true }
-            let title = (name ?? known[id]).map(DeviceNames.display) ?? (isNew ? tr("New device") : places[min(i, 2)])
-            let detail: String
-            switch state {
-            case .done: detail = isNew ? tr("Added") : tr("Joined")
-            case .now:
-                if name == nil { detail = tr("Waiting to join") }
-                else if isNew, let r = received { detail = tr("Receiving the vault, part {0} of {1}", r.got, r.of) }
-                else { detail = tr("Receiving its key pieces") }
-            case .next: detail = ""
+        let run = JoinRun(joined: Data(joined.keys), known: Data(known.keys), newcomer: newcomer, complete: complete,
+                          members: Data(members), devices: UInt8(clamping: devices),
+                          received: received.map { JoinParts(got: UInt32(clamping: $0.got), of: UInt32(clamping: $0.of)) })
+        return (RustCore.joins ? joinSteps(run: run) : JoinBefore.steps(run)).map { s in
+            let title: String, detail: String, state: Step.State
+            switch s.title {
+            case .name: title = DeviceNames.display(joined[s.device] ?? known[s.device] ?? DeviceNames.fallback)
+            case .new: title = tr("New device")
+            case .place(let i): title = i == 0 ? tr("First device") : i == 1 ? tr("Second device") : tr("Third device")
+            }
+            switch s.detail {
+            case .joined: detail = tr("Joined")
+            case .added: detail = tr("Added")
+            case .waiting: detail = tr("Waiting to join")
+            case .receiving(let got, let of): detail = tr("Receiving the vault, part {0} of {1}", Int(got), Int(of))
+            case .keyPieces: detail = tr("Receiving its key pieces")
+            case .nothing: detail = ""
+            }
+            switch s.state {
+            case .done: state = .done
+            case .now: state = .now
+            case .next: state = .next
             }
             return Step(title: title, detail: detail, state: state)
         }
@@ -131,11 +135,39 @@ struct JoinProgress: Equatable, Sendable {
     /// Ids 1 to 3 only, each name cleaned; anything else is dropped.
     static func parse(_ any: Any?) -> [UInt8: String] {
         guard let d = any as? [String: Any] else { return [:] }
+        if RustCore.joins { return deviceNames(sent: d.compactMapValues { $0 as? String }) }
         var out: [UInt8: String] = [:]
         for (k, v) in d {
             guard let id = UInt8(k), (1...3).contains(id), let n = DeviceNames.clean(v as? String) else { continue }
             out[id] = n
         }
         return out
+    }
+}
+
+/// The steps as they were worked out here, for `RustCore.joins` off.
+enum JoinBefore {
+    static func steps(_ run: JoinRun) -> [JoinStep] {
+        let members = run.members.isEmpty ? Array(1...run.devices) : Array(run.members)
+        let order = members.filter { $0 != run.newcomer } + (run.newcomer.map { [$0] } ?? [])
+        var current = false
+        return order.enumerated().map { i, id in
+            let isNew = id == run.newcomer
+            let joined = run.joined.contains(id)
+            let done = joined && (!isNew || run.complete)
+            let state: JoinState = done ? .done : (current ? .next : .now)
+            if !done { current = true }
+            let title: JoinTitle = joined || run.known.contains(id) ? .name : isNew ? .new : .place(place: UInt8(min(i, 2)))
+            let detail: JoinDetail
+            switch state {
+            case .done: detail = isNew ? .added : .joined
+            case .now:
+                if !joined { detail = .waiting }
+                else if isNew, let r = run.received { detail = .receiving(got: r.got, of: r.of) }
+                else { detail = .keyPieces }
+            case .next: detail = .nothing
+            }
+            return JoinStep(device: id, state: state, title: title, detail: detail)
+        }
     }
 }

@@ -105,6 +105,11 @@ android {
     }
 }
 
+// The unit tests run the core too, as the desktop's do: the debug build of `cargo build -p vulti-ffi`.
+tasks.withType<Test>().configureEach {
+    systemProperty("jna.library.path", rootDir.resolve("../target/debug").canonicalPath)
+}
+
 // ONNX Runtime, built by scripts/build-onnxruntime.sh (bindings/ is ignored by git).
 val onnxRuntimeAar: File = rootProject.file("../bindings/android/onnxruntime-android-1.32.0-ocr.aar")
 
@@ -135,6 +140,8 @@ dependencies {
 
     // JVM unit tests of pure code (src/test).
     testImplementation("junit:junit:4.13.2")
+    // The library for this computer; the one above has Android's only.
+    testRuntimeOnly("net.java.dev.jna:jna:5.17.0@jar")
     // On-device tests (src/androidTest): PaddleOcr through the ONNX Runtime build.
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("junit:junit:4.13.2")

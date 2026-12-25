@@ -9519,6 +9519,232 @@ public func FfiConverterTypeItemKind_lift(_ buf: RustBuffer) throws -> ItemKind 
 }
 
 
+public struct JoinParts: Equatable, Hashable {
+    public var got: UInt32
+    public var of: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(got: UInt32, of: UInt32) {
+        self.got = got
+        self.of = of
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension JoinParts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeJoinParts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> JoinParts {
+        return
+            try JoinParts(
+                got: FfiConverterUInt32.read(from: &buf), 
+                of: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: JoinParts, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.got, into: &buf)
+        FfiConverterUInt32.write(value.of, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeJoinParts_lift(_ buf: RustBuffer) throws -> JoinParts {
+    return try FfiConverterTypeJoinParts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeJoinParts_lower(_ value: JoinParts) -> RustBuffer {
+    return FfiConverterTypeJoinParts.lower(value)
+}
+
+
+/**
+ * Who has joined a run so far.
+ */
+public struct JoinRun: Equatable, Hashable {
+    public var joined: Data
+    /**
+     * Devices that have a name before they join.
+     */
+    public var known: Data
+    /**
+     * Add device: the new device.
+     */
+    public var newcomer: UInt8?
+    /**
+     * The new device has its key pieces.
+     */
+    public var complete: Bool
+    /**
+     * The devices taking part, in order; when empty, 1 to `devices`.
+     */
+    public var members: Data
+    public var devices: UInt8
+    /**
+     * The new device: the parts of the vault it has, and how many there are.
+     */
+    public var received: JoinParts?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(joined: Data, 
+        /**
+         * Devices that have a name before they join.
+         */known: Data, 
+        /**
+         * Add device: the new device.
+         */newcomer: UInt8?, 
+        /**
+         * The new device has its key pieces.
+         */complete: Bool, 
+        /**
+         * The devices taking part, in order; when empty, 1 to `devices`.
+         */members: Data, devices: UInt8, 
+        /**
+         * The new device: the parts of the vault it has, and how many there are.
+         */received: JoinParts?) {
+        self.joined = joined
+        self.known = known
+        self.newcomer = newcomer
+        self.complete = complete
+        self.members = members
+        self.devices = devices
+        self.received = received
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension JoinRun: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeJoinRun: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> JoinRun {
+        return
+            try JoinRun(
+                joined: FfiConverterData.read(from: &buf), 
+                known: FfiConverterData.read(from: &buf), 
+                newcomer: FfiConverterOptionUInt8.read(from: &buf), 
+                complete: FfiConverterBool.read(from: &buf), 
+                members: FfiConverterData.read(from: &buf), 
+                devices: FfiConverterUInt8.read(from: &buf), 
+                received: FfiConverterOptionTypeJoinParts.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: JoinRun, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.joined, into: &buf)
+        FfiConverterData.write(value.known, into: &buf)
+        FfiConverterOptionUInt8.write(value.newcomer, into: &buf)
+        FfiConverterBool.write(value.complete, into: &buf)
+        FfiConverterData.write(value.members, into: &buf)
+        FfiConverterUInt8.write(value.devices, into: &buf)
+        FfiConverterOptionTypeJoinParts.write(value.received, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeJoinRun_lift(_ buf: RustBuffer) throws -> JoinRun {
+    return try FfiConverterTypeJoinRun.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeJoinRun_lower(_ value: JoinRun) -> RustBuffer {
+    return FfiConverterTypeJoinRun.lower(value)
+}
+
+
+/**
+ * One step: a device. The apps have the words.
+ */
+public struct JoinStep: Equatable, Hashable {
+    public var device: UInt8
+    public var state: JoinState
+    public var title: JoinTitle
+    public var detail: JoinDetail
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: UInt8, state: JoinState, title: JoinTitle, detail: JoinDetail) {
+        self.device = device
+        self.state = state
+        self.title = title
+        self.detail = detail
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension JoinStep: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeJoinStep: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> JoinStep {
+        return
+            try JoinStep(
+                device: FfiConverterUInt8.read(from: &buf), 
+                state: FfiConverterTypeJoinState.read(from: &buf), 
+                title: FfiConverterTypeJoinTitle.read(from: &buf), 
+                detail: FfiConverterTypeJoinDetail.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: JoinStep, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.device, into: &buf)
+        FfiConverterTypeJoinState.write(value.state, into: &buf)
+        FfiConverterTypeJoinTitle.write(value.title, into: &buf)
+        FfiConverterTypeJoinDetail.write(value.detail, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeJoinStep_lift(_ buf: RustBuffer) throws -> JoinStep {
+    return try FfiConverterTypeJoinStep.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeJoinStep_lower(_ value: JoinStep) -> RustBuffer {
+    return FfiConverterTypeJoinStep.lower(value)
+}
+
+
 /**
  * A new login as the sheet lists it.
  */
@@ -13998,6 +14224,268 @@ public func FfiConverterTypeIndexSort_lift(_ buf: RustBuffer) throws -> IndexSor
 
 
 
+
+public enum JoinDetail: Equatable, Hashable {
+    
+    case joined
+    case added
+    case waiting
+    /**
+     * "Receiving the vault, part 2 of 5".
+     */
+    case receiving(got: UInt32, of: UInt32
+    )
+    case keyPieces
+    case nothing
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension JoinDetail: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeJoinDetail: FfiConverterRustBuffer {
+    typealias SwiftType = JoinDetail
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> JoinDetail {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .joined
+        
+        case 2: return .added
+        
+        case 3: return .waiting
+        
+        case 4: return .receiving(got: try FfiConverterUInt32.read(from: &buf), of: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 5: return .keyPieces
+        
+        case 6: return .nothing
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: JoinDetail, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .joined:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .added:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .waiting:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .receiving(got,of):
+            writeInt(&buf, Int32(4))
+            FfiConverterUInt32.write(got, into: &buf)
+            FfiConverterUInt32.write(of, into: &buf)
+            
+        
+        case .keyPieces:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .nothing:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeJoinDetail_lift(_ buf: RustBuffer) throws -> JoinDetail {
+    return try FfiConverterTypeJoinDetail.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeJoinDetail_lower(_ value: JoinDetail) -> RustBuffer {
+    return FfiConverterTypeJoinDetail.lower(value)
+}
+
+
+
+
+public enum JoinState: Equatable, Hashable {
+    
+    case done
+    /**
+     * The step under way: the first that is not done.
+     */
+    case now
+    case next
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension JoinState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeJoinState: FfiConverterRustBuffer {
+    typealias SwiftType = JoinState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> JoinState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .done
+        
+        case 2: return .now
+        
+        case 3: return .next
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: JoinState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .done:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .now:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .next:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeJoinState_lift(_ buf: RustBuffer) throws -> JoinState {
+    return try FfiConverterTypeJoinState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeJoinState_lower(_ value: JoinState) -> RustBuffer {
+    return FfiConverterTypeJoinState.lower(value)
+}
+
+
+
+
+public enum JoinTitle: Equatable, Hashable {
+    
+    /**
+     * The device's name.
+     */
+    case name
+    /**
+     * "New device".
+     */
+    case new
+    /**
+     * "First device", "Second device" or "Third device": 0, 1 or 2.
+     */
+    case place(place: UInt8
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension JoinTitle: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeJoinTitle: FfiConverterRustBuffer {
+    typealias SwiftType = JoinTitle
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> JoinTitle {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .name
+        
+        case 2: return .new
+        
+        case 3: return .place(place: try FfiConverterUInt8.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: JoinTitle, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .name:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .new:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .place(place):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt8.write(place, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeJoinTitle_lift(_ buf: RustBuffer) throws -> JoinTitle {
+    return try FfiConverterTypeJoinTitle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeJoinTitle_lower(_ value: JoinTitle) -> RustBuffer {
+    return FfiConverterTypeJoinTitle.lower(value)
+}
+
+
+
 /**
  * Why a file could not be imported. The apps have the words.
  */
@@ -14821,6 +15309,30 @@ public func FfiConverterTypeVultiError_lift(_ buf: RustBuffer) throws -> VultiEr
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionUInt8: FfiConverterRustBuffer {
+    typealias SwiftType = UInt8?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt8.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt8.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
     typealias SwiftType = UInt32?
 
@@ -15173,6 +15685,30 @@ fileprivate struct FfiConverterOptionTypeItem: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeItem.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeJoinParts: FfiConverterRustBuffer {
+    typealias SwiftType = JoinParts?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeJoinParts.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeJoinParts.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -15899,6 +16435,31 @@ fileprivate struct FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeJoinStep: FfiConverterRustBuffer {
+    typealias SwiftType = [JoinStep]
+
+    public static func write(_ value: [JoinStep], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeJoinStep.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [JoinStep] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [JoinStep]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeJoinStep.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeListedLogin: FfiConverterRustBuffer {
     typealias SwiftType = [ListedLogin]
 
@@ -16393,6 +16954,32 @@ fileprivate struct FfiConverterSequenceTypeCodePlacement: FfiConverterRustBuffer
             seq.append(try FfiConverterTypeCodePlacement.read(from: &buf))
         }
         return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryUInt8String: FfiConverterRustBuffer {
+    public static func write(_ value: [UInt8: String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterUInt8.write(key, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt8: String] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [UInt8: String]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterUInt8.read(from: &buf)
+            let value = try FfiConverterString.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
     }
 }
 
@@ -18747,6 +19334,41 @@ public func passwordHealth(entries: [Entry], now: UInt64, ranges: [String: Strin
 })
 }
 /**
+ * A device's name as another device sent it, trimmed and cut to 64
+ * characters; none when nothing is left.
+ */
+public func deviceName(sent: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_device_name(
+        FfiConverterString.lower(sent),uniffiCallStatus
+    )
+})
+}
+/**
+ * The `"names"` of a message by device id, 1 to 3, each as `device_name`;
+ * anything else is dropped.
+ */
+public func deviceNames(sent: [String: String]) -> [UInt8: String]  {
+    return try!  FfiConverterDictionaryUInt8String.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_device_names(
+        FfiConverterDictionaryStringString.lower(sent),uniffiCallStatus
+    )
+})
+}
+/**
+ * The run as steps, one for each device, a new device last.
+ */
+public func joinSteps(run: JoinRun) -> [JoinStep]  {
+    return try!  FfiConverterSequenceTypeJoinStep.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_join_steps(
+        FfiConverterTypeJoinRun_lower(run),uniffiCallStatus
+    )
+})
+}
+/**
  * The index of the vault state `list` numbers (`VaultContents.list`).
  * None once that vault is locked or has changed twice since: make one with
  * `EntryIndex.new`. `words`: as there.
@@ -19546,6 +20168,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_password_health() != 62667) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_device_name() != 31611) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_device_names() != 46339) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_join_steps() != 37633) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_entry_index() != 25892) {

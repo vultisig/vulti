@@ -36,6 +36,8 @@ pub use cosigner::*;
 pub use health::*;
 mod get_limit;
 pub use get_limit::*;
+mod join_steps;
+pub use join_steps::*;
 mod list_model;
 pub use list_model::*;
 mod password_import;

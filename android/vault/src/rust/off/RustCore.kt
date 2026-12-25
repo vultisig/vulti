@@ -15,4 +15,6 @@ object RustCore {
     val list: Boolean = on
     /** The limit on locked lookups (`get_limit.rs`). */
     val limits: Boolean = on
+    /** The joining screens' steps, and the names in them (`join_steps.rs`). */
+    val joins: Boolean = on
 }

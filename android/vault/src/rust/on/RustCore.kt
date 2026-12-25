@@ -13,4 +13,6 @@ object RustCore {
     const val list = true
     /** The limit on locked lookups (`get_limit.rs`). */
     const val limits = true
+    /** The joining screens' steps, and the names in them (`join_steps.rs`). */
+    const val joins = true
 }

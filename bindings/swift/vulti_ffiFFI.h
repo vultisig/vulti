@@ -2146,6 +2146,21 @@ uint32_t uniffi_vulti_ffi_fn_func_health_old_after_days(RustCallStatus *_Nonnull
 RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustBuffer usage, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_NAME
+RustBuffer uniffi_vulti_ffi_fn_func_device_name(RustBuffer sent, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_NAMES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_NAMES
+RustBuffer uniffi_vulti_ffi_fn_func_device_names(RustBuffer sent, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_JOIN_STEPS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_JOIN_STEPS
+RustBuffer uniffi_vulti_ffi_fn_func_join_steps(RustBuffer run, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ENTRY_INDEX
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ENTRY_INDEX
 RustBuffer uniffi_vulti_ffi_fn_func_entry_index(uint64_t list, RustBuffer words, RustCallStatus *_Nonnull out_status
@@ -3540,6 +3555,24 @@ uint16_t uniffi_vulti_ffi_checksum_func_health_old_after_days(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
 uint16_t uniffi_vulti_ffi_checksum_func_password_health(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_NAME
+uint16_t uniffi_vulti_ffi_checksum_func_device_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_NAMES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_NAMES
+uint16_t uniffi_vulti_ffi_checksum_func_device_names(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_JOIN_STEPS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_JOIN_STEPS
+uint16_t uniffi_vulti_ffi_checksum_func_join_steps(void
     
 );
 #endif

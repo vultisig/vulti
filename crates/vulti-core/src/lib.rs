@@ -26,6 +26,7 @@
 //! * [`sites`] — which site an address belongs to.
 //! * [`list_model`] — the vault's list: its order, sections, search and folders.
 //! * [`get_limit`] — the limit on locked lookups.
+//! * [`join_steps`] — the steps of a joining run, and the names sent in it.
 //! * [`frost`] — the signing root: SSH keys that two devices sign with
 //!   together; [`ssh`] — the SSH formats, and what may be signed.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
@@ -48,6 +49,7 @@ mod group;
 pub mod health;
 pub mod idscan;
 pub mod item;
+pub mod join_steps;
 pub mod list_model;
 pub mod login_page;
 pub mod merge;

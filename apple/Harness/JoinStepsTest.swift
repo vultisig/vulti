@@ -45,6 +45,26 @@ enum JoinStepsTest {
               "all-device run: the vault's ids, each named before it joins")
         check(run.allJoined().stepsDone == 2 && run.allJoined().steps[0].title == "Mac",
               "all-device run: once the run goes on, every device is done")
+
+        // The core's steps and the Swift there was: every run of up to three devices.
+        var same = true
+        for bits in 0..<1024 {
+            func ids(_ at: Int) -> Data { Data((1...3).filter { bits >> (at + Int($0) - 1) & 1 == 1 }) }
+            for newcomer in [nil, 1, 2, 3] as [UInt8?] {
+                let run = JoinRun(joined: ids(0), known: ids(3), newcomer: newcomer, complete: bits >> 9 & 1 == 1, members: ids(6),
+                                  devices: UInt8(2 + bits % 2), received: bits % 3 == 0 ? JoinParts(got: 1, of: 4) : nil)
+                same = same && joinSteps(run: run) == JoinBefore.steps(run)
+            }
+        }
+        check(same, "the core's steps and the Swift ones")
+        let sent = ["1": " Mac\n", "2": "", "3": "Jo's iPhone", "4": "x"]
+        check(JoinProgress.parse(sent) == [1: "Mac", 3: "Jo's iPhone"] && deviceNames(sent: sent) == [1: "Mac", 3: "Jo's iPhone"],
+              "names sent: ids 1 to 3, trimmed, none empty")
+        // Where they differ: an id only as it is written, and a name of so many characters, whatever they are made of.
+        check(deviceNames(sent: ["+1": "x", "01": "y"]).isEmpty, "names sent: \"+1\" is no id")
+        let long = "e" + String(repeating: "\u{301}", count: 5000)
+        check(deviceName(sent: long)?.unicodeScalars.count == 64 && DeviceNames.cleanBefore(long) == long,
+              "names sent: one letter with 5,000 accents is cut")
         print("join steps: ok")
     }
 }

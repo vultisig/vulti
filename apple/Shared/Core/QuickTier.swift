@@ -1311,6 +1311,8 @@ enum RustCore {
     static let imports = sites
     /// The limit on locked lookups (GetThrottle.swift).
     static let limits = sites
+    /// The joining screens' steps, and the names in them (JoinProgress.swift).
+    static let joins = sites
 }
 
 /// The site rule as it was written here: what `Sites` answers with

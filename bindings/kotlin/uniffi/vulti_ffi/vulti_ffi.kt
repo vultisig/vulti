@@ -1131,6 +1131,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_health(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_device_name(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_device_names(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_join_steps(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_entry_index(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_file_size(
@@ -2220,6 +2226,12 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_password_health(`entries`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,`usage`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_device_name(`sent`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_device_names(`sent`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_join_steps(`run`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_entry_index(`list`: Long,`words`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_file_size(`bytes`: Long,`point`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2894,6 +2906,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_password_health() and 0xFFFF) != 62667) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_device_name() and 0xFFFF) != 31611) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_device_names() and 0xFFFF) != 46339) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_join_steps() and 0xFFFF) != 37633) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_entry_index() and 0xFFFF) != 25892) {
@@ -15370,6 +15391,176 @@ public object FfiConverterTypeItemKind: FfiConverterRustBuffer<ItemKind> {
 
 
 
+data class JoinParts (
+    var `got`: kotlin.UInt
+    , 
+    var `of`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJoinParts: FfiConverterRustBuffer<JoinParts> {
+    override fun read(buf: ByteBuffer): JoinParts {
+        return JoinParts(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JoinParts) = (
+            FfiConverterUInt.allocationSize(value.`got`) +
+            FfiConverterUInt.allocationSize(value.`of`)
+    )
+
+    override fun write(value: JoinParts, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`got`, buf)
+            FfiConverterUInt.write(value.`of`, buf)
+    }
+}
+
+
+
+/**
+ * Who has joined a run so far.
+ */
+data class JoinRun (
+    var `joined`: kotlin.ByteArray
+    , 
+    /**
+     * Devices that have a name before they join.
+     */
+    var `known`: kotlin.ByteArray
+    , 
+    /**
+     * Add device: the new device.
+     */
+    var `newcomer`: kotlin.UByte?
+    , 
+    /**
+     * The new device has its key pieces.
+     */
+    var `complete`: kotlin.Boolean
+    , 
+    /**
+     * The devices taking part, in order; when empty, 1 to `devices`.
+     */
+    var `members`: kotlin.ByteArray
+    , 
+    var `devices`: kotlin.UByte
+    , 
+    /**
+     * The new device: the parts of the vault it has, and how many there are.
+     */
+    var `received`: JoinParts?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJoinRun: FfiConverterRustBuffer<JoinRun> {
+    override fun read(buf: ByteBuffer): JoinRun {
+        return JoinRun(
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterOptionalTypeJoinParts.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JoinRun) = (
+            FfiConverterByteArray.allocationSize(value.`joined`) +
+            FfiConverterByteArray.allocationSize(value.`known`) +
+            FfiConverterOptionalUByte.allocationSize(value.`newcomer`) +
+            FfiConverterBoolean.allocationSize(value.`complete`) +
+            FfiConverterByteArray.allocationSize(value.`members`) +
+            FfiConverterUByte.allocationSize(value.`devices`) +
+            FfiConverterOptionalTypeJoinParts.allocationSize(value.`received`)
+    )
+
+    override fun write(value: JoinRun, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`joined`, buf)
+            FfiConverterByteArray.write(value.`known`, buf)
+            FfiConverterOptionalUByte.write(value.`newcomer`, buf)
+            FfiConverterBoolean.write(value.`complete`, buf)
+            FfiConverterByteArray.write(value.`members`, buf)
+            FfiConverterUByte.write(value.`devices`, buf)
+            FfiConverterOptionalTypeJoinParts.write(value.`received`, buf)
+    }
+}
+
+
+
+/**
+ * One step: a device. The apps have the words.
+ */
+data class JoinStep (
+    var `device`: kotlin.UByte
+    , 
+    var `state`: JoinState
+    , 
+    var `title`: JoinTitle
+    , 
+    var `detail`: JoinDetail
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJoinStep: FfiConverterRustBuffer<JoinStep> {
+    override fun read(buf: ByteBuffer): JoinStep {
+        return JoinStep(
+            FfiConverterUByte.read(buf),
+            FfiConverterTypeJoinState.read(buf),
+            FfiConverterTypeJoinTitle.read(buf),
+            FfiConverterTypeJoinDetail.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: JoinStep) = (
+            FfiConverterUByte.allocationSize(value.`device`) +
+            FfiConverterTypeJoinState.allocationSize(value.`state`) +
+            FfiConverterTypeJoinTitle.allocationSize(value.`title`) +
+            FfiConverterTypeJoinDetail.allocationSize(value.`detail`)
+    )
+
+    override fun write(value: JoinStep, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`device`, buf)
+            FfiConverterTypeJoinState.write(value.`state`, buf)
+            FfiConverterTypeJoinTitle.write(value.`title`, buf)
+            FfiConverterTypeJoinDetail.write(value.`detail`, buf)
+    }
+}
+
+
+
 /**
  * A new login as the sheet lists it.
  */
@@ -18728,6 +18919,276 @@ public object FfiConverterTypeIndexSort: FfiConverterRustBuffer<IndexSort> {
 
 
 
+sealed class JoinDetail {
+    
+    object Joined : JoinDetail()
+    
+    
+    object Added : JoinDetail()
+    
+    
+    object Waiting : JoinDetail()
+    
+    
+    /**
+     * "Receiving the vault, part 2 of 5".
+     */
+    data class Receiving(
+        val `got`: kotlin.UInt, 
+        val `of`: kotlin.UInt) : JoinDetail()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object KeyPieces : JoinDetail()
+    
+    
+    object Nothing : JoinDetail()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJoinDetail : FfiConverterRustBuffer<JoinDetail>{
+    override fun read(buf: ByteBuffer): JoinDetail {
+        return when(buf.getInt()) {
+            1 -> JoinDetail.Joined
+            2 -> JoinDetail.Added
+            3 -> JoinDetail.Waiting
+            4 -> JoinDetail.Receiving(
+                FfiConverterUInt.read(buf),
+                FfiConverterUInt.read(buf),
+                )
+            5 -> JoinDetail.KeyPieces
+            6 -> JoinDetail.Nothing
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: JoinDetail): ULong = when(value) {
+        is JoinDetail.Joined -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JoinDetail.Added -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JoinDetail.Waiting -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JoinDetail.Receiving -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`got`)
+                + FfiConverterUInt.allocationSize(value.`of`)
+            )
+        }
+        is JoinDetail.KeyPieces -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JoinDetail.Nothing -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: JoinDetail, buf: ByteBuffer) {
+        when(value) {
+            is JoinDetail.Joined -> {
+                buf.putInt(1)
+                Unit
+            }
+            is JoinDetail.Added -> {
+                buf.putInt(2)
+                Unit
+            }
+            is JoinDetail.Waiting -> {
+                buf.putInt(3)
+                Unit
+            }
+            is JoinDetail.Receiving -> {
+                buf.putInt(4)
+                FfiConverterUInt.write(value.`got`, buf)
+                FfiConverterUInt.write(value.`of`, buf)
+                Unit
+            }
+            is JoinDetail.KeyPieces -> {
+                buf.putInt(5)
+                Unit
+            }
+            is JoinDetail.Nothing -> {
+                buf.putInt(6)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class JoinState {
+    
+    DONE,
+    /**
+     * The step under way: the first that is not done.
+     */
+    NOW,
+    NEXT;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJoinState: FfiConverterRustBuffer<JoinState> {
+    override fun read(buf: ByteBuffer) = try {
+        JoinState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: JoinState) = 4UL
+
+    override fun write(value: JoinState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class JoinTitle {
+    
+    /**
+     * The device's name.
+     */
+    object Name : JoinTitle()
+    
+    
+    /**
+     * "New device".
+     */
+    object New : JoinTitle()
+    
+    
+    /**
+     * "First device", "Second device" or "Third device": 0, 1 or 2.
+     */
+    data class Place(
+        val `place`: kotlin.UByte) : JoinTitle()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeJoinTitle : FfiConverterRustBuffer<JoinTitle>{
+    override fun read(buf: ByteBuffer): JoinTitle {
+        return when(buf.getInt()) {
+            1 -> JoinTitle.Name
+            2 -> JoinTitle.New
+            3 -> JoinTitle.Place(
+                FfiConverterUByte.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: JoinTitle): ULong = when(value) {
+        is JoinTitle.Name -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JoinTitle.New -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is JoinTitle.Place -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUByte.allocationSize(value.`place`)
+            )
+        }
+    }
+
+    override fun write(value: JoinTitle, buf: ByteBuffer) {
+        when(value) {
+            is JoinTitle.Name -> {
+                buf.putInt(1)
+                Unit
+            }
+            is JoinTitle.New -> {
+                buf.putInt(2)
+                Unit
+            }
+            is JoinTitle.Place -> {
+                buf.putInt(3)
+                FfiConverterUByte.write(value.`place`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 
 /**
@@ -19612,6 +20073,38 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
 /**
  * @suppress
  */
+public object FfiConverterOptionalUByte: FfiConverterRustBuffer<kotlin.UByte?> {
+    override fun read(buf: ByteBuffer): kotlin.UByte? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUByte.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UByte?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUByte.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UByte?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUByte.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
     override fun read(buf: ByteBuffer): kotlin.UInt? {
         if (buf.get().toInt() == 0) {
@@ -20082,6 +20575,38 @@ public object FfiConverterOptionalTypeItem: FfiConverterRustBuffer<Item?> {
         } else {
             buf.put(1)
             FfiConverterTypeItem.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeJoinParts: FfiConverterRustBuffer<JoinParts?> {
+    override fun read(buf: ByteBuffer): JoinParts? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeJoinParts.read(buf)
+    }
+
+    override fun allocationSize(value: JoinParts?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeJoinParts.allocationSize(value)
+        }
+    }
+
+    override fun write(value: JoinParts?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeJoinParts.write(value, buf)
         }
     }
 }
@@ -20932,6 +21457,34 @@ public object FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer<List<Item
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeJoinStep: FfiConverterRustBuffer<List<JoinStep>> {
+    override fun read(buf: ByteBuffer): List<JoinStep> {
+        val len = buf.getInt()
+        return List<JoinStep>(len) {
+            FfiConverterTypeJoinStep.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<JoinStep>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeJoinStep.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<JoinStep>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeJoinStep.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeListedLogin: FfiConverterRustBuffer<List<ListedLogin>> {
     override fun read(buf: ByteBuffer): List<ListedLogin> {
         val len = buf.getInt()
@@ -21482,6 +22035,45 @@ public object FfiConverterSequenceTypeCodePlacement: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeCodePlacement.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterMapUByteString: FfiConverterRustBuffer<Map<kotlin.UByte, kotlin.String>> {
+    override fun read(buf: ByteBuffer): Map<kotlin.UByte, kotlin.String> {
+        val len = buf.getInt()
+        return buildMap<kotlin.UByte, kotlin.String>(len) {
+            repeat(len) {
+                val k = FfiConverterUByte.read(buf)
+                val v = FfiConverterString.read(buf)
+                this[k] = v
+            }
+        }
+    }
+
+    override fun allocationSize(value: Map<kotlin.UByte, kotlin.String>): ULong {
+        val spaceForMapSize = 4UL
+        val spaceForChildren = value.map { (k, v) ->
+            FfiConverterUByte.allocationSize(k) +
+            FfiConverterString.allocationSize(v)
+        }.sum()
+        return spaceForMapSize + spaceForChildren
+    }
+
+    override fun write(value: Map<kotlin.UByte, kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        // The parens on `(k, v)` here ensure we're calling the right method,
+        // which is important for compatibility with older android devices.
+        // Ref https://blog.danlew.net/2017/03/16/kotlin-puzzler-whose-line-is-it-anyways/
+        value.forEach { (k, v) ->
+            FfiConverterUByte.write(k, buf)
+            FfiConverterString.write(v, buf)
         }
     }
 }
@@ -24445,6 +25037,50 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterULong.lower(`now`),
         FfiConverterMapStringString.lower(`ranges`),
         FfiConverterSequenceTypeUsageRecord.lower(`usage`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A device's name as another device sent it, trimmed and cut to 64
+         * characters; none when nothing is left.
+         */ fun `deviceName`(`sent`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_device_name(
+    
+        
+        FfiConverterString.lower(`sent`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The `"names"` of a message by device id, 1 to 3, each as `device_name`;
+         * anything else is dropped.
+         */ fun `deviceNames`(`sent`: Map<kotlin.String, kotlin.String>): Map<kotlin.UByte, kotlin.String> {
+            return FfiConverterMapUByteString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_device_names(
+    
+        
+        FfiConverterMapStringString.lower(`sent`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The run as steps, one for each device, a new device last.
+         */ fun `joinSteps`(`run`: JoinRun): List<JoinStep> {
+            return FfiConverterSequenceTypeJoinStep.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_join_steps(
+    
+        
+        FfiConverterTypeJoinRun.lower(`run`),_status)
 }
     )
     }

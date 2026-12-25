@@ -499,6 +499,15 @@ enum DeviceNames {
 
     /// Trims a received name; nil if empty. Capped so a peer cannot flood the UI.
     static func clean(_ s: String?) -> String? {
+        // Not `RustCore.joins`: the watch app has this file without it.
+        #if VULTI_RUST
+        return s.flatMap { deviceName(sent: $0) }
+        #else
+        return cleanBefore(s)
+        #endif
+    }
+
+    static func cleanBefore(_ s: String?) -> String? {
         guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
         return String(t.prefix(64))
     }
