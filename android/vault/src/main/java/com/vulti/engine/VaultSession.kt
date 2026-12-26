@@ -265,13 +265,13 @@ class VaultSession(
     private var decoyActivityDone: String? = null
 
     /** Something that happened while unlocked: into this device's activity record at the next reconcile. */
-    fun note(kind: String, name: String = "", count: Int = 0, site: String = "") {
-        synchronized(lock) { if (!isLocked) pendingActivity += activityEvent(kind, site, name, count.toUInt(), now()) }
+    fun note(kind: String, name: String = "", count: Int = 0, site: String = "", at: ULong = now()) {
+        synchronized(lock) { if (!isLocked) pendingActivity += activityEvent(kind, site, name, count.toUInt(), at) }
     }
 
-    /** [note], written now rather than at whatever changes the vault next (nothing may). */
-    fun noteNow(kind: String, name: String = "", count: Int = 0, site: String = "") {
-        note(kind, name, count, site)
+    /** [note], written now rather than at whatever changes the vault next (nothing may); [at] for what happened earlier. */
+    fun noteNow(kind: String, name: String = "", count: Int = 0, site: String = "", at: ULong = now()) {
+        note(kind, name, count, site, at)
         try { mutate {} } catch (e: LockedException) {} catch (e: VultiException) {} catch (e: ProtocolException) {}
     }
 

@@ -181,6 +181,8 @@ final class LoginAsks: @unchecked Sendable {
         var count = 0
         /// The mark of the vault it happened in; nil: not said.
         var mark: String? = nil
+        /// When, if it was before now.
+        var at: Date? = nil
     }
 
     private struct Peer {
@@ -766,9 +768,9 @@ final class LoginAsks: @unchecked Sendable {
         changed()
     }
 
-    /// A grant given while locked went into the vault: in the activity log then.
+    /// A grant given while locked went into the vault: in the activity log, at the time it was given.
     func recordAllowed(_ g: Grant, name: String) {
-        record(Activity(kind: "login_allowed", site: String(Int(g.until.timeIntervalSince(g.at) / 60)), name: name, count: g.ids.count, mark: g.mark))
+        record(Activity(kind: "login_allowed", site: String(Int(g.until.timeIntervalSince(g.at) / 60)), name: name, count: g.ids.count, mark: g.mark, at: g.at))
     }
 
     /// The vault with `mark` is open: its asks are the open vault's to

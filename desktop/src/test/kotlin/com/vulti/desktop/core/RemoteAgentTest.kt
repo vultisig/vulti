@@ -420,7 +420,11 @@ class RemoteAgentTest : LoopbackHarness() {
         assertTrue("m4il-pw" !in call(mcp, "vulti_get", mapOf("id" to mail.id)).first)
         d.await("the ask is gone") { it.loginAsk == null && it.lockedAsk == null }
         assertTrue(!d.state.unlocked)
+        val allowedBy = System.currentTimeMillis()
+        val told = ask(listOf(bank.id, mail.id)).first
+        assertTrue("Allowed until" in told && "Not given: ${mail.id}. The owner chose not to, or has to unlock Vulti for that" in told, told)
 
+        Thread.sleep(2_000)
         ask(listOf(mail.id))
         d.await("the next ask") { it.lockedAsk != null }
         d.model.reviewLoginAsk()
@@ -429,6 +433,9 @@ class RemoteAgentTest : LoopbackHarness() {
         unlockHosted(d, a)
         assertEquals(listOf(mail.id), d.await("unlocked, it shows") { it.loginAsk != null }.loginAsk!!.ask.logins.map { it.id })
         assertTrue(eventually { d.state.loginGrants.any { it.ids == listOf(bank.id) } }, "the grant given while locked is in the vault")
+        val v = d.model.unlockedVault!!
+        assertTrue(eventually(20_000) { v.contents.activity.any { it.kind == "login_allowed" } }, "the Allow is in the activity log")
+        assertTrue(v.contents.activity.first { it.kind == "login_allowed" }.at.toLong() * 1_000 <= allowedBy, "at the time it was given, not of the unlock")
     }
 
     /**

@@ -1208,7 +1208,8 @@ final class AppModel: ObservableObject {
         // In the log of the vault it happened in: the open one.
         guard let device = openDevice(forAsk: a.mark), !device.isLocked else { return }
         let session = device.session
-        Task { await session.note(activityEvent(kind: a.kind, site: a.site, name: a.name, count: UInt32(max(0, a.count)), at: VaultOps.now())) }
+        Task { await session.note(activityEvent(kind: a.kind, site: a.site, name: a.name, count: UInt32(max(0, a.count)),
+                                                at: a.at.map { UInt64($0.timeIntervalSince1970) } ?? VaultOps.now())) }
     }
 
     /// The code went from this device: `code_given` in the activity log.

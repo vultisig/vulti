@@ -375,6 +375,11 @@ enum LoginAsksTest {
         let s = person.registerOwner(member: pat, mark: mark, send: { _ in }, isOpen: { true })
         person.takeLocked([ask([bank.id])], member: KeptMember(id: pat, identity: android.pin, key: try android.key.publicKey()), session: s, ready: true)
         check(person.lockedAsks(mark: mark).isEmpty, "locked: only a bot's ask is taken")
+        let log = Log()
+        person.onActivity { log.add($0) }
+        let earlier = Date().addingTimeInterval(-600)
+        person.recordAllowed(LoginAsks.Grant(id: oneId, memberId: botId, purpose: "use", ids: [bank.id], until: earlier.addingTimeInterval(86_400), at: earlier), name: bot.name)
+        check(log.seen.first?.at == earlier && log.seen.first?.site == "1440", "the activity log has the time of the Allow, not of the unlock")
         main.dropLockedGrant(oneId)
         check(main.lockedGrants().isEmpty, "a grant put in the vault leaves the device's list")
     }

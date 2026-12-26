@@ -2842,7 +2842,7 @@ class HomeSync internal constructor(
             try {
                 if (g.until.toLong() > nowSeconds()) s.saveGrant(member, g)
                 val name = s.sharedState().members.firstOrNull { it.id == member }?.name
-                if (name != null) s.noteNow("login_allowed", name, g.ids.size, site = ((g.until - g.at) / 60uL).toString())
+                if (name != null) s.noteNow("login_allowed", name, g.ids.size, site = ((g.until - g.at) / 60uL).toString(), at = g.at)
                 done += g.id
             } catch (_: Exception) {
                 synchronized(loginLock) { lockedGrantsKept.remove(g.id) }

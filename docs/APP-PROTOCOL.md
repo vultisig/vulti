@@ -3411,8 +3411,8 @@ past `until` goes with the next change.
   then `share_held`. **Decline** sends `login_declined`. Asked again with
   the same id, it gives the same answer.
 - **The next unlock** puts the grants (`locked-grants.json`: ids, purpose
-  and times, no passwords) in `SharedMember.grants` and the activity, once
-  each. An ask still open then goes to the unlocked prompt.
+  and times, no passwords) in `SharedMember.grants` and the activity (at
+  the time of the Allow, not of the unlock), once each. An ask still open then goes to the unlocked prompt.
 
 **New values.** On each session with a bot, after the package, and whenever
 the vault changes, an unlocked owner device builds what each running grant
