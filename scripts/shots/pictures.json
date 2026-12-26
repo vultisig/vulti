@@ -49,7 +49,7 @@
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "1e75058944b7dbc8",
-        "files": "834dc2dd4174aaa2"
+        "files": "576e7a27144d338c"
       }
     },
     "site-iphone-locked": {
@@ -70,8 +70,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "33e12a936421d65f",
-        "files": "1be6b88c974c269d"
+        "code": "0915704dbea0b4ad",
+        "files": "5fe6e5dc7c8d088a"
       }
     },
     "site-iphone-login": {
@@ -99,8 +99,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "585a87bcedb86032",
-        "files": "6ec51c32c88086cd"
+        "code": "b9ad1e57f4684809",
+        "files": "9c0f50c0e1cca1be"
       }
     },
     "site-iphone-files": {
@@ -122,9 +122,8 @@
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "4f1512aa0fb4f38e",
-        "files": "fa692997cfdb8865"
-      },
-      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+        "files": "eedc3ab570f36735"
+      }
     },
     "site-iphone-health": {
       "shows": "Password health, on the site",
@@ -146,9 +145,10 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "dc5cb93636d06e82",
+        "code": "f992bf0fa4c5498d",
         "files": "6a566e5add3a52c9"
-      }
+      },
+      "same": "Retaken for 26.9 and identical: the changed text is below the part shown"
     },
     "site-iphone-card": {
       "shows": "A payment card, on the site",
@@ -167,7 +167,7 @@
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "3c34117b121bb03d",
-        "files": "a29400d272d9ece2"
+        "files": "965453347f4364f2"
       }
     },
     "site-iphone-code": {
@@ -187,8 +187,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "b4f3ebe9d1c91c3b",
-        "files": "8463b3faf3bc8fce"
+        "code": "4a66cc2436c8af2c",
+        "files": "4ccb32db28eb7a15"
       }
     },
     "site-iphone-settings": {
@@ -211,8 +211,8 @@
       ],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "444181b98935cda9",
-        "files": "e13ed37b722bad84"
+        "code": "51c84d59293f520f",
+        "files": "9e5f141c568b2c3c"
       }
     },
     "site-iphone-unlock": {
@@ -232,7 +232,7 @@
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "c03e1783c631364f",
-        "files": "0bf3424761132960"
+        "files": "7a4f068d508a328e"
       }
     },
     "site-iphone-keypick": {
@@ -277,7 +277,7 @@
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "f774ac7cbd0a8087",
-        "files": "836284c8213d3a99"
+        "files": "bc755e45df5ee66b"
       }
     },
     "site-mac-vault": {
@@ -302,7 +302,7 @@
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "1e75058944b7dbc8",
-        "files": "70cbbf7eceb866c1"
+        "files": "e9482ec959458d12"
       }
     },
     "site-mac-setup": {
@@ -323,7 +323,7 @@
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "e0c03887208ecf2c",
-        "files": "25c0e17efae7f18c"
+        "files": "247ea238bafad14c"
       }
     },
     "site-share-image": {
@@ -341,10 +341,9 @@
       "words": [],
       "retake": "zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "7d75e0be0241953f",
-        "files": "7a9dcf98b3fbb6f4"
-      },
-      "same": "Rendered again for 26.8: it came out the same, the version number is behind the other phone"
+        "code": "30bb389a4fd8d18f",
+        "files": "c80789984733c19c"
+      }
     },
     "app-store-locked": {
       "shows": "The locked home, App Store",
@@ -364,8 +363,8 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "33e12a936421d65f",
-        "files": "75d924479d680d43"
+        "code": "0915704dbea0b4ad",
+        "files": "67f58d3613f2a448"
       }
     },
     "app-store-list": {
@@ -390,7 +389,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "1e75058944b7dbc8",
-        "files": "ff0023ac1c977001"
+        "files": "5c0a221b7582cae4"
       }
     },
     "app-store-detail": {
@@ -418,8 +417,8 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "585a87bcedb86032",
-        "files": "18ea344904528a91"
+        "code": "b9ad1e57f4684809",
+        "files": "1e3c412e2bf0b57c"
       }
     },
     "app-store-code": {
@@ -439,8 +438,8 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "b4f3ebe9d1c91c3b",
-        "files": "35740dc035b03e5c"
+        "code": "4a66cc2436c8af2c",
+        "files": "3b6e0e38a31121e2"
       }
     },
     "app-store-setup-qr": {
@@ -461,7 +460,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "e0c03887208ecf2c",
-        "files": "8b6006bd5ccea9f5"
+        "files": "d9fb05fc531405c3"
       }
     },
     "app-store-health": {
@@ -484,10 +483,10 @@
       ],
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
-        "code": "dc5cb93636d06e82",
+        "code": "f992bf0fa4c5498d",
         "files": "1a38aa5cde11d4b4"
       },
-      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+      "same": "Retaken for 26.9 and identical: the changed text is below the part shown"
     },
     "app-store-files": {
       "shows": "Files and folders, App Store",
@@ -529,7 +528,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
       "taken": {
         "code": "3c34117b121bb03d",
-        "files": "69b7c583a91619cc"
+        "files": "94132394e59e5497"
       }
     },
     "app-store-watch": {
@@ -569,10 +568,10 @@
       "words": [],
       "retake": "by hand in the iPhone simulator (Mac)",
       "taken": {
-        "code": "e5cfd18336aa5c54",
+        "code": "131f6962543fac23",
         "files": "6e409d94b0adc4d5"
       },
-      "same": "Every step is as in 26.7. The locked home is 26.6's, with a smaller logo and no +; only Apple's reviewers see it"
+      "same": "Every step and button is as in 26.9. The first screen's logo is now bigger, without the name under it, and a few lines are shorter; only Apple's reviewers see it"
     },
     "play-get": {
       "shows": "Two logins found while locked, Google Play",
