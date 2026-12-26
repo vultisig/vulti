@@ -99,6 +99,9 @@ fun fetchTest(net: LocalNet) {
     })
     a.link = linked.link
     linked.link.start()
+    // A change before B has said what it holds: in the one answer, and never everything twice.
+    a.vault!!.add("early.example", "e", "e", "")
+    Thread.sleep(300)
     u.link.start()
     check(eventually { b.entries().count { it.host.startsWith("site") } == 120 }, "fetch: B gets all of them")
     check(eventually { seen.lastOrNull() == null && seen.isNotEmpty() && u.link.fetch == null }, "fetch: and the progress goes once all have come")
@@ -107,6 +110,7 @@ fun fetchTest(net: LocalNet) {
     check(steps.firstOrNull()?.let { it.have == 0 && it.total >= 240 } == true, "fetch: first the count of changes to come (records and retirements), none yet")
     // The retirements are one merged batch now (sync.rs MERGE_BATCHES): they come with the first part, and count.
     check(steps.getOrNull(1)?.let { it.have >= 120 } == true || early, "fetch: the retirements count as they come, with the first part")
+    check(steps.count { it.have == 0 } == 1 && b.entries().any { it.host == "early.example" }, "fetch: once, with a change made as the link opened")
     check(steps.size >= 2 && steps.zipWithNext().all { (x, y) -> x.have < y.have && x.total == y.total }, "fetch: then it counts up, part by part")
     check(linked.link.fetch == null, "fetch: A, with everything, shows none")
     check(movedB.firstOrNull() == true && movedA.firstOrNull() == true, "fetch: both sides are told data is moving")

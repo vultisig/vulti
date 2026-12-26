@@ -8,10 +8,11 @@
 //    scans third (setup.port, setup.qr -> setup.done).
 // 2. Kotlin locked, Swift unlocked: the Kotlin device saves while locked,
 //    then automatic sync hands its inbox to the Swift Mac's host
-//    (a.host -> a.done).
+//    (a.host -> a.done). It hears of a member added there, and of one removed.
 // 3. Swift locked, Kotlin unlocked: the Kotlin device unlocks with the Swift
 //    phone and hosts automatic sync; the locked Swift Mac's save goes to it
-//    (b.ready, b.qr/b.port, b.auto -> b.swift -> b.done).
+//    (b.ready, b.qr/b.port, b.auto -> b.swift -> b.done). It removed the
+//    member meanwhile, which the locked Mac hears, and stays removed there.
 // 4. Both locked: the Swift Mac hosts while locked; the Kotlin device, also
 //    locked, connects and each keeps a copy of the other's saves, the Kotlin
 //    file's blob included (c.blob, c.host -> c.done -> c.swift).
@@ -20,6 +21,8 @@ import Network
 
 enum InteropTest {
     static var dir: URL!
+    /// Members both sides know by these ids: one the Mac adds and the Kotlin device removes, one the Mac removes itself.
+    static let staying = String(repeating: "5a", count: 16), leaving = String(repeating: "1e", count: 16)
 
     /// Writes a step's file whole (the other side polls for it).
     static func put(_ name: String, _ text: String) throws {
@@ -74,6 +77,13 @@ enum InteropTest {
         print("-- interop: Kotlin locked -> Swift unlocked")
         let a = try await unlock(host: mac, guest: phone)
         check(await settled(a), "interop: the Swift Mac and phone are unlocked and linked")
+        for id in [staying, leaving] {
+            let d = Device("Interop \(id.prefix(2))")
+            try await a.host.addMember(SharedMember(id: id, name: d.name, kind: "phone", key: try d.key.publicKey(), identity: d.pin, uid: 0,
+                                                    addedAt: VaultOps.now()))
+        }
+        try await a.host.removeMember(leaving)
+        check(await eventually { mac.store.main.keptMembers().map(\.id) == [staying] }, "interop: the Swift Mac has a member, and removed another")
         let host = try AutoSyncHost(device: a.host, identity: mac.identity, from: mac.name, advertise: false,
                                     loopbackOnly: true)
         let hostPort = try await host.start()
@@ -87,6 +97,8 @@ enum InteropTest {
         host.stop()
         a.lock()
         try mac.reload(); try phone.reload()
+
+        let older = try Wire.parse(try Data(contentsOf: mac.store.main.rosterURL))
 
         print("-- interop: Swift locked -> Kotlin unlocked")
         try await mac.quick.lockedAdd(EntryList.new(site: swiftSite, username: "sam", password: "s-pw"), main: mac.store.main)
@@ -115,6 +127,10 @@ enum InteropTest {
         check(synced, "interop: the locked Swift Mac synced with the Kotlin host and its inbox items were taken")
         let clear = mac.store.unsyncedCount() == 0 && UnsyncedTest.files(mac.store.main, "note").isEmpty
         check(clear, "interop: their notes went with them: nothing unsynced on the Mac")
+        let left = await eventually(20) { mac.store.main.keptMembers().isEmpty }
+        check(left, "interop: the locked Swift Mac hears that the Kotlin device removed the member")
+        mac.store.main.hearMembers(from: ["members": older["members"] ?? [JSON](), "membersGone": older["membersGone"] ?? JSON()])
+        check((older["members"] as? [Any])?.count == 1 && mac.store.main.keptMembers().isEmpty, "interop: and an older list does not bring it back")
         try put("b.swift", synced && clear ? "ok" : "inbox \(mac.store.unsyncedCount())")
         let kotlinB = try await take("b.done")
         check(kotlinB == "ok", "interop: the Swift Mac's locked save is in the Kotlin vault (\(kotlinB))")

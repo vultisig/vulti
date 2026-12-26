@@ -28,7 +28,8 @@ enum FetchTest {
         _ = await settled(away)
         away.lock()
         check(Link.retiredIds(macCount).count >= 120, "each change retired a record")
-        let lacking = VaultSession.recordIds(macCount).count + Link.retiredIds(macCount).count
+        // And one more: as its vault opens the Mac may write its activity record, which retires the one before.
+        let lacking = VaultSession.recordIds(macCount).count + Link.retiredIds(macCount).count + 1
 
         let seen = Box<[UnlockedDevice.Fetching?]>()
         seen.value = []

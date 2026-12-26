@@ -11,6 +11,9 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 
 private lateinit var interopDir: File
+/** Members both sides know by these ids: one the Mac adds and this device removes, one the Mac removes itself. */
+private val staying = "5a".repeat(16)
+private val leaving = "1e".repeat(16)
 
 /** Writes a step's file whole (the other side polls for it). */
 private fun put(name: String, text: String) {
@@ -62,6 +65,9 @@ fun interopTest(dir: File) {
     val clear = k.vaults.unsyncedCount() == 0 && k.store.noteCount == 0
     check(handed, "interop: the Swift host took the inbox (${k.store.inboxCount} left, ${k.deviceSynced} syncs)")
     check(clear, "interop: the notes went with it: nothing unsynced here")
+    val heard = eventually(20_000) { k.vaults.mainRoster()?.let { r ->
+        r.members.singleOrNull()?.let { it.id == staying && it.at > 0 } == true && (r.membersGone?.get(leaving) ?: 0) > 0 } == true }
+    check(heard, "interop: locked, this device hears of the member on the Swift Mac, and of the one removed there")
     put("a.done", if (handed && clear) "ok" else "inbox ${k.store.inboxCount}, notes ${k.store.noteCount}, syncs ${k.deviceSynced}")
     k.auto.stop()
     net.autoAds.remove(swiftHost)
@@ -75,6 +81,8 @@ fun interopTest(dir: File) {
     put("b.qr", qr)
     val unlocked = hosting.next()
     check(k.adopt(unlocked), "interop: unlocked with the Swift phone ($unlocked)")
+    check(eventually(20_000) { k.vault!!.sharedState().members.any { it.id == staying } }, "interop: the member came with the Swift phone's vault")
+    check(k.vault!!.removeMember(staying), "interop: this device removes the Swift Mac's member")
     k.auto.start()
     waitFor("the automatic-sync host") { k.auto.instance != null && net.autoAds[k.auto.instance!!] != null }
     put("b.auto", net.autoAds[k.auto.instance!!]!!.port.toString())

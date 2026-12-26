@@ -373,14 +373,15 @@ class Link internal constructor(
 
     /**
      * This device's log changed: what the other side lacks goes to it as a
-     * delta at once. Only before its first summary has come is it asked to
-     * send one (`changed`), as a device from before this does.
+     * delta at once. Before the other side has said what it holds there is
+     * nothing to send: it says so first thing on every link, and the answer
+     * has this change too. (Asked for again with `changed`, it would say it
+     * twice and get everything twice.)
      */
     private fun pushChanges() {
-        val parts = vault.pushParts(this)
-        if (parts == null) send(mapOf("t" to "changed"))
-        else parts.forEach { send(mapOf("t" to "delta", "delta" to it)) }
-        SyncTrace.say { if (parts == null) "link: said changed" else "link: sent ${parts.size} delta(s), ${parts.sumOf { it.size }} bytes" }
+        val parts = vault.pushParts(this) ?: return
+        parts.forEach { send(mapOf("t" to "delta", "delta" to it)) }
+        SyncTrace.say { "link: sent ${parts.size} delta(s), ${parts.sumOf { it.size }} bytes" }
     }
 
     private fun handle(m: JsonObject) {
