@@ -1160,7 +1160,7 @@
     "desc": "What changed in each version of Vulti, newest first.",
     "use": [
      {
-      "p": "Downloads are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
+      "p": "Windows, Linux and `vulti-agent` downloads are on [GitHub releases](https://github.com/vultisig/vulti/releases). Android is on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app), where a new version can arrive later."
      },
      {
       "h": "26.8 · 25 December 2026"
