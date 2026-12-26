@@ -107,13 +107,23 @@ Newest first.
   updated on Windows 24 of 24, with the `.deb` 23 of 23 and the `.rpm` 2 of 2,
   and an agent's password change in browsers on both.
 
+- What had been left on a Mac before the tag, on fd40ba8 with test copies.
+  `test-apple.sh`, the part `couple`: 109 checks, so all 13 parts pass, 2,562
+  checks in two sittings. `interop-inbox.sh`, both ways: 17 checks in Swift and
+  83 in Kotlin. `vflows.py daily` for the Mac and iPhone: 10 of 10 runs, 40
+  pairs, without the checks that need the internet and the five walks by hand.
+- 26.9 is on the owner's Mac and iPhone, and works.
+
 **Not checked**
 
 - `gh attestation verify` on a download, from here: the network blocks it.
 - Store listings: Google Play has 26.8, the App Store has none yet.
 - The Windows `.exe`'s own version, and the Windows, macOS and Arm programs
   beyond the version in their files.
-- What was left before the tag, below, apart from the update from 26.6.
+- A bot's ask while locked with real Touch ID, and on the phones.
+- That a password copied on a Mac stays off the iPhone's clipboard.
+- An update on a real Android phone or watch.
+- The extension in Safari, and in branded Chrome on a Mac.
 
 ### 26.9 (26 December 2026, before the tag)
 
