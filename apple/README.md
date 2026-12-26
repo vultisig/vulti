@@ -118,7 +118,8 @@ xcodebuild -project Vulti.xcodeproj -scheme Vulti -configuration Debug -derivedD
 xcodebuild -project Vulti.xcodeproj -scheme VultiHarness -configuration Debug -derivedDataPath build -allowProvisioningUpdates build
 xcodebuild -project Vulti.xcodeproj -scheme VultiPhone -destination 'id=<iPhone udid>' -configuration Debug -derivedDataPath build -allowProvisioningUpdates build
 # no iPhone attached: compile for the Simulator (the xcframework's simulator slice is arm64 only)
-xcodebuild -project Vulti.xcodeproj -scheme VultiPhone -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
+# signed ad hoc: with signing off the Keychain refuses writes (-34018) and no vault can be created
+xcodebuild -project Vulti.xcodeproj -scheme VultiPhone -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGN_IDENTITY=- ARCHS=arm64 build
 ```
 
 `VultiMacAutoFill` needs a Mac provisioning profile. The first time, build

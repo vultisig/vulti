@@ -32,15 +32,22 @@ struct RootView: View {
             if dropping && model.screen == .locked && model.hasVault && !model.checkingKey {
                 LockedDropTarget().transition(.opacity)
             }
+        }
+        .animation(.smooth(duration: 0.3), value: model.screen.kind)
+        // No Secure Enclave (the Simulator, or a fallback): a line of its own
+        // above the screen, so it never covers a toolbar button.
+        .safeAreaInset(edge: .top, spacing: 0) {
             if model.keyStorage == .software {
                 Text(tr("software key"))
                     .font(.caption2)
                     .foregroundStyle(Palette.review)
-                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
                     .allowsHitTesting(false)
+                    .accessibilityIdentifier("softwareKey")
             }
         }
-        .animation(.smooth(duration: 0.3), value: model.screen.kind)
         // After a second vault is added, and from Settings: its colour.
         .sheet(isPresented: $model.pickingColour, onDismiss: { model.colourPicked() }) { ColourPicker(model: model) }
         // The launch self-check (AppModel.applyIdentityCheck): this device's
