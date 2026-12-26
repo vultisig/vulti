@@ -411,6 +411,14 @@ class UiFlowTest {
             onAllNodesWithText("Reused on 3 logins · Weak. Too short").assertCountEquals(0)
             onNodeWithText("Includes 2FA codes for the next 8 hours.").assertExists()
         }
+        // One login: its whole site, and no tick box; Allow is for it.
+        uiTest(Fixtures.unlocked().copy(loginAsk = Fixtures.loginAskOne())) { fake ->
+            onNodeWithText("accounts.example.com").assertExists()
+            onNodeWithTag("loginTick-s1").performClick(); mainClock.advanceTimeBy(100)
+            onNodeWithText("Includes 2FA codes for the next 5 minutes.").assertExists()
+            onNodeWithTag("loginAllow").performClick()
+            assertEquals(listOf("allowLoginAsk:s1:1440"), fake.calls)
+        }
         // After an open code ask.
         val code = com.vulti.engine.MemberAsk("c1", "bank.example", "alex@example.com", "Example Phone", "", Fixtures.NOW)
         uiTest(Fixtures.unlocked().copy(loginAsk = Fixtures.loginAsk(), memberAsk = com.vulti.desktop.core.MemberAskState(code))) { _ ->

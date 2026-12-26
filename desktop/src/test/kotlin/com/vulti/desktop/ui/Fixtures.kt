@@ -140,6 +140,10 @@ object Fixtures {
             "pay the example bill", logins, NOW))
     }
 
+    /** The bot asks for one login, on a subdomain, in a vault beside another. */
+    fun loginAskOne() = com.vulti.desktop.core.LoginAskState(com.vulti.engine.LoginAsk("ask2", "b1", "Example Bot", "", "use",
+        "sign in to the example console", listOf(uniffi.vulti_ffi.AskFirstLogin("s1", "www.accounts.example.com", "alex@example.com", true, null)), NOW))
+
     val importSheet = ImportSheet("passwords-example.csv", ImportPlan(entries.take(4), duplicates = 2, unusable = 1),
         file = Path.of("passwords-example.csv"))
 
@@ -244,6 +248,7 @@ object Fixtures {
         "56e-bot-always-available" to botPage(screen = Screen.BotAlways("b1")),
         "56f-login-ask" to unlocked().copy(loginAsk = loginAsk()),
         "56g-login-ask-change" to unlocked().copy(loginAsk = loginAsk(change = true)),
+        "56h-login-ask-one" to unlocked().copy(loginAsk = loginAskOne()),
         "56c-sharing-kind" to withKinds(unlocked(screen = Screen.SharingKind("login")), listOf("login")),
         "57-settings-reminder-off" to unlocked(screen = Screen.Settings).copy(remindUnsynced = false),
         "58-key-form" to emptyTwoDevices(Screen.KeyForm),

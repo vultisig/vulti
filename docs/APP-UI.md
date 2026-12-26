@@ -249,16 +249,21 @@ never shared, and neither are the photos kept with a card or an ID.
     version).
     Title "<name> wants 3 logins" (whether it will use or change them;
     with secret keys "<name> wants 1 secret key" or "<name> wants 2 logins
-    and 1 secret key"); under it the bot's words, in quotes and italic:
-    “pay the electricity bill”. Then one row per login: site and username
-    (a secret key: its title and type, "OpenAI · API key"), and a tick box,
-    all ticked (no health lines: the bot already has them). A login with a
+    and 1 secret key"); under it the bot's words, in quotes:
+    “pay the electricity bill”. With two vaults, that vault's logo stands
+    before both. Then a card with one row per login: the site whole
+    (accounts.google.com, never shortened to google.com as in the list),
+    and the username under it (a secret key: its title, and its type under
+    it), and a tick box, all ticked; one login alone has no tick box (no
+    health lines: the bot already has them). The bot's Always available
+    list and its grants name sites the same way. A login with a
     2FA code reads "samrivera · 2FA", and while one of those is ticked a line
     under the rows says "Includes 2FA codes for the next 5 minutes." (a change:
     "Includes 2FA codes for the next 8 hours."): Allow covers them, with no
     second ask for that sign-in (SPEC.md 6.33).
-    Then **For** **1 day** · 1 week · 1 month · 1 year, and **Allow** (biometrics /
-    device passcode) and **Decline**. Allow with no box
+    Then **For** **1 day** · 1 week · 1 month · 1 year, as wide as the card, and
+    **Allow** (biometrics / device passcode) with **Decline** under it, the
+    same size. Allow with no box
     ticked is Decline. Allow closes the ask, on every device; the bot's page
     shows what it allowed, with End access. (A change grant also answers
     the bot's 2FA code asks for those logins in its first 8 hours.)

@@ -81,17 +81,17 @@ fun TwoWay(first: String, second: String, firstChosen: Boolean, onChoose: (Boole
 
 /** A choice in a pill: [chosen] is the index of the segment chosen (3 devices / 2 devices / 1 device). Tags "<tag>-1", "<tag>-2", … */
 @Composable
-fun Segments(labels: List<String>, chosen: Int, onChoose: (Int) -> Unit, tag: String) {
+fun Segments(labels: List<String>, chosen: Int, onChoose: (Int) -> Unit, tag: String, fill: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = CircleShape, color = colors.surfaceContainerHigh) {
-        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row((if (fill) Modifier.fillMaxWidth() else Modifier).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             labels.forEachIndexed { i, label ->
                 val selected = chosen == i
                 Surface(
                     shape = CircleShape,
                     color = if (selected) colors.secondaryContainer else Color.Transparent,
                     contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
-                    modifier = Modifier.clip(CircleShape).selectable(selected = selected, role = Role.Tab) { onChoose(i) }
+                    modifier = (if (fill) Modifier.weight(1f) else Modifier).clip(CircleShape).selectable(selected = selected, role = Role.Tab) { onChoose(i) }
                         .testTag("$tag-${i + 1}"),
                 ) {
                     Box(Modifier.heightIn(min = 38.dp).widthIn(min = when (labels.size) { 2 -> 130.dp; 3 -> 110.dp; else -> 0.dp }).padding(horizontal = if (labels.size > 3) 12.dp else 16.dp),
