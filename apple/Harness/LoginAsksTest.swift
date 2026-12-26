@@ -2,7 +2,8 @@
 // logins"), the owner side: a fake bot member speaking the wire protocol
 // joins with `"agent":true` over the share session, then asks for logins on
 // an automatic session with the unlocked owner, which allows, declines and
-// ends access. Then the model alone: limits, two owner devices, uses.
+// ends access; then the same with the vault locked. Then the model alone:
+// limits, two owner devices, uses.
 import Foundation
 import Network
 
@@ -293,7 +294,85 @@ enum LoginAsksTest {
               && LoginAsks.member(owner.state.contents, id: pat.id) == nil && LoginAsks.member(owner.state.contents, id: botId) != nil,
               "only a bot on Ask first, on an unlocked device, has its asks taken")
         b2.ch.close()
+        try await whileLocked(pair, bot, botId: botId, mark: mark, bank: bank, mail: mail, pat: pat.id)
+    }
+
+    /// The same bot asks while the vault is locked: a user check opens who
+    /// and what, Allow gives the quick access logins, and the next unlock
+    /// puts the grant in the vault.
+    static func whileLocked(_ pair: Pair, _ bot: Device, botId: String, mark: String, bank: Entry, mail: Entry, pat: String) async throws {
+        print("-- ask first: while the vault is locked")
+        let owner = pair.host, main = mac.store.main
+        let mailSlow = EntryList.new(site: "slow.example", username: "ann", password: "Slow-pass-3v!T", quick: false)
+        try await owner.save(mailSlow)
+        check(await eventually { main.hasLockedBots && main.keptMembers().contains { $0.id == botId && $0.bot } && !main.keptMembers().contains { $0.id == pat && $0.bot } },
+              "the unlocked device keeps what its bots may ask for, and which member is a bot")
+        func opened() throws -> [LockedBot] {
+            try openLockedBots(key: mac.key.provider(AuthGrant(context: nil)), ownKey: try mac.key.publicKey(), mark: mark, sealed: main.lockedBots() ?? Data())
+        }
+        check(await eventually { (try? opened())?.first?.logins.contains { $0.id == bank.id && $0.password == "abc" } == true }
+              && (try opened()).map(\.id) == [botId] && !(try opened())[0].logins.contains { $0.id == mailSlow.id },
+              "with its quick access logins, not one outside quick access, and no member who is not a bot")
+        let raw = main.lockedBots() ?? Data()
+        check(raw.range(of: Data(bot.name.utf8)) == nil && raw.range(of: Data("bank.example".utf8)) == nil,
+              "sealed to the device: neither the bot's name nor a site can be read")
+        // Another locked device of the vault gets the same, sealed to itself.
+        pair.guest.lock()
+        let hostAt = try await AutoSyncTest.host(owner, mac)
+        let (g, _) = AutoSyncTest.guest(phone)
+        phone.store.main.keepLockedBots(nil)
+        await g.connect(hostAt.1)
+        check(await eventually { phone.store.main.hasLockedBots }, "device_bots: a locked device of the vault keeps them too")
+        g.closeAll()
+        hostAt.0.stop()
         pair.lock()
+        LoginAsks.shared.locked()
+        check((try opened()).first?.logins.isEmpty == false, "locking leaves them")
+
+        let lh = try LockedSyncHost(identity: mac.identity, main: main, blobs: nil, noteKey: try mac.key.publicKey(), name: mac.name,
+                                    advertise: false, loopbackOnly: true, tailcat: nil)
+        let at = ep(try await lh.start())
+        defer { lh.stop() }
+        let one = ask([bank.id, mailSlow.id]), oneId = one["id"] as! String
+        let b = try await dial(at, bot, member: botId, mark: mark, extra: ["login_asks": [one]])
+        check(await eventually { LoginAsks.shared.lockedAsks(mark: mark).map(\.id) == [oneId] } && LoginAsks.shared.asks().isEmpty,
+              "locked: the ask waits, and says no name")
+        let told = try? await b.next("share_held", 1.5)
+        check(told == nil, "locked: the bot is not told that a device holds it")
+        let p = LoginAsks.shared.lockedAsks(mark: mark)[0]
+        let before = mac.auth.count
+        let bots = try await mac.quick.lockedBots(in: main)
+        check(mac.auth.count == before + 1, "review: one user check")
+        let shown = p.reviewed(bots)
+        check(shown?.member == bot.name && shown?.logins.map(\.id) == [bank.id] && p.needUnlock(bots) == 1
+              && shown.map { LoginAsks.codesLine($0, ticked: [bank.id]) == nil } == true,
+              "review: who asks, the login in quick access, and that one more needs an unlock")
+        let given = try LoginAsks.shared.allowLocked(oneId, bots: bots, ids: [bank.id, mailSlow.id], minutes: 10_080, main: main)
+        let got = try await b.next("login_grant")
+        let opens = try openLoginGrant(key: bot.key.provider(AuthGrant(context: nil)), ownKey: try bot.key.publicKey(), sealed: try got.bytes("grant"))
+        check(opens.logins.map(\.id) == [bank.id] && opens.logins.first?.password == "abc" && got["codes"] == nil,
+              "allow, locked: that login's password goes to the bot, with no unlock and no code")
+        check((try? await b.next("share_held", 5)) != nil && LoginAsks.shared.lockedAsks(mark: mark).isEmpty, "allow, locked: then share_held, and the ask is over")
+        check(main.lockedGrants().map(\.id) == [oneId] && given?.ids == [bank.id], "allow, locked: the grant is kept for the next unlock")
+        b.ch.close()
+
+        // Asked again on its next session: the same answer. Then one declined; one not from a bot.
+        let again = try await dial(at, bot, member: botId, mark: mark, extra: ["login_asks": [one]])
+        check((try? await again.next("login_grant", 5))?["id"] as? String == oneId, "asked again: the same answer, no new ask")
+        again.ch.close()
+        let two = ask([mail.id]), twoId = two["id"] as! String
+        let b2 = try await dial(at, bot, member: botId, mark: mark, extra: ["login_asks": [two]])
+        check(await eventually { LoginAsks.shared.lockedAsks(mark: mark).map(\.id) == [twoId] }, "locked: the next ask")
+        check(LoginAsks.shared.lockedAsks(mark: "another-vault").isEmpty, "locked: and not for another vault of the device")
+        LoginAsks.shared.declineLocked(twoId)
+        check((try? await b2.next("login_declined", 5))?["id"] as? String == twoId, "decline, locked: the bot hears it")
+        b2.ch.close()
+        let person = LoginAsks(pieces: CodePieces())
+        let s = person.registerOwner(member: pat, mark: mark, send: { _ in }, isOpen: { true })
+        person.takeLocked([ask([bank.id])], member: KeptMember(id: pat, identity: android.pin, key: try android.key.publicKey()), session: s, ready: true)
+        check(person.lockedAsks(mark: mark).isEmpty, "locked: only a bot's ask is taken")
+        main.dropLockedGrant(oneId)
+        check(main.lockedGrants().isEmpty, "a grant put in the vault leaves the device's list")
     }
 
     // MARK: the model alone

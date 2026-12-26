@@ -3,7 +3,8 @@
 import SwiftUI
 
 /// "<name> wants 3 logins" / "<name> wants to change 3 passwords", shown
-/// like a member's ask for a code, on an unlocked owner device.
+/// like a member's ask for a code, on an unlocked owner device, or on a
+/// locked one once `LockedLoginAskSheet`'s Review was checked.
 struct LoginAskSheet: View {
     @ObservedObject var model: AppModel
     let ask: AppModel.LoginAskShown
@@ -34,6 +35,10 @@ struct LoginAskSheet: View {
                 list(a)
                 if let codes = LoginAsks.codesLine(a, ticked: ticked) {
                     Text(codes).font(.caption).foregroundStyle(tones.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let more = LoginAsks.needUnlockLine(cur.needUnlock) {
+                    Text(more).font(.caption).foregroundStyle(tones.onSurfaceVariant)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: 4) {
@@ -107,6 +112,54 @@ struct LoginAskSheet: View {
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A bot asks for logins and the vault is locked: that one asks, and
+/// nothing of who or what, as anyone holding the device sees this. Review
+/// is one user check, and opens `LoginAskSheet`. Nothing it asks for in
+/// quick access: Unlock in its place.
+struct LockedLoginAskSheet: View {
+    @ObservedObject var model: AppModel
+    let ask: AppModel.LockedAskShown
+
+    var body: some View {
+        let cur = model.lockedAsk?.id == ask.id ? model.lockedAsk! : ask
+        let colour = model.colour(ofAsk: ask.ask.mark), t = Palette.tones(colour)
+        VStack(spacing: 28) {
+            VStack(spacing: 6) {
+                AskFirstLine(model: model, colour: colour) {
+                    Text(LoginAsks.lockedTitle).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
+                }
+                Text(cur.needsUnlock ? LoginAsks.needsUnlock : LoginAsks.lockedLine)
+                    .font(.callout).foregroundStyle(t.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.center)
+            VStack(spacing: 14) {
+                Button {
+                    if cur.needsUnlock { model.closeLockedAsk(); model.askUnlock() } else { Task { await model.reviewLoginAsk() } }
+                } label: {
+                    Text(cur.needsUnlock ? tr("Unlock") : tr("Review")).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .disabled(cur.checking)
+                Button(tr("Not now")) { model.closeLockedAsk() }
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity)
+                    .disabled(cur.checking)
+            }
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 36)
+        .padding(.bottom, 28)
+        #if os(macOS)
+        .frame(width: 400)
+        #else
+        .presentationDetents([.medium])
+        #endif
     }
 }
 

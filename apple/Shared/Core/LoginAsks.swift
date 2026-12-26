@@ -6,8 +6,9 @@
 // An unlocked owner device takes a bot's asks from its member sessions
 // (`share_hello`'s `login_asks`, `login_ask`), within the limits (a current
 // member with `agent` and `ask`, ids it has ask first, 1 to 50, one open
-// per member, 10 per member an hour, 10 minutes). A locked device ignores
-// them in this version. Allow seals the ticked logins to the bot's key
+// per member, 10 per member an hour, 10 minutes). A locked device takes them
+// too ("while locked", below), shows only that a bot asks, and answers after
+// a user check from what the vault left it. Allow seals the ticked logins to the bot's key
 // (`sealLoginGrant`) and sends `login_grant` on the member's session that
 // brought the ask (an ask still open comes again on the member's next
 // session, which gets the same grant); `login_ask_done` goes to the vault's
@@ -53,6 +54,11 @@ final class LoginAsks: @unchecked Sendable {
     static let codesAhead: UInt64 = 300
     /// At most this many codes for one login with an Allow.
     static let maxCodesAhead = 20
+    /// The most a `device_bots` seals: with its base64 it fits a frame.
+    static let maxLockedBots = Wire.maxFrame / 2
+    /// How long what Review opened on a locked device stays up: then the
+    /// ask is closed up again, behind a new user check.
+    static let reviewed: TimeInterval = 120
     /// Uses in one report, at most.
     static let maxUsed = 200
 
@@ -119,6 +125,36 @@ final class LoginAsks: @unchecked Sendable {
         var change: Bool { purpose == "change" }
     }
 
+    /// A bot's ask for logins on a locked device: that there is one, and no
+    /// more. Who asks and for what is shown only after a user check
+    /// (`QuickTier.lockedBots`, then `reviewed`).
+    struct LockedAsk: Identifiable, Equatable, Sendable {
+        let id: String
+        let memberId: String
+        /// The entry ids it asks for, as it said them.
+        let ids: [String]
+        let purpose: String
+        let reason: String
+        let at: Date
+        var mark: String? = nil
+
+        /// The ask as the prompt shows it, with `bots` opened; nil: the bot
+        /// is not one of them, or has none of these logins here. No code
+        /// goes with an Allow made while locked: the device holds a piece of
+        /// each, never a whole one (SPEC.md 6.23).
+        func reviewed(_ bots: [LockedBot]) -> Pending? {
+            guard let bot = bots.first(where: { $0.id == memberId }) else { return nil }
+            let byId = Dictionary(bot.logins.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let logins = ids.compactMap { byId[$0] }.map { Login(id: $0.id, host: $0.host, username: $0.username, health: nil) }
+            return logins.isEmpty ? nil : Pending(id: id, memberId: memberId, member: bot.name, purpose: purpose, reason: reason,
+                                                  logins: logins, at: at, mark: mark)
+        }
+
+        /// How many of the logins and keys asked for need an unlock: secret
+        /// keys, and logins not in quick access.
+        func needUnlock(_ bots: [LockedBot]) -> Int { ids.count - (reviewed(bots)?.logins.count ?? 0) }
+    }
+
     /// A grant running (allowed here or on another device of the vault).
     struct Grant: Identifiable, Equatable, Sendable {
         let id: String
@@ -152,6 +188,8 @@ final class LoginAsks: @unchecked Sendable {
     }
 
     private var pending: [String: Pending] = [:]
+    /// The asks waiting on a locked device; `holders` has their sessions too.
+    private var lockedOnes: [String: LockedAsk] = [:]
     private var grants: [String: Grant] = [:]
     /// Member sessions on this device, and which member each is with.
     private var sessions: [UUID: (peer: Peer, member: String)] = [:]
@@ -284,6 +322,11 @@ final class LoginAsks: @unchecked Sendable {
             holders[id] = nil
             finished[id] = now
         }
+        for (id, p) in lockedOnes where now.timeIntervalSince(p.at) >= Self.lifetime {
+            lockedOnes[id] = nil
+            holders[id] = nil
+            finished[id] = now
+        }
         grants = grants.filter { $0.value.until > now }
         ended = ended.filter { $0.value.until > now }
         answers = answers.filter { $0.value.until > now }
@@ -326,15 +369,6 @@ final class LoginAsks: @unchecked Sendable {
         lock.withLock {
             sessions[id] = nil
             for k in holders.keys { holders[k]?.remove(id) }
-        }
-    }
-
-    /// `login_end` for each grant of `member` ended and still within its
-    /// time: a locked host sends them on a member's session too.
-    func endsFor(member: String, now: Date = Date()) -> [JSON] {
-        lock.withLock {
-            prune(now)
-            return ended.filter { $0.value.member == member }.map(\.key).sorted().map { ["t": "login_end", "id": $0] }
         }
     }
 
@@ -442,8 +476,9 @@ final class LoginAsks: @unchecked Sendable {
         case "login_ask_end":
             guard let id = m["id"] as? String else { return true }
             let gone: Bool = lock.withLock {
-                guard let p = pending[id], p.memberId == memberId else { return false }
+                guard pending[id]?.memberId == memberId || lockedOnes[id]?.memberId == memberId else { return false }
                 pending[id] = nil
+                lockedOnes[id] = nil
                 holders[id] = nil
                 finished[id] = now
                 return true
@@ -483,6 +518,7 @@ final class LoginAsks: @unchecked Sendable {
 
     private func drop(_ id: String, now: Date) -> Pending? {
         let p = pending.removeValue(forKey: id)
+        lockedOnes[id] = nil
         holders[id] = nil
         finished[id] = now
         return p
@@ -608,8 +644,149 @@ final class LoginAsks: @unchecked Sendable {
         pieces.broadcast(toOwn)
     }
 
-    /// Lock: the asks waiting here leave (a locked device does not show them
-    /// in this version) and show again if still open after the unlock; grants and ends stay, to be passed on.
+    // MARK: while locked (SPEC.md 6.33)
+
+    /// The asks waiting on this locked device for the vault with `mark`, oldest first.
+    func lockedAsks(mark: String?, now: Date = Date()) -> [LockedAsk] {
+        lock.withLock {
+            prune(now)
+            return lockedOnes.values.filter { $0.mark == mark }.sorted { $0.at < $1.at }
+        }
+    }
+
+    /// A member's session holds one: its `share_held` waits.
+    func holdsLocked(_ session: UUID, now: Date = Date()) -> Bool {
+        lock.withLock {
+            prune(now)
+            return lockedOnes.keys.contains { holders[$0]?.contains(session) == true }
+        }
+    }
+
+    /// Asks from the member a locked device kept, with the limits of
+    /// `take`. Only from a bot, and only when the vault left what an answer
+    /// needs (`ready`). The bot is not told: its owner hears the same words
+    /// whether a device holds the ask or none does.
+    func takeLocked(_ asks: Any?, member: KeptMember, session: UUID, ready: Bool, now: Date = Date()) {
+        guard member.bot, let list = asks as? [Any] else { return }
+        let mark = lock.withLock { sessionMarks[session] }
+        var new = false
+        for v in list.prefix(4) {
+            guard let o = v as? JSON, let id = o["id"] as? String, (1...64).contains(id.count),
+                  let raw = o["logins"] as? [Any], !raw.isEmpty, raw.count <= Self.maxLogins,
+                  let purpose = o["purpose"] as? String, purpose == "use" || purpose == "change" else { continue }
+            if let said = o["mark"] as? String, !said.isEmpty, said != mark { continue }
+            var seen = Set<String>()
+            let ids = raw.compactMap { $0 as? String }.filter { (1...128).contains($0.count) && seen.insert($0).inserted }
+            let reason = Self.clean(o["reason"] as? String, max: Self.maxReason)
+            let again: (Peer, JSON)? = lock.withLock {
+                prune(now)
+                if let p = lockedOnes[id] {
+                    if p.memberId == member.id { holders[id, default: []].insert(session) }
+                    return nil
+                }
+                if finished[id] != nil {
+                    guard let a = answers[id], a.member == member.id, let peer = sessions[session]?.peer else { return nil }
+                    return (peer, Self.sentAt(a.msg, now))
+                }
+                let before = firstTaken[id]
+                guard ready, !ids.isEmpty, before.map({ now.timeIntervalSince($0) < Self.lifetime })
+                        ?? ((taken[member.id]?.count ?? 0) < Self.perHour) else { return nil }
+                for (old, p) in lockedOnes where p.memberId == member.id {
+                    lockedOnes[old] = nil
+                    holders[old] = nil
+                    finished[old] = now
+                }
+                if before == nil {
+                    taken[member.id, default: []].append(now)
+                    firstTaken[id] = now
+                }
+                lockedOnes[id] = LockedAsk(id: id, memberId: member.id, ids: ids, purpose: purpose, reason: reason, at: before ?? now, mark: mark)
+                holders[id, default: []].insert(session)
+                new = true
+                return nil
+            }
+            if let again { again.0.send(again.1) }
+        }
+        if new {
+            later(Self.lifetime + 0.5)
+            changed()
+        }
+    }
+
+    /// Allow, while locked, after one user check opened `bots`
+    /// (`QuickTier.lockedBots`): `ids` of the ask's logins for `minutes`, as
+    /// `allow` does, but from what the vault left in `main` for its bots,
+    /// and with no 2FA codes. The vault's sharing record gets the grant at
+    /// this device's next unlock (`SharedContainer.lockedGrants`). Nil: the
+    /// ask is no longer open, the bot is no longer a member, or none of
+    /// `ids` is there.
+    @discardableResult
+    func allowLocked(_ id: String, bots: [LockedBot], ids: Set<String>, minutes: Int, main: SharedContainer, now: Date = Date()) throws -> Grant? {
+        guard let p = lock.withLock({ prune(now); return lockedOnes[id] }), let bot = bots.first(where: { $0.id == p.memberId }),
+              // Still a member, with the key its logins were kept for.
+              main.keptMembers().contains(where: { $0.id == bot.id && $0.key == bot.key }) else { return nil }
+        let asked = Set(p.ids)
+        let chosen = bot.logins.filter { asked.contains($0.id) && ids.contains($0.id) }
+        guard !chosen.isEmpty else { return nil }
+        let mins = Self.choices.contains(minutes) ? minutes : Self.defaultMinutes
+        let until = now.addingTimeInterval(TimeInterval(mins * 60))
+        let untilSecs = UInt64(until.timeIntervalSince1970)
+        let sealed = try sealLoginGrant(memberKey: bot.key, grant: LoginGrant(id: id, member: bot.id, until: untilSecs, purpose: p.purpose, logins: chosen))
+        var msg: JSON = ["t": "login_grant", "id": id, "grant": Wire.b64(sealed)]
+        let g = Grant(id: id, memberId: bot.id, purpose: p.purpose, ids: chosen.map(\.id), until: until, mark: p.mark, at: now)
+        var done: JSON = ["t": "login_ask_done", "id": id, "member": bot.id, "at": Int(now.timeIntervalSince1970), "until": Int(untilSecs),
+                          "logins": g.ids, "keys": 0, "purpose": p.purpose]
+        if let mark = p.mark { msg["mark"] = mark; done["mark"] = mark }
+        // Kept before it goes, so End access is there whatever happens next.
+        main.keepLockedGrant(g)
+        answerLocked(id, member: bot.id, msg, done, asked: p.at, until: max(until, now.addingTimeInterval(Self.lifetime)), grant: g, now: now)
+        later(until.timeIntervalSince(now) + 0.5)
+        return g
+    }
+
+    /// Decline, while locked.
+    func declineLocked(_ id: String, now: Date = Date()) {
+        guard let p = lock.withLock({ lockedOnes[id] }) else { return }
+        var msg: JSON = ["t": "login_declined", "id": id]
+        var done: JSON = ["t": "login_ask_done", "id": id, "member": p.memberId, "declined": true]
+        if let mark = p.mark { msg["mark"] = mark; done["mark"] = mark }
+        answerLocked(id, member: p.memberId, msg, done, asked: p.at, until: p.at.addingTimeInterval(Self.lifetime), grant: nil, now: now)
+    }
+
+    private func answerLocked(_ id: String, member: String, _ msg: JSON, _ done: JSON, asked: Date, until: Date, grant: Grant?, now: Date) {
+        for s in peers(holding: id) { s.send(msg) }
+        lock.withLock {
+            _ = drop(id, now: now)
+            answers[id] = (member, msg, asked.addingTimeInterval(Self.lifetime))
+            if let grant { grants[id] = grant }
+            own[id] = (done, now, until)
+        }
+        pieces.broadcast(done)
+        changed()
+    }
+
+    /// A grant given while locked went into the vault: in the activity log then.
+    func recordAllowed(_ g: Grant, name: String) {
+        record(Activity(kind: "login_allowed", site: String(Int(g.until.timeIntervalSince(g.at) / 60)), name: name, count: g.ids.count, mark: g.mark))
+    }
+
+    /// The vault with `mark` is open: its asks are the open vault's to
+    /// answer now. The bot says them again on its next session.
+    func unlocked(mark: String?) {
+        let had: Bool = lock.withLock {
+            let ids = lockedOnes.values.filter { $0.mark == mark }.map(\.id)
+            for id in ids {
+                lockedOnes[id] = nil
+                holders[id] = nil
+            }
+            return !ids.isEmpty
+        }
+        if had { changed() }
+    }
+
+    /// Lock: the asks waiting here leave, and come back on the bot's next
+    /// session, to the locked home (`takeLocked`) or the vault open again
+    /// (`take`); grants and ends stay, to be passed on.
     func locked() {
         let had: Bool = lock.withLock {
             let had = !pending.isEmpty
@@ -637,8 +814,9 @@ final class LoginAsks: @unchecked Sendable {
             let purpose = m["purpose"] as? String == "change" ? "change" : "use"
             let mark = Self.mark(m)
             lock.withLock {
-                let p = drop(id, now: now)
-                guard m["declined"] as? Bool != true, !member.isEmpty, p.map({ $0.memberId == member }) ?? true,
+                let asker = pending[id]?.memberId ?? lockedOnes[id]?.memberId
+                _ = drop(id, now: now)
+                guard m["declined"] as? Bool != true, !member.isEmpty, asker.map({ $0 == member }) ?? true,
                       until > now, until < now.addingTimeInterval(Self.longest + 60), !ids.isEmpty,
                       ended[id] == nil else { return }
                 let keys = min(max((m["keys"] as? NSNumber)?.intValue ?? 0, 0), ids.count)
@@ -715,6 +893,16 @@ final class LoginAsks: @unchecked Sendable {
         return k == 0 ? trn(n, "{1} wants {0} logins", a.member) : n == 0 ? trn(k, "{1} wants {0} secret keys", a.member)
             : tr("{0} wants {1} and {2}", a.member, logins(n), keys(k))
     }
+
+    /// On a locked device, before the user check: that a bot asks, and no more.
+    static var lockedTitle: String { tr("A bot is asking for logins") }
+    static var lockedLine: String { tr("Review to see which bot and what it wants. The vault stays locked.") }
+    /// The user check of Review.
+    static var reviewReason: String { tr("See what a bot is asking for") }
+    /// After it: nothing it asks for is in quick access.
+    static var needsUnlock: String { tr("What it asks for isn't in quick access. Unlock to answer.") }
+    /// Under a locked device's rows: `n` more asked for that only an unlock gives. Nil: none.
+    static func needUnlockLine(_ n: Int) -> String? { n <= 0 ? nil : trn(n, "Unlock to answer for {0} more.") }
 
     /// Under the rows: Allow with `ticked` covers 2FA codes too
     /// (`codesAhead`; a change, `changeCodes`). Nil: none of them has one.

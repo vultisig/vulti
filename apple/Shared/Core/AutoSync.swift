@@ -366,7 +366,7 @@ extension SharedContainer {
 
     func clearSyncFiles() {
         HeldLog.lock.withLock {
-            for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL, relayURL, mainLogURL, inboxLogURL, newsNotesURL] {
+            for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL, relayURL, mainLogURL, inboxLogURL, newsNotesURL, lockedBotsURL, lockedGrantsURL] {
                 try? FileManager.default.removeItem(at: u)
             }
             HeldLog.forget(logKey)
@@ -611,6 +611,69 @@ extension SharedContainer {
         }
     }
 
+    // MARK: a bot's ask for logins while locked (SPEC.md 6.33)
+
+    /// What this device needs to answer one: `sealLockedBots`, sealed to its quick key.
+    var lockedBotsURL: URL { dir.appendingPathComponent("locked-bots.bin") }
+    /// The grants allowed here while locked that the vault's sharing record
+    /// does not have yet: ids and times, no passwords.
+    var lockedGrantsURL: URL { dir.appendingPathComponent("locked-grants.json") }
+
+    /// As the unlocked main vault, or an unlocked device of it, last gave it; nil: no bot has any.
+    func keepLockedBots(_ sealed: Data?) {
+        guard let sealed, vaultBytes() != nil else { try? FileManager.default.removeItem(at: lockedBotsURL); return }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try sealed.write(to: lockedBotsURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch {
+            // Older ones may hold a changed password, or a login no longer shared: none is better.
+            try? FileManager.default.removeItem(at: lockedBotsURL)
+            Log.net("auto: locked bots: \(error)")
+        }
+    }
+
+    func lockedBots() -> Data? { vaultBytes() == nil ? nil : try? Data(contentsOf: lockedBotsURL) }
+    var hasLockedBots: Bool { FileManager.default.fileExists(atPath: lockedBotsURL.path) }
+
+    private static let lockedGrantsLock = NSLock()
+
+    /// Under `lockedGrantsLock`.
+    private func readLockedGrants() -> [JSON] {
+        guard let d = try? Data(contentsOf: lockedGrantsURL), let j = try? Wire.parse(d) else { return [] }
+        return ((j["grants"] as? [Any]) ?? []).compactMap { $0 as? JSON }
+    }
+
+    private func writeLockedGrants(_ l: [JSON]) {
+        guard !l.isEmpty else { try? FileManager.default.removeItem(at: lockedGrantsURL); return }
+        do { try Wire.json(["v": 1, "grants": l]).write(to: lockedGrantsURL, options: [.atomic, .completeFileProtectionUnlessOpen]) } catch {
+            Log.net("auto: locked grants: \(error)")
+        }
+    }
+
+    /// The grants allowed here while locked and not in the vault yet.
+    func lockedGrants() -> [LoginAsks.Grant] {
+        Self.lockedGrantsLock.withLock { readLockedGrants() }.compactMap { o in
+            guard let id = o["id"] as? String, let member = o["member"] as? String else { return nil }
+            func time(_ k: String) -> Date { Date(timeIntervalSince1970: max(0, (o[k] as? NSNumber)?.doubleValue ?? 0)) }
+            return LoginAsks.Grant(id: id, memberId: member, purpose: o["purpose"] as? String == "change" ? "change" : "use",
+                                   ids: ((o["ids"] as? [Any]) ?? []).compactMap { $0 as? String }, until: time("until"),
+                                   mark: mainMark, at: time("at"))
+        }
+    }
+
+    func keepLockedGrant(_ g: LoginAsks.Grant) {
+        Self.lockedGrantsLock.withLock {
+            writeLockedGrants(readLockedGrants().filter { $0["id"] as? String != g.id } + [
+                ["id": g.id, "member": g.memberId, "purpose": g.purpose, "ids": g.ids,
+                 "at": Int(g.at.timeIntervalSince1970), "until": Int(g.until.timeIntervalSince1970)]])
+        }
+    }
+
+    /// Grant `id` is in the vault now, or over.
+    func dropLockedGrant(_ id: String) {
+        Self.lockedGrantsLock.withLock { writeLockedGrants(readLockedGrants().filter { $0["id"] as? String != id }) }
+    }
+
     // MARK: members while locked (docs/APP-PROTOCOL.md "A member, while locked")
 
     /// How many members a locked device keeps beside its main vault's roster.
@@ -774,26 +837,33 @@ enum PeerBoxes {
 
 /// A phone member of the main vault, public keys only: whom a locked device
 /// of the vault lets in (docs/APP-PROTOCOL.md "A member, while locked").
-/// `{"id":"<member id>","identity":"<b64>","key":"<b64>"}`; never a name.
+/// `{"id":"<member id>","identity":"<b64>","key":"<b64>"}`, with
+/// `"bot":true` for a bot; never a name.
 struct KeptMember: Equatable, Sendable {
     let id: String
     let identity: Data
     let key: Data
+    /// A bot: a locked device takes its asks for logins, and no one else's (SPEC.md 6.33).
+    var bot = false
 
-    var json: JSON { ["id": id, "identity": Wire.b64(identity), "key": Wire.b64(key)] }
+    var json: JSON {
+        var j: JSON = ["id": id, "identity": Wire.b64(identity), "key": Wire.b64(key)]
+        if bot { j["bot"] = true }
+        return j
+    }
 
     static func parse(_ any: Any?) -> KeptMember? {
         guard let o = any as? [String: Any], let id = o["id"] as? String, isMemberId(id),
               let identity = (o["identity"] as? String).flatMap({ Data(base64Encoded: $0) }), Pin.valid(identity),
               let key = (o["key"] as? String).flatMap({ Data(base64Encoded: $0) }), key.count == 65 else { return nil }
-        return KeptMember(id: id, identity: identity, key: key)
+        return KeptMember(id: id, identity: identity, key: key, bot: o["bot"] as? Bool == true)
     }
 
     /// The unlocked vault's phone members as a locked device keeps them.
     static func of(_ contents: VaultContents) -> [KeptMember] {
         Array(ShareOps.state(contents).members
             .filter { $0.kind == "phone" && Pin.valid($0.identity) && $0.key.count == 65 && isMemberId($0.id) }
-            .map { KeptMember(id: $0.id, identity: $0.identity, key: $0.key) }
+            .map { KeptMember(id: $0.id, identity: $0.identity, key: $0.key, bot: $0.agent) }
             .prefix(SharedContainer.maxKeptMembers))
     }
 
@@ -1707,6 +1777,8 @@ final class AutoSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
         }
         /// What went with the last package or `device_same` (`news`, `members`).
         let lastNews = Box<NSDictionary>()
+        /// The bots last sent on this session (`device_bots`).
+        let sentBots = Box<[LockedBot]>()
         /// 3. A package, or `device_same` when it would hold what the
         /// device has. `answer`: the guest waits on it (its `device_more`),
         /// so `device_same` goes even when nothing beside it changed.
@@ -1719,6 +1791,17 @@ final class AutoSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
             // Locking empties what the device shows: a package made from that
             // would empty the other device's quick store.
             if device.isLocked { return }
+            // What the device needs to answer a bot's ask while locked (SPEC.md 6.33), sealed to its
+            // key: when it changed, and before a package. Not the first message: `extra` goes with that.
+            let bots = lockedBots(state: ShareOps.state(contents), entries: contents.entries)
+            if sentBots.value != bots {
+                do {
+                    let sealed = bots.isEmpty ? Data()
+                        : try sealLockedBots(deviceKey: key, mark: ShareOps.mark(try device.session.stored.vault.toBytes()), bots: bots)
+                    if sealed.count <= LoginAsks.maxLockedBots { session.send(["t": "device_bots", "bots": Wire.b64(sealed)]) }
+                    sentBots.value = bots
+                } catch { Log.net("auto: device bots: \(error)") }
+            }
             let now = PackageContents(entries: EntryList.byRecent(contents.entries, used: used),
                                       recent: used.keys.sorted())
             let entries = now.entries
@@ -2381,6 +2464,8 @@ final class AutoSyncGuest: @unchecked Sendable {
         waitingN.value = 1
         let moreLock = NSLock()
         let polling = Box<Bool>()
+        /// The host said what its bots may ask for (`device_bots`).
+        let botsCame = Box<Bool>()
         let poll = ctx.pollInterval
         // What this device holds of the log: the host sends what it lacks,
         // into the inbox log, and is sent what it lacks ("Records while locked").
@@ -2416,6 +2501,11 @@ final class AutoSyncGuest: @unchecked Sendable {
                 return true
             case "blob_want", "blob", "blob_none":
                 return await sync.handle(m)
+            case "device_bots":
+                botsCame.value = true
+                let sealed = try? m.bytes("bots")
+                main.keepLockedBots(sealed.flatMap { (1...LoginAsks.maxLockedBots).contains($0.count) ? $0 : nil })
+                return true
             case "device_package", "device_same":
                 // The host's tailcat address comes with its first answer.
                 main.rememberTailcat(m["tc"] as? String, at: Tailcat.stamp(m), for: host)
@@ -2439,6 +2529,8 @@ final class AutoSyncGuest: @unchecked Sendable {
                 if m.t == "device_package" {
                     guard let sealed = try? m.bytes("package"),
                           (try? main.storeDevicePackage(sealed)) != nil else { return false }
+                    // From a device that sends none, the passwords kept for the bots may be old: none is better.
+                    if botsCame.value != true { main.keepLockedBots(nil) }
                 }
                 // The vault's phone members, let in while locked ("A member, while locked").
                 main.keepMembers(from: m["members"])

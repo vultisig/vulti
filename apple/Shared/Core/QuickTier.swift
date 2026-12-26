@@ -341,6 +341,19 @@ actor QuickTier {
         return mine
     }
 
+    /// Review, on a bot's ask for logins while locked (SPEC.md 6.33): a fresh
+    /// user check, then each bot and the quick access logins it may ask for,
+    /// as the vault last left them in `main`. Empty: none kept, or not this
+    /// vault's.
+    func lockedBots(in main: SharedContainer) async throws -> [LockedBot] {
+        guard !gone, let sealed = main.lockedBots(), let mark = main.mainMark else { return [] }
+        let grant = try await checked(reason: LoginAsks.reviewReason)
+        defer { grant.invalidate() }
+        do { return try openLockedBots(key: key.provider(grant), ownKey: try key.publicKey(), mark: mark, sealed: sealed) }
+        catch VultiError.DeviceKey(let reason) { throw VultiError.DeviceKey(reason: reason) }
+        catch is VultiError { return [] }
+    }
+
     /// Get for what a person types on the home screen: "github" finds every
     /// login whose site is named github, each with its site; "github.com"
     /// is that site only. A fresh user check, then one lookup.

@@ -114,7 +114,12 @@ struct RootView: View {
                              set: { if $0 == nil, model.memberAsk != nil { model.dismissMemberAsk() } })) { ask in
             MemberAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.ask.mark))
         }
-        // A bot asks for logins (SPEC.md 6.33), on an unlocked device; after the code asks.
+        // A bot asks for logins (SPEC.md 6.33), on the locked home: that one asks, and no more, until Review.
+        .sheet(item: Binding(get: { model.codeAsk == nil && model.memberAsk == nil ? model.lockedAskShown : nil },
+                             set: { if $0 == nil, model.lockedAskShown != nil { model.closeLockedAsk() } })) { ask in
+            LockedLoginAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.ask.mark))
+        }
+        // The ask itself: on an unlocked device, or reviewed on a locked one; after the code asks.
         .sheet(item: Binding(get: { model.codeAsk == nil && model.memberAsk == nil ? model.loginAsk : nil },
                              set: { if $0 == nil, model.loginAsk != nil { model.closeLoginAsk() } })) { ask in
             LoginAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.ask.mark))

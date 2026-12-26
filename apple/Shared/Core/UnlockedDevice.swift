@@ -348,6 +348,7 @@ final class UnlockedDevice: @unchecked Sendable {
         if sendBye { all.forEach { $0.close() } }
         grant.invalidate()
         lock.withLock { quickMemo }.clear()
+        keptBotsLock.withLock { keptBots.value = nil }
     }
 
     // MARK: lists kept for the other devices
@@ -419,6 +420,7 @@ final class UnlockedDevice: @unchecked Sendable {
         guard let store, !session.stored.isDecoy, store.isVault(session.stored.vault) else { return }
         // Newer changes while a link is open: this device's record says so (its watermark).
         if lock.withLock({ links.values.contains { $0.isOpen } }) { noteSynced(Date()) }
+        keepBots(c, in: store)
         let start: Bool = lock.withLock {
             if keepingUp || locked { return false }
             keepingUp = true
@@ -447,6 +449,27 @@ final class UnlockedDevice: @unchecked Sendable {
                 return
             }
             store.main.settle(carried.map(\.entry))
+        }
+    }
+
+    /// What `keepBots` last kept, to write only a change; emptied by the lock (passwords are in it).
+    private let keptBots = Box<[LockedBot]>()
+    private let keptBotsLock = NSLock()
+
+    /// The vault's bots with the quick access logins each may ask for,
+    /// sealed to this device, so it can answer while locked (SPEC.md 6.33).
+    private func keepBots(_ c: VaultContents, in store: VaultStore) {
+        guard let own = ownKey else { return }
+        keptBotsLock.withLock {
+            // Locking empties what the vault shows: that is not "no bots".
+            guard !isLocked else { return }
+            let bots = lockedBots(state: ShareOps.state(c), entries: c.entries)
+            guard keptBots.value != bots else { return }
+            do {
+                let mark = ShareOps.mark(try session.stored.vault.toBytes())
+                store.main.keepLockedBots(bots.isEmpty ? nil : try sealLockedBots(deviceKey: own, mark: mark, bots: bots))
+                keptBots.value = bots
+            } catch { Log.net("auto: bots not kept: \(error)") }
         }
     }
 

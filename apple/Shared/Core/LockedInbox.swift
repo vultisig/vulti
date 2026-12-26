@@ -1363,9 +1363,6 @@ final class LockedSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
         // Ours and the vault's other devices' addresses, as this one keeps them: the member reaches each from any network.
         for (k, v) in main.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: nil) { held[k] = v }
         lock.withLock { served += 1 }
-        // A bot's grants ended on a device of the vault, still within their
-        // time: it drops them (SPEC.md 6.33). A locked device takes no ask for logins.
-        for e in LoginAsks.shared.endsFor(member: member.id) { try? ch.send(e) }
         // Its asks for a code, for a login the unlocked vault listed as
         // shared with one ("codeLogins"): the session stays open until each
         // is answered here or on another device, or 2 minutes pass.
@@ -1373,29 +1370,46 @@ final class LockedSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
         session.shown(as: name)
         let asks = CodeAsks.shared
         let asking = asks.registerOwner(member: member.id, mark: main.mainMark, send: { session.send($0) }, isOpen: { session.isOpen })
+        // A bot's grants ended on a device of the vault, still within their
+        // time: it drops them. Then its open ask for logins, when this device
+        // has what it takes to answer it (SPEC.md 6.33).
+        let logins = LoginAsks.shared
+        let loginSession = logins.registerOwner(member: member.id, mark: main.mainMark, send: { session.send($0) }, isOpen: { session.isOpen })
+        let kept = self.main
+        let takeLogins: @Sendable (Any?) -> Void = { logins.takeLocked($0, member: member, session: loginSession, ready: kept.hasLockedBots) }
+        takeLogins(sh["login_asks"])
         let codes = main.codeLogins()
         let allowed: (String, String) -> Bool = { h, u in CodeAsks.isKnown(codes, host: h, username: u) }
         let ids = asks.take(sh["asks"], member: member.id, name: name, session: asking, allowed: allowed)
-        guard !ids.isEmpty else {
+        // It holds only an ask for logins: `share_held` waits for the answer, as the member closes the
+        // session on it. Nothing tells the member that the ask is held here.
+        let quiet = ids.isEmpty
+        guard !ids.isEmpty || logins.holdsLocked(loginSession) else {
             asks.unregisterOwner(asking)
+            logins.unregisterOwner(loginSession)
             try? ch.send(held)
             ch.closeSoon()
             return
         }
-        held["asks"] = ids
+        if !quiet { held["asks"] = ids }
+        let answer = held
         // A locked device never gives a member a blob: each id asked gets `blob_none`.
         let noBlobs = BlobPieces.none(channel: ch)
         session.start(handle: { m in
             if m.t == "blob_want" { return await noBlobs.handle(m) }
+            if m.t == "login_ask" { takeLogins([m]); return true }
+            if logins.ownerReceived(m, session: loginSession, memberId: member.id, member: { nil }) { return true }
             asks.ownerReceived(m, session: asking, member: member.id, name: name, allowed: allowed)
             return true
-        }, end: { asks.unregisterOwner(asking); noBlobs.stop() })
-        session.send(held)
+        }, end: { asks.unregisterOwner(asking); logins.unregisterOwner(loginSession); noBlobs.stop() })
+        if !quiet { session.send(answer) }
         let started = Date()
         Task.detached {
-            while session.isOpen, asks.holds(asking), Date().timeIntervalSince(started) < CodeAsks.lifetime {
+            while session.isOpen, logins.holdsLocked(loginSession)
+                    || (asks.holds(asking) && Date().timeIntervalSince(started) < CodeAsks.lifetime) {
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
+            if quiet { session.send(answer) }
             // A last answer goes out before the close.
             try? await Task.sleep(nanoseconds: 300_000_000)
             session.close()
