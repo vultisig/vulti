@@ -845,7 +845,7 @@
  "On your other device, press Share.": "Sull’altro dispositivo, premi Condividi.",
  "On your other device: open Vulti there": "Sull’altro tuo dispositivo: apri Vulti lì",
  "On. Click Vulti in Safari's toolbar on a login page.": "Attiva. Fai clic su Vulti nella barra strumenti di Safari in una pagina di accesso.",
- "On: always available, for jobs that run with nobody to approve them.": "Attivo: sempre disponibile, per le attività eseguite senza nessuno che le approvi.",
+ "For jobs that run with nobody to approve them.": "Per le attività eseguite senza nessuno che le approvi.",
  "One shows": "Uno mostra",
  "One-time code": "Codice monouso",
  "One-time code copied. It leaves the clipboard after a minute.": "Codice monouso copiato. Viene rimosso dagli appunti dopo un minuto.",
@@ -1788,7 +1788,7 @@
   "one": "{0} chiave segreta",
   "other": "{0} chiavi segrete"
  },
- "{0} sees which logins it may use and which passwords need changing, and asks you before it gets a password.": "{0} vede quali accessi può usare e quali password vanno cambiate, e ti chiede prima di ottenere una password.",
+ "{0} sees its logins, and asks before it gets a password.": "{0} vede i suoi accessi e chiede prima di ottenere una password.",
  "{0} shared logins with you": "{0} ha condiviso degli accessi con te",
  "{0} so far — scan the next code": "{0} finora: scansiona il codice successivo",
  "{0} unsynced changes": {

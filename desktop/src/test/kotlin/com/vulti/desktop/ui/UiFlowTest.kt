@@ -346,7 +346,7 @@ class UiFlowTest {
         }
         uiTest(Fixtures.botPage(), height = 2400) { fake ->
             onNodeWithTag("botLogins-1").performScrollTo().assertIsSelected()
-            onNodeWithText("Example Bot sees which logins it may use and which passwords need changing, and asks you before it gets a password.").assertExists()
+            onNodeWithText("Example Bot sees its logins, and asks before it gets a password.").assertExists()
             onNodeWithTag("botAlways").assert(hasText("1 login", substring = true)).performClick()
             onNodeWithTag("grant-g1").assert(hasText("Using 2 logins until", substring = true)).performClick()
             onNodeWithTag("endAccess-g1", useUnmergedTree = true).performClick()
@@ -371,7 +371,7 @@ class UiFlowTest {
             onNodeWithTag("always-a2").assertIsSelected()
             onNodeWithTag("always-a1").assertIsNotSelected().performClick()
             onNodeWithTag("always-a2").performClick()
-            onNodeWithText("On: always available, for jobs that run with nobody to approve them.").assertExists()
+            onNodeWithText("For jobs that run with nobody to approve them.").assertExists()
             assertEquals(listOf("setAlwaysAvailable:b1:a1:true", "setAlwaysAvailable:b1:a2:false"), fake.calls)
         }
         uiTest(Fixtures.botPage(screen = Screen.GrantLogins("b1", "g1"))) { fake ->
@@ -411,10 +411,24 @@ class UiFlowTest {
             onAllNodesWithText("Reused on 3 logins · Weak. Too short").assertCountEquals(0)
             onNodeWithText("Includes 2FA codes for the next 8 hours.").assertExists()
         }
+        // One login: its whole site, and no tick box; Allow is for it.
+        uiTest(Fixtures.unlocked().copy(loginAsk = Fixtures.loginAskOne())) { fake ->
+            onNodeWithText("accounts.example.com").assertExists()
+            onNodeWithTag("loginTick-s1", useUnmergedTree = true).performClick(); mainClock.advanceTimeBy(100)
+            onNodeWithText("Includes 2FA codes for the next 5 minutes.").assertExists()
+            onNodeWithTag("loginAllow").performClick()
+            assertEquals(listOf("allowLoginAsk:s1:1440"), fake.calls)
+        }
         // After an open code ask.
         val code = com.vulti.engine.MemberAsk("c1", "bank.example", "alex@example.com", "Example Phone", "", Fixtures.NOW)
         uiTest(Fixtures.unlocked().copy(loginAsk = Fixtures.loginAsk(), memberAsk = com.vulti.desktop.core.MemberAskState(code))) { _ ->
             onAllNodesWithTag("loginAsk").assertCountEquals(0)
+        }
+        // Its Decline, as closing it does.
+        uiTest(Fixtures.unlocked().copy(memberAsk = com.vulti.desktop.core.MemberAskState(code))) { fake ->
+            onNodeWithText("bank.example · alex@example.com").assertExists()
+            onNodeWithText("Decline").performClick()
+            assertEquals(listOf("declineAsk"), fake.calls)
         }
     }
 

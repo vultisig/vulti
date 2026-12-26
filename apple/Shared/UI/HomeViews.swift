@@ -137,22 +137,176 @@ struct HomeLogos: View {
     }
 }
 
-/// The first line of a sheet that comes from a vault (docs/APP-UI.md
-/// "Homes"): with two vaults on this device, that vault's logo, small,
-/// before it.
-struct AskFirstLine<Line: View>: View {
+/// Every request another device, member or bot makes of this one: centred,
+/// a headline in the vault's colour, who or what under it, the choices if
+/// there are any, then [RequestMain] with [RequestQuiet] under it.
+struct RequestSheet<Content: View, Buttons: View>: View {
     @ObservedObject var model: AppModel
+    /// The colour of the vault asked about, whatever is in front.
     let colour: HomeColour
-    @ViewBuilder var line: () -> Line
+    let title: String
+    var detail = ""
+    /// Quieter lines under the detail.
+    var notes: [String] = []
+    /// A line to compare character by character (a key's fingerprint), in a monospaced font.
+    var code = ""
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var buttons: () -> Buttons
+    #if !os(macOS)
+    @State private var height: CGFloat = 0
+    #endif
 
     var body: some View {
-        if model.twoHomes {
-            HStack(alignment: .center, spacing: 8) {
-                VultiMark(colour: colour).frame(width: 22, height: 22)
-                line()
+        #if os(macOS)
+        parts.frame(width: 400)
+        #else
+        // As tall as what it holds; with large text or a small phone it scrolls, so no button is cut off.
+        ScrollView {
+            parts.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([height > 0 ? .height(height) : .medium])
+        #endif
+    }
+
+    private var parts: some View {
+        VStack(spacing: 28) {
+            RequestHeader(colour: colour, logo: model.twoHomes, title: title, detail: detail, notes: notes, code: code)
+            VStack(spacing: 20) {
+                content()
+                VStack(spacing: 8) { buttons() }
             }
-        } else {
-            line()
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 36)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Text with sites, usernames or a key's fingerprint in it. When one is too long
+/// for its line the system breaks it with a hyphen that isn't in it, so it reads
+/// as another one. Here it breaks between any two characters, with nothing
+/// added; what is spoken is the plain text.
+struct ExactText: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View { Text(Self.breakable(text)).accessibilityLabel(text) }
+
+    /// A zero-width space between the characters of each long word that is a site, a username or a fingerprint.
+    static func breakable(_ s: String) -> String {
+        s.split(separator: " ", omittingEmptySubsequences: false).map { w in
+            w.count > 12 && w.contains(where: { ".@:_/".contains($0) }) ? w.map(String.init).joined(separator: "\u{200B}") : String(w)
+        }.joined(separator: " ")
+    }
+}
+
+/// The top of a request: the headline (with two vaults, its vault's logo above it) and the lines under it.
+struct RequestHeader: View {
+    let colour: HomeColour
+    var logo = false
+    let title: String
+    var detail = ""
+    var notes: [String] = []
+    var code = ""
+
+    var body: some View {
+        let t = Palette.tones(colour)
+        VStack(spacing: 6) {
+            if logo { VultiMark(colour: colour).frame(width: 28, height: 28).padding(.bottom, 4) }
+            ExactText(title).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
+            if !detail.isEmpty { ExactText(detail).font(.headline).foregroundStyle(t.onSurfaceVariant) }
+            ForEach(notes, id: \.self) { Text($0).font(.callout).foregroundStyle(t.onSurfaceVariant) }
+            if !code.isEmpty {
+                ExactText(code).font(.caption.monospaced()).foregroundStyle(t.onSurfaceVariant)
+                    #if os(macOS)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    #endif
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A request's yes: filled, as wide as the sheet.
+struct RequestMain: View {
+    let title: String
+    let colour: HomeColour
+    let action: () -> Void
+    init(_ title: String, colour: HomeColour, action: @escaping () -> Void) { self.title = title; self.colour = colour; self.action = action }
+    var body: some View {
+        Button(action: action) {
+            // The colour's own text on it: the system's white can't be read on dark mode's light gold.
+            Text(title).fontWeight(.semibold).foregroundStyle(Palette.tones(colour).onPrimary).frame(maxWidth: .infinity)
+        }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+    }
+}
+
+/// A request's other answers: a word, as wide as [RequestMain] above it.
+struct RequestQuiet: View {
+    let title: String
+    let colour: HomeColour
+    let action: () -> Void
+    init(_ title: String, colour: HomeColour, action: @escaping () -> Void) { self.title = title; self.colour = colour; self.action = action }
+    #if os(macOS)
+    private static let height: CGFloat = 32
+    #else
+    private static let height: CGFloat = 44
+    #endif
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.body.weight(.medium)).foregroundStyle(Palette.tones(colour).primary)
+                .frame(maxWidth: .infinity, minHeight: Self.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+    }
+}
+
+/// "For" and its times, as wide as the sheet. The Mac's own segmented
+/// picker is only as wide as its words, so the Mac draws its own.
+struct RequestTimes: View {
+    let colour: HomeColour
+    let choices: [Int]
+    @Binding var minutes: Int
+    let name: (Int) -> String
+
+    var body: some View {
+        let t = Palette.tones(colour)
+        VStack(spacing: 8) {
+            Text(tr("For||how long")).font(.callout).foregroundStyle(t.onSurfaceVariant)
+            #if os(macOS)
+            HStack(spacing: 0) {
+                ForEach(choices, id: \.self) { m in
+                    let on = minutes == m
+                    Button { minutes = m } label: {
+                        Text(name(m)).font(.body.weight(on ? .semibold : .regular))
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                            .padding(.horizontal, 6)
+                            .frame(maxWidth: .infinity, minHeight: 28)
+                            .foregroundStyle(on ? t.onPrimary : t.onSurface)
+                            .background(on ? t.primary : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .background(t.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(tr("For||how long"))
+            #else
+            Picker(tr("For||how long"), selection: $minutes) {
+                ForEach(choices, id: \.self) { Text(name($0)).tag($0) }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            #endif
         }
     }
 }

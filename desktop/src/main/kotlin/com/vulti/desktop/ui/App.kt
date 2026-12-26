@@ -135,7 +135,7 @@ fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: Ui
                     state.agentAsk?.let { AgentAccessSheet(it, a, state.agentMinutes) }
                     state.memberAsk?.let { OfHome(it.ask.home) { MemberAskOverlay(it, a) } }
                     // A bot's ask for logins (SPEC.md 6.33): after the code asks.
-                    if (state.memberAsk == null && state.codeAsk == null) state.loginAsk?.let { OfHome(it.ask.home) { LoginAskOverlay(it, a, env.now()) } }
+                    if (state.memberAsk == null && state.codeAsk == null) state.loginAsk?.let { OfHome(it.ask.home) { LoginAskOverlay(it, a) } }
                     state.error?.let { ErrorAlert(it) { a.dismissError() } }
                     state.asking?.let { AskingOverlay(it) }
                 }
@@ -336,54 +336,41 @@ private fun ErrorAlert(text: String, onDismiss: () -> Unit) = Overlay(onDismiss,
  */
 @Composable
 private fun CodeAskOverlay(ask: com.vulti.desktop.core.CodeAskState, a: DesktopActions) =
-    Overlay({ if (ask.back && !ask.failed) a.denyCode() else a.dismissCode() }, width = 380.dp) {
-    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp)) {
-        // With two vaults: that vault's logo, small, before the site.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val homes = LocalHomes.current
-            if (homes.two) HomeLogo(homes.colourOf(ask.home), Modifier.size(20.dp))
-            Text(ask.host, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-        }
-        Text("${ask.username.ifEmpty { DASH }} · ${if (ask.cvv) tr("CVV") else tr("2FA")}", style = MaterialTheme.typography.titleMedium)
-    }
-    val show = if (ask.cvv) tr("Show CVV") else tr("Show code")
-    when {
-        ask.code != null -> TotpRow(ask.code, a, large = true)
-        ask.failed -> Text(if (ask.cvv) tr("No CVV here for this card. It comes after this computer's next unlock.")
-            else tr("No code here for this login. It comes after this computer's next unlock."),
-            Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        !ask.back -> Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) { Small(show, { a.showCode() }) }
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+    RequestOverlay({ if (ask.back && !ask.failed) a.denyCode() else a.dismissCode() }, ask.host,
+        "${ask.username.ifEmpty { DASH }} · ${if (ask.cvv) tr("CVV") else tr("2FA")}", home = ask.home, tag = "codeAsk",
+        content = if (ask.code == null && !ask.failed) null else ({
+            if (ask.code != null) VCard { TotpRow(ask.code, a, large = true) }
+            else Hint(if (ask.cvv) tr("No CVV here for this card. It comes after this computer's next unlock.")
+                else tr("No code here for this login. It comes after this computer's next unlock."))
+        })) {
+        val show = if (ask.cvv) tr("Show CVV") else tr("Show code")
         if (ask.back && !ask.failed) {
-            if (ask.code == null) Small(show, { a.showCode() })
-            Small(tr("Share"), { a.shareCode() })
-        } else Small(tr("Done"), { a.dismissCode() })
+            Primary(tr("Share"), { a.shareCode() }, RequestButton)
+            if (ask.code == null) Secondary(show, { a.showCode() }, RequestButton)
+        } else {
+            if (ask.code == null && !ask.failed) Primary(show, { a.showCode() }, RequestButton)
+            Secondary(tr("Done"), { a.dismissCode() }, RequestButton)
+        }
     }
-}
 
 /** A member asks for a shared login's code (SPEC.md 6.30): Share sends it and closes; closing declines. */
 @Composable
 private fun MemberAskOverlay(s: com.vulti.desktop.core.MemberAskState, a: DesktopActions) =
-    Overlay({ if (s.status != null) a.dismissMemberAsk() else a.declineAsk() }, width = 400.dp) {
-    val ask = s.ask
-    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp)) {
-        Text(if (s.second) tr("Share the 2FA code with {0}?", ask.member)
+    s.ask.let { ask ->
+        RequestOverlay({ if (s.status != null) a.dismissMemberAsk() else a.declineAsk() },
+            if (s.second) tr("Share the 2FA code with {0}?", ask.member)
             else if (ask.agent.isEmpty()) tr("{0} asks for the 2FA code", ask.member)
             else tr("{0}'s agent asks for the 2FA code", ask.member),
-            style = MaterialTheme.typography.titleMedium)
-        Text(listOf(ask.host, ask.username).filter { it.isNotEmpty() }.joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            listOf(ask.host, ask.username).filter { it.isNotEmpty() }.joinToString(" · "), home = ask.home, tag = "memberAsk",
+            content = s.status?.let { line -> { Hint(line) } }) {
+            if (s.status != null) Secondary(tr("Done"), { a.dismissMemberAsk() }, RequestButton)
+            else {
+                Primary(tr("Share"), { a.sendAskCode() }, RequestButton)
+                // As closing does.
+                Secondary(tr("Decline"), { a.declineAsk() }, RequestButton)
+            }
+        }
     }
-    s.status?.let {
-        Text(it, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
-        if (s.status != null) Small(tr("Done"), { a.dismissMemberAsk() }) else Small(tr("Share"), { a.sendAskCode() })
-    }
-}
 
 /**
  * A user check is open (Windows Hello, polkit): its reason, which polkit's

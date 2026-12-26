@@ -97,8 +97,9 @@ final class LoginAsks: @unchecked Sendable {
         var ownerCode = false
         var isKey: Bool { kind == Self.secretKind }
         static let secretKind = "secret"
-        /// The row: a login's site and username, or a key's title and type.
-        var rowTitle: String { isKey ? say(LoginAsks.keyName(title)) : Sites.shown(host) }
+        /// The row: a login's site and username, or a key's title and type. The site is whole:
+        /// accounts.google.com and admin.google.com are two logins.
+        var rowTitle: String { isKey ? say(LoginAsks.keyName(title)) : Sites.withoutWww(host) }
         var rowDetail: String { isKey ? (keyType.isEmpty ? tr("Secret key") : say(keyType)) : [username, ownerCode ? "2FA" : ""].filter { !$0.isEmpty }.joined(separator: " · ") }
     }
 

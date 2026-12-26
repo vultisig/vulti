@@ -1732,66 +1732,34 @@ struct CodeAskSheet: View {
     var body: some View {
         // The sheet wears its vault's colour, whatever is in front.
         let colour = model.colour(ofAsk: ask.mark), t = Palette.tones(colour)
-        // Centred, with room: the site and who, the code (or Show code), Done.
-        VStack(spacing: 28) {
-            VStack(spacing: 6) {
-                AskFirstLine(model: model, colour: colour) {
-                    Text(ask.host).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
-                }
-                Text("\(ask.username.isEmpty ? "—" : ask.username) · \(ask.theirs.fixed ? "CVV" : "2FA")")
-                    .font(.headline).foregroundStyle(t.onSurfaceVariant)
+        let cur = model.codeAsk?.id == ask.id ? model.codeAsk : nil
+        let show = ask.theirs.fixed ? tr("Show CVV") : tr("Show code")
+        RequestSheet(model: model, colour: colour, title: ask.host,
+                     detail: "\(ask.username.isEmpty ? "—" : ask.username) · \(ask.theirs.fixed ? "CVV" : "2FA")") {
+            if let code = cur?.code {
+                TotpCardRow(totp: code, large: true)
+                    .background(t.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 20))
+            } else if cur?.failed == true {
+                Text(ask.theirs.fixed ? tr("No CVV here for this card. It comes after this device's next unlock.")
+                     : tr("No code here for this login. It comes after this device's next unlock."))
+                    .font(.callout).foregroundStyle(t.onSurfaceVariant)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .multilineTextAlignment(.center)
-            VStack(spacing: 14) {
-                let cur = model.codeAsk?.id == ask.id ? model.codeAsk : nil
-                if let code = cur?.code {
-                    TotpCardRow(totp: code, large: true)
-                        .background(t.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 20))
-                } else if cur?.failed == true {
-                    Text(ask.theirs.fixed ? tr("No CVV here for this card. It comes after this device's next unlock.")
-                         : tr("No code here for this login. It comes after this device's next unlock."))
-                        .font(.callout).foregroundStyle(t.onSurfaceVariant)
-                        .multilineTextAlignment(.center)
-                }
-                if ask.back, cur?.failed != true {
-                    // A code field waits on the other device: Share fills it there and closes;
-                    // Show code is only for reading it here. Closing declines.
-                    Button { Task { await model.shareCode() } } label: { Text(tr("Share")).frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .keyboardShortcut(.defaultAction)
-                    if cur?.code == nil {
-                        Button(ask.theirs.fixed ? tr("Show CVV") : tr("Show code")) { Task { await model.showCode() } }
-                            .controlSize(.large)
-                            .frame(maxWidth: .infinity)
-                    }
-                    #if os(macOS)
-                    Button("") { model.closeCodeAsk() }.keyboardShortcut(.cancelAction).hidden().frame(height: 0)
-                    #endif
-                } else if cur?.code == nil && cur?.failed != true {
-                    Button { Task { await model.showCode() } } label: {
-                        Text(ask.theirs.fixed ? tr("Show CVV") : tr("Show code")).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    Button(tr("Done")) { model.closeCodeAsk() }
-                        .controlSize(.large)
-                        .frame(maxWidth: .infinity)
-                } else {
-                    Button(tr("Done")) { model.closeCodeAsk() }
-                        .controlSize(.large)
-                        .frame(maxWidth: .infinity)
-                }
+        } buttons: {
+            if ask.back, cur?.failed != true {
+                // A code field waits on the other device: Share fills it there and closes;
+                // Show code is only for reading it here. Closing declines.
+                RequestMain(tr("Share"), colour: colour) { Task { await model.shareCode() } }.keyboardShortcut(.defaultAction)
+                if cur?.code == nil { RequestQuiet(show, colour: colour) { Task { await model.showCode() } } }
+                #if os(macOS)
+                Button("") { model.closeCodeAsk() }.keyboardShortcut(.cancelAction).hidden().frame(height: 0)
+                #endif
+            } else {
+                if cur?.code == nil, cur?.failed != true { RequestMain(show, colour: colour) { Task { await model.showCode() } } }
+                RequestQuiet(tr("Done"), colour: colour) { model.closeCodeAsk() }
             }
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 36)
-        .padding(.bottom, 28)
-        #if os(macOS)
-        .frame(width: 400)
-        #else
-        .presentationDetents([.medium])
-        #endif
     }
 }
 
@@ -1811,39 +1779,19 @@ struct SshAskSheet: View {
 
     var body: some View {
         // The colour of the vault the key is in.
-        let colour = model.colour(ofHome: ask.home), t = Palette.tones(colour)
-        VStack(spacing: 28) {
-            VStack(spacing: 6) {
-                AskFirstLine(model: model, colour: colour) {
-                    Text(line).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
-                }
-                Text(tr("SSH key “{0}”", ask.key.name)).font(.headline).foregroundStyle(t.onSurfaceVariant)
-                Text(tr("Asked by {0} on {1}", say(ask.program), DeviceNames.display(ask.device))).font(.callout).foregroundStyle(t.onSurfaceVariant)
-                if case .login(_, let host?) = ask.request {
-                    Text(tr("Server key {0}", sshFingerprint(blob: host)))
-                        .font(.caption.monospaced()).foregroundStyle(t.onSurfaceVariant)
-                }
-            }
-            .multilineTextAlignment(.center)
-            VStack(spacing: 14) {
-                Button { model.answerSsh(.once) } label: { Text(tr("Sign once")).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                Button { model.answerSsh(.allow) } label: { Text(tr("Allow for 15 minutes")).frame(maxWidth: .infinity) }
-                    .controlSize(.large)
-                Button(tr("Decline"), role: .cancel) { model.answerSsh(.decline) }
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity)
-            }
+        let colour = model.colour(ofHome: ask.home)
+        RequestSheet(model: model, colour: colour, title: line, detail: tr("SSH key “{0}”", ask.key.name), notes: [tr("Asked by {0} on {1}", say(ask.program), DeviceNames.display(ask.device))], code: serverKey) {
+        } buttons: {
+            RequestMain(tr("Sign once"), colour: colour) { model.answerSsh(.once) }
+            RequestQuiet(tr("Allow for 15 minutes"), colour: colour) { model.answerSsh(.allow) }
+            RequestQuiet(tr("Decline"), colour: colour) { model.answerSsh(.decline) }
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 36)
-        .padding(.bottom, 28)
-        #if os(macOS)
-        .frame(width: 400)
-        #else
-        .presentationDetents([.medium])
-        #endif
+    }
+
+    /// For a sign-in, the server's key.
+    private var serverKey: String {
+        guard case .login(_, let host?) = ask.request else { return "" }
+        return tr("Server key {0}", sshFingerprint(blob: host))
     }
 }
 
@@ -1950,44 +1898,27 @@ struct MemberAskSheet: View {
         let a = cur.ask
         // The sheet wears its vault's colour, whatever is in front.
         let colour = model.colour(ofAsk: a.mark), t = Palette.tones(colour)
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                AskFirstLine(model: model, colour: colour) {
-                    Text(a.theirs != nil && a.memberId.isEmpty ? tr("Share the 2FA code with {0}?", a.member)
-                         : a.agent != nil ? tr("{0}'s agent asks for the 2FA code", a.member) : tr("{0} asks for the 2FA code", a.member))
-                        .font(.title3.weight(.semibold)).foregroundStyle(t.onSurface)
-                }
-                (Text(a.host).foregroundStyle(t.primary)
-                 + Text(a.username.isEmpty ? "" : " · \(a.username)").foregroundStyle(t.onSurfaceVariant))
-                    .font(.callout)
+        RequestSheet(model: model, colour: colour,
+                     title: a.theirs != nil && a.memberId.isEmpty ? tr("Share the 2FA code with {0}?", a.member)
+                         : a.agent != nil ? tr("{0}'s agent asks for the 2FA code", a.member) : tr("{0} asks for the 2FA code", a.member),
+                     detail: [a.host, a.username].filter { !$0.isEmpty }.joined(separator: " · ")) {
+            if cur.phase == .otherDevice || cur.phase == .noCode {
+                Text(cur.phase == .noCode ? tr("No code here for this login.") : tr("Approve on your other device too."))
+                    .font(.callout).foregroundStyle(t.onSurfaceVariant)
+                    .multilineTextAlignment(.center)
             }
-            switch cur.phase {
-            case .otherDevice:
-                Text(tr("Approve on your other device too.")).font(.callout).foregroundStyle(t.onSurface)
-                Button(tr("Done")) { model.closeMemberAsk() }.frame(maxWidth: .infinity)
-            case .waiting, .sending, .noCode:
-                if cur.phase == .noCode {
-                    Text(tr("No code here for this login.")).font(.callout).foregroundStyle(t.onSurfaceVariant)
-                }
-                Button { Task { await model.sendMemberCode() } } label: {
-                    Text(tr("Share")).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
-                .disabled(cur.phase == .sending)
-                #if os(macOS)
-                // Closing declines; on the Mac, Esc closes.
-                Button("") { model.dismissMemberAsk() }.keyboardShortcut(.cancelAction).hidden().frame(height: 0)
-                #endif
+        } buttons: {
+            if cur.phase == .otherDevice {
+                RequestQuiet(tr("Done"), colour: colour) { model.closeMemberAsk() }
+            } else {
+                RequestMain(tr("Share"), colour: colour) { Task { await model.sendMemberCode() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(cur.phase == .sending)
+                // As closing does.
+                RequestQuiet(tr("Decline"), colour: colour) { model.dismissMemberAsk() }
+                    .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(24)
-        #if os(macOS)
-        .frame(width: 360)
-        #else
-        .presentationDetents([.medium])
-        #endif
     }
 }
 
@@ -2028,6 +1959,8 @@ struct TotpCardRow: View {
                     Text(grouped(code))
                         .font(large ? .largeTitle.monospaced().weight(.medium) : .title3.monospaced().weight(.medium))
                         .monospacedDigit()
+                        // A small phone: smaller digits, never on two lines.
+                        .lineLimit(1).minimumScaleFactor(0.6)
                         .foregroundStyle(Palette.onSurface)
                         .textSelection(.enabled)
                     if let from = joined?.from ?? (given ? tr("your other device") : nil) {

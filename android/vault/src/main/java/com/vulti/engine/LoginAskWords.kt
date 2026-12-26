@@ -38,13 +38,16 @@ object LoginAskWords {
     private fun typeOf(type: String): String = if (type.isEmpty()) tr("Secret key")
         else if (Items.kind(SECRET_KIND)?.types.orEmpty().contains(type)) say(type) else type
 
+    /** A login's site as a bot's asks and lists name it: whole, since accounts.google.com and admin.google.com are two logins. */
+    fun site(host: String): String = withoutWww(host)
+
     /** An ask's row: a login's site and username, or a secret key's title and type. */
-    fun rowTitle(l: AskFirstLogin): String = if (l.kind == SECRET_KIND) nameOf(l.title) else shownSite(l.host)
+    fun rowTitle(l: AskFirstLogin): String = if (l.kind == SECRET_KIND) nameOf(l.title) else site(l.host)
     fun rowDetail(l: AskFirstLogin): String = if (l.kind == SECRET_KIND) typeOf(l.keyType)
         else listOf(l.username, if (l.ownerCode) "2FA" else "").filter { it.isNotEmpty() }.joinToString(" · ")
 
     /** A granted entry's row, from the vault: as [rowTitle] and [rowDetail] say it. */
-    fun rowTitle(e: Entry): String = e.item?.takeIf { it.kind == SECRET_KIND }?.let { nameOf(it.title) } ?: shownSite(e.host)
+    fun rowTitle(e: Entry): String = e.item?.takeIf { it.kind == SECRET_KIND }?.let { nameOf(it.title) } ?: site(e.host)
     fun rowDetail(e: Entry): String = e.item?.takeIf { it.kind == SECRET_KIND }?.let { typeOf(it.fields["type"].orEmpty()) } ?: e.username
 
     /** The prompt's title: "<name> wants 3 logins", "<name> wants 1 secret key". */
@@ -104,13 +107,13 @@ object LoginAskWords {
 
     /** The bot's page: the Logins choice's explanatory line. */
     fun choiceLine(name: String, askFirst: Boolean): String =
-        if (askFirst) tr("{0} sees which logins it may use and which passwords need changing, and asks you before it gets a password.", name)
+        if (askFirst) tr("{0} sees its logins, and asks before it gets a password.", name)
         else tr("{0} holds the passwords of the logins it gets.", name)
 
     /** The "Always available" row: "None" or "<n> logins". */
     fun alwaysLine(n: Int): String = if (n == 0) tr("None") else logins(n)
 
-    val ALWAYS_FOOTER: String get() = tr("On: always available, for jobs that run with nobody to approve them.")
+    val ALWAYS_FOOTER: String get() = tr("For jobs that run with nobody to approve them.")
 
     /**
      * A change ask's health line: "Breached · Reused on 3 logins · Weak. Too

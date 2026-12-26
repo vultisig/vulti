@@ -845,7 +845,7 @@
  "On your other device, press Share.": "Druk op je andere apparaat op ‘Deel’.",
  "On your other device: open Vulti there": "Op je andere apparaat: open Vulti daar",
  "On. Click Vulti in Safari's toolbar on a login page.": "Aan. Klik op een inlogpagina op Vulti in de knoppenbalk van Safari.",
- "On: always available, for jobs that run with nobody to approve them.": "Aan: altijd beschikbaar, voor taken die draaien zonder dat iemand ze kan goedkeuren.",
+ "For jobs that run with nobody to approve them.": "Voor taken die draaien zonder dat iemand ze kan goedkeuren.",
  "One shows": "Eén toont",
  "One-time code": "Eenmalige code",
  "One-time code copied. It leaves the clipboard after a minute.": "Eenmalige code gekopieerd. Na een minuut verdwijnt die van het klembord.",
@@ -1788,7 +1788,7 @@
   "one": "{0} geheime sleutel",
   "other": "{0} geheime sleutels"
  },
- "{0} sees which logins it may use and which passwords need changing, and asks you before it gets a password.": "{0} ziet welke logins beschikbaar zijn en welke wachtwoorden gewijzigd moeten worden, en vraagt het je voordat er een wachtwoord wordt opgehaald.",
+ "{0} sees its logins, and asks before it gets a password.": "{0} ziet de eigen logins en vraagt het voordat er een wachtwoord wordt opgehaald.",
  "{0} shared logins with you": "{0} heeft logins met je gedeeld",
  "{0} so far — scan the next code": "{0} tot nu toe, scan de volgende code",
  "{0} unsynced changes": {
