@@ -358,6 +358,13 @@ class EngineConfig(
     val autoDialMs: Long = 60_000,
     /** The same for a member while an ask of its own waits (SPEC.md 6.30, 6.33): the owner may have just unlocked. */
     val askDialMs: Long = 10_000,
+    /**
+     * While an ask of its own waits, a member checks that an owner device it has a session with is still there
+     * after this long with nothing from it, not at [deadMs]: the app may have been closed without a word.
+     */
+    val askCheckMs: Long = 10_000,
+    /** A session that has not answered that check for this long is given up, and the device dialed again. */
+    val askAnswerMs: Long = 6_000,
 )
 
 /**
