@@ -18,25 +18,10 @@ struct RootView: View {
     @State private var dropping = false
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            // A new screen fades through with a slight zoom; updates to the
-            // same screen (a step's title, a result) do not animate here.
-            content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .vultiTheme()
-                // The whole app wears the colour of the home in front: a
-                // change of home or colour draws every view again.
-                .id(ScreenId(kind: model.screen.kind, home: model.home.number, colour: model.homeColour))
-                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)),
-                                        removal: .opacity))
-            // Locked: a drop is saved now, into the inbox; the window says so while files hover.
-            if dropping && model.screen == .locked && model.hasVault && !model.checkingKey {
-                LockedDropTarget().transition(.opacity)
-            }
-        }
-        .animation(.smooth(duration: 0.3), value: model.screen.kind)
-        // No Secure Enclave (the Simulator, or a fallback): a line of its own
-        // above the screen, so it never covers a toolbar button.
-        .safeAreaInset(edge: .top, spacing: 0) {
+        VStack(spacing: 0) {
+            // No Secure Enclave (the Simulator, or a fallback): a line of its own
+            // above the screen, so it never covers a button. Not a safeAreaInset:
+            // that leaves a navigation bar where it is, under the label.
             if model.keyStorage == .software {
                 Text(tr("software key"))
                     .font(.caption2)
@@ -44,9 +29,26 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 4)
+                    .background(Palette.surface.ignoresSafeArea(edges: .top))
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("softwareKey")
             }
+            ZStack(alignment: .topTrailing) {
+                // A new screen fades through with a slight zoom; updates to the
+                // same screen (a step's title, a result) do not animate here.
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .vultiTheme()
+                    // The whole app wears the colour of the home in front: a
+                    // change of home or colour draws every view again.
+                    .id(ScreenId(kind: model.screen.kind, home: model.home.number, colour: model.homeColour))
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)),
+                                            removal: .opacity))
+                // Locked: a drop is saved now, into the inbox; the window says so while files hover.
+                if dropping && model.screen == .locked && model.hasVault && !model.checkingKey {
+                    LockedDropTarget().transition(.opacity)
+                }
+            }
+            .animation(.smooth(duration: 0.3), value: model.screen.kind)
         }
         // After a second vault is added, and from Settings: its colour.
         .sheet(isPresented: $model.pickingColour, onDismiss: { model.colourPicked() }) { ColourPicker(model: model) }
