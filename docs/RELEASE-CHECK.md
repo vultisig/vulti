@@ -120,7 +120,9 @@ Newest first.
 
 **Not checked**
 
-- Store listings: not public yet.
+- The App Store listing: not public yet. Google Play had 26.8 on 26 December,
+  with the version, "What's new", data safety answers and privacy link that
+  `docs/store` has. Its pictures could not be opened from here.
 - The Windows `.exe`'s own version, and the Windows, macOS and Arm programs
   beyond the version in their files.
 - An update on each real device.

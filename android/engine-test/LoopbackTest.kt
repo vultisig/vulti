@@ -79,7 +79,7 @@ fun main(args: Array<String>) {
         // `picture`: only the picture sent to every device (picture key, export).
         else if (args.firstOrNull() == "picture") pictureSentTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `one`: only one-device vaults (setup alone, its two keys, Add device with a key).
-        else if (args.firstOrNull() == "one") oneDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        else if (args.firstOrNull() == "one") LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) }.let { oneDeviceTest(it); oneDeviceShareTest(it) }
         // `backup`: only the encrypted backup, restore and the CSV.
         else if (args.firstOrNull() == "backup") backupTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `fetch`: only the progress of getting many records over a link.
@@ -502,6 +502,7 @@ fun runAll() {
     twoDeviceTest(net)
     setupFailTest(LocalNet())
     oneDeviceTest(net)
+    oneDeviceShareTest(net)
     pqIdentityTest(net)
     historyTest(net)
     retiredDecoyTest(net)

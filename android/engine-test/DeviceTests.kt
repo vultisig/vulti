@@ -3,6 +3,7 @@
 import com.vulti.engine.*
 import uniffi.vulti_ffi.*
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * The Mac's side of "Renaming the vault", steps 1-2 for one phone: it shows an
@@ -1803,4 +1804,79 @@ fun historyTest(net: LocalNet) {
     check(secondFactorMethods() == listOf("app", "sms", "email", "key", "other") && secondFactorLabel("sms") == "Text message",
         "history: the methods and their words")
     a.lock(); b.lock()
+}
+
+/**
+ * Sharing from a vault on one device: its packages name one owner's device,
+ * where a vault on two or three names them all. With a phone and a bot, by
+ * code and then by automatic sync. A package that names no owner's device,
+ * not the one that sent it, or one with half a key is still refused.
+ */
+fun oneDeviceShareTest(net: LocalNet) {
+    val o = Device("Solo Owner", net)
+    o.biometrics()
+    val v = OneDevice.commit(o.vaults, OneDevice.prepare(o.vaults.locate("solo shares"), ownIdentity(o.identity)))
+    o.vault = v
+    val e = v.add("solo-shared.example", "ann", "first", "")
+    v.setShared(e, true)
+
+    val m = Device("Solo Member", net, windowMs = 14_000)
+    val (hm, gm, _) = shareWith(o, m)
+    check(hm is Outcome.SharedWith && gm is Outcome.SharedBy && m.vaults.membership()?.roster?.keys == setOf(1),
+        "one device: it shares with a phone ($hm / $gm)")
+    m.biometrics()
+    check(m.quick.lookup(e.host).map { it.password } == listOf("first"), "one device: whose Get finds the login")
+
+    val bot = Device("Solo Bot", net, windowMs = 14_000)
+    o.qrs.clear(); o.asked.clear()
+    val hb = o.hostShare()
+    val code = readScan(o.qrs.next())
+    val gb = bot.async { it.joinShare(code.qr, code.tailcat, agent = true) }
+    o.asked.poll(10, TimeUnit.SECONDS)
+    o.engine.answerShare(true)
+    val (sb, jb) = hb.next() to gb.next()
+    check(sb is Outcome.SharedWith && jb is Outcome.SharedBy && v.sharedState().members.any { it.agent }, "one device: and with a bot ($sb / $jb)")
+
+    // The update comes sealed and waits for the member's next Get, which checks it again.
+    val seq = m.vaults.membership()!!.seq
+    o.auto.setUnlocked(v, null)
+    o.auto.start(); m.auto.start()
+    v.edit(e, e.host, e.username, "second", "", true)
+    check(eventually(20_000) { m.biometrics(); m.quick.lookup(e.host).map { it.password } == listOf("second") } && m.vaults.membership()!!.seq > seq,
+        "one device: a change reaches the member by automatic sync")
+    m.biometrics()
+    m.quick.saveLocked("from-member.example", "mm", "added")
+    m.auto.stop(); m.auto.start()
+    check(eventually(20_000) { o.vault!!.contents.entries.any { it.host == "from-member.example" } && m.store.inboxCount == 0 },
+        "one device: and the member's save reaches the owner")
+    o.auto.stop(); m.auto.stop()
+
+    // ---- packages that must not be taken ----
+    val stranger = net.hub("Solo Stranger")
+    val mine = ownIdentity(stranger.identity)
+    val another = ownIdentity(o.identity)
+    val x = Device("Solo Stranger's Phone", net)
+    x.biometrics()
+    val otherVault = OneDevice.prepare(x.vaults.locate("a stranger's"), ownIdentity(x.identity)).let { p -> p.vault.toBytes().also { p.discard() } }
+    /** What [to] answers when [stranger] sends a package for another vault with [roster]. */
+    fun offered(to: Device, roster: Map<Int, ByteArray>): Outcome {
+        val out = to.shareScan(stranger.shareOffer())
+        val peer = stranger.opened.next()
+        val hello = stranger.expect(peer, "share_hello")
+        val pkg = SharePackage(otherVault, roster.mapKeys { it.key.toUByte() }, stranger.name,
+            hello.str("member").ifEmpty { newEntryId() }, (nowSeconds() + 100).toULong(), emptyList(), 99u)
+        peer.send(mapOf("t" to "share_package", "package" to B64.encode(sealSharePackage(hello.bytes("key"), pkg))))
+        return out.next()
+    }
+    val n = Device("Solo New", net, windowMs = 14_000)
+    for ((what, roster) in listOf(
+        "names no device" to emptyMap(),
+        "leaves out the device that sent it" to mapOf(1 to another),
+        "names a fourth device" to mapOf(4 to mine),
+        "has half a key" to mapOf(1 to mine.copyOf(Pins.EC_LEN)),
+    )) check(offered(n, roster) is Outcome.Failed && !n.vaults.isMember(), "one device: a package that $what is refused")
+    val held = m.vaults.membership()!!
+    check(offered(m, mapOf(1 to mine)) == Outcome.Failed("unknown device") && m.vaults.membership()!!.let { it.mark == held.mark && it.seq == held.seq },
+        "one device: a stranger's package that names only itself does not move a member")
+    v.lock()
 }
