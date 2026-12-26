@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vulti.desktop.core.DesktopActions
@@ -36,7 +35,6 @@ import com.vulti.desktop.core.UiState
 import com.vulti.engine.LOGIN_GRANT_MINUTES
 import com.vulti.engine.LoginAskWords
 import com.vulti.engine.RunningGrant
-import com.vulti.engine.shownSite
 import java.text.DateFormat
 import java.util.Date
 import com.vulti.engine.tr
@@ -47,44 +45,42 @@ import com.vulti.engine.tr
  * / 1 week / 1 month / 1 year, Allow (the user check) and Decline. Allow closes it.
  */
 @Composable
-fun LoginAskOverlay(s: LoginAskState, a: DesktopActions, nowMs: Long) = Overlay({}, width = 440.dp) {
+fun LoginAskOverlay(s: LoginAskState, a: DesktopActions) {
     val ask = s.ask
     var ticked by remember(ask.id) { mutableStateOf(ask.logins.map { it.id }.toSet()) }
     var choice by remember(ask.id) { mutableStateOf(LoginAskWords.DEFAULT_CHOICE) }
-    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp).testTag("loginAsk"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(LoginAskWords.title(ask), style = MaterialTheme.typography.titleLarge)
-        // The bot's own words, never Vulti's.
-        if (ask.reason.isNotEmpty()) Text(LoginAskWords.says(ask), style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp).padding(horizontal = 12.dp)) {
-        items(ask.logins, key = { it.id }) { l ->
-            val on = l.id in ticked
-            Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { ticked = if (it) ticked + l.id else ticked - l.id }
-                .testTag("loginTick-${l.id}"), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(on, onCheckedChange = null, Modifier.padding(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(LoginAskWords.rowTitle(l), style = MaterialTheme.typography.bodyLarge)
-                    if (LoginAskWords.rowDetail(l).isNotEmpty()) Text(LoginAskWords.rowDetail(l), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // The reason is the bot's own words, never Vulti's.
+    RequestOverlay({}, LoginAskWords.title(ask), notes = if (ask.reason.isEmpty()) emptyList() else listOf(LoginAskWords.says(ask)),
+        home = ask.home, tag = "loginAsk", content = {
+            Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                VCard(Modifier.weight(1f, fill = false)) {
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
+                        itemsIndexed(ask.logins, key = { _, l -> l.id }) { i, l ->
+                            if (i > 0) CardDivider()
+                            // One login has nothing to choose: Allow or Decline is the answer.
+                            val choose = ask.logins.size > 1
+                            val on = l.id in ticked
+                            Row((if (choose) Modifier.toggleable(on, role = Role.Checkbox) { ticked = if (it) ticked + l.id else ticked - l.id } else Modifier)
+                                .testTag("loginTick-${l.id}").fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                if (choose) Checkbox(on, onCheckedChange = null)
+                                Column(Modifier.weight(1f), horizontalAlignment = if (choose) Alignment.Start else Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    val align = if (choose) TextAlign.Start else TextAlign.Center
+                                    Text(LoginAskWords.rowTitle(l).ifEmpty { DASH }, style = MaterialTheme.typography.titleMedium, textAlign = align)
+                                    if (LoginAskWords.rowDetail(l).isNotEmpty()) Hint(LoginAskWords.rowDetail(l), align = align)
+                                }
+                            }
+                        }
+                    }
                 }
+                LoginAskWords.codesLine(ask, ticked)?.let { Hint(it, Modifier.testTag("loginCodes")) }
+                LoginAskWords.needUnlockLine(s.needUnlock)?.let { Hint(it, Modifier.testTag("loginNeedUnlock")) }
             }
-        }
-    }
-    LoginAskWords.codesLine(ask, ticked)?.let {
-        Text(it, Modifier.padding(horizontal = 24.dp, vertical = 4.dp).testTag("loginCodes"), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    LoginAskWords.needUnlockLine(s.needUnlock)?.let {
-        Text(it, Modifier.padding(horizontal = 24.dp, vertical = 4.dp).testTag("loginNeedUnlock"), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(tr("For||how long"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Segments(LoginAskWords.CHOICES, choice, { choice = it }, "loginFor")
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
-        Small(tr("Decline"), { a.declineLoginAsk() }, Modifier.testTag("loginDecline"), enabled = !s.allowing)
-        Small(tr("Allow"), { a.allowLoginAsk(ticked, LOGIN_GRANT_MINUTES[choice]) }, Modifier.testTag("loginAllow"), enabled = !s.allowing)
+            RequestTimes(LoginAskWords.CHOICES, choice, { choice = it }, "loginFor")
+        }) {
+        Primary(tr("Allow"), { a.allowLoginAsk(ticked, LOGIN_GRANT_MINUTES[choice]) }, RequestButton.testTag("loginAllow"), enabled = !s.allowing)
+        Secondary(tr("Decline"), { a.declineLoginAsk() }, RequestButton.testTag("loginDecline"), enabled = !s.allowing)
     }
 }
 
@@ -131,7 +127,7 @@ fun BotAlwaysScreen(member: String, state: UiState, a: DesktopActions) {
             else VCard {
                 state.botLogins.forEachIndexed { i, l ->
                     if (i > 0) CardDivider()
-                    SwitchRow(shownSite(l.host).ifEmpty { DASH }, l.id in m.openIds, detail = l.username.ifEmpty { null }, tag = "always-${l.id}") {
+                    SwitchRow(LoginAskWords.site(l.host).ifEmpty { DASH }, l.id in m.openIds, detail = l.username.ifEmpty { null }, tag = "always-${l.id}") {
                         a.setAlwaysAvailable(member, l.id, it)
                     }
                 }

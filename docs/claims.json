@@ -19,7 +19,7 @@
         "site/docs.html": "1 hour, 1 day or 1 week"
       },
       "because": {
-        "apple/Shared/UI/AgentViews.swift": "\"1 hour\"\\)\\)\\.tag\\(60\\)\\s*Text\\(tr\\(\"1 day\"\\)\\)\\.tag\\(1440\\)\\s*Text\\(tr\\(\"1 week\"\\)\\)\\.tag\\(10080\\)\\s*\\}",
+        "apple/Shared/UI/AgentViews.swift": "choices: \\[60, 1440, 10080\\], minutes: \\$minutes\\) \\{\\s*\\$0 == 60 \\? tr\\(\"1 hour\"\\) : \\$0 == 1440 \\? tr\\(\"1 day\"\\) : tr\\(\"1 week\"\\)\\s*\\}",
         "desktop/src/main/kotlin/com/vulti/desktop/ui/Agent.kt": "AGENT_TIMES get\\(\\) = listOf\\(tr\\(\"1 hour\"\\), tr\\(\"1 day\"\\), tr\\(\"1 week\"\\)\\)"
       }
     },

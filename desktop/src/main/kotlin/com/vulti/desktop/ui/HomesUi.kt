@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vulti.desktop.core.HomesUi
 import com.vulti.engine.HomeColour
@@ -75,6 +78,46 @@ fun OfHome(home: Int, content: @Composable () -> Unit) {
 @Composable
 fun HomeLogo(colour: String, modifier: Modifier = Modifier.size(18.dp)) =
     VultiMark(modifier.semantics { contentDescription = tr("{0} vault", com.vulti.engine.HomeColour.shownName(colour)) }, fill = homeAccent(colour, isDark))
+
+/**
+ * Every request another device, member or bot makes of this one: centred, a
+ * headline in the vault's colour (with two vaults, that vault's logo before
+ * it), who or what under it, the choices if there are any, then the buttons,
+ * a Primary with Secondary ones under it, each [RequestButton] wide. In a low
+ * window [content] gives way (its list takes a weight), never the buttons.
+ */
+@Composable
+fun RequestOverlay(onDismiss: () -> Unit, title: String, detail: String = "", notes: List<String> = emptyList(), home: Int? = null,
+                   tag: String = "request", width: Dp = 440.dp, content: (@Composable ColumnScope.() -> Unit)? = null,
+                   buttons: @Composable ColumnScope.() -> Unit) = Overlay(onDismiss, width) {
+    Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 20.dp).testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val homes = LocalHomes.current
+                if (homes.two && home != null) HomeLogo(homes.colourOf(home), Modifier.size(22.dp))
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+            }
+            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center)
+            notes.forEach { Hint(it) }
+        }
+        if (content != null) Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
+    }
+}
+
+/** A request's buttons: as wide as the request. */
+val RequestButton = Modifier.fillMaxWidth()
+
+/** "For" and its times, as wide as the request. */
+@Composable
+fun RequestTimes(labels: List<String>, chosen: Int, onChoose: (Int) -> Unit, tag: String) =
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Hint(tr("For||how long"))
+        Segments(labels, chosen, onChoose, tag, fill = true)
+    }
 
 /**
  * The locked home's logo: the vault in front, as its card, in its colour.

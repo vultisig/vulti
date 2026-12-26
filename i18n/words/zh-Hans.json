@@ -840,7 +840,7 @@
  "On your other device, press Share.": "在另一台设备上点按“共享”。",
  "On your other device: open Vulti there": "在另一台设备上：打开 Vulti",
  "On. Click Vulti in Safari's toolbar on a login page.": "已打开。在登录页面上点按 Safari 工具栏中的 Vulti。",
- "On: always available, for jobs that run with nobody to approve them.": "打开：始终可用，适合无人在场批准时运行的任务。",
+ "For jobs that run with nobody to approve them.": "适合无人在场批准时运行的任务。",
  "One shows": "一台显示",
  "One-time code": "一次性验证码",
  "One-time code copied. It leaves the clipboard after a minute.": "已拷贝一次性验证码。一分钟后会从剪贴板中清除。",
@@ -1752,7 +1752,7 @@
  "{0} secret keys": {
   "other": "{0} 个秘密密钥"
  },
- "{0} sees which logins it may use and which passwords need changing, and asks you before it gets a password.": "{0} 能看到可使用哪些登录信息以及哪些密码需要更改，并会在获取密码前询问你。",
+ "{0} sees its logins, and asks before it gets a password.": "{0} 能看到自己的登录信息，并会在获取密码前询问。",
  "{0} shared logins with you": "{0} 与你共享了登录信息",
  "{0} so far — scan the next code": "目前已有 {0} 个，请扫描下一个二维码",
  "{0} unsynced changes": {

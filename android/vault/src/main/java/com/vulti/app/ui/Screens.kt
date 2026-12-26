@@ -1031,39 +1031,52 @@ internal fun FixedRow(label: String, value: String) {
 private fun OfHomePage(home: Int, content: @Composable () -> Unit) =
     OfHome(home) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { content() } }
 
+/**
+ * Every request another device, member or bot makes of this one: centred, a
+ * headline in the vault's colour (with two vaults, that vault's logo before
+ * it), who or what under it, the choices if there are any, then the buttons,
+ * a Primary with Secondary ones under it.
+ */
 @Composable
-private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
-    // Wider margins than the page's own, the site and who above, the code or Show code, then Done.
+internal fun RequestPage(title: String, detail: String = "", notes: List<String> = emptyList(), home: Int,
+                         content: (@Composable ColumnScope.() -> Unit)? = null, buttons: @Composable ColumnScope.() -> Unit) = CenteredPage {
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(32.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // With two vaults: that vault's logo, small, before the site.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val homes = LocalHomes.current
-                if (homes.two) HomeLogo(homes.colourOf(s.home), Modifier.size(22.dp))
-                Text(s.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                if (homes.two) HomeLogo(homes.colourOf(home), Modifier.size(22.dp))
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
             }
-            Text(listOf(s.username, if (s.cvv) "CVV" else "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
-                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center)
+            notes.forEach { Hint(it) }
         }
-        val code = s.code
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            when {
-                code != null -> Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                    TotpRow(code, a, large = true)
-                }
-                s.failed -> Hint(if (s.cvv) tr("No CVV here for this card. It comes after this device's next unlock.")
-                    else tr("No code here for this login. It comes after this device's next unlock."))
-                !s.back -> Primary(if (s.cvv) tr("Show CVV") else tr("Show code"), { a.showCode(s.host, s.username) })
-            }
-            if (s.back && !s.failed) {
-                // A code field waits on the other device: Share fills it there and closes; back declines.
-                Primary(tr("Share"), { a.shareCode(s.host, s.username) })
-                if (code == null) Secondary(if (s.cvv) tr("Show CVV") else tr("Show code"), { a.showCode(s.host, s.username) })
-            } else Secondary(tr("Done"), { a.home() })
+        if (content != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(24.dp), content = content)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
+    }
+}
+
+@Composable
+private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) {
+    val code = s.code
+    val show = if (s.cvv) tr("Show CVV") else tr("Show code")
+    RequestPage(s.host, listOf(s.username, if (s.cvv) "CVV" else "2FA").filter { it.isNotEmpty() }.joinToString(" · "), home = s.home,
+        content = if (code == null && !s.failed) null else ({
+            if (code != null) Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                TotpRow(code, a, large = true)
+            } else Hint(if (s.cvv) tr("No CVV here for this card. It comes after this device's next unlock.")
+                else tr("No code here for this login. It comes after this device's next unlock."))
+        })) {
+        if (s.back && !s.failed) {
+            // A code field waits on the other device: Share fills it there and closes; back declines.
+            Primary(tr("Share"), { a.shareCode(s.host, s.username) })
+            if (code == null) Secondary(show, { a.showCode(s.host, s.username) })
+        } else {
+            if (code == null && !s.failed) Primary(show, { a.showCode(s.host, s.username) })
+            Secondary(tr("Done"), { a.home() })
         }
     }
 }
@@ -1073,25 +1086,21 @@ private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
  * member's ask"): Share (this device's approval) sends it and closes; back declines.
  */
 @Composable
-private fun MemberAskScreen(s: Screen.MemberAsk, a: Actions) = CenteredPage {
+private fun MemberAskScreen(s: Screen.MemberAsk, a: Actions) {
     val ask = s.ask
-    Text(if (s.second) tr("Share the 2FA code with {0}?", ask.member) else if (ask.agent.isEmpty()) tr("{0} asks for the 2FA code", ask.member)
-            else tr("{0}'s agent asks for the 2FA code", ask.member),
-        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-    Spacer(Modifier.height(4.dp))
-    Text(listOf(ask.host, ask.username).filter { it.isNotEmpty() }.joinToString(" · "),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-    Spacer(Modifier.height(24.dp))
     val status = s.status
-    if (status != null) {
-        Hint(status)
-        Spacer(Modifier.height(16.dp))
-        Secondary(tr("Done"), { a.home() })
-    } else {
-        Primary(tr("Share"), { a.sendAskCode(ask.id) })
+    RequestPage(if (s.second) tr("Share the 2FA code with {0}?", ask.member) else if (ask.agent.isEmpty()) tr("{0} asks for the 2FA code", ask.member)
+            else tr("{0}'s agent asks for the 2FA code", ask.member),
+        listOf(ask.host, ask.username).filter { it.isNotEmpty() }.joinToString(" · "), home = ask.home,
+        content = status?.let { line -> { Hint(line) } }) {
+        if (status != null) Secondary(tr("Done"), { a.home() })
+        else {
+            Primary(tr("Share"), { a.sendAskCode(ask.id) })
+            // As back does.
+            Secondary(tr("Decline"), { a.declineAsk(ask.id) })
+        }
     }
 }
-
 
 /** A file found by Get while locked: its name only. Opening it needs a full unlock. */
 /** A login Get found, as a card: its site, then username, password, notes and 2FA code with Copy. */

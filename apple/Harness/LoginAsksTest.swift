@@ -459,7 +459,7 @@ enum LoginAsksTest {
         // A login with a 2FA code: the prompt says so, and the codes of the next minutes go with the Allow.
         let otpBot = LoginAsks.Member(id: "bot-4", name: "Codes", key: key, askFirst: [
             AskFirstLogin(id: "otp-1", host: "otp.example", username: "ann", ownerCode: true, health: nil),
-            AskFirstLogin(id: "plain-1", host: "plain.example", username: "ann", ownerCode: false, health: nil)])
+            AskFirstLogin(id: "plain-1", host: "admin.plain.example", username: "ann", ownerCode: false, health: nil)])
         let otpAsk = ask(["otp-1", "plain-1"])
         let otpId = otpAsk["id"] as! String
         let toOtpBot = Own()
@@ -467,6 +467,7 @@ enum LoginAsksTest {
         a.take([otpAsk], member: otpBot, session: s4)
         b.take([otpAsk], member: otpBot, session: nil)
         let otpShown = a.asks().first { $0.memberId == "bot-4" }!
+        check(otpShown.logins.map(\.rowTitle) == ["otp.example", "admin.plain.example"], "the prompt names each site whole")
         check(otpShown.logins.map(\.rowDetail) == ["ann · 2FA", "ann"]
               && LoginAsks.codesLine(otpShown, ticked: ["otp-1", "plain-1"]) != nil && LoginAsks.codesLine(otpShown, ticked: ["plain-1"]) == nil,
               "codes: the prompt says which login has a 2FA code, and that Allow covers it")

@@ -5,14 +5,9 @@ package com.vulti.desktop.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.border
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Checkbox
@@ -45,52 +40,44 @@ private val AGENT_TIMES get() = listOf(tr("1 hour"), tr("1 day"), tr("1 week"))
 
 /** "Let an agent work on your logins?": which logins, for how long. */
 @Composable
-fun AgentAccessSheet(ask: AgentAsk, a: DesktopActions, lastMinutes: Int = 60) = Overlay({ a.declineAgent() }, width = 520.dp) {
+fun AgentAccessSheet(ask: AgentAsk, a: DesktopActions, lastMinutes: Int = 60) {
     var chosen by remember(ask) { mutableStateOf(ask.suggested) }
     // The time picked last time (a week, usually, for a long cleanup).
     var time by remember(ask) { mutableStateOf(AGENT_MINUTES.indexOf(lastMinutes).coerceAtLeast(0)) }
     var filter by remember(ask) { mutableStateOf("") }
     val f = filter.trim().lowercase()
     val shown = if (f.isEmpty()) ask.logins else ask.logins.filter { f in it.site.lowercase() || f in it.username.lowercase() }
-    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp).testTag("agentAccess"),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(tr("Let an agent work on your logins?"), style = MaterialTheme.typography.titleLarge)
-        if (ask.reason.isNotEmpty()) Hint("“${ask.reason}”")
-        Text(tr("It can sign in, change passwords, and edit labels, notes and 2FA on the logins you tick. It never gets a password, but it can see one filled on a page."),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedTextField(filter, { filter = it }, Modifier.weight(1f), placeholder = { Text(tr("Filter")) }, singleLine = true)
-            TextButton({ chosen = ask.suggested }, enabled = ask.suggested.isNotEmpty()) { Text(tr("At risk")) }
-            TextButton({ chosen = chosen + shown.map { it.id } }) { Text(tr("All")) }
-            TextButton({ chosen = chosen - shown.map { it.id }.toSet() }) { Text(tr("None||untick all")) }
-        }
-    }
-    // The logins in a rounded card on the same 24 dp margins as the text and the footer.
-    LazyColumn(Modifier.padding(horizontal = 24.dp, vertical = 8.dp).fillMaxWidth().heightIn(max = 320.dp)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
-        .padding(vertical = 4.dp)) {
-        items(shown, key = { it.id }) { l ->
-            Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(l.id in chosen, { on -> chosen = if (on) chosen + l.id else chosen - l.id }, Modifier.testTag("agent-${l.id}"))
-                Column(Modifier.weight(1f)) {
-                    Text(l.site, style = MaterialTheme.typography.bodyLarge)
-                    val line = listOfNotNull(l.username.takeIf { it.isNotEmpty() }) + agentFlags(l)
-                    if (line.isNotEmpty()) Text(line.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    RequestOverlay({ a.declineAgent() }, tr("Let an agent work on your logins?"),
+        notes = listOfNotNull(ask.reason.takeIf { it.isNotEmpty() }?.let { "“$it”" },
+            tr("It can sign in, change passwords, and edit labels, notes and 2FA on the logins you tick. It never gets a password, but it can see one filled on a page.")),
+        tag = "agentAccess", width = 520.dp, content = {
+            Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedTextField(filter, { filter = it }, Modifier.weight(1f), placeholder = { Text(tr("Filter")) }, singleLine = true)
+                    TextButton({ chosen = ask.suggested }, enabled = ask.suggested.isNotEmpty()) { Text(tr("At risk")) }
+                    TextButton({ chosen = chosen + shown.map { it.id } }) { Text(tr("All")) }
+                    TextButton({ chosen = chosen - shown.map { it.id }.toSet() }) { Text(tr("None||untick all")) }
                 }
+                VCard(Modifier.weight(1f, fill = false)) {
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).padding(vertical = 4.dp)) {
+                        items(shown, key = { it.id }) { l ->
+                            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = Gutter, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(l.id in chosen, { on -> chosen = if (on) chosen + l.id else chosen - l.id }, Modifier.testTag("agent-${l.id}"))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(l.site, style = MaterialTheme.typography.titleMedium)
+                                    val line = listOfNotNull(l.username.takeIf { it.isNotEmpty() }) + agentFlags(l)
+                                    if (line.isNotEmpty()) Hint(line.joinToString(" · "), align = TextAlign.Start)
+                                }
+                            }
+                        }
+                    }
+                }
+                Hint(tr("{0} of {1}", chosen.size, ask.logins.size))
             }
-        }
-    }
-    Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Segments(AGENT_TIMES, time, { time = it }, "agentTime")
-            Spacer(Modifier.width(12.dp))
-            Text(tr("{0} of {1}", chosen.size, ask.logins.size), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Primary(tr("Allow"), { a.answerAgent(chosen, AGENT_MINUTES[time]) }, Modifier.testTag("agentAllow"), enabled = chosen.isNotEmpty())
-        Secondary(tr("Cancel"), { a.declineAgent() })
+            RequestTimes(AGENT_TIMES, time, { time = it }, "agentTime")
+        }) {
+        Primary(tr("Allow"), { a.answerAgent(chosen, AGENT_MINUTES[time]) }, RequestButton.testTag("agentAllow"), enabled = chosen.isNotEmpty())
+        Secondary(tr("Decline"), { a.declineAgent() }, RequestButton)
     }
 }
 
