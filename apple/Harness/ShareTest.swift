@@ -515,7 +515,7 @@ enum ShareTest {
         try m1.store.member.saveMembership(newer)
         let unheard = try await scan(owner, identity: mac.identity, m1)
         check(shareError(unheard.guest) == .denied && shareError(unheard.host) == .denied && unheard.asked == nil
-              && m1.store.member.membership()?.member == newer.member && m1.store.hasVault,
+              && m1.store.member.membership()?.member == newer.member && FileManager.default.fileExists(atPath: m1.store.member.vaultURL.path),
               "a member the owner's device has not heard of is not told it was removed, and keeps everything")
         try m1.store.member.saveMembership(known)
 
