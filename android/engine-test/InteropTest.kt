@@ -81,6 +81,7 @@ fun interopTest(dir: File) {
     put("b.qr", qr)
     val unlocked = hosting.next()
     check(k.adopt(unlocked), "interop: unlocked with the Swift phone ($unlocked)")
+    check(eventually(20_000) { k.vault!!.sharedState().members.any { it.id == staying } }, "interop: the member came with the Swift phone's vault")
     check(k.vault!!.removeMember(staying), "interop: this device removes the Swift Mac's member")
     k.auto.start()
     waitFor("the automatic-sync host") { k.auto.instance != null && net.autoAds[k.auto.instance!!] != null }
