@@ -34,6 +34,13 @@ enum ShareOps {
         return try sharedEntry(state: s)
     }
 
+    /// Whether the owner removed this member (`memberRemoved`): only then is
+    /// it told so. One not known here may be new, with this device yet to
+    /// hear of it.
+    static func removed(_ c: VaultContents, member id: String) -> Bool {
+        !id.isEmpty && memberRemoved(state: state(c), memberId: id)
+    }
+
     /// What `member` gets (`memberShare`): its own choice if it has one,
     /// else the default. nil: the default.
     static func state(_ c: VaultContents, member: String?) -> SharedState {

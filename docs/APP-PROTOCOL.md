@@ -2321,7 +2321,8 @@ travels apart. These rules are the whole of how a blob reaches a member.
 
 For each delivered save (the bytes of `Vault.sealEntry`, at most 65536
 bytes), first `UnlockedVault.memberSaveAllowed(save, contents.entries,
-state)`: false drops it. That is a save that does not open, or one whose
+state)`: false drops it. That is a save that does not open, a file, a
+passkey or an item (but an Edit of a shared note is kept), or one whose
 login (site and `editOf`, or else username) is an existing login that is
 not shared (always true while `state.all`). A member never sees such a
 login, so only a forged save names one. For each save that is kept:
@@ -2381,8 +2382,12 @@ on the local network only. Transport, `hello` and `finish` are as for every sess
      `SharedMember(new id, name, "phone", key, peerIdentity, 0, now)` to the
      state (a member with the same `identity` is replaced), save it, go to
      step 3. Any `saves` are ignored.
-   - **Anything else** (an id that is not a member, or one whose identity
-     differs): H→G `{"t":"share_removed"}`, close. The guest leaves
+   - **Not a member, and the sharing record does not say it was removed**
+     (`memberRemoved` is false): this device may not have synced since the
+     member was added. H→G `{"t":"share_denied"}`, close: the guest keeps
+     everything it holds and shows "Not shared".
+   - **Anything else** (an id the record says was removed, or one whose
+     identity differs): H→G `{"t":"share_removed"}`, close. The guest leaves
      (see "Leaving") and shows "No longer shared".
 3. H→G `{"t":"share_package","package":"<b64 sealSharePackage(...)>","blobs":["<blob id>",...]}`.
    `blobs` is `sharedBlobs(state, contents.entries)` for the state and
@@ -3046,7 +3051,10 @@ unlocked one:
   `inbox` (the member id, or `""` for the vault's own devices).
 - **Taking in.** An unlocked host takes a guest's saves marked with a
   member through the member checks ("The owner taking in a member's
-  saves": `memberSaveAllowed`, then the shared ids), the others as before.
+  saves": `memberSaveAllowed`, then the shared ids), each by what that
+  member gets, the others as before. A save of a member the owner removed
+  (`memberRemoved`) is dropped: the locked device had not heard. One whose
+  member is not known here (it may be new) goes by the default.
   At an unlock the device's own member copies wait for the session's first
   reconcile and are then taken in the same way, and settled (done list).
 - **The member** keeps every save until an unlocked owner device takes it
@@ -3550,9 +3558,14 @@ SSH item (device packages), so a locked device's list follows.
 For a locked owner device as host, see "A member, while locked". With an
 unlocked one: the same as steps 1, 3 and 4 of the `share` session (`share_hello`,
 `share_package`, `share_done`), sent inside this session, with two
-differences: a host never asks a question (a guest whose `member` is not a
-current member, or whose identity or key differ, gets `share_removed` as
-before), and the guest **stores** the sealed package instead of opening it.
+differences: a host never asks a question (a guest whose `member` the sharing
+record says was removed (`memberRemoved`), or whose identity differs, gets
+`share_removed` as before; one the record has never held, or whose key
+differs, gets `sync_none`, keeps everything and tries again, because this
+host may not have synced since another owner device added or changed it; a
+guest takes `share_removed` only while its membership is still the one its
+`share_hello` named, since it may have been removed and added again
+meanwhile), and the guest **stores** the sealed package instead of opening it.
 `share_package` here also carries, outside the seal, the package's
 `"version"` and `"seq"`: the guest stores the package only if it is newer
 (as in step 1 of "The package") than both the one waiting and the one in

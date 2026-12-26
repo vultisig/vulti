@@ -4261,8 +4261,8 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
      * "The owner taking in a member's saves"): a new login, or a change to
      * a login that is shared. A save that would change a login that is not
-     * shared, or one that does not open, is dropped. `entries`: the vault's
-     * entries now (`VaultContents.entries`).
+     * shared, a passkey, an item or a file, or one that does not open, is
+     * dropped. `entries`: the vault's entries now (`VaultContents.entries`).
      */
     func memberSaveAllowed(sealed: Data, entries: [Entry], shared: SharedState)  -> Bool
     
@@ -4529,8 +4529,8 @@ open func keepDecoyActivity(vault: Vault, log: VaultLog, decoy: Vault, decoyLog:
      * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
      * "The owner taking in a member's saves"): a new login, or a change to
      * a login that is shared. A save that would change a login that is not
-     * shared, or one that does not open, is dropped. `entries`: the vault's
-     * entries now (`VaultContents.entries`).
+     * shared, a passkey, an item or a file, or one that does not open, is
+     * dropped. `entries`: the vault's entries now (`VaultContents.entries`).
      */
 open func memberSaveAllowed(sealed: Data, entries: [Entry], shared: SharedState) -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
@@ -14562,6 +14562,21 @@ public func maxFileSize() -> UInt64  {
 })
 }
 /**
+ * Whether the owner removed member `member_id`: it is not in `state`, and
+ * the record says it was taken out. An id the record has never held is not
+ * removed: this device may not have heard of the member yet. Only a removed
+ * member is told so, because it deletes what it was given.
+ */
+public func memberRemoved(state: SharedState, memberId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_member_removed(
+        FfiConverterTypeSharedState_lower(state),
+        FfiConverterString.lower(memberId),uniffiCallStatus
+    )
+})
+}
+/**
  * What member `member_id` gets: `state` with its `all`, `ids` and `kinds`
  * replaced by the member's own choice when it has one (`SharedMember.own`),
  * else `state` as it is (the default). Give the answer, not `state`, to
@@ -16281,6 +16296,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_max_file_size() != 47553) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_member_removed() != 16899) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_member_share() != 65007) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16842,7 +16860,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_keep_decoy_activity() != 19853) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() != 49446) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() != 54122) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 18030) {

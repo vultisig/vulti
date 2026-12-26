@@ -442,7 +442,7 @@ final class UnlockedDevice: @unchecked Sendable {
             // "Activity while locked"): into the vault, each read once while it is the same.
             for (id, b) in boxes.sorted(by: { $0.key < $1.key }) { await session.takeActivityBox(b.box, device: id) }
             guard !carried.isEmpty else { return }
-            do { try await session.takeIn(carried.map(\.save)) } catch {
+            do { try await session.takeInCarried(carried.map { ($0.member, $0.save) }) } catch {
                 Log.net("auto: member saves: \(error)")
                 return
             }
@@ -710,6 +710,8 @@ final class UnlockedDevice: @unchecked Sendable {
     func takeIn(_ saves: [Data], from member: String = "", memberId: String = "") async throws {
         try await session.takeIn(saves, from: member, memberId: memberId)
     }
+    /// Members' saves a locked device kept for them (automatic sync).
+    func takeInCarried(_ saves: [(member: String, save: Data)]) async throws { try await session.takeInCarried(saves) }
     /// A locked device's inbox (automatic sync).
     @discardableResult func takeInInbox(_ items: [Data]) async throws -> Int { try await session.takeInInbox(items) }
     /// Device `id` sent its own tailcat address (automatic sync; `at`: its `tc_at`).

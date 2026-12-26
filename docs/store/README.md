@@ -9,12 +9,12 @@ store launch, and where each piece is. Copy is in
 ## Launch to-do
 
 Published by Vulti Holdings Limited. Order: Google Play, the Apple App
-Store, then the Chrome Web Store. Every app is `org.vulti.app`. iPhone
-and Android 26.7 (7) were sent for review 2026-12-25; both wait for the
-owner to release them after approval. 26.7 replaces 26.6 (6), which must not
-go public on its own: 26.7 moves the vault to new storage. 26.8 (8) is
-prepared, and goes to the stores only once 26.7 is approved and public: a new
-submission before that restarts 26.7's review. Chrome is a draft. Versions go by
+Store, then the Chrome Web Store. Every app is `org.vulti.app`. Android
+26.7 (7) is public on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app)
+since 2026-12-26. iPhone 26.7 (7) was sent for review 2026-12-25 and waits for
+Apple, then for the owner to release it. 26.8 (8) is prepared, and goes to a
+store only once 26.7 is public there: a new submission before that restarts
+26.7's review. Chrome is a draft. Versions go by
 year and build (26.N is always build N, on every app): the stores launch on
 26.7 (7). A build number is spent once a file is uploaded to a store, even in
 a draft.
@@ -81,8 +81,8 @@ in. 0.1.25 (version code 3) is live in internal testing, for the owner
 only: https://play.google.com/apps/internaltest/4699785822352708338
 Version code 5 (26.1) was discarded unsent; it stays in Play's library, so
 the number is spent. 26.6 (6) was sent for review 2026-12-24 with managed
-publishing on, and approved but not published; 26.7 (7) followed 2026-12-25.
-Press Publish only once 26.7 is approved too. Uploaded builds are in `releases/` in the
+publishing on, and approved but not published; 26.7 (7) followed 2026-12-25
+and is public since 2026-12-26. Uploaded builds are in `releases/` in the
 main checkout.
 
 Google signs with three certificates (the first key, its upgraded key and a
