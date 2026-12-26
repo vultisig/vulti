@@ -556,6 +556,43 @@ enum RecordsTest {
         c.lock()
         try mac.reload(); try phone.reload(); try android.reload()
 
+        // A locked device carries each member's saves as that member's.
+        /// The member saves `site` while the owner's other devices are locked: the locked Android keeps it.
+        func keptByAndroid(_ site: String) async throws {
+            let before = android.store.main.memberSaves().count
+            let (host, at) = try await LockedInboxTest.lockedHost(android)
+            try await m.quick.lockedAdd(EntryList.new(site: site, username: "mm", password: "c4rried"), main: m.store.main)
+            let (g, _) = AutoSyncTest.guest(m)
+            await g.connect(at)
+            check(await eventually { android.store.main.memberSaves().count > before }, "carried: the locked Android keeps the member's save for \(site)")
+            g.closeAll()
+            host.stop()
+        }
+        try await keptByAndroid("own-choice.example")
+        try await keptByAndroid("after-removal.example")
+        let kept2 = android.store.main.memberSaves()
+        let d = try await unlock(host: mac, guest: phone)
+        check(await settled(d), "carried: the Mac and the phone unlock")
+        // Handed over as the Android's `device_hello` does, one before the removal and one after.
+        let sealed = d.host.session.unlocked
+        let ownSaves = kept2.filter { (try? sealed.openEntry(sealed: $0.save))?.host == "own-choice.example" }
+        let lateSaves = kept2.filter { (try? sealed.openEntry(sealed: $0.save))?.host == "after-removal.example" }
+        try await d.host.session.setOwnChoice(mId, true)
+        try await d.host.takeInCarried(ownSaves.map { ($0.member, $0.save) })
+        let own = await d.host.session.contents.entries.first { $0.host == "own-choice.example" }
+        let now = await d.host.session.contents
+        check(own.map { ShareOps.state(now, member: mId).ids.contains($0.id) && !ShareOps.state(now).ids.contains($0.id) } == true,
+              "carried: the new login is shared with the member alone, as when it brings it itself")
+        try await d.host.removeMember(mId)
+        try await d.host.takeInCarried(lateSaves.map { ($0.member, $0.save) })
+        let after = await d.host.session.contents
+        check(!lateSaves.isEmpty && !after.entries.contains { $0.host == "after-removal.example" }
+              && !after.pending.contains { $0.host == "after-removal.example" },
+              "carried: a removed member's save is not taken in")
+        android.store.main.settle(kept2.map(\.entry))
+        d.lock()
+        try mac.reload(); try phone.reload(); try android.reload()
+
         // The membership keeps its owner's tailcat addresses.
         var ms = m.store.member.membership()!
         ms.tcs = [2: "tc1example"]

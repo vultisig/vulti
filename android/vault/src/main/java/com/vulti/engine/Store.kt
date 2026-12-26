@@ -2617,8 +2617,15 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
     }
 
     /** Leaving: the membership, the shared vault, its quick store, package, the shared files' blobs and saves go. */
-    fun leave() = synchronized(files) {
-        if (!isMember()) return@synchronized
+    fun leave() { leave(null) }
+
+    /**
+     * [leave], only while this device is still the member [member] (null: whichever it is). A session that
+     * began before it was removed and added again may bring its "removed" late: that ends the old membership,
+     * not the one it has now. True if it left.
+     */
+    fun leave(member: String?): Boolean = synchronized(files) {
+        if (!isMember() || member != null && membership()?.member != member) return@synchronized false
         files.saveMembership(null)
         files.loadShared()?.let { v ->
             val mark = inboxMark(v)
@@ -2630,6 +2637,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
         memberBlobs.clear()
         files.saveOwnerKeys(null)
         files.saveWaitingShare(null)
+        true
     }
 
     /** The owner's note keys a package brought, replacing the last ones: at most [MAX_PEERS], each a device key. */

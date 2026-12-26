@@ -737,6 +737,16 @@ class VaultSession(
      */
     fun membersNow(): List<SharedMember>? = if (!ready) null else sharedState().members.takeIf { !isLocked }
 
+    /**
+     * Whether the owner removed member [id] (`memberRemoved`): only then is it told so. A member not
+     * known here may be new, with this device yet to hear of it. False while the members are not known.
+     */
+    fun wasRemoved(id: String): Boolean {
+        if (id.isEmpty() || !ready) return false
+        val removed = memberRemoved(sharedState(), id)
+        return removed && !isLocked
+    }
+
     /** What member [memberId] gets (`memberShare`): its own choice if it has one, else the default. */
     fun sharedState(memberId: String): SharedState = memberShare(sharedState(), memberId)
 
@@ -907,6 +917,20 @@ class VaultSession(
             if (added.isNotEmpty()) saveShared { s ->
                 shareMemberSaves(s, memberId, added.map { unlocked.acceptedIdOf(it) }).takeIf { it != s }
             }
+        }
+    }
+
+    /**
+     * Members' saves a locked device kept for them (APP-PROTOCOL.md "A member, while locked"), as
+     * (member id, save): each member's as if it had brought them itself, so for the logins it gets and
+     * no others. A removed member's are dropped: the locked device had not heard. A member not known
+     * here may be new; its saves go by the default.
+     */
+    fun takeInCarried(saves: List<Pair<String, ByteArray>>) {
+        saves.groupBy({ it.first }, { it.second }).forEach { (id, theirs) ->
+            if (wasRemoved(id)) return@forEach
+            val m = sharedState().members.firstOrNull { it.id == id }
+            takeIn(theirs, from = m?.name ?: "", memberId = m?.id ?: "")
         }
     }
 

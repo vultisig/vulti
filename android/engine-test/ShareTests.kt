@@ -988,7 +988,8 @@ fun autoSyncTest(net: LocalNet) {
         check(eventually { listOf(a, b).all { it.auto.instance != null } }, "ask: A and B advertise")
         reach(a)
         val ask = m.auto.askCode("asked.example", "ask")!!
-        check(eventually { b.auto.memberAsks().any { it.id == ask } }, "ask: passed on to B")
+        // On both: a connection M began before `reach` may bring the ask to B first, and A, gone before it has it, has nothing to close.
+        check(eventually { listOf(a, b).all { d -> d.auto.memberAsks().any { it.id == ask } } }, "ask: on A, and passed on to B")
         m.auto.stop(); a.auto.stop()
         check(b.auto.giveCode(ask, "123456", nowSeconds() + 300, 30), "ask: B sends the code while M is away")
         return ask
@@ -1076,7 +1077,8 @@ fun autoSyncTest(net: LocalNet) {
     check(eventually { listOf(a, b).all { d -> d.codeAsks.any { it.id == ask3 } } }, "ask, locked: both locked owner phones show M's ask")
     a.biometrics()
     val aAskPiece = a.quick.lookup("asked.example").single { it.username == "ask" }.totp!!
-    check(aAskPiece.piece.toInt() != 0 && a.auto.sendAskPiece(ask3, aAskPiece), "ask, locked: A's Send code sends its piece with the ask")
+    // False while A is between two sessions: the piece then goes on the next one.
+    check(aAskPiece.piece.toInt() != 0 && eventually { a.auto.sendAskPiece(ask3, aAskPiece) }, "ask, locked: A's Send code sends its piece with the ask")
     check(eventually { b.askPieces.any { it.first.id == ask3 && it.second == aAskPiece } }, "ask, locked: B asks for its own approval with A's piece")
     b.biometrics()
     val joinedAsk = b.quick.codeWith("asked.example", "ask", b.auto.askPiece(ask3)!!)!!
@@ -1147,6 +1149,39 @@ fun autoSyncTest(net: LocalNet) {
         "auto: a member removed while connected is told share_removed and leaves")
     m.biometrics()
     check(m.quick.lookup("kept.example").isEmpty(), "auto: and Get finds nothing after leaving")
+
+    // ---- a member removed and added again on A, meeting B, which has heard of neither: not told it was removed ----
+    val (hf, gf, _) = shareWith(a, m)
+    m.auto.stop(); m.auto.start() // a member now: it looks for the owner's devices at once
+    val firstId = m.vaults.membership()?.member ?: ""
+    check(hf is Outcome.SharedWith && gf is Outcome.SharedBy && eventually { b.vault!!.sharedState().members.any { it.id == firstId } },
+        "added again: M joins with A, and B hears of it ($hf / $gf)")
+    b.auto.stop(); b.link?.bye()
+    check(eventually { listOf(a, b).all { it.liveAutoLinks().isEmpty() && it.link?.linked != true } }, "added again: A and B are apart, both unlocked")
+    check(!m.vaults.leave(memberId) && m.vaults.membership()?.member == firstId, "added again: a late \"removed\" for the membership before does not end the one it has now")
+    val leftFirst = m.noLongerShared
+    a.vault!!.removeMember(firstId)
+    check(eventually(20_000) { !m.vaults.isMember() && m.noLongerShared > leftFirst }, "added again: removed on A, M leaves")
+    val (ha, ga, _) = shareWith(a, m)
+    a.auto.stop()
+    val again = m.vaults.membership()?.member ?: ""
+    check(ha is Outcome.SharedWith && ga is Outcome.SharedBy && again != firstId && b.vault!!.sharedState().members.let { ms -> ms.any { it.id == firstId } && ms.none { it.id == again } },
+        "added again: M is back under a new id; B still has the old one ($ha / $ga)")
+    val (hb, gb, _) = shareWith(b, m, answer = null)
+    check(hb == Outcome.Failed("not a member") && gb == Outcome.NotShared && m.vaults.membership()?.member == again,
+        "added again: B's share code changes nothing for it ($hb / $gb)")
+    val leftBefore = m.noLongerShared
+    val reached = b.auto.home(0)!!.strangersForTest
+    m.auto.stop(); b.auto.start(); m.auto.start() // A is away: M meets B alone
+    check(eventually { b.auto.home(0)!!.strangersForTest > reached }, "added again: M connects to B, which does not know it")
+    Thread.sleep(1_000)
+    check(m.vaults.membership()?.member == again && m.noLongerShared == leftBefore && m.store.shared != null, "added again: M is not told it was removed, and keeps everything")
+    val againUpdated = m.memberUpdated
+    a.auto.start()
+    check(eventually { b.vault!!.sharedState().members.any { it.id == again } } && eventually(20_000) { m.memberUpdated > againUpdated },
+        "added again: once B has synced with A, B knows M, and M is updated")
+    b.vault!!.removeMember(again)
+    check(eventually(20_000) { !m.vaults.isMember() && m.noLongerShared > leftBefore }, "added again: removed for real, it is told and leaves")
 
     listOf(a, b, c, m, s).forEach { it.auto.stop() }
     a.lock(); b.lock()

@@ -2952,6 +2952,12 @@ class Engine(
                     // The same device with a new quick key (moved out of StrongBox): sealed to the new one.
                     if (known.key.contentEquals(key)) known else known.copy(key = key).also { session.updateMemberKey(known.id, key) }
                 }
+                // Never a member as far as this device knows: it may not have synced since the member was added.
+                known == null && !session.wasRemoved(memberId) -> {
+                    send(mapOf("t" to "share_denied"))
+                    conn?.closeSent()
+                    return Outcome.Failed("not a member")
+                }
                 else -> {
                     send(mapOf("t" to "share_removed"))
                     conn?.closeSent()
