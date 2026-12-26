@@ -16,6 +16,9 @@ d8d99fcc9b1fc24c217ab5f1a41d8bc3068b9ac73a5a1c13e9268552884e91b3  26.7/vulti-lin
 63dcaa09569e604835584847bd3c9a0bd26dc3340bc424ff53ba0cabaa99e604  26.8/vulti-linux-x64.deb
 4a5e21ccebb1ab3a8ea6ab876699d0c9b5a43fe36b42498195e415992da95989  26.8/vulti-linux-x64.rpm
 5cce3b334db02be692a5f05c1266aeaeb62b87a32d736ce7b1be70b1fbb8a9b9  26.8/vulti-windows-x64.msi
+7a8ddb4c45f16047ffdb4b46862ed16c2d9a943947d1d7bf00f9860c58404daa  26.9/vulti-linux-x64.deb
+b9ebfbab0ae27eadfeb7b60212a1b060d2e180a47ea0f230eb6eb5c25534a8dd  26.9/vulti-linux-x64.rpm
+6e35ca520e513ce1469a5650713ec10b60a2ab012a8452b84240484057d49400  26.9/vulti-windows-x64.msi
 EOF
 )
 [ -n "$sum" ] || { echo "no SHA-256 here for $1/$2" >&2; exit 1; }

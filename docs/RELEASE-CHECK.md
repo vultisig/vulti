@@ -91,6 +91,30 @@ checkout of what the site was deployed from.
 
 Newest first.
 
+### 26.9 (26 December 2026, once live)
+
+**Right**
+
+- `release-check.py after`: 26.9 is the latest release, all 11 downloads and
+  `SHA256SUMS` open, and every page of vulti.org is the one in the repo.
+- Every download matches `SHA256SUMS` and the SHA-256 GitHub lists, and GitHub
+  has an attestation for each. The release job checked those before 26.9
+  became the latest.
+- The five `vulti-agent` archives, the `.deb`, `.rpm` and `.msi` files are
+  26.9. The Linux x64 agent starts with no Java installed. The agents and the
+  `.deb` files carry the licences.
+- The tag's own run, every job at the first try: 26.6 with a vault in it,
+  updated on Windows 24 of 24, with the `.deb` 23 of 23 and the `.rpm` 2 of 2,
+  and an agent's password change in browsers on both.
+
+**Not checked**
+
+- `gh attestation verify` on a download, from here: the network blocks it.
+- Store listings: Google Play has 26.8, the App Store has none yet.
+- The Windows `.exe`'s own version, and the Windows, macOS and Arm programs
+  beyond the version in their files.
+- What was left before the tag, below, apart from the update from 26.6.
+
 ### 26.9 (26 December 2026, before the tag)
 
 **Found and fixed before the release**
