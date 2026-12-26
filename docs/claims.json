@@ -170,11 +170,20 @@
     {
       "claim": "System versions",
       "says": {
-        "site/index.html": "Mac (macOS 14+), iPhone (iOS 17+), Android 12+",
+        "site/index.html": "Mac (macOS 14+), iPhone (iOS 17+)",
         "site/docs.html": "Mac (macOS 14+), iPhone (iOS 17+), Android 12+"
       },
       "because": {
         "apple/project.yml": "macOS: \"14\\.0\"\\s*iOS: \"17\\.0\"",
+        "android/vault/build.gradle.kts": "minSdk = 31"
+      }
+    },
+    {
+      "claim": "Android version",
+      "says": {
+        "site/index.html": "Android 12+"
+      },
+      "because": {
         "android/vault/build.gradle.kts": "minSdk = 31"
       }
     },
