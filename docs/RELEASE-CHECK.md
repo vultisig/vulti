@@ -108,10 +108,12 @@ Newest first.
 **Found, for the next release**
 
 - That run's first Linux x64 build failed one engine check, "ask: A hears it
-  was answered", and passed when run again. The cause is most likely a slow
-  reconnect: a connection turned away while the last link was still closing
-  doubled its wait each time. In 26.7 too. Under load, 2 of 16 runs of that
-  part failed in a similar way before the fix.
+  was answered", and passed when run again. The cause is most likely in the
+  test: a connection begun before that step could bring the ask to the second
+  device first, so the first, stopped at once, never had it to close. Seen once
+  more under heavy load, with a trace; that step alone passed 640 times.
+- Looked into with it: a connection turned away while the last link was still
+  closing doubled its wait each time, up to a minute. In 26.7 too.
 - An unlock code shown while the last link was still closing could stop being
   found on the local network. Android, Windows, Linux and `vulti-agent`, in
   26.7 too. Closing and showing the code again works around it.

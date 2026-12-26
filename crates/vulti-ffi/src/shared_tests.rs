@@ -1519,7 +1519,7 @@ fn a_file_in_scans_is_never_shared_even_before_an_item_names_it() {
 }
 
 #[test]
-fn a_member_never_adds_a_file_or_an_item() {
+fn a_member_never_adds_a_file_an_item_or_a_passkey() {
     let p = Pair::new();
     let everything = sharing(
         true,
@@ -1537,7 +1537,27 @@ fn a_member_never_adds_a_file_or_an_item() {
         assert!(!allowed(new), "a new {kind}");
     }
     assert!(!allowed(file_entry("fresh", "Mine", 'c')));
-    // A new login still goes to the owner for review.
+    // Nor a passkey, which sharing never carries: every device would offer
+    // it for its site.
+    let mut passkey = login_entry("fresh", "example.com");
+    passkey.password = String::new();
+    passkey.passkey = Some(
+        crate::passkey_create(
+            "example.com".into(),
+            vec![1, 2, 3],
+            "ana".into(),
+            String::new(),
+            30,
+        )
+        .unwrap(),
+    );
+    assert!(!allowed(passkey.clone()));
+    assert!(!p.unlocked.member_save_allowed(
+        p.vault.seal_entry(passkey).unwrap(),
+        vec![],
+        sharing(false, &[], &[]),
+    ));
+    // A new login is still taken in.
     assert!(allowed(login_entry("fresh", "example.com")));
 }
 

@@ -394,6 +394,18 @@ actor VaultSession {
         note(activityEvent(kind: "saves_taken", site: "", name: member, count: UInt32(saves.count), at: VaultOps.now()))
     }
 
+    /// Members' saves a locked device kept for them (docs/APP-PROTOCOL.md
+    /// "A member, while locked"): each member's as if it had brought them
+    /// itself, so for the logins it gets and no others. A removed member's
+    /// are dropped: the locked device had not heard. A member not known here
+    /// may be new; its saves go by the default.
+    func takeInCarried(_ saves: [(member: String, save: Data)]) throws {
+        for (id, theirs) in Dictionary(grouping: saves, by: \.member) where !ShareOps.removed(contents, member: id) {
+            let m = ShareOps.state(contents).members.first { $0.id == id }
+            try takeIn(theirs.map(\.save), from: m?.name ?? "", memberId: m?.id ?? "")
+        }
+    }
+
     /// A locked device's inbox, delivered by automatic sync
     /// (docs/APP-PROTOCOL.md "A locked device of the vault"): items marked
     /// with this vault join the log, then one reconcile, as when the inbox

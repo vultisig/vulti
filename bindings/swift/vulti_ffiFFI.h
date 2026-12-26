@@ -1447,6 +1447,11 @@ uint64_t uniffi_vulti_ffi_fn_func_max_file_size(RustCallStatus *_Nonnull out_sta
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_REMOVED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_REMOVED
+int8_t uniffi_vulti_ffi_fn_func_member_removed(RustBuffer state, RustBuffer member_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_SHARE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_SHARE
 RustBuffer uniffi_vulti_ffi_fn_func_member_share(RustBuffer state, RustBuffer member_id, RustCallStatus *_Nonnull out_status
@@ -2628,6 +2633,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_max_blob_size(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_FILE_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_FILE_SIZE
 uint16_t uniffi_vulti_ffi_checksum_func_max_file_size(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MEMBER_REMOVED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MEMBER_REMOVED
+uint16_t uniffi_vulti_ffi_checksum_func_member_removed(void
     
 );
 #endif
