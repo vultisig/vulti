@@ -989,15 +989,14 @@ struct LockedHome: View {
                     .transition(.opacity)
             }
         }
-        // The Inbox, top right: what arrived, what waits for the vault, and who is connected.
-        .overlay(alignment: .topTrailing) {
+        // The Inbox, top left: what arrived, what waits for the vault, and who is connected.
+        .overlay(alignment: .topLeading) {
             if (model.hasVault || model.membership != nil) && !usingGet {
                 InboxButton(model: model)
                     .foregroundStyle(Palette.onSurfaceVariant)
                     .buttonStyle(.press)
                     .padding(.top, 6)
-                    // Clear of the other vault's logo at the right edge.
-                    .padding(.trailing, 10)
+                    .padding(.leading, 10)
                     .transition(.opacity)
             }
         }

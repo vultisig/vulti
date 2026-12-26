@@ -46,7 +46,7 @@ import com.vulti.engine.tr
 // pending (not in this phone's vault yet, whether saved here while locked or changed on another
 // device), and which devices are connected.
 
-/** The tray at the top right of the locked home and of the list; the number is what waits inside. */
+/** The tray at the top left of the locked home and the top right of the list; the number is what waits inside. */
 @Composable
 internal fun InboxButton(count: Int, a: Actions, modifier: Modifier = Modifier) {
     IconButton(onClick = { a.openInbox() }, modifier = modifier) {
