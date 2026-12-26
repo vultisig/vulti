@@ -324,8 +324,16 @@ class RemoteAgentTest : LoopbackHarness() {
         agent.startSync()
         val args = mapOf("logins" to listOf(bank.id), "purpose" to "use", "reason" to "Pay the bill", "wait_seconds" to 0)
         fun need() = call(mcp, "vulti_need_logins", args).first.replace(Regex("ask [0-9a-f-]{36}"), "ask ID")
+        // vulti_status of the same bot, just started again.
+        fun restarted(): String {
+            val again = agent(bot = true, dir = agent.dir)
+            again.startSync()
+            Thread.sleep(1_500)
+            return call(AgentMcp(again), "vulti_status").first.also { again.close() }
+        }
 
         assertTrue(eventually(20_000) { agent.ownerUnlocked })
+        assertTrue("Last reached the owner's Vulti open and unlocked: " in restarted())
         need()
         d.await("shown") { it.loginAsk != null }
         assertTrue("the ask is on their device" in need(), need())
@@ -338,6 +346,8 @@ class RemoteAgentTest : LoopbackHarness() {
         assertEquals(null, d.state.loginAsk)
         d.await("the locked home says that a bot asks") { it.lockedAsk != null }
         assertEquals(locked, need(), "the bot is not told that it shows there")
+        val lockedStatus = restarted()
+        assertTrue("has not been reached open and unlocked since this started" in lockedStatus, lockedStatus)
 
         // Another vault open on that computer.
         d.await("(+) is offered") { it.homes.canAdd }
@@ -349,6 +359,7 @@ class RemoteAgentTest : LoopbackHarness() {
         d.await("the second vault open") { it.homes.front == 1 && it.unlocked }
         Thread.sleep(1_000)
         assertEquals(locked, need(), "the other vault open: the same words")
+        assertEquals(lockedStatus, restarted(), "the other vault open: the same status")
         assertEquals(null, d.state.loginAsk)
         assertEquals(null, d.state.lockedAsk)
         d.lock()
@@ -367,6 +378,7 @@ class RemoteAgentTest : LoopbackHarness() {
         d.close()
         assertTrue(eventually(20_000) { !agent.ownerUnlocked })
         assertEquals(locked, need(), "no device at all: the same words")
+        assertEquals(lockedStatus, restarted(), "no device at all: the same status")
     }
 
     /**
