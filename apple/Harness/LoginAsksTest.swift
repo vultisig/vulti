@@ -310,8 +310,9 @@ enum LoginAsksTest {
         func opened() throws -> [LockedBot] {
             try openLockedBots(key: mac.key.provider(AuthGrant(context: nil)), ownKey: try mac.key.publicKey(), mark: mark, sealed: main.lockedBots() ?? Data())
         }
-        check(await eventually { (try? opened())?.first?.logins.contains { $0.id == bank.id && $0.password == "abc" } == true }
-              && (try opened()).map(\.id) == [botId] && !(try opened())[0].logins.contains { $0.id == mailSlow.id },
+        let came = await eventually { (try? opened())?.first?.logins.contains { $0.id == bank.id && $0.password == "abc" } == true }
+        let held = try opened()
+        check(came && held.map(\.id) == [botId] && held.first?.logins.contains { $0.id == mailSlow.id } == false,
               "with its quick access logins, not one outside quick access, and no member who is not a bot")
         let raw = main.lockedBots() ?? Data()
         check(raw.range(of: Data(bot.name.utf8)) == nil && raw.range(of: Data("bank.example".utf8)) == nil,
@@ -327,7 +328,8 @@ enum LoginAsksTest {
         hostAt.0.stop()
         pair.lock()
         LoginAsks.shared.locked()
-        check((try opened()).first?.logins.isEmpty == false, "locking leaves them")
+        let after = try opened()
+        check(after.first?.logins.isEmpty == false, "locking leaves them")
 
         let lh = try LockedSyncHost(identity: mac.identity, main: main, blobs: nil, noteKey: try mac.key.publicKey(), name: mac.name,
                                     advertise: false, loopbackOnly: true, tailcat: nil)
@@ -348,8 +350,8 @@ enum LoginAsksTest {
               && shown.map { LoginAsks.codesLine($0, ticked: [bank.id]) == nil } == true,
               "review: who asks, the login in quick access, and that one more needs an unlock")
         let given = try LoginAsks.shared.allowLocked(oneId, bots: bots, ids: [bank.id, mailSlow.id], minutes: 10_080, main: main)
-        let got = try await b.next("login_grant")
-        let opens = try openLoginGrant(key: bot.key.provider(AuthGrant(context: nil)), ownKey: try bot.key.publicKey(), sealed: try got.bytes("grant"))
+        let got: JSON = try await b.next("login_grant")
+        let opens: LoginGrant = try openLoginGrant(key: bot.key.provider(AuthGrant(context: nil)), ownKey: try bot.key.publicKey(), sealed: try got.bytes("grant"))
         check(opens.logins.map(\.id) == [bank.id] && opens.logins.first?.password == "abc" && got["codes"] == nil,
               "allow, locked: that login's password goes to the bot, with no unlock and no code")
         check((try? await b.next("share_held", 5)) != nil && LoginAsks.shared.lockedAsks(mark: mark).isEmpty, "allow, locked: then share_held, and the ask is over")
@@ -358,14 +360,16 @@ enum LoginAsksTest {
 
         // Asked again on its next session: the same answer. Then one declined; one not from a bot.
         let again = try await dial(at, bot, member: botId, mark: mark, extra: ["login_asks": [one]])
-        check((try? await again.next("login_grant", 5))?["id"] as? String == oneId, "asked again: the same answer, no new ask")
+        let repeated: JSON = try await again.next("login_grant", 5)
+        check(repeated["id"] as? String == oneId, "asked again: the same answer, no new ask")
         again.ch.close()
         let two = ask([mail.id]), twoId = two["id"] as! String
         let b2 = try await dial(at, bot, member: botId, mark: mark, extra: ["login_asks": [two]])
         check(await eventually { LoginAsks.shared.lockedAsks(mark: mark).map(\.id) == [twoId] }, "locked: the next ask")
         check(LoginAsks.shared.lockedAsks(mark: "another-vault").isEmpty, "locked: and not for another vault of the device")
         LoginAsks.shared.declineLocked(twoId)
-        check((try? await b2.next("login_declined", 5))?["id"] as? String == twoId, "decline, locked: the bot hears it")
+        let refused: JSON = try await b2.next("login_declined", 5)
+        check(refused["id"] as? String == twoId, "decline, locked: the bot hears it")
         b2.ch.close()
         let person = LoginAsks(pieces: CodePieces())
         let s = person.registerOwner(member: pat, mark: mark, send: { _ in }, isOpen: { true })

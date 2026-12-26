@@ -3427,7 +3427,7 @@ Tests: `crates/vulti-core/tests/quick.rs`
 
 ### 6.33 Ask first: a bot asks to use logins
 
-Status: built on every app; a locked device does not show or allow an ask yet. Wire format: docs/APP-PROTOCOL.md "A member
+Status: built on every app. Wire format: docs/APP-PROTOCOL.md "A member
 asking for logins"; screens: docs/APP-UI.md "Sharing" (Ask first, the
 logins ask).
 
@@ -3470,9 +3470,11 @@ a password only when the owner approves its use, for a time.
 - **The ask.** The bot asks for one or more logins at once (at most 50),
   with a reason in its own words and a purpose: **use** them, or **change**
   their passwords. It goes to every owner device the bot reaches, and stays
-  open 10 minutes; an unlocked one shows it (a locked one does not, in
-  this version: the bot says "Open and unlock Vulti on one of your
-  devices", and the ask reaches the device once it is unlocked). The owner sees which logins, the
+  open 10 minutes; an unlocked one shows it, and a locked one with Vulti on
+  its screen ("While locked" below). When nobody has seen it the bot says
+  "Please open Vulti and keep it on screen: I asked to use 1 login. If my
+  request doesn't show, unlock Vulti.", in the same words whatever the
+  reason. The owner sees which logins, the
   reason (shown as the bot's words, never as Vulti's), a box for each, and
   how long: 1 day (the default), 1 week, 1 month (30 days) or 1 year (365
   days). **Allow** takes
@@ -3502,6 +3504,24 @@ a password only when the owner approves its use, for a time.
   The owner's other devices drop the ask. **End access**, on any owner
   device, ends it early, once it reaches the bot; so do Remove and a
   package in which the login is no longer shared.
+- **While locked.** A locked device can answer for the logins it already
+  holds: those in quick access. Its locked home says only that a bot is
+  asking for logins; **Review** takes one user check (the same as a
+  locked Get), then shows the prompt above with the bot's name, its reason
+  and those logins. **Allow** sends their passwords with no further check;
+  what Review opened is dropped after 2 minutes, and at once on Allow,
+  Decline, close, an unlock, or when the app leaves the screen. An asked
+  login outside quick access, a secret key and any 2FA code are not on the
+  device in a form it can open, so the prompt says "Unlock to answer for 1
+  more." and gives none. To do this an unlocked device keeps, for the vault,
+  its bots and each one's ask-first quick access logins, sealed to the same
+  device key as the quick store (`locked-bots.bin`), and gives the vault's
+  locked devices the same (`device_bots`). That is what a stolen device's
+  quick store already gives up after its user check, plus the bots' names;
+  no new password is readable. A grant allowed while locked is kept by ids
+  and times only and joins the vault's record and activity at the next
+  unlock. A bot is told nothing about the lock, and with two vaults only the
+  one in front shows its asks (6.37).
 - **Change.** A grant to change passwords also answers the bot's code asks
   for those logins in its first 8 hours, however long it lasts, with no
   prompt, on an unlocked device; after them the owner is asked for each;
@@ -3960,6 +3980,8 @@ All serialised objects are JSON via serde unless stated.
 | `ActivityBox` | magic `VAB3`, decoy entry key, salt, 64 marks, 128 cells of two hybrid-sealed halves (6.19); always 364,261 bytes | No without the vault key | Plain file beside the main vault's files (iPhone: in the App Group container) | No |
 | Activity record | an entry (id `vulti-activity-<device>`) whose notes hold the newest events, padded to one length | Yes | Inside a sealed record in the vault log | Only as ciphertext |
 | `QuickStore` | tag (hex) → nonce‖ciphertext (hex), for host slots, name slots and decoys alike | No without the device key | Plain file on one device (iPhone: in the App Group container shared with AutoFill) | No |
+| `locked-bots.bin` | for each bot of the vault: id, name, device key, and id, site, username, password and notes of its ask-first quick access logins, sealed to the device key (6.33) | No without the device key | Plain file beside each vault's files (iPhone: in the App Group container) | Its content, sealed again to each other device of the vault |
+| `locked-grants.json` | ids and times of what was allowed while locked, until the next unlock (6.33) | No | Plain file beside each vault's files | No |
 | Offer / QR | see 6.2 | The QR secret is meant to be seen only by the scanning device | Screen | n/a |
 | Dealing | dealer id, commitments, optional proof | No | Transient | Broadcast |
 | Private DKG/reshare share | Contribution for `x`, optional contribution for `k` and optional SSH signing contribution | Yes | Transient, inside a session | Only to its recipient |
