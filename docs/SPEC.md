@@ -4310,7 +4310,7 @@ unchanged.
 | Browser host | `com.vulti.host` manifest in `%LOCALAPPDATA%\Vulti`, registered under HKCU for Chrome, Edge, Brave and Chromium, and for Firefox under `HKCU\Software\Mozilla` (its own manifest, `allowed_extensions`). The relay reaches the app over AF_UNIX at `%LOCALAPPDATA%\Vulti\browser.sock`. | Manifests in each installed browser's `NativeMessagingHosts` folder. The relay reaches the app at `$XDG_RUNTIME_DIR/vulti/browser.sock`; the app accepts only a peer with the same uid that is the bundled relay (`SO_PEERCRED`, `/proc/<pid>/exe`). |
 | Accounts on this computer | `C:\Users\Public\Vulti`. Accounts may list and create; only in `inbox/<mark>/` and `shares/<uid>/` may the folder's creator delete others' files. Owners are compared by SID within this computer's prefix. | `/var/lib/vulti/shared` (made 1777 by the package), folders 0777, files 0644, owners by uid, as on the Mac. |
 | Camera (Scan) | Media Foundation source reader on the first video-capture device, RGB32 through the reader's video processing; none when the camera privacy setting blocks desktop apps. | V4L2 mmap streaming on the first capture device giving YUYV or MJPEG, about 640x480; needs access to `/dev/video*`. Without a camera, Scan takes a picture or the clipboard. |
-| Data | `%LOCALAPPDATA%\Vulti` (the app installs to `%LOCALAPPDATA%\Programs\Vulti`). | `$XDG_DATA_HOME/vulti`, 0700. |
+| Data | `%LOCALAPPDATA%\Vulti` (the app installs to `%LOCALAPPDATA%\ProgramsVulti`). | `$XDG_DATA_HOME/vulti`, 0700. |
 
 What this means for 10.1: on these systems the user check and the key
 window are kept by the app only, as with the Apple software fallback. Nothing

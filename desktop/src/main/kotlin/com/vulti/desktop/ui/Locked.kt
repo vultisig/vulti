@@ -237,10 +237,10 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
         if (!usingGet) Text(appVersion, Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).testTag("version")
             .semantics { contentDescription = tr("Version {0}", appVersion) },
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-        // The Inbox tray, top right: its number is what waits inside (saved here, changed there).
+        // The Inbox tray, top left: its number is what waits inside (saved here, changed there).
         if (state.hasMain && state.keyProblem == null && !usingGet) {
             InboxButton(state.unsynced + state.news.coerceAtLeast(0), a,
-                Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 8.dp, start = 8.dp, end = 8.dp))
+                Modifier.align(Alignment.TopStart).padding(8.dp))
         }
         // (Whole, 64dp, its centre at 75% of the width, centred on the 128dp logo, which is 36dp from the top.)
         if (state.homes.two && !usingGet) OtherLogo(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 68.dp))
@@ -249,7 +249,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
 
 // -------------------------------------------------------- unsynced changes
 
-/** The tray at the top right of the locked home and of the list; the number is what waits inside. */
+/** The tray at the top left of the locked home and the top right of the list; the number is what waits inside. */
 @Composable
 fun InboxButton(count: Int, a: DesktopActions, modifier: Modifier = Modifier) {
     IconButton(onClick = { a.openInbox() }, modifier = modifier.testTag("inbox")) {

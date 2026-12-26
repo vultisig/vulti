@@ -1,5 +1,5 @@
-// The Inbox (docs/APP-UI.md "Inbox"): a tray at the top right of the home
-// screens, with a count while something waits. Three parts: the logins
+// The Inbox (docs/APP-UI.md "Inbox"): a tray at the top left of the locked
+// home and the top right of the list, with a count while something waits. Three parts: the logins
 // used on the other devices and by which, what is pending (not in this
 // device's vault yet, whether saved here while locked or changed on
 // another device), and which devices are connected right now.

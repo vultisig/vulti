@@ -699,10 +699,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
   for no user check. It never starts the unlock. The
   list is gone when the app goes to the background; the unlock saves the
   vault and the number and the list go.
-- **Inbox**: a tray at the top right of the locked
+- **Inbox**: a tray at the top left of the locked
   home (on a device with a vault of its own, or with logins shared with
-  it; hidden while Get is in use) and of the unlocked list, before
-  Settings. On the locked home it carries a number while something waits:
+  it; hidden while Get is in use) and at the top right of the unlocked
+  list, before Settings (Lock is at its top left). On the locked home it carries a number while something waits:
   the unsynced changes plus the changes from the other devices. A tap on
   it opens the Inbox: while locked, one user check ("Open
   your Inbox", the same check as Get) when there is a list to open, none
