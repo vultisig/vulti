@@ -140,6 +140,11 @@ object Fixtures {
             "pay the example bill", logins, NOW))
     }
 
+    fun lockedHome() = UiState(screen = Screen.Home(), hasMain = true, keyStorage = "TPM")
+
+    /** The same on a locked computer, before its user check. */
+    fun lockedAsk(needsUnlock: Boolean = false) = com.vulti.desktop.core.LockedLoginAskState(
+        com.vulti.engine.LockedLoginAsk("ask1", "b1", listOf("a1", "a3"), "use", "pay the example bill", NOW), needsUnlock = needsUnlock)
     /** The bot asks for one login, on a subdomain, in a vault beside another. */
     fun loginAskOne() = com.vulti.desktop.core.LoginAskState(com.vulti.engine.LoginAsk("ask2", "b1", "Example Bot", "", "use",
         "sign in to the example console", listOf(uniffi.vulti_ffi.AskFirstLogin("s1", "www.accounts.example.com", "alex@example.com", true, null)), NOW))
@@ -248,6 +253,8 @@ object Fixtures {
         "56e-bot-always-available" to botPage(screen = Screen.BotAlways("b1")),
         "56f-login-ask" to unlocked().copy(loginAsk = loginAsk()),
         "56g-login-ask-change" to unlocked().copy(loginAsk = loginAsk(change = true)),
+        "56n-locked-ask" to lockedHome().copy(lockedAsk = lockedAsk()),
+        "56o-locked-ask-reviewed" to lockedHome().copy(loginAsk = loginAsk().copy(locked = true, needUnlock = 1)),
         "56i-login-ask-many" to unlocked().copy(loginAsk = loginAsk().let { s ->
             s.copy(ask = s.ask.copy(logins = (1..9).map { uniffi.vulti_ffi.AskFirstLogin("m$it", "service$it.example.com", "alex@example.com", it == 1, null) })) }),
         "56j-code-ask" to locked.copy(codeAsk = com.vulti.desktop.core.CodeAskState("bank.example", "alex@example.com")),
@@ -432,7 +439,8 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun allowLoginAsk(ids: Set<String>, minutes: Int) = note("allowLoginAsk:${ids.sorted().joinToString(",")}:$minutes")
     override fun declineAsk() { note("declineAsk"); state = state.copy(memberAsk = null) }
     override fun declineLoginAsk() { note("declineLoginAsk"); state = state.copy(loginAsk = null) }
-    override fun closeLoginAsk() { note("closeLoginAsk"); state = state.copy(loginAsk = null) }
+    override fun closeLoginAsk() { note("closeLoginAsk"); state = state.copy(loginAsk = null, lockedAsk = null) }
+    override fun reviewLoginAsk() { note("reviewLoginAsk") }
     override fun shareWithAccount(uid: Long) = note("shareWithAccount")
     override fun showShareCode() = note("showShareCode")
     override fun showLinkCode() = note("showLinkCode")

@@ -71,6 +71,7 @@ fun LoginAskOverlay(s: LoginAskState, a: DesktopActions) {
                     }
                 }
                 LoginAskWords.codesLine(ask, ticked)?.let { Hint(it, Modifier.testTag("loginCodes")) }
+                LoginAskWords.needUnlockLine(s.needUnlock)?.let { Hint(it, Modifier.testTag("loginNeedUnlock")) }
             }
             RequestTimes(LoginAskWords.CHOICES, choice, { choice = it }, "loginFor")
         }) {

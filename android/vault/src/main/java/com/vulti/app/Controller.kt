@@ -225,7 +225,17 @@ sealed class Screen {
      * logins"): Allow (one user check) or Decline. [allowing]: the check is
      * open. Allowed, it closes.
      */
-    data class LoginAsk(val ask: com.vulti.engine.LoginAsk, val allowing: Boolean = false) : Screen()
+    data class LoginAsk(val ask: com.vulti.engine.LoginAsk, val allowing: Boolean = false,
+                        /** Opened by Review on a locked phone: Allow needs no second check. */
+                        val locked: Boolean = false,
+                        /** Locked: how many more it asks for that only an unlock gives. */
+                        val needUnlock: Int = 0) : Screen()
+    /**
+     * The same, on a locked phone, before the user check: that a bot asks,
+     * and no more. Review (one user check) opens [LoginAsk]. [checking]: the
+     * check is open. [needsUnlock]: nothing it asks for is in quick access.
+     */
+    data class LockedLoginAsk(val ask: com.vulti.engine.LockedLoginAsk, val checking: Boolean = false, val needsUnlock: Boolean = false) : Screen()
     /** Password health: flagged logins grouped by issue (unlocked only). */
     object Health : Screen()
     /** Settings, Export emergency key: Passphrase and Repeat passphrase, then Export. */
@@ -575,7 +585,7 @@ class Controller private constructor(context: Context) {
             onMain { val now = screen; if (now is Screen.MemberAsk && now.ask.id == id && now.ask.home == home) home() }
         }
         override fun onCodeAnswer(ask: MyAsk) { onMain { data() } }
-        // A bot asks for logins (SPEC.md 6.33): like a code ask, after any open one; unlocked only.
+        // A bot asks for logins (SPEC.md 6.33): like a code ask, after any open one.
         override fun onLoginAsk(ask: com.vulti.engine.LoginAsk) = loginAskFirst()
         override fun onLoginAskDone(id: String) {
             loginSetAside.remove(id)
@@ -586,6 +596,7 @@ class Controller private constructor(context: Context) {
             }
         }
         override fun onLoginGrants() { data() }
+        override fun onLockedLoginAsks() = lockedAskFirst()
         // Another device of the vault shows a code for this one (APP-PROTOCOL.md
         // "Opening the camera on the other devices"): at rest, the camera opens.
         override fun onScanAsk(home: Int, id: String, purpose: String, by: String, left: Int) = onMain {
@@ -804,12 +815,17 @@ class Controller private constructor(context: Context) {
             .maxByOrNull { it.value.atMs }?.toPair() ?: return nextLoginAsk()?.let { ask ->
                 stack.clear(); stack.addLast(base())
                 Screen.LoginAsk(ask)
+            } ?: nextLockedAsk()?.let { ask ->
+                stack.clear(); stack.addLast(base())
+                Screen.LockedLoginAsk(ask)
             } ?: s
         stack.clear(); stack.addLast(base())
         return Screen.CodeAsk(key.second, key.third, cvv = p.piece.fixed, back = p.backId != null, home = p.home)
     }
 
     private fun showNow(s: Screen) {
+        // What Review opened for a bot's ask lives only as long as its screen.
+        if ((s as? Screen.LoginAsk)?.locked != true) reviewedBots = null
         // A decrypted preview and a picked file live only as long as their screen.
         if (s !is Screen.Preview) dropPreview()
         if (s !is Screen.AddFile) picked = null
@@ -858,7 +874,8 @@ class Controller private constructor(context: Context) {
             s is Screen.ShareAsk && old !is Screen.ShareAsk -> Feel.ATTENTION
             s is Screen.RefreshAsk && old !is Screen.RefreshAsk -> Feel.ATTENTION
             s is Screen.MemberAsk && (old as? Screen.MemberAsk)?.ask?.id != s.ask.id -> Feel.ATTENTION
-            s is Screen.LoginAsk && (old as? Screen.LoginAsk)?.ask?.id != s.ask.id -> Feel.ATTENTION
+            s is Screen.LoginAsk && !s.locked && (old as? Screen.LoginAsk)?.ask?.id != s.ask.id -> Feel.ATTENTION
+            s is Screen.LockedLoginAsk && (old as? Screen.LockedLoginAsk)?.ask?.id != s.ask.id && (old as? Screen.LoginAsk)?.locked != true -> Feel.ATTENTION
             s is Screen.CodeAsk -> {
                 val was = old as? Screen.CodeAsk
                 when {
@@ -1169,7 +1186,7 @@ class Controller private constructor(context: Context) {
             is Screen.CheckKey -> keyScreen?.let { show(it) } ?: home()
             is Screen.CheckPassphrase -> show(Screen.CheckKey())
             // A bot's ask for logins: set aside (another device may still answer it), unless the check is open.
-            is Screen.LoginAsk -> closeLoginAsk()
+            is Screen.LoginAsk, is Screen.LockedLoginAsk -> closeLoginAsk()
             // A code field waiting on the other device: leaving declines.
             is Screen.CodeAsk -> if (s.back && !s.failed) denyCode(s.host, s.username) else home()
             // A member's ask: leaving declines, unless this device already sent its piece on.
@@ -2728,7 +2745,7 @@ class Controller private constructor(context: Context) {
         val s = screen
         return s is Screen.Busy || s is Screen.ShowCode || s is Screen.ShareCode || s is Screen.ShareAsk || s is Screen.RefreshAsk ||
             (s is Screen.Sharing && s.end == com.vulti.app.ui.ShareEnd.RUNNING) ||
-            s is Screen.CodeAsk || s is Screen.MemberAsk || s is Screen.LoginAsk || s == Screen.SecondDevice
+            s is Screen.CodeAsk || s is Screen.MemberAsk || (s is Screen.LoginAsk && !s.locked) || s == Screen.SecondDevice
     }
 
     @Volatile var foreground = false
@@ -5013,6 +5030,8 @@ class Controller private constructor(context: Context) {
             is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.CheckKey, is Screen.CheckPassphrase, Screen.AddVault ->
                 if (inSystemDialog) inSystemDialog = false else home()
             is Screen.Home, is Screen.Inbox -> { stack.clear(); show(Screen.Home()) }
+            // What Review opened goes; the ask is there again, behind its check.
+            is Screen.LoginAsk -> home()
             else -> {}
         }
     }
@@ -5238,10 +5257,11 @@ class Controller private constructor(context: Context) {
     /** Allow: one user check, then the ticked logins go to the bot for [minutes]. Nothing ticked is Decline. */
     fun allowLoginAsk(ids: Set<String>, minutes: Int) {
         val shown = screen as? Screen.LoginAsk ?: return
-        if (shown.allowing || vault == null) return
+        if (shown.allowing || (vault == null) != shown.locked) return
         val ask = shown.ask
         val chosen = ids.filter { id -> ask.logins.any { it.id == id } }
         if (chosen.isEmpty()) { declineLoginAsk(); return }
+        if (shown.locked) { allowLocked(shown, chosen, minutes); return }
         val u = ui ?: return
         show(shown.copy(allowing = true))
         userCheck(u, com.vulti.engine.LoginAskWords.checkReason(ask, chosen)) { ok ->
@@ -5260,16 +5280,87 @@ class Controller private constructor(context: Context) {
     fun declineLoginAsk() {
         val shown = screen as? Screen.LoginAsk ?: return
         if (shown.allowing) return
-        auto { it.declineLoginAsk(shown.ask.id, shown.ask.home) }
+        if (shown.locked) auto { it.declineLockedAsk(shown.ask.id, shown.ask.home) }
+        else auto { it.declineLoginAsk(shown.ask.id, shown.ask.home) }
+        if (shown.locked) lockedSetAside.add(shown.ask.id)
         home()
     }
 
     /** Back: set aside here; the next waiting ask, if any. */
     fun closeLoginAsk() {
+        (screen as? Screen.LockedLoginAsk)?.let { if (!it.checking) { lockedSetAside.add(it.ask.id); home() }; return }
         val shown = screen as? Screen.LoginAsk ?: return
         if (shown.allowing) return
-        loginSetAside.add(shown.ask.id)
+        // Set aside while locked, it still shows once the vault is open.
+        (if (shown.locked) lockedSetAside else loginSetAside).add(shown.ask.id)
         home()
+    }
+
+    // ---- the same ask on a locked phone: Review, one user check, then Allow or Decline
+
+    private val lockedSetAside = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** What Review opened (passwords): only while its ask is on the screen. On the main thread. */
+    private var reviewedBots: List<uniffi.vulti_ffi.LockedBot>? = null
+
+    private fun openLockedAsks(): List<com.vulti.engine.LockedLoginAsk> =
+        if (vault != null) emptyList() else try { autoSync.lockedLoginAsks() } catch (e: Exception) { emptyList() }
+
+    /** The oldest ask waiting on this locked phone, of the vault in front, not set aside. */
+    private fun nextLockedAsk(): com.vulti.engine.LockedLoginAsk? {
+        if (vault != null || running || addingHome != null || pickingColour) return null
+        val open = openLockedAsks()
+        lockedSetAside.retainAll(open.map { it.id }.toSet())
+        return open.sortedBy { it.atMs }.firstOrNull { it.id !in lockedSetAside }
+    }
+
+    /** The locked home turns to the ask, when nothing is in progress there; one answered elsewhere, or over, goes. */
+    private fun lockedAskFirst() = onMain {
+        val now = screen
+        val id = (now as? Screen.LockedLoginAsk)?.ask?.id ?: (now as? Screen.LoginAsk)?.takeIf { it.locked && !it.allowing }?.ask?.id
+        if (id != null) { if (openLockedAsks().none { it.id == id }) home(); return@onMain }
+        val rest = now is Screen.Home && now.found == null && now.notFound == null && now.note == null && canSwitch()
+        if (vault == null && rest) nextLockedAsk()?.let { stack.clear(); stack.addLast(base()); showNow(Screen.LockedLoginAsk(it)) }
+    }
+
+    /** Review: one user check opens who asks, and which of the logins it asks for are in quick access here. */
+    fun reviewLoginAsk() {
+        val shown = screen as? Screen.LockedLoginAsk ?: return
+        if (shown.checking || vault != null) return
+        val ask = shown.ask
+        val u = ui ?: return
+        show(shown.copy(checking = true))
+        fun still() = vault == null && (screen as? Screen.LockedLoginAsk)?.ask?.id == ask.id
+        userCheck(u, com.vulti.engine.LoginAskWords.reviewReason) { ok ->
+            if (!ok) { onMain { if (still()) show(Screen.LockedLoginAsk(ask)) }; return@userCheck }
+            quick.approved()
+            io.execute {
+                val bots = try { quick.lockedBots() } catch (e: Exception) { Log.w(TAG, "review ask: ${e::class.java.simpleName}"); null }
+                onMain {
+                    if (!still()) return@onMain
+                    if (bots == null) { show(Screen.LockedLoginAsk(ask)); return@onMain }
+                    val list = ask.reviewed(bots)
+                    if (list == null) { show(Screen.LockedLoginAsk(ask, needsUnlock = true)); return@onMain }
+                    val open = Screen.LoginAsk(list, locked = true, needUnlock = ask.needUnlock(bots))
+                    show(open)
+                    if (screen != open) return@onMain
+                    reviewedBots = bots.filter { it.id == ask.memberId }
+                    main.postDelayed({ if ((screen as? Screen.LoginAsk)?.let { it.locked && !it.allowing && it.ask === list } == true) home() },
+                        com.vulti.engine.LOCKED_REVIEW_MS)
+                }
+            }
+        }
+    }
+
+    /** Allow on the locked phone: the check was Review's. */
+    private fun allowLocked(shown: Screen.LoginAsk, chosen: List<String>, minutes: Int) {
+        val bots = reviewedBots ?: run { home(); return }
+        show(shown.copy(allowing = true))
+        io.execute {
+            try { autoSync.allowLockedLogins(shown.ask.id, bots, chosen, minutes, shown.ask.home) }
+            catch (e: Exception) { Log.w(TAG, "allow logins, locked: ${e::class.java.simpleName}") }
+            onMain { if ((screen as? Screen.LoginAsk)?.ask?.id == shown.ask.id) home() }
+        }
     }
 
     /** Bots' Allows running now (no passwords); none while locked. */

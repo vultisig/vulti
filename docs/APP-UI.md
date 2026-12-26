@@ -241,8 +241,7 @@ never shared, and neither are the photos kept with a card or an ID.
     <owner> to open Vulti, then try again."
   - **A bot asking for logins** (SPEC.md 6.33): shown like a member's code
     ask, first, on every unlocked owner device the bot reaches, until
-    answered or 10 minutes pass (a locked device does not show it in this
-    version).
+    answered or 10 minutes pass (locked: below).
     Title "<name> wants 3 logins" (whether it will use or change them;
     with secret keys "<name> wants 1 secret key" or "<name> wants 2 logins
     and 1 secret key"); under it the bot's words, in quotes:
@@ -262,6 +261,14 @@ never shared, and neither are the photos kept with a card or an ID.
     ticked is Decline. Allow closes the ask, on every device; the bot's page
     shows what it allowed, with End access. (A change grant also answers
     the bot's 2FA code asks for those logins in its first 8 hours.)
+    **Locked**, over the locked home of the vault in front: "A bot is asking
+    for logins", "The vault stays locked.", with **Review** and **Not now**: nothing about who, which or how
+    many. Review takes one user check, then shows the prompt above for the
+    logins in quick access; Allow needs no second check. Under the rows,
+    "Unlock to answer for 1 more." when others need the vault open. With none
+    in quick access: "What it asks for isn't in quick access. Unlock to
+    answer." and **Unlock**. What Review opened is dropped when the app
+    leaves the screen, and after 2 minutes.
   - **Remove** on the member's page (confirm: "Stop sharing with <name>? Their
     device deletes what you shared when it next connects. Anything they
     copied stays, so change passwords that matter."). It leaves at that contact ("No longer shared"; see

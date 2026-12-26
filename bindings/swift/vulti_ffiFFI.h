@@ -1902,9 +1902,19 @@ RustBuffer uniffi_vulti_ffi_fn_func_with_password_history(RustBuffer previous, R
 RustBuffer uniffi_vulti_ffi_fn_func_grant_item(RustBuffer entry, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOCKED_BOTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOCKED_BOTS
+RustBuffer uniffi_vulti_ffi_fn_func_locked_bots(RustBuffer state, RustBuffer entries, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_LOGINS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_LOGINS
 RustBuffer uniffi_vulti_ffi_fn_func_member_logins(RustBuffer state, RustBuffer entries, RustBuffer member_id, uint64_t now, RustBuffer ranges, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_LOCKED_BOTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_LOCKED_BOTS
+RustBuffer uniffi_vulti_ffi_fn_func_open_locked_bots(uint64_t key, RustBuffer own_key, RustBuffer mark, RustBuffer sealed, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_LOGIN_GRANT
@@ -1915,6 +1925,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_open_login_grant(uint64_t key, RustBuffer ow
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_RUNNING_GRANTS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_RUNNING_GRANTS
 RustBuffer uniffi_vulti_ffi_fn_func_running_grants(RustBuffer state, RustBuffer entries, RustBuffer member_id, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_LOCKED_BOTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_LOCKED_BOTS
+RustBuffer uniffi_vulti_ffi_fn_func_seal_locked_bots(RustBuffer device_key, RustBuffer mark, RustBuffer bots, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_LOGIN_GRANT
@@ -3155,9 +3170,21 @@ uint16_t uniffi_vulti_ffi_checksum_func_grant_item(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOCKED_BOTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOCKED_BOTS
+uint16_t uniffi_vulti_ffi_checksum_func_locked_bots(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MEMBER_LOGINS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MEMBER_LOGINS
 uint16_t uniffi_vulti_ffi_checksum_func_member_logins(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_LOCKED_BOTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_LOCKED_BOTS
+uint16_t uniffi_vulti_ffi_checksum_func_open_locked_bots(void
     
 );
 #endif
@@ -3170,6 +3197,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_open_login_grant(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_RUNNING_GRANTS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_RUNNING_GRANTS
 uint16_t uniffi_vulti_ffi_checksum_func_running_grants(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_LOCKED_BOTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_LOCKED_BOTS
+uint16_t uniffi_vulti_ffi_checksum_func_seal_locked_bots(void
     
 );
 #endif

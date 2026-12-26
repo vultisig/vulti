@@ -1807,5 +1807,13 @@
  "This vault is no longer on this device. Close this and try again.": "この保管庫はもうこのデバイスにありません。これを閉じて、もう一度お試しください。",
  "Vulti could not set those files aside.": "ファイルを別にできませんでした。",
  "Vulti is busy. Try again in a moment.": "Vultiは処理中です。しばらくしてからもう一度お試しください。",
- "Your other vault's device": "もう一方の保管庫のデバイス"
+ "Your other vault's device": "もう一方の保管庫のデバイス",
+ "A bot is asking for logins": "ボットがログイン情報を求めています",
+ "Review": "確認",
+ "The vault stays locked.": "保管庫はロックされたままです。",
+ "See what a bot is asking for": "ボットが求めている内容を見る",
+ "What it asks for isn't in quick access. Unlock to answer.": "求められたものはクイックアクセスにありません。ロックを解除して回答してください。",
+ "Unlock to answer for {0} more.": {
+  "other": "あと{0}件は、ロックを解除して回答してください。"
+ }
 }

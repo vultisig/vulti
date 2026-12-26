@@ -1598,10 +1598,11 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     check(more.size == 5 && throws<ProtocolException> { bot.auto.askLogins(listOf(mail.id), "use", "Ask 11", "Auto Bot") },
         "ask first: the 11th ask of the hour is refused")
 
-    // ---- a locked owner phone ignores it; a phone member's ask is never taken ----
-    check(c.loginAskList.isEmpty() && c.auto.loginAsks().isEmpty(), "ask first: the locked phone never took an ask")
+    // ---- a locked owner phone never says who asks; a phone member's ask is never taken ----
+    check(c.loginAskList.isEmpty() && c.auto.loginAsks().isEmpty(), "ask first: the locked phone never said who asks, nor for what")
     val fromM = m.auto.askLogins(listOf(bank.id), "use", "Me too", "")!!
     Thread.sleep(1_000)
+    check(c.auto.lockedLoginAsks().none { it.id == fromM }, "ask first: nor by a locked phone")
     check(listOf(a, b).none { d -> d.auto.loginAsks().any { it.id == fromM } }, "ask first: a phone member (not a bot) is never asked about")
 
     val subs = subdomainAsksTest(a, b, c, bot, botId, totp)
@@ -1609,5 +1610,90 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
     bot.auto.stop()
     a.vault!!.removeMember(botId)
     subs.forEach { a.vault!!.delete(a.entry(it.id)!!) }
+    lockedAsksTest(net, a, b, c, bank, mail)
     listOf(bank, mail, always).forEach { e -> a.entry(e.id)?.let { a.vault!!.delete(it) } }
 }
+
+/**
+ * A bot asks while every owner phone is locked (SPEC.md 6.33): a locked phone
+ * says only that there is an ask, opens it under one user check from what the
+ * unlocked vault left there, and answers it. [a] and [b] unlocked at the
+ * start and at the end, [c] locked throughout: it has its share from a sync.
+ */
+fun lockedAsksTest(net: LocalNet, a: Device, b: Device, c: Device, bank: Entry, mail: Entry) {
+    val key = a.vault!!.addItem("secret", "Locked key", mapOf("secret" to "sk-locked", "type" to "API key"), "")
+    a.vault!!.setShared(key, true)
+    val bot = Device("Night Bot", net, windowMs = 14_000)
+    bot.auto.openGrant = { sealed -> bot.key.authenticate(); openLoginGrant(bot.key, bot.key.publicKey, sealed) }
+    a.qrs.clear(); a.asked.clear()
+    val h = a.hostShare()
+    val qr = a.qrs.next()
+    val g = bot.async { it.joinShare(readScan(qr).qr, "", agent = true) }
+    a.asked.poll(10, TimeUnit.SECONDS)
+    a.engine.answerShare(true)
+    check(h.next() is Outcome.SharedWith && g.next() is Outcome.SharedBy, "locked asks: a bot joins")
+    val botId = bot.vaults.membership()!!.member
+    fun opened(d: Device): List<LockedBot> { d.biometrics(); return d.quick.lockedBots() }
+    check(eventually { a.store.lockedBots != null && opened(a).any { it.id == botId } }, "locked asks: the unlocked phone keeps what the bot may ask for, sealed to itself")
+    check(eventually { c.store.lockedBots != null && opened(c).any { it.id == botId } }, "locked asks: and gives a locked phone the same, sealed to that phone")
+    opened(c).first { it.id == botId }.let { k ->
+        check(k.name == "Night Bot" && k.logins.map { it.id }.toSet().containsAll(listOf(bank.id, mail.id)) && k.logins.none { it.id == key.id },
+            "locked asks: with its name and its quick access logins, never a secret key")
+    }
+    check(throws<NotApprovedException> { a.quick.lockedBots() }, "locked asks: never opened without a user check")
+    val clear = listOf(a, c).flatMap { listOf(it.store.lockedBots!!, it.store.mainRoster!!) }.map { String(it, Charsets.ISO_8859_1) }
+    check(clear.none { "b4nk" in it || "bank.example" in it || "Night Bot" in it }, "locked asks: neither the passwords, the sites nor the bot's name is in the clear")
+
+    a.lock(); b.lock()
+    bot.auto.start()
+    val said = listOf(a, b, c).sumOf { it.loginAskList.size }
+    val ask1 = bot.auto.askLogins(listOf(bank.id, mail.id, key.id), "use", "Pay the bill", "Night Bot")!!
+    check(eventually(20_000) { listOf(a, b, c).all { d -> d.auto.lockedLoginAsks().any { it.id == ask1 } } }, "locked asks: every locked phone has the ask")
+    check(!bot.auto.ownerUnlockedNow() && listOf(a, b, c).sumOf { it.loginAskList.size } == said && listOf(a, b, c).all { it.auto.loginAsks().isEmpty() },
+        "locked asks: the bot is told nothing of it, and no phone says who asks")
+    val held = c.auto.lockedLoginAsks().single()
+    val bots = opened(c)
+    val shown = held.reviewed(bots)!!
+    check(shown.member == "Night Bot" && shown.reason == "Pay the bill" && shown.logins.map { it.host } == listOf("bank.example", "mail.example") && held.needUnlock(bots) == 1,
+        "locked asks: after the check, the bot, its reason and the logins, and that one more needs an unlock")
+    check(LoginAskWords.codesLine(shown, setOf(bank.id)) == null, "locked asks: no 2FA code is promised")
+    check(c.auto.allowLockedLogins(ask1, bots.map { it.copy(key = randomKey()) }, listOf(bank.id), 1_440) == null, "locked asks: never sealed to a key that is not the member's")
+    check(c.auto.allowLockedLogins(ask1, bots, listOf(bank.id, key.id), 1_440)?.ids == listOf(bank.id), "locked asks: C, locked, allows one login")
+    check(eventually { bot.auto.grantedLogin(bank.id)?.let { it.password == "b4nk" && it.notes == "PIN in the safe" } == true } && bot.auto.grantedLogin(mail.id) == null && bot.auto.grantedLogin(key.id) == null,
+        "locked asks: the bot has that login's password and notes at once, and nothing else")
+    check(bot.auto.grantedCode(bank.id) == null, "locked asks: and no 2FA code")
+    check(eventually { listOf(a, b, c).all { it.auto.lockedLoginAsks().isEmpty() } }, "locked asks: the ask leaves every phone")
+    check(c.store.lockedGrants != null && "b4nk" !in String(c.store.lockedGrants!!), "locked asks: C keeps the grant for its next unlock, with no password")
+
+    val ask2 = bot.auto.askLogins(listOf(mail.id), "use", "Read the mail", "Night Bot")!!
+    check(eventually(20_000) { a.auto.lockedLoginAsks().any { it.id == ask2 } } && a.auto.declineLockedAsk(ask2) &&
+        eventually { bot.auto.myLoginAsk(ask2)?.state == MyLoginAsk.State.DECLINED }, "locked asks: declined while locked")
+
+    // Taken while locked, then the decoy opens: nothing of it there. Then the vault: its own prompt has it.
+    val ask3 = bot.auto.askLogins(listOf(mail.id), "use", "Read it now", "Night Bot")!!
+    check(eventually(20_000) { a.auto.lockedLoginAsks().any { it.id == ask3 } }, "locked asks: another ask waits on a locked phone")
+    check(unlockBoth(a, b, "not home") && a.vault!!.isDecoy && eventually { a.vault!!.ready }, "locked asks: the decoy opens")
+    Thread.sleep(1_500)
+    check(a.auto.lockedLoginAsks().isEmpty() && a.auto.loginAsks().isEmpty(), "locked asks: which shows no ask")
+    val before = a.store.lockedBots
+    check(before != null, "locked asks: and leaves what the vault keeps for its bots")
+    a.lock(); b.lock()
+    // Allowed here while locked, then unlocked: the grant is in the vault's own record.
+    check(eventually(20_000) { a.auto.lockedLoginAsks().any { it.id == ask3 } }, "locked asks: locked again, it waits again")
+    check(a.auto.allowLockedLogins(ask3, opened(a), listOf(mail.id), 10_080) != null && eventually { bot.auto.grantedLogin(mail.id)?.password == "b4nk" }, "locked asks: A, locked, allows it for a week")
+    check(unlockBoth(a, b, "auto") && !a.vault!!.isDecoy && eventually { a.vault!!.ready }, "locked asks: the vault opens")
+    check(eventually { a.vault!!.sharedState().members.first { it.id == botId }.grants.any { it.id == ask3 && !it.ended && it.ids == listOf(mail.id) } && a.store.lockedGrants == null },
+        "locked asks: the grant is in the vault's sharing record from then on")
+    check(eventually { a.vault!!.contents.activity.any { it.kind == "login_allowed" && it.name == "Night Bot" && it.site == "10080" } }, "locked asks: and in its activity log")
+    check(a.auto.endLoginAccess(ask3) && eventually { bot.auto.grantedLogin(mail.id) == null }, "locked asks: End access ends it")
+
+    // A changed password reaches what the locked phones keep; a bot removed leaves it.
+    a.entry(mail.id)!!.let { a.vault!!.edit(it, it.host, it.username, "n3w-mail", it.notes, it.quick) }
+    check(eventually { opened(c).firstOrNull { it.id == botId }?.logins?.any { it.id == mail.id && it.password == "n3w-mail" } == true }, "locked asks: a changed password reaches the locked phone")
+    bot.auto.stop()
+    a.vault!!.removeMember(botId)
+    check(eventually { listOf(a, c).all { d -> d.store.lockedBots == null } }, "locked asks: a bot removed leaves nothing kept")
+    a.vault!!.delete(a.entry(key.id)!!)
+}
+
+private fun randomKey(): ByteArray = toX963(p256Pair().public)

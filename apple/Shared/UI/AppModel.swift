@@ -583,7 +583,7 @@ final class AppModel: ObservableObject {
     /// and member code asks). Never on the home, the list, Settings or a
     /// detail: there the phone sleeps as set.
     var keepsAwake: Bool {
-        if codeAsk != nil || memberAsk != nil || loginAsk != nil { return true }
+        if codeAsk != nil || memberAsk != nil || loginAsk != nil || lockedAsk?.checking == true { return true }
         // Signing for another device: an allowance ends when the phone locks.
         if sshAsk != nil || !sshAllowances.isEmpty { return true }
         // A sync moving data, either way (a new device's first download, or this phone serving it):
@@ -597,15 +597,32 @@ final class AppModel: ObservableObject {
             return false
         }
     }
-    /// "<bot> wants 3 logins" (SPEC.md 6.33), on an unlocked owner device:
-    /// the oldest ask waiting here, and where its Allow got to.
+    /// "<bot> wants 3 logins" (SPEC.md 6.33): the oldest ask waiting here,
+    /// and where its Allow got to. On a locked device only once reviewed.
     struct LoginAskShown: Identifiable, Equatable {
         enum Phase: Equatable { case waiting, allowing }
         var ask: LoginAsks.Pending
         var phase: Phase = .waiting
+        /// Opened by Review on a locked device: Allow needs no second check.
+        var locked = false
+        /// Locked: how many more it asks for that only an unlock gives.
+        var needUnlock = 0
         var id: String { ask.id }
     }
     @Published var loginAsk: LoginAskShown?
+
+    /// The same on a locked device, before the user check: that a bot asks,
+    /// and no more. Review opens `loginAsk`.
+    struct LockedAskShown: Identifiable, Equatable {
+        var ask: LoginAsks.LockedAsk
+        var checking = false
+        /// Nothing it asks for is in quick access.
+        var needsUnlock = false
+        var id: String { ask.id }
+    }
+    @Published var lockedAsk: LockedAskShown?
+    /// Over the locked home only: not in the middle of an unlock or a form.
+    var lockedAskShown: LockedAskShown? { device == nil && screen == .locked ? lockedAsk : nil }
     /// Bots' grants changed (a member's page reads `LoginAsks.shared`).
     @Published var loginGrants = 0
 
@@ -969,10 +986,11 @@ final class AppModel: ObservableObject {
 
     // MARK: a bot asking for logins (SPEC.md 6.33)
 
-    /// The asks waiting here, or the grants, changed. Only an unlocked
-    /// device shows an ask in this version.
+    /// The asks waiting here, or the grants, changed.
     private func loginAsksChanged() {
         loginGrants += 1
+        lockedAsksChanged()
+        guard device != nil else { return }
         // Of the open vault only: an ask is taken on a session of the unlocked vault.
         let own = home.mark
         let asks = (device.map { $0.isLocked ? [] : LoginAsks.shared.asks() } ?? [])
@@ -992,6 +1010,7 @@ final class AppModel: ObservableObject {
     /// Allow: one user check, then the ticked logins go to the bot, sealed
     /// to its device key, for `minutes`. Nothing ticked is Decline.
     func allowLoginAsk(_ ids: Set<String>, minutes: Int) async {
+        if loginAsk?.locked == true { allowLocked(ids, minutes: minutes); return }
         guard let cur = loginAsk, cur.phase == .waiting, let device = openDevice(forAsk: cur.ask.mark), !device.isLocked else { return }
         let ask = cur.ask
         let chosen = ids.intersection(ask.logins.map(\.id))
@@ -1025,6 +1044,12 @@ final class AppModel: ObservableObject {
 
     func declineLoginAsk() {
         guard let cur = loginAsk else { return }
+        if cur.locked {
+            guard cur.phase == .waiting else { return }
+            LoginAsks.shared.declineLocked(cur.ask.id)
+            closeReviewed()
+            return
+        }
         if cur.phase == .waiting { LoginAsks.shared.decline(cur.ask.id) }
         loginAsk = nil
         loginAsksChanged()
@@ -1036,9 +1061,129 @@ final class AppModel: ObservableObject {
 
     /// The sheet closed unanswered: set aside here; the next waiting ask, if any.
     func closeLoginAsk() {
+        if let cur = loginAsk, cur.locked {
+            // Set aside while locked, it still shows once the vault is open.
+            guard cur.phase == .waiting else { return }
+            setAsideLockedAsks.insert(cur.id)
+            closeReviewed()
+            return
+        }
         if let cur = loginAsk { setAsideLoginAsks.insert(cur.id) }
         loginAsk = nil
         loginAsksChanged()
+    }
+
+    // MARK: the same on a locked device: Review, one user check, then Allow or Decline
+
+    private var setAsideLockedAsks: Set<String> = []
+    /// What Review opened (passwords): only while its ask is on the screen.
+    private var reviewedBots: [LockedBot] = []
+
+    /// The oldest ask of the vault in front waiting on this locked device,
+    /// not set aside; one answered elsewhere, or over, goes.
+    private func lockedAsksChanged() {
+        guard device == nil else {
+            lockedAsk = nil
+            reviewedBots = []
+            if loginAsk?.locked == true { loginAsk = nil }
+            return
+        }
+        // Only the vault in front: nothing on a locked screen says that another one's bot asks.
+        // One of a member removed meanwhile is over.
+        let kept = Set(home.main.keptMembers().map(\.id))
+        let open = (home.mark.map { LoginAsks.shared.lockedAsks(mark: $0) } ?? []).filter { kept.contains($0.memberId) }
+        let ids = Set(open.map(\.id))
+        setAsideLockedAsks.formIntersection(ids)
+        if let cur = loginAsk, !cur.locked || (cur.phase == .waiting && !ids.contains(cur.id)) {
+            loginAsk = nil
+            reviewedBots = []
+        }
+        if let cur = lockedAsk, !ids.contains(cur.id) { lockedAsk = nil }
+        guard loginAsk == nil, lockedAsk == nil else { return }
+        if let next = open.first(where: { !setAsideLockedAsks.contains($0.id) }) {
+            Haptics.warning()
+            lockedAsk = LockedAskShown(ask: next)
+        }
+    }
+
+    /// What Review opened goes; the next ask waiting, or the same one behind a new check.
+    private func closeReviewed() {
+        if loginAsk?.locked == true { loginAsk = nil }
+        reviewedBots = []
+        lockedAsk = nil
+        lockedAsksChanged()
+    }
+
+    /// Not now, or the prompt closed: set aside while locked.
+    func closeLockedAsk() {
+        guard let cur = lockedAsk, !cur.checking else { return }
+        setAsideLockedAsks.insert(cur.id)
+        closeReviewed()
+    }
+
+    /// Review: one user check opens who asks, and which of the logins it
+    /// asks for are in quick access here.
+    func reviewLoginAsk() async {
+        guard let cur = lockedAsk, !cur.checking, device == nil, let of = self.home(ofAsk: cur.ask.mark), of === home,
+              let quick = quick(of: of) else { return }
+        let ask = cur.ask
+        lockedAsk?.checking = true
+        // Still the one on the screen, of the same vault, and still locked.
+        let still = { [weak self] in self.map { $0.device == nil && $0.home === of && $0.lockedAsk?.id == ask.id } ?? false }
+        do {
+            let bots = try await quick.lockedBots(in: of.main)
+            guard still() else { return }
+            guard let list = ask.reviewed(bots) else { lockedAsk = LockedAskShown(ask: ask, needsUnlock: true); return }
+            lockedAsk = nil
+            reviewedBots = bots.filter { $0.id == ask.memberId }
+            loginAsk = LoginAskShown(ask: list, locked: true, needUnlock: ask.needUnlock(bots))
+            DispatchQueue.main.asyncAfter(deadline: .now() + LoginAsks.reviewed) { [weak self] in
+                guard let self, self.loginAsk?.id == ask.id, self.loginAsk?.locked == true, self.loginAsk?.phase == .waiting else { return }
+                self.closeReviewed()
+            }
+        } catch {
+            if still() { lockedAsk?.checking = false }
+            if !(error is AuthCancelled) { self.error = FailureText.describe(error) }
+        }
+    }
+
+    /// Allow on the locked device: the check was Review's.
+    private func allowLocked(_ ids: Set<String>, minutes: Int) {
+        guard let cur = loginAsk, cur.locked, cur.phase == .waiting, device == nil else { return }
+        let chosen = ids.intersection(cur.ask.logins.map(\.id))
+        guard !chosen.isEmpty else { declineLoginAsk(); return }
+        guard let of = home(ofAsk: cur.ask.mark) else { closeReviewed(); return }
+        do {
+            try LoginAsks.shared.allowLocked(cur.id, bots: reviewedBots, ids: chosen, minutes: minutes, main: of.main)
+            closeReviewed()
+        } catch { self.error = FailureText.describe(error) }
+    }
+
+    /// The grants given here while locked go into the open vault's sharing
+    /// record, and its activity log, once each.
+    private var keepingGrants: Set<String> = []
+    private func keepLockedGrants(_ device: UnlockedDevice) {
+        guard stored?.isDecoy != true else { return }
+        let main = home.main
+        for g in main.lockedGrants() where !keepingGrants.contains(g.id) {
+            let name = ShareOps.state(contents).members.first { $0.id == g.memberId && $0.agent }?.name
+            guard let name else {
+                // Not a member (or the vault has no contents yet: then it waits).
+                if g.until < Date() { main.dropLockedGrant(g.id) }
+                continue
+            }
+            keepingGrants.insert(g.id)
+            Task {
+                do {
+                    if g.until > Date() { try await device.saveGrant(g.memberId, g) }
+                    LoginAsks.shared.recordAllowed(g, name: name)
+                    main.dropLockedGrant(g.id)
+                } catch {
+                    Log.net("grant given while locked: \(error)")
+                    keepingGrants.remove(g.id)
+                }
+            }
+        }
     }
 
     /// End access, on a bot's page: its grant ends now, everywhere.
@@ -1052,6 +1197,7 @@ final class AppModel: ObservableObject {
     /// The vault's grants run here too; one ended here while it was locked is ended there.
     private func adoptGrants() {
         guard let device, !device.isLocked else { return }
+        keepLockedGrants(device)
         // Of the vault that is open: they do not show, or count, for the device's other vault.
         let late = LoginAsks.shared.adopt(contents, mark: home.mark)
         if !late.isEmpty { Task { for id in late { try? await device.endGrant(id) } } }
@@ -1062,7 +1208,8 @@ final class AppModel: ObservableObject {
         // In the log of the vault it happened in: the open one.
         guard let device = openDevice(forAsk: a.mark), !device.isLocked else { return }
         let session = device.session
-        Task { await session.note(activityEvent(kind: a.kind, site: a.site, name: a.name, count: UInt32(max(0, a.count)), at: VaultOps.now())) }
+        Task { await session.note(activityEvent(kind: a.kind, site: a.site, name: a.name, count: UInt32(max(0, a.count)),
+                                                at: a.at.map { UInt64($0.timeIntervalSince1970) } ?? VaultOps.now())) }
     }
 
     /// The code went from this device: `code_given` in the activity log.
@@ -1331,6 +1478,8 @@ final class AppModel: ObservableObject {
         // Outside the app only the active vault is listed: the system's list becomes this one's.
         PasskeyList.activate(h.main, leaving: old.main)
         adopt(h)
+        // The ask shown was the other vault's; this one's shows.
+        closeReviewed()
         // Its sessions are of the locked home in front now ("Synced <time>").
         if autoSync.browser != nil { startAutoSync() }
     }
@@ -2257,6 +2406,8 @@ final class AppModel: ObservableObject {
             guard let d, !d.isLocked else { return nil }
             return d.state.contents
         }
+        // An ask this device took while locked is the open vault's to answer: the bot says it again.
+        LoginAsks.shared.unlocked(mark: home.mark)
         loginAsksChanged()
         openedAt = Date()
         // As the session opened it.
@@ -2338,7 +2489,7 @@ final class AppModel: ObservableObject {
         afterCode = nil
         // "Allow for 15 minutes" ends with the session it was given in.
         SshAsks.shared.endAllowances()
-        // A locked device does not show a bot's ask for logins in this version.
+        // A bot's ask still open comes back on the locked home, behind a user check.
         LoginAsks.shared.locked()
         loginAsk = nil
         #if os(macOS)
@@ -2515,6 +2666,8 @@ final class AppModel: ObservableObject {
         if sshAsk != nil { answerSsh(.decline) }
         SshAsks.shared.endAllowances()
         inboxList = nil
+        // What Review opened goes; the ask is there again, behind its check.
+        if loginAsk?.locked == true { closeReviewed() }
         stopAutoSync()
         cosignFront = false
         watchReach()

@@ -88,6 +88,7 @@ internal fun LoginAskScreen(s: Screen.LoginAsk, a: Actions) {
                 }
             }
             LoginAskWords.codesLine(ask, ticked)?.let { Hint(it) }
+            LoginAskWords.needUnlockLine(s.needUnlock)?.let { Hint(it) }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Hint(tr("For||how long"))

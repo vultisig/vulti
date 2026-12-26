@@ -126,6 +126,8 @@ interface AutoSyncListener {
     fun onLoginAskDone(id: String) {}
     /** What [AutoSync.loginGrants] gives changed: an Allow here or on another device, End access, or one ran out. */
     fun onLoginGrants() {}
+    /** A bot's ask for logins came, or went, on this locked device ([AutoSync.lockedLoginAsks]; SPEC.md 6.33). */
+    fun onLockedLoginAsks() {}
     /** A member (vulti-agent): the answer to its ask for logins came, or it ended ([MyLoginAsk.state]). */
     fun onLoginAnswer(ask: MyLoginAsk) {}
 }
@@ -210,6 +212,8 @@ const val BACK_WAIT_MS = 120_000L
 private const val MAX_CVV = 16
 /** How long a code sent back goes again on sessions that open: it and its next are spent after two periods. */
 internal const val BACK_FOR_MS = 60_000L
+/** The most a `device_bots` seals: with its base64 it fits a frame. */
+internal const val MAX_LOCKED_BOTS = MAX_FRAME / 2
 
 /** The `totp` of a `code_piece` message: a piece only, never a whole code. */
 internal fun codePieceJson(t: Totp): Map<String, Any?> = mapOf(
@@ -260,6 +264,7 @@ private class WhileNotEnded(private val under: AutoSyncListener, private val ove
     override fun onLoginAsk(ask: LoginAsk) { if (!over()) under.onLoginAsk(ask) }
     override fun onLoginAskDone(id: String) { if (!over()) under.onLoginAskDone(id) }
     override fun onLoginGrants() { if (!over()) under.onLoginGrants() }
+    override fun onLockedLoginAsks() { if (!over()) under.onLockedLoginAsks() }
     override fun onLoginAnswer(ask: MyLoginAsk) { if (!over()) under.onLoginAnswer(ask) }
 }
 
@@ -342,6 +347,8 @@ class HomeSync internal constructor(
             session?.listeners?.remove(upkeep)
             session = unlocked
             synchronized(listsLock) { listsSig = "" }
+            // Passwords are in it: gone with the lock.
+            synchronized(botsLock) { lastBots = null }
             unlocked?.listeners?.add(upkeep)
             if (unlocked == null) { linked.clear(); sent.clear() }
             links.forEach { it.bye() }
@@ -359,6 +366,8 @@ class HomeSync internal constructor(
         refresh(restart = true)
         // Already ready (its first contents came before this): its upkeep now, not at its next change.
         if (unlocked?.ready == true) thread(name = "vulti-upkeep", isDaemon = true) { keepUp(); adoptGrants(unlocked) }
+        // One this device took while locked is the open vault's to answer now: the bot says it again on its next session.
+        if (unlocked != null) dropLockedAsks { true }
         // An ask taken before a lock and still open: said again, now that its vault can answer it.
         sweepLogins()
         loginAsks().forEach { try { listener.onLoginAsk(it) } catch (_: Exception) {} }
@@ -433,12 +442,36 @@ class HomeSync internal constructor(
     /** The unlocked vault's phone members as a locked device keeps them. */
     private fun keptMembers(s: VaultSession): List<KeptMember> = try {
         s.sharedState().members.filter { it.kind == "phone" && Pins.valid(it.identity) && it.key.size == 65 && isMemberId(it.id) }
-            .map { KeptMember(it.id, it.identity, it.key) }.take(MAX_KEPT_MEMBERS)
+            .map { KeptMember(it.id, it.identity, it.key, bot = it.agent) }.take(MAX_KEPT_MEMBERS)
     } catch (_: Exception) { emptyList() }
 
     /** The shared logins with a code, hashed ([codeLoginHash]); null if they cannot be listed now. */
     private fun codeLoginHashes(s: VaultSession): List<String>? =
         try { codeLoginHashes(s.sharedCodeLogins()).take(MAX_CODE_LOGINS) } catch (_: Exception) { null }
+
+    /** A vault of this home is open. */
+    internal val isOpen: Boolean get() = session?.isLocked == false
+
+    private val botsLock = Any()
+    /** What [keepBots] last kept, to write only a change; null while locked. */
+    private var lastBots: List<LockedBot>? = null
+
+    /** The bots of the unlocked vault with the quick access logins each may ask for, sealed to this device, so it can answer while locked (SPEC.md 6.33). */
+    private fun keepBots(s: VaultSession) {
+        val own = ownKey() ?: return
+        try {
+            val bots = lockedBots(s.sharedState(), s.contents.entries)
+            synchronized(botsLock) {
+                if (s.isLocked || session !== s || sameBots(lastBots, bots)) return
+                vaults.keepLockedBots(s.vaultBytes, if (bots.isEmpty()) null else sealLockedBots(own, vaultMark(s.vaultBytes), bots))
+                lastBots = bots
+            }
+        } catch (_: Exception) { note("bots: not kept") }
+    }
+
+    /** (A record's own equals compares the key's address, not its bytes.) */
+    private fun sameBots(a: List<LockedBot>?, b: List<LockedBot>): Boolean = a != null && a.size == b.size &&
+        a.zip(b).all { (x, y) -> x.id == y.id && x.name == y.name && x.logins == y.logins && x.key.contentEquals(y.key) }
 
     private fun keepUp() {
         val s = session ?: return
@@ -454,6 +487,7 @@ class HomeSync internal constructor(
             // Locked meanwhile: these were read from a vault already emptied, and what was kept before stays.
             if (s.isLocked) return
             vaults.keepMembers(s.vaultBytes, members, codes)
+            keepBots(s)
             // What this device has now: said when it is locked, so what it lacks is counted for it (SPEC.md 6.26).
             NewsTag.have(c, nowSeconds()).let { (tags, from) -> vaults.noteHave(s.vaultBytes, tags, from) }
             // The others' activity boxes, passed here while locked: into the vault (each read once while it is the same).
@@ -2588,9 +2622,9 @@ class HomeSync internal constructor(
     }
 
     // ------------------------------------- Ask first: a bot asks for logins (SPEC.md 6.33)
-    // APP-PROTOCOL.md "A member asking for logins". In this version only an
-    // unlocked owner device takes an ask (MemberHost); a locked one ignores it,
-    // and an ask is never passed on between the owner's devices. Asks are in
+    // APP-PROTOCOL.md "A member asking for logins". An unlocked owner device
+    // takes an ask (MemberHost), and a locked one that has what it needs to
+    // answer (LockedMemberHost, lockedAsks); an ask is never passed on between the owner's devices. Asks are in
     // memory only; a grant and its end are in the vault's sharing record too
     // (adoptGrants), and a bot keeps its grants sealed to its own key
     // (GrantStore), so both outlast a restart.
@@ -2665,11 +2699,158 @@ class HomeSync internal constructor(
             loginUsedAt.values.removeIf { now - it >= 3_600_000L }
         }
         gone.forEach { try { listener.onLoginAskDone(it) } catch (_: Exception) {} }
+        dropLockedAsks { now - it.atMs >= loginAskMs }
         if (grantsGone) try { listener.onLoginGrants() } catch (_: Exception) {}
     }
 
     /** A member's session ended: its asks stay (it may ask again on another), without a way back here. */
-    private fun dropLoginConn(conn: Conn) = synchronized(loginLock) { loginAsks.values.forEach { if (it.conn === conn) it.conn = null } }
+    private fun dropLoginConn(conn: Conn) = synchronized(loginLock) {
+        loginAsks.values.forEach { if (it.conn === conn) it.conn = null }
+        lockedAsks.values.forEach { if (it.conn === conn) it.conn = null }
+    }
+
+    // ---- while locked
+
+    private class HeldLockedAsk(val ask: LockedLoginAsk, @Volatile var conn: Conn?)
+
+    /** Owner, locked: a bot's open asks for logins, by id (at most one per member). Under [loginLock]. */
+    private val lockedAsks = LinkedHashMap<String, HeldLockedAsk>()
+
+    /**
+     * Owner: the asks for logins waiting while this vault is locked, oldest
+     * first. The bot hears nothing of it until an answer: its owner is told
+     * the same words whether a device holds the ask or none does.
+     */
+    fun lockedLoginAsks(): List<LockedLoginAsk> {
+        if (session?.isLocked == false) return emptyList()
+        // One of a member removed meanwhile is over.
+        val members = try { vaults.mainRoster()?.members?.map { it.id }?.toSet() } catch (_: Exception) { null } ?: return emptyList()
+        return synchronized(loginLock) { lockedAsks.values.map { it.ask }.filter { it.memberId in members } }
+    }
+
+    private fun dropLockedAsks(which: (LockedLoginAsk) -> Boolean) {
+        val any = synchronized(loginLock) { lockedAsks.values.removeIf { which(it.ask) } }
+        if (any) try { listener.onLockedLoginAsks() } catch (_: Exception) {}
+    }
+
+    private fun holdsLockedAsk(conn: Conn): Boolean = synchronized(loginLock) { lockedAsks.values.any { it.conn === conn } }
+
+    /** `login_ask` on a locked owner device, from the member [mem] it kept: taken, with the limits of [takeLoginAsk], when it has logins of a bot's to give. */
+    private fun takeLockedLoginAsk(o: Any?, mem: KeptMember, conn: Conn) {
+        val m = (o as? Map<*, *>)?.takeIf { mem.bot } ?: return
+        val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
+        val mark = (m["mark"] as? String).orEmpty()
+        if (mark.isNotEmpty() && mark != askMark()) return
+        val raw = m["logins"] as? List<*> ?: return
+        if (raw.size !in 1..LOGIN_ASK_MAX) return
+        val ids = raw.mapNotNull { (it as? String)?.takeIf { s -> s.length in 1..128 } }.distinct()
+        val purpose = (m["purpose"] as? String)?.takeIf { it == "use" || it == "change" } ?: return
+        if (ids.isEmpty() || session?.isLocked == false || vaults.lockedBots() == null) return
+        val reason = ((m["reason"] as? String) ?: "").replace(Regex("\\s+"), " ").trim().take(LOGIN_ASK_REASON_MAX)
+        val now = System.currentTimeMillis()
+        synchronized(loginLock) {
+            // Answered already: [loginsOwed] says so on each session.
+            if (id in loginAsksDone) return
+            lockedAsks[id]?.let { if (it.ask.memberId == mem.id) it.conn = conn; return }
+            // One taken before the lock keeps its time and counts once toward the hour.
+            val before = loginAsks[id]?.takeIf { it.ask.memberId == mem.id }?.ask?.atMs
+            if (before == null) {
+                val times = loginAskRate.getOrPut(mem.id) { ArrayDeque() }
+                while (times.isNotEmpty() && now - times.first() >= 3_600_000L) times.removeFirst()
+                if (times.size >= LOGIN_ASKS_PER_HOUR) return
+                times.addLast(now)
+            }
+            lockedAsks.values.filter { it.ask.memberId == mem.id }.map { it.ask.id }.forEach { lockedAsks.remove(it); loginAsksDone[it] = now }
+            lockedAsks[id] = HeldLockedAsk(LockedLoginAsk(id, mem.id, ids, purpose, reason, before ?: now, vaults.home), conn)
+        }
+        note("login ask taken, locked")
+        try { listener.onLockedLoginAsks() } catch (_: Exception) {}
+    }
+
+    /**
+     * Allow, while locked, after one user check opened [bots]
+     * ([QuickTier.lockedBots]): [ids] of the ask's logins for [minutes], as
+     * [allowLogins] does, but from what the vault left here for its bots and
+     * with no 2FA codes. The vault's sharing record gets the grant at this
+     * device's next unlock ([adoptGrants]). Null: the ask is no longer open,
+     * the bot is no longer a member, or none of [ids] is there.
+     */
+    fun allowLockedLogins(askId: String, bots: List<LockedBot>, ids: List<String>, minutes: Int): RunningGrant? {
+        val mins = minutes.coerceIn(1, LOGIN_GRANT_MINUTES.max())
+        if (session?.isLocked == false) return null
+        val held = synchronized(loginLock) { lockedAsks[askId] } ?: return null
+        val ask = held.ask
+        val bot = bots.firstOrNull { it.id == ask.memberId } ?: return null
+        // Still a member, with the key its logins were kept for.
+        if (vaults.mainRoster()?.members?.any { it.id == bot.id && it.key.contentEquals(bot.key) } != true) return null
+        val byId = bot.logins.associateBy { it.id }
+        val logins = ids.distinct().filter { it in ask.ids }.mapNotNull { byId[it] }
+        if (logins.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val until = now / 1000 + mins * 60L
+        val sealed = try { B64.encode(sealLoginGrant(bot.key, LoginGrant(askId, bot.id, until.toULong(), ask.purpose, logins))) } catch (_: Exception) { return null }
+        val msg: JsonObject = mapOf("t" to "login_grant", "id" to askId, "grant" to sealed) + markField()
+        val grant = RunningGrant(askId, bot.id, bot.name, logins.map { it.id }, until, ask.purpose, 0, now / 1000)
+        synchronized(loginLock) {
+            if (lockedAsks.remove(askId) == null) return null
+            loginAsks.remove(askId)
+            loginAsksDone[askId] = now
+            loginAnswers[askId] = Triple(bot.id, msg, ask.atMs + loginAskMs)
+            grantsRunning[askId] = grant
+        }
+        // Kept before it goes, so End access is there whatever happens next.
+        try {
+            vaults.keepLockedGrant(bot.id, uniffi.vulti_ffi.MemberGrant(askId, grant.ids, 0u, ask.purpose, grant.atSec.toULong(), until.toULong()))
+        } catch (_: Exception) { note("grant: not kept") }
+        held.conn?.sendCode(CodePiece(msg))
+        loginToOwnDevices("done:$askId", mapOf("t" to "login_ask_done", "id" to askId, "member" to bot.id, "at" to grant.atSec, "until" to until,
+            "logins" to grant.ids, "keys" to 0, "purpose" to ask.purpose, "grant" to sealed), maxOf(until * 1000, ask.atMs + loginAskMs))
+        note("login ask allowed, locked")
+        try { listener.onLockedLoginAsks() } catch (_: Exception) {}
+        try { listener.onLoginGrants() } catch (_: Exception) {}
+        return grant
+    }
+
+    /** Decline, while locked: as [declineLoginAsk]. False if it is no longer open. */
+    fun declineLockedAsk(askId: String): Boolean {
+        val msg: JsonObject = mapOf("t" to "login_declined", "id" to askId) + markField()
+        val held = synchronized(loginLock) {
+            lockedAsks.remove(askId)?.also {
+                loginAsks.remove(askId)
+                loginAsksDone[askId] = System.currentTimeMillis()
+                loginAnswers[askId] = Triple(it.ask.memberId, msg, it.ask.atMs + loginAskMs)
+            }
+        } ?: return false
+        held.conn?.sendCode(CodePiece(msg))
+        loginToOwnDevices("done:$askId", mapOf("t" to "login_ask_done", "id" to askId, "member" to held.ask.memberId, "declined" to true),
+            held.ask.atMs + loginAskMs)
+        try { listener.onLockedLoginAsks() } catch (_: Exception) {}
+        return true
+    }
+
+    /** The locked grants already being put in the open vault. Under [loginLock]. */
+    private val lockedGrantsKept = HashSet<String>()
+
+    /** The grants allowed here while locked go into the open vault's sharing record, and its activity log. */
+    private fun keepLockedGrants(s: VaultSession) {
+        val waiting = try { if (vaults.isHomeVault(s.vaultBytes)) vaults.lockedGrants() else return } catch (_: Exception) { return }
+        if (waiting.isEmpty()) return
+        val done = HashSet<String>()
+        for ((member, g) in waiting) {
+            // Once each: saving one calls back here through the vault's own listeners.
+            if (!synchronized(loginLock) { lockedGrantsKept.add(g.id) }) continue
+            try {
+                if (g.until.toLong() > nowSeconds()) s.saveGrant(member, g)
+                val name = s.sharedState().members.firstOrNull { it.id == member }?.name
+                if (name != null) s.noteNow("login_allowed", name, g.ids.size, site = ((g.until - g.at) / 60uL).toString(), at = g.at)
+                done += g.id
+            } catch (_: Exception) {
+                synchronized(loginLock) { lockedGrantsKept.remove(g.id) }
+                note("grant: not kept")
+            }
+        }
+        try { vaults.dropLockedGrants(done) } catch (_: Exception) {}
+    }
 
     /**
      * Owner: the grants the unlocked vault's sharing record has: one allowed
@@ -2679,6 +2860,7 @@ class HomeSync internal constructor(
      */
     private fun adoptGrants(s: VaultSession) {
         if (s.isLocked || !s.ready || s.isDecoy) return
+        keepLockedGrants(s)
         val nowSec = nowSeconds()
         val all = try { s.sharedState().members.filter { it.agent }.flatMap { m -> m.grants.map { m to it } } } catch (_: Exception) { return }
         val ends = ArrayList<Pair<String, uniffi.vulti_ffi.MemberGrant>>()
@@ -2774,6 +2956,7 @@ class HomeSync internal constructor(
     /** `login_ask_end` from the member: answered on another device, or it gave up. */
     private fun loginAskEnded(id: String?, memberId: String) {
         id ?: return
+        dropLockedAsks { it.id == id && it.memberId == memberId }
         synchronized(loginLock) {
             loginAsks[id]?.takeIf { it.ask.memberId == memberId } ?: return
             loginAsks.remove(id); loginAsksDone[id] = System.currentTimeMillis()
@@ -2906,8 +3089,11 @@ class HomeSync internal constructor(
         val grantMsg = (m["grant"] as? String)?.takeIf { it.length in 1..200_000 }?.let { mapOf("t" to "login_grant", "id" to id, "grant" to it) }
         val answer: JsonObject? = if (declined) mapOf("t" to "login_declined", "id" to id) else grantMsg
         var added = false
+        var lockedConn: Conn? = null
+        var wasLocked = false
         val held = synchronized(loginLock) {
             val h = loginAsks.remove(id)
+            lockedAsks.remove(id)?.let { wasLocked = true; if (it.ask.memberId == memberId) lockedConn = it.conn }
             loginAsksDone[id] = now
             if (answer != null && id !in loginEnds) loginAnswers[id] = Triple(memberId, answer, now + loginAskMs)
             if (!declined && until > now / 1000 && id !in loginEnds && id !in grantsRunning) {
@@ -2919,7 +3105,9 @@ class HomeSync internal constructor(
             h
         }
         if (held != null && answer != null && held.ask.memberId == memberId) held.conn?.sendCode(CodePiece(answer))
+        if (answer != null) lockedConn?.sendCode(CodePiece(answer))
         if (held != null) try { listener.onLoginAskDone(id) } catch (_: Exception) {}
+        if (wasLocked) try { listener.onLockedLoginAsks() } catch (_: Exception) {}
         if (added) try { listener.onLoginGrants() } catch (_: Exception) {}
     }
 
@@ -3350,15 +3538,26 @@ class HomeSync internal constructor(
         private var holding: List<String> = emptyList()
         private var name = "a member"
 
+        /**
+         * It holds an ask for logins (SPEC.md 6.33): `share_held` waits for the answer, as the
+         * member closes the session on it. Nothing tells the member that the ask is held here.
+         */
+        private var holdingLogins = false
+
         override fun onTick() {
-            if (holding.isNotEmpty() && holding.none { askHeldHere(it, this) }) finish()
+            if (holdingLogins) {
+                if (holdsLockedAsk(this) || holding.any { askHeldHere(it, this) }) return
+                finish(mapOf("t" to "share_held"))
+            } else if (holding.isNotEmpty() && holding.none { askHeldHere(it, this) }) finish()
         }
 
-        override fun onEnd() { dropConn(this) }
+        override fun onEnd() { dropConn(this); dropLoginConn(this) }
 
         override fun handle(m: JsonObject) {
-            if (m.type == "code_ask") { if (holding.isNotEmpty()) takeAsk(m, member.id, name, this, null)?.let { holding = holding + it }; return }
+            if (m.type == "code_ask") { if (holding.isNotEmpty() || holdingLogins) takeAsk(m, member.id, name, this, null)?.let { holding = holding + it }; return }
             if (m.type == "code_ask_end") { askEnded(m["id"] as? String, member.id); return }
+            if (m.type == "login_ask") { if (holding.isNotEmpty() || holdingLogins) takeLockedLoginAsk(m, member, this); return }
+            if (m.type == "login_ask_end") { loginAskEnded(m["id"] as? String, member.id); return }
             if (m.type != "share_hello") return
             val key = try { m.bytes("key") } catch (_: Exception) { ByteArray(0) }
             if (m["member"] != member.id || !key.contentEquals(member.key)) { finish(mapOf("t" to "sync_none")); return }
@@ -3370,6 +3569,10 @@ class HomeSync internal constructor(
             } catch (_: Exception) { 0 }
             if (kept > 0) listener.onDeviceSynced(vaults.home, System.currentTimeMillis())
             holding = (m["asks"] as? List<*>).orEmpty().take(8).mapNotNull { takeAsk(it, member.id, name, this, null) }
+            // Answers it missed, and access ended meanwhile; then its open ask for logins (SPEC.md 6.33).
+            loginsOwed(member.id).forEach { sendCode(CodePiece(it)) }
+            (m["login_asks"] as? List<*>).orEmpty().take(4).forEach { takeLockedLoginAsk(it, member, this) }
+            if (holding.isEmpty() && holdsLockedAsk(this)) { holdingLogins = true; return }
             if (holding.isEmpty()) finish(mapOf("t" to "share_held"))
             // Open until this device's user answers (or they run out).
             else send(mapOf("t" to "share_held", "asks" to holding))
@@ -3415,13 +3618,24 @@ class HomeSync internal constructor(
         private val vl = object : VaultSession.Listener {
             override fun onContents(contents: VaultContents) { changed() }
         }
+        /** The bots last sent on this session. */
+        private var sentBots: List<LockedBot>? = null
+
+        /** What the guest needs to answer a bot's ask while locked (SPEC.md 6.33), sealed to its key: when it changed, and before a package. */
+        private fun sendBots(k: ByteArray) {
+            val bots = lockedBots(session.sharedState(), session.contents.entries)
+            if (session.isLocked || sameBots(sentBots, bots)) return
+            sentBots = bots
+            val sealed = if (bots.isEmpty()) ByteArray(0) else sealLockedBots(k, vaultMark(session.vaultBytes), bots)
+            if (sealed.size <= MAX_LOCKED_BOTS) send(mapOf("t" to "device_bots", "bots" to B64.encode(sealed)))
+        }
 
         override fun begin() {
             session.listeners.add(vl)
             records.announce()
             boxes.announce()
         }
-        override fun onEnd() { session.listeners.remove(vl) }
+        override fun onEnd() { session.listeners.remove(vl); sentBots = null }
 
         override fun handle(m: JsonObject) {
             if (records.handle(m) || boxes.handle(m)) return
@@ -3541,6 +3755,7 @@ class HomeSync internal constructor(
             val entries = byRecent(session.contents.entries, used)
             // Locking empties the contents: a package made from them then would empty the other device's quick store.
             if (session.isLocked) return
+            sendBots(k)
             val recent = used.keys.sorted()
             val now = entries to recent
             val id = hex(k)
@@ -3924,6 +4139,8 @@ class HomeSync internal constructor(
         /** The host is locked too ("Two locked devices"): it answered with `inbox`. */
         private var peerLocked = false
         private var ticks = 0
+        /** The host said what its bots may ask for (`device_bots`). */
+        private var botsCame = false
 
         override fun begin() {
             send(mapOf("t" to "sync_hello", "mark" to vaultMark(main), "device" to myId, "unlocked" to false, "member" to "") +
@@ -4008,7 +4225,10 @@ class HomeSync internal constructor(
                     if (!carrier.take(m)) finish()
                 }
                 "sync_none" -> finish()
+                "device_bots" -> { botsCame = true; vaults.keepLockedBots(main, m.bytes("bots").takeIf { it.size in 1..MAX_LOCKED_BOTS }) }
                 "device_package" -> {
+                    // From a device that sends none, the passwords kept for the bots may be old: none is better.
+                    if (!botsCame) vaults.keepLockedBots(main, null)
                     vaults.storeDevicePackage(m.bytes("package"))
                     takeNews(m)
                     took(m)
@@ -4503,5 +4723,10 @@ class AutoSync(
     internal val codesUnacked: Int get() = sync().sumOf { it.codesUnacked }
     fun memberAsks(): List<MemberAsk> = sync().flatMap { it.memberAsks() }
     fun loginAsks(): List<LoginAsk> = sync().flatMap { it.loginAsks() }
+    /** While every vault here is locked, those of the home in front: nothing on a locked screen, or beside an open vault, says that another vault's bot asks. */
+    fun lockedLoginAsks(): List<LockedLoginAsk> = if (sync().any { it.isOpen }) emptyList() else inFront?.lockedLoginAsks() ?: emptyList()
+    fun allowLockedLogins(askId: String, bots: List<LockedBot>, ids: List<String>, minutes: Int, home: Int? = null): RunningGrant? =
+        of(home).firstNotNullOfOrNull { it.allowLockedLogins(askId, bots, ids, minutes) }
+    fun declineLockedAsk(askId: String, home: Int? = null): Boolean = of(home).any { it.declineLockedAsk(askId) }
     fun loginGrants(): List<RunningGrant> = sync().flatMap { it.loginGrants() }
 }

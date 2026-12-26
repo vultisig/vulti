@@ -1077,11 +1077,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_grant_item(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_locked_bots(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_member_logins(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_open_locked_bots(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_login_grant(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_running_grants(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_seal_locked_bots(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_login_grant(
     ): Int
@@ -2046,11 +2052,17 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_grant_item(`entry`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_locked_bots(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_member_logins(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,`memberId`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_open_locked_bots(`key`: Long,`ownKey`: RustBuffer.ByValue,`mark`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_login_grant(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_running_grants(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,`memberId`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_seal_locked_bots(`deviceKey`: RustBuffer.ByValue,`mark`: RustBuffer.ByValue,`bots`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_login_grant(`memberKey`: RustBuffer.ByValue,`grant`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2647,13 +2659,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_grant_item() and 0xFFFF) != 62828) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_locked_bots() and 0xFFFF) != 56531) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_member_logins() and 0xFFFF) != 28883) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_open_locked_bots() and 0xFFFF) != 16208) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_open_login_grant() and 0xFFFF) != 50278) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_running_grants() and 0xFFFF) != 34354) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_seal_locked_bots() and 0xFFFF) != 23687) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_login_grant() and 0xFFFF) != 61643) {
@@ -13425,6 +13446,64 @@ public object FfiConverterTypeItemKind: FfiConverterRustBuffer<ItemKind> {
 
 
 /**
+ * What a locked device keeps of one bot, to answer its asks (SPEC.md 6.33):
+ * the logins it has ask first that Get finds on a locked device too, as a
+ * grant gives them. `key` and `name` are kept in here, under the same seal
+ * as the passwords, so that nothing beside them can point an Allow at
+ * another key.
+ */
+data class LockedBot (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    /**
+     * The bot's device key (`SharedMember.key`): grants are sealed to it.
+     */
+    var `key`: kotlin.ByteArray
+    , 
+    var `logins`: List<GrantLogin>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLockedBot: FfiConverterRustBuffer<LockedBot> {
+    override fun read(buf: ByteBuffer): LockedBot {
+        return LockedBot(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterSequenceTypeGrantLogin.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LockedBot) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterByteArray.allocationSize(value.`key`) +
+            FfiConverterSequenceTypeGrantLogin.allocationSize(value.`logins`)
+    )
+
+    override fun write(value: LockedBot, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterByteArray.write(value.`key`, buf)
+            FfiConverterSequenceTypeGrantLogin.write(value.`logins`, buf)
+    }
+}
+
+
+
+/**
  * What the owner allowed a bot, until when (SPEC.md 6.33).
  */
 data class LoginGrant (
@@ -17988,6 +18067,34 @@ public object FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer<List<Item
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeLockedBot: FfiConverterRustBuffer<List<LockedBot>> {
+    override fun read(buf: ByteBuffer): List<LockedBot> {
+        val len = buf.getInt()
+        return List<LockedBot>(len) {
+            FfiConverterTypeLockedBot.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LockedBot>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLockedBot.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LockedBot>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLockedBot.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeLoginGrant: FfiConverterRustBuffer<List<LoginGrant>> {
     override fun read(buf: ByteBuffer): List<LoginGrant> {
         val len = buf.getInt()
@@ -20946,6 +21053,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * The bots of the unlocked vault as a locked device keeps them. Only
+         * logins in quick access (`Entry.quick`): one that a locked Get does not
+         * find is not given while locked either. Never a secret key, which a
+         * locked device does not hold, and never a one-time code.
+         */ fun `lockedBots`(`state`: SharedState, `entries`: List<Entry>): List<LockedBot> {
+            return FfiConverterSequenceTypeLockedBot.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_locked_bots(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
+}
+    )
+    }
+    
+
+        /**
          * What member `member_id` gets, for its package: `shared_logins` of
          * `member_share`, and for a bot on Ask first (`SharedMember.agent` and
          * `ask`) its logins not in `open_ids` moved to `ask_first`, without
@@ -20963,6 +21088,26 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterString.lower(`memberId`),
         FfiConverterULong.lower(`now`),
         FfiConverterMapStringString.lower(`ranges`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Open what `seal_locked_bots` made for the vault with `mark`. One
+         * device-key operation: call it under a user check. Fails for another
+         * vault's.
+         */
+    @Throws(VultiException::class) fun `openLockedBots`(`key`: DeviceKeyProvider, `ownKey`: kotlin.ByteArray, `mark`: kotlin.String, `sealed`: kotlin.ByteArray): List<LockedBot> {
+            return FfiConverterSequenceTypeLockedBot.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_open_locked_bots(
+    
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterByteArray.lower(`ownKey`),
+        FfiConverterString.lower(`mark`),
+        FfiConverterByteArray.lower(`sealed`),_status)
 }
     )
     }
@@ -21000,6 +21145,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterSequenceTypeEntry.lower(`entries`),
         FfiConverterString.lower(`memberId`),
         FfiConverterULong.lower(`now`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Seal `bots` of the vault with `mark` to a device's own quick key
+         * (`device_key`: its public half). Needs no user check.
+         */
+    @Throws(VultiException::class) fun `sealLockedBots`(`deviceKey`: kotlin.ByteArray, `mark`: kotlin.String, `bots`: List<LockedBot>): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_seal_locked_bots(
+    
+        
+        FfiConverterByteArray.lower(`deviceKey`),
+        FfiConverterString.lower(`mark`),
+        FfiConverterSequenceTypeLockedBot.lower(`bots`),_status)
 }
     )
     }

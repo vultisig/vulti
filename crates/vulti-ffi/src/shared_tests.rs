@@ -2075,3 +2075,51 @@ fn a_grant_syncs_stays_ended_and_gives_the_vaults_values_of_now() {
     state.members[0].grants[0].ended = true;
     assert!(run(&state, 500).is_empty(), "ended");
 }
+
+#[test]
+fn a_locked_device_keeps_each_bots_quick_logins_sealed_to_its_own_key() {
+    let mut deep = login_with("l3", "deep.example", "pw3");
+    deep.quick = false;
+    let mut gone = login_with("l5", "gone.example", "pw5");
+    gone.retired_at = 9;
+    let entries = vec![
+        login_with("l1", "bank.com", "pw1"),
+        login_with("l2", "cron.example", "pw2"),
+        deep,
+        item_entry("k1", "secret", "OpenAI", &[("secret", "sk-1")]),
+        gone,
+    ];
+    let mut state = sharing(true, &["k1"], &[]);
+    state.members = vec![
+        member("phone"),
+        bot("open", false, &[]),
+        bot("bot", true, &["l2"]),
+    ];
+    let bots = locked_bots(state.clone(), entries.clone());
+    // Only the bot on Ask first, and of its logins neither the one always
+    // available, the one not in quick access, the retired one nor the key.
+    assert_eq!(bots.len(), 1);
+    assert_eq!(
+        (bots[0].id.as_str(), &bots[0].key),
+        ("bot", &state.members[2].key)
+    );
+    let ids: Vec<&str> = bots[0].logins.iter().map(|l| l.id.as_str()).collect();
+    assert_eq!(ids, ["l1"]);
+    assert_eq!(bots[0].logins[0].password, "pw1");
+
+    let me = Member::new();
+    let sealed = seal_locked_bots(me.public.clone(), "m1".into(), bots.clone()).unwrap();
+    let open = |m: &Member, mark: &str, s: &[u8]| {
+        open_locked_bots(m.key.clone(), m.public.clone(), mark.into(), s.to_vec())
+    };
+    assert_eq!(open(&me, "m1", &sealed).unwrap(), bots);
+    assert!(open(&me, "m2", &sealed).is_err(), "another vault's");
+    assert!(
+        open(&Member::new(), "m1", &sealed).is_err(),
+        "another device"
+    );
+    assert!(open_login_grant(me.key.clone(), me.public.clone(), sealed.clone()).is_err());
+    for clear in ["pw1", "bank.com", "locked_bots"] {
+        assert!(!sealed.windows(clear.len()).any(|w| w == clear.as_bytes()));
+    }
+}

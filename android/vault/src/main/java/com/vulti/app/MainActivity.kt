@@ -605,6 +605,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun allowLoginAsk(ids: Set<String>, minutes: Int) = c.allowLoginAsk(ids, minutes)
         override fun declineLoginAsk() = c.declineLoginAsk()
         override fun closeLoginAsk() = c.closeLoginAsk()
+        override fun reviewLoginAsk() = c.reviewLoginAsk()
         override fun startShare() = c.startShareHost()
         override fun showLinkCode() = c.startLinkHost()
         override fun answerShare(share: Boolean) = c.answerShare(share)

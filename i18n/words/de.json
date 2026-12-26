@@ -1870,5 +1870,14 @@
  "This vault is no longer on this device. Close this and try again.": "Dieser Tresor ist nicht mehr auf diesem Gerät. Schließe dies und versuche es noch einmal.",
  "Vulti could not set those files aside.": "Vulti konnte diese Dateien nicht beiseitelegen.",
  "Vulti is busy. Try again in a moment.": "Vulti ist beschäftigt. Versuche es gleich noch einmal.",
- "Your other vault's device": "Gerät deines anderen Tresors"
+ "Your other vault's device": "Gerät deines anderen Tresors",
+ "A bot is asking for logins": "Ein Bot fragt nach Logins",
+ "Review": "Ansehen",
+ "The vault stays locked.": "Der Tresor bleibt gesperrt.",
+ "See what a bot is asking for": "Ansehen, wonach ein Bot fragt",
+ "What it asks for isn't in quick access. Unlock to answer.": "Was er möchte, ist nicht im Schnellzugriff. Entsperre, um zu antworten.",
+ "Unlock to answer for {0} more.": {
+  "one": "Entsperre, um für {0} weiteres zu antworten.",
+  "other": "Entsperre, um für {0} weitere zu antworten."
+ }
 }

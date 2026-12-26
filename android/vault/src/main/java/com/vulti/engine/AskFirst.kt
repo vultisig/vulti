@@ -6,6 +6,7 @@ package com.vulti.engine
 
 import uniffi.vulti_ffi.ActivityEvent
 import uniffi.vulti_ffi.AskFirstLogin
+import uniffi.vulti_ffi.LockedBot
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.activityLine
 import uniffi.vulti_ffi.totpCode
@@ -52,6 +53,37 @@ data class LoginAsk(
     /** The home whose vault the member is of: the sheet wears its colour. */
     val home: Int = 0,
 )
+
+/**
+ * A bot's ask for logins on a locked owner device: that there is one, and no
+ * more. Who asks and for what is shown only after a user check
+ * ([QuickTier.lockedBots], then [reviewed]).
+ */
+data class LockedLoginAsk(
+    val id: String,
+    val memberId: String,
+    /** The entry ids it asks for, as it said them. */
+    val ids: List<String>,
+    val purpose: String,
+    val reason: String,
+    val atMs: Long,
+    val home: Int = 0,
+) {
+    /** The ask as the prompt shows it, with [bots] opened; null: the bot is not one of them, or has none of these logins here. */
+    fun reviewed(bots: List<LockedBot>): LoginAsk? {
+        val bot = bots.firstOrNull { it.id == memberId } ?: return null
+        val byId = bot.logins.associateBy { it.id }
+        // No code goes with an Allow made while locked: the device holds a piece of each, never a whole one (SPEC.md 6.23).
+        val logins = ids.mapNotNull { byId[it] }.map { AskFirstLogin(it.id, it.host, it.username, ownerCode = false, health = null) }
+        return if (logins.isEmpty()) null else LoginAsk(id, memberId, bot.name, "", purpose, reason, logins, atMs, home)
+    }
+
+    /** How many of the logins and keys asked for need an unlock: secret keys, and logins not in quick access. */
+    fun needUnlock(bots: List<LockedBot>): Int = ids.size - (reviewed(bots)?.logins?.size ?: 0)
+}
+
+/** How long what Review opened on a locked device stays up: then the ask is closed up again, behind a new user check. */
+const val LOCKED_REVIEW_MS = 120_000L
 
 /** An Allow that is running: what the member's page shows, with End access. No passwords. */
 data class RunningGrant(

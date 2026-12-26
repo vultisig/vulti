@@ -179,6 +179,12 @@ class MemoryStore : DeviceStore {
     var peerActivity: ByteArray? = null
     override fun loadPeerActivity() = peerActivity
     override fun savePeerActivity(bytes: ByteArray?) { peerActivity = bytes }
+    @Volatile var lockedBots: ByteArray? = null
+    @Volatile var lockedGrants: ByteArray? = null
+    override fun loadLockedBots() = lockedBots
+    override fun saveLockedBots(bytes: ByteArray?) { lockedBots = bytes }
+    override fun loadLockedGrants() = lockedGrants
+    override fun saveLockedGrants(bytes: ByteArray?) { lockedGrants = bytes }
     override fun loadDevicePackage() = devicePackage
     override fun saveDevicePackage(bytes: ByteArray?) { devicePackage = bytes }
     override fun loadWaitingShare() = waitingShare

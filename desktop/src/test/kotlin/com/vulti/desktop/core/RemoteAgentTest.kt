@@ -307,12 +307,12 @@ class RemoteAgentTest : LoopbackHarness() {
     }
 
     /**
-     * An ask for logins shows only while the vault it is of is open. The bot
-     * says so, with what to tell the owner, in the same words for a locked
-     * vault, another vault open on that device and no device at all: they
-     * would tell of a second vault. Once its vault is open the ask shows.
+     * An ask for logins shows while the vault it is of is open, and on its
+     * locked home, where it names no one. The bot says what to tell the
+     * owner in the same words for a locked vault, another vault open on that
+     * device and no device at all: they would tell of a second vault.
      */
-    @Test fun anAskNobodySeesTellsTheBotToHaveVultiUnlocked() {
+    @Test fun anAskNobodySeesTellsTheBotToHaveVultiOpened() {
         val (d, a, _) = newVault()
         d.add("bank.example", "bot", "b4nk-pw")
         val bank = login(d.state.entries, "bank.example")!!
@@ -341,9 +341,11 @@ class RemoteAgentTest : LoopbackHarness() {
         lockBoth(d, a)
         assertTrue(eventually(20_000) { !agent.ownerUnlocked })
         val locked = need()
-        assertTrue("has not seen this yet" in locked && "Please open and unlock Vulti" in locked && "use 1 login" in locked, locked)
-        assertTrue("Please open and unlock Vulti" in call(mcp, "vulti_status").first)
+        assertTrue("has not seen this yet" in locked && "Please open Vulti" in locked && "If my request doesn't show, unlock Vulti" in locked && "use 1 login" in locked, locked)
+        assertTrue("Please open Vulti" in call(mcp, "vulti_status").first)
         assertEquals(null, d.state.loginAsk)
+        d.await("the locked home says that a bot asks") { it.lockedAsk != null }
+        assertEquals(locked, need(), "the bot is not told that it shows there")
         val lockedStatus = restarted()
         assertTrue("has not been reached open and unlocked since this started" in lockedStatus, lockedStatus)
 
@@ -359,14 +361,17 @@ class RemoteAgentTest : LoopbackHarness() {
         assertEquals(locked, need(), "the other vault open: the same words")
         assertEquals(lockedStatus, restarted(), "the other vault open: the same status")
         assertEquals(null, d.state.loginAsk)
+        assertEquals(null, d.state.lockedAsk)
         d.lock()
         Thread.sleep(500)
+        assertEquals(null, d.state.lockedAsk, "the vault in front has no ask: nothing says that another has")
         assertEquals(locked, need(), "both locked: the same words")
 
         // Its vault opened while the ask waits: it shows.
         d.model.switchHome()
-        d.await("the first vault in front") { it.homes.front == 0 }
+        d.await("the first vault in front, with its ask") { it.homes.front == 0 && it.lockedAsk != null }
         unlockHosted(d, a)
+        assertEquals(null, d.state.lockedAsk)
         assertEquals(listOf(bank.id), d.await("the ask shows") { it.loginAsk != null }.loginAsk!!.ask.logins.map { it.id })
         assertTrue(eventually { "the ask is on their device" in need() }, need())
 
@@ -374,6 +379,63 @@ class RemoteAgentTest : LoopbackHarness() {
         assertTrue(eventually(20_000) { !agent.ownerUnlocked })
         assertEquals(locked, need(), "no device at all: the same words")
         assertEquals(lockedStatus, restarted(), "no device at all: the same status")
+    }
+
+    /**
+     * A bot's ask answered on a locked computer (SPEC.md 6.33): the locked
+     * home says only that a bot asks; Review, one user check, opens who and
+     * what, with the logins in quick access; Allow gives them with no
+     * unlock. One not in quick access needs an unlock.
+     */
+    @Test fun anAskIsAnsweredWithTheVaultLocked() {
+        val (d, a, _) = newVault()
+        d.model.saveEntry(null, "bank.example", "bot", "b4nk-pw", "", true, null)
+        d.await("saved") { login(it.entries, "bank.example") != null }
+        d.model.saveEntry(null, "mail.example", "bot", "m4il-pw", "", false, null)
+        d.await("saved") { login(it.entries, "mail.example") != null }
+        val bank = login(d.state.entries, "bank.example")!!
+        val mail = login(d.state.entries, "mail.example")!!
+        listOf(bank, mail).forEach { d.model.setShared(it.id, true) }
+        d.await("shared") { bank.id in it.sharedIds && mail.id in it.sharedIds }
+        val agent = agent(bot = true)
+        val mcp = AgentMcp(agent)
+        join(d, agent)
+        agent.startSync()
+        assertTrue(eventually(20_000) { agent.ownerUnlocked })
+        assertTrue(eventually(20_000) { listOf("bank", "mail").all { it in call(mcp, "vulti_list").first } }, "the bot has its list")
+        lockBoth(d, a)
+        assertTrue(eventually(20_000) { !agent.ownerUnlocked })
+        fun ask(ids: List<String>) = call(mcp, "vulti_need_logins", mapOf("logins" to ids, "purpose" to "use", "reason" to "Pay the bill", "wait_seconds" to 0))
+
+        ask(listOf(bank.id, mail.id))
+        val shown = d.await("that a bot asks") { it.lockedAsk != null }
+        assertEquals(null, shown.loginAsk)
+        d.model.reviewLoginAsk()
+        val open = d.await("who, and for what") { it.loginAsk != null }.loginAsk!!
+        assertEquals(listOf(bank.id), open.ask.logins.map { it.id })
+        assertTrue(open.locked)
+        assertEquals(1, open.needUnlock)
+        d.model.allowLoginAsk(setOf(bank.id), 1_440)
+        assertTrue(eventually(20_000) { "b4nk-pw" in call(mcp, "vulti_get", mapOf("id" to bank.id)).first }, "the bot has it")
+        assertTrue("m4il-pw" !in call(mcp, "vulti_get", mapOf("id" to mail.id)).first)
+        d.await("the ask is gone") { it.loginAsk == null && it.lockedAsk == null }
+        assertTrue(!d.state.unlocked)
+        val allowedBy = System.currentTimeMillis()
+        val told = ask(listOf(bank.id, mail.id)).first
+        assertTrue("Allowed until" in told && "Not given: ${mail.id}. The owner chose not to, or has to unlock Vulti for that" in told, told)
+
+        Thread.sleep(2_000)
+        ask(listOf(mail.id))
+        d.await("the next ask") { it.lockedAsk != null }
+        d.model.reviewLoginAsk()
+        d.await("it needs an unlock") { it.lockedAsk?.needsUnlock == true }
+        assertEquals(null, d.state.loginAsk)
+        unlockHosted(d, a)
+        assertEquals(listOf(mail.id), d.await("unlocked, it shows") { it.loginAsk != null }.loginAsk!!.ask.logins.map { it.id })
+        assertTrue(eventually { d.state.loginGrants.any { it.ids == listOf(bank.id) } }, "the grant given while locked is in the vault")
+        val v = d.model.unlockedVault!!
+        assertTrue(eventually(20_000) { v.contents.activity.any { it.kind == "login_allowed" } }, "the Allow is in the activity log")
+        assertTrue(v.contents.activity.first { it.kind == "login_allowed" }.at.toLong() * 1_000 <= allowedBy, "at the time it was given, not of the unlock")
     }
 
     /**

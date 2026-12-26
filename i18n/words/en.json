@@ -75,6 +75,10 @@
   "one": "Too many tries. Wait {0} minute.",
   "other": "Too many tries. Wait {0} minutes."
  },
+ "Unlock to answer for {0} more.": {
+  "one": "Unlock to answer for {0} more.",
+  "other": "Unlock to answer for {0} more."
+ },
  "Used {0} times": {
   "one": "Used once",
   "other": "Used {0} times"

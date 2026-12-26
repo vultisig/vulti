@@ -73,6 +73,8 @@ class FileStore internal constructor(
     private val mainLogFile = File(dir, "main.log")
     private val inboxLogFile = File(dir, "inbox.log")
     private val peerActivityFile = File(dir, "activity-peers.json")
+    private val lockedBotsFile = File(dir, "locked-bots.bin")
+    private val lockedGrantsFile = File(dir, "locked-grants.json")
     private val devicePackageFile = File(dir, "device.bin")
     private val inboxDoneFile = File(dir, "inbox-done.txt")
     private val peersFile = File(dir, "peers.json")
@@ -123,7 +125,7 @@ class FileStore internal constructor(
         // A real unlock empties the uses (logins copied while locked), a decoy unlock never: levelled too.
         // A real unlock writes the log copy and empties the inbox log, a decoy unlock never: levelled too.
         // Only a real unlock writes the decoy's quick store: levelled too.
-        for (f in listOf(decoyQuickFile, activityFile, usesFile, lockedRecentFile, appLinksFile, mainLogFile, inboxLogFile, peerActivityFile)) if (f.isFile) {
+        for (f in listOf(decoyQuickFile, activityFile, usesFile, lockedRecentFile, appLinksFile, mainLogFile, inboxLogFile, peerActivityFile, lockedBotsFile, lockedGrantsFile)) if (f.isFile) {
             try { write(f, f.readBytes()) } catch (e: IOException) {}
             f.setLastModified(now)
         }
@@ -242,6 +244,10 @@ class FileStore internal constructor(
     override fun saveInboxLog(bytes: ByteArray?) = locked { put(inboxLogFile, bytes) }
     override fun loadPeerActivity(): ByteArray? = peerActivityFile.takeIf { it.isFile }?.readBytes()
     override fun savePeerActivity(bytes: ByteArray?) = put(peerActivityFile, bytes)
+    override fun loadLockedBots(): ByteArray? = locked { lockedBotsFile.takeIf { it.isFile }?.readBytes() }
+    override fun saveLockedBots(bytes: ByteArray?) = locked { put(lockedBotsFile, bytes) }
+    override fun loadLockedGrants(): ByteArray? = locked { lockedGrantsFile.takeIf { it.isFile }?.readBytes() }
+    override fun saveLockedGrants(bytes: ByteArray?) = locked { put(lockedGrantsFile, bytes) }
 
     // The network identity is the device's, kept once at the root.
     override fun loadTailcat(): ByteArray? = device.loadTailcat()

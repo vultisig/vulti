@@ -3029,7 +3029,7 @@ A member's saves reach a locked owner device too, which carries them to an
 unlocked one:
 
 - **Kept members.** An unlocked main vault writes its phone members (id,
-  identity key, device key; never a name) into the roster copy beside the
+  identity key, device key, and `"bot":true` for a bot; never a name) into the roster copy beside the
   main vault (`"members"`), and an unlocked host sends them to a locked
   guest with every `device_package` / `device_same`. A locked host pins
   them with its roster. A Mac account member goes through the shared
@@ -3044,7 +3044,8 @@ unlocked one:
   on <the hello's name>". The rest of that save's notes go on with the copy
   as its peer notes, to the vault's other devices. It answers
   `{"t":"share_held"}` and closes, unless the hello carried asks for a
-  code ("A member asking for a code"). It never sends a package, and never
+  code ("A member asking for a code") or for logins ("A member asking for
+  logins", "A locked owner device"). It never sends a package, and never
   a blob: a `blob_want` from a member gets `blob_none` for each id.
 - **Carrying.** A member's copy travels between locked devices like any
   carried save, with `members` beside `saves` in `device_hello` and
@@ -3332,13 +3333,11 @@ While an ask of its own waits (this one, or one for a code), a member dials
 the owner devices it has no session with every 10 seconds, not every 60, so
 one that was just unlocked shows the ask.
 
-**An owner device** takes it only while unlocked, only from a current
+**An owner device** that is unlocked takes it only from a current
 member that is a bot, and keeps only ids that member gets and has ask
 first (`memberLogins(...).askFirst`: its ask-first logins when `ask` is on,
 and its shared secret keys either way); none left: dropped. At most 10 per
-member an hour. A locked device ignores `login_ask` and `login_asks` in
-this version (approving while locked, and passing an ask on to the
-owner's other devices, are for later). It shows the ask as it shows a
+member an hour. A locked one: "A locked owner device" below. It shows the ask as it shows a
 code ask, until answered: "<member> wants <n> logins" (purpose use) or
 "<member> wants to change <n> passwords" (change), the reason under it in
 quotes as the bot's words, then one row per login (site, username; for
@@ -3383,6 +3382,37 @@ ended)`, no passwords), which syncs as the rest of it does: a device that
 unlocks takes the running ones from there, so they outlast a restart. Two
 versions merge to every grant of both; one ended in either is ended; one
 past `until` goes with the next change.
+
+**A locked owner device** answers for quick access logins only.
+
+- **What it keeps.** An unlocked device seals its bots to the device's quick
+  key: `sealLockedBots(key, lockedBots(state, entries))`, one
+  `LockedBot(id, name, key, logins)` per current bot with ask-first logins
+  in quick access, those logins as in a grant. It is `locked-bots.bin`
+  beside the vault's files, written again when it changes and removed when
+  there are none or the vault is.
+- **`device_bots`.** An unlocked host sends a locked guest of the vault
+  `{"t":"device_bots","bots":"<b64 sealed to the guest's key, or \"\" for none>"}`
+  before each `device_package`. A `device_package` on a session that
+  brought none means the host has none to give (or is older): the guest
+  removes its file.
+- **Taking an ask.** Only while it has a `locked-bots.bin`, only from a kept member with `"bot":true` ("A member,
+  while locked"), at most 10 an hour. The device shows it only for the vault
+  in front and while no vault is open, with no name, site or count. It
+  sends the bot nothing about it, and holds back `share_held` until the ask
+  is answered or ends.
+- **Review** opens `locked-bots.bin` with one user check
+  (`openLockedBots`) and shows those asked for that are in it, and how many
+  are not. It is dropped after 120 seconds, on an answer, when closed, when
+  the app leaves the screen, at an unlock and when another vault comes to
+  the front.
+- **Allow** checks that the member and its key are still the kept ones,
+  sends the same `login_grant` with the ticked logins and never `codes`,
+  then `share_held`. **Decline** sends `login_declined`. Asked again with
+  the same id, it gives the same answer.
+- **The next unlock** puts the grants (`locked-grants.json`: ids, purpose
+  and times, no passwords) in `SharedMember.grants` and the activity (at
+  the time of the Allow, not of the unlock), once each. An ask still open then goes to the unlocked prompt.
 
 **New values.** On each session with a bot, after the package, and whenever
 the vault changes, an unlocked owner device builds what each running grant

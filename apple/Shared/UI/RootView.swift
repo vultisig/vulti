@@ -114,11 +114,8 @@ struct RootView: View {
                              set: { if $0 == nil, model.memberAsk != nil { model.dismissMemberAsk() } })) { ask in
             MemberAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.ask.mark))
         }
-        // A bot asks for logins (SPEC.md 6.33), on an unlocked device; after the code asks.
-        .sheet(item: Binding(get: { model.codeAsk == nil && model.memberAsk == nil ? model.loginAsk : nil },
-                             set: { if $0 == nil, model.loginAsk != nil { model.closeLoginAsk() } })) { ask in
-            LoginAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.ask.mark))
-        }
+        // A bot asks for logins (SPEC.md 6.33), locked or not.
+        .modifier(LoginAskSheets(model: model))
         // Passwords > Export to app (and other apps' credential exchange).
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }
