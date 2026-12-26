@@ -31,7 +31,7 @@ pub struct LoginsCsv {
     pub logins: usize,
     /// One-time codes left out because they make no code on their own (see
     /// [`works_alone`]). Their logins are in the text without a code, or not
-    /// at all when there is nothing else to sign in with.
+    /// at all when there is nothing else in them.
     pub codes_left_out: usize,
     /// Passkeys left out: a CSV cannot carry one. A login with a password or
     /// a code beside its passkey is in the text without the passkey.
@@ -122,9 +122,10 @@ fn code(e: &Entry) -> Option<&Totp> {
 }
 
 /// True for what the export calls a login: not a file, not deleted, with
-/// a site, a password or a one-time code. A note alone is left out. A
-/// retired login is one: retiring deletes nothing (SPEC.md 6.28), and who
-/// leaves with this file must not lose the old accounts without a word.
+/// a site, a username, a password, notes or a one-time code: the import takes
+/// a row with any of them, so what it made can leave again. A retired login
+/// is one: retiring deletes nothing (SPEC.md 6.28), and who leaves with this
+/// file must not lose the old accounts without a word.
 fn is_login(e: &Entry) -> bool {
     // Not an item (a card, a key, ...) and not a passkey alone: a CSV cannot carry either.
     let passkey_only = e.passkey.is_some() && e.password.is_empty() && code(e).is_none();
@@ -132,7 +133,12 @@ fn is_login(e: &Entry) -> bool {
         && e.file.is_none()
         && e.item.is_none()
         && !passkey_only
-        && (!e.host.is_empty() || !e.password.is_empty() || code(e).is_some())
+        // It has only notes too, and they are not the user's.
+        && !crate::merge::is_app_record(&e.id)
+        && (code(e).is_some()
+            || [&e.host, &e.username, &e.password, &e.notes]
+                .iter()
+                .any(|s| !s.is_empty()))
 }
 
 /// One field, quoted whenever it has text: what needs quotes differs from
@@ -351,14 +357,15 @@ mod tests {
             Some(Totp::from_secret("JBSW Y3DP EHPK 3PXP", "Ex ample & Co", "me@x.com").unwrap());
         let b = login("", "", " leading and trailing ", "");
         let note = login("", "", "", "just a note");
+        let user = login("", "just a username", "", "");
         let mut gone = login("gone.com", "u", "p", "");
         gone.deleted = true;
-        let csv = logins_csv(&[a.clone(), b.clone(), note, gone]);
+        let csv = logins_csv(&[a.clone(), b.clone(), note, user, gone]);
         let rows = parse(&csv);
         assert_eq!(
             rows.len(),
-            3,
-            "header and two logins: the note and the deleted one are left out"
+            5,
+            "header and four logins: the deleted one is left out"
         );
         assert_eq!(rows[0], HEADER.map(String::from).to_vec());
         assert_eq!(rows[1][0], "example.com");
@@ -376,6 +383,8 @@ mod tests {
             a.totp.as_ref().unwrap().code_at(59).unwrap()
         );
         assert_eq!(rows[2][3], b.password);
+        assert_eq!(rows[3], ["", "", "", "", "just a note", ""]);
+        assert_eq!(rows[4], ["", "", "just a username", "", "", ""]);
         assert!(csv.ends_with("\r\n"));
     }
 
@@ -495,12 +504,13 @@ mod tests {
         }
         let rows = parse(&logins_csv(&[with(coded(" jbsw\u{a0}y3dp= "))]));
         assert!(rows[1][5].contains("?secret=JBSWY3DP&"));
-        // Nothing else to sign in with: like a note alone.
-        let alone = Entry {
+        // Without it, what else the login has is written; one with nothing else is not.
+        let alone = |user: &str, notes: &str| Entry {
             totp: Some(Totp::owner_marker()),
-            ..login("", "u", "", "n")
+            ..login("", user, "", notes)
         };
-        assert_eq!(parse(&logins_csv(&[alone])).len(), 1);
+        let rows = parse(&logins_csv(&[alone("u", "n"), alone("", "")]));
+        assert_eq!(rows[1..], [["", "", "u", "", "n", ""]]);
     }
 
     #[test]
@@ -518,7 +528,7 @@ mod tests {
             gone,
             login("c.com", "u", "secret-pw", ""),
         ]);
-        assert_eq!((x.logins, x.codes_left_out), (3, 2));
+        assert_eq!((x.logins, x.codes_left_out), (4, 2));
         let shown = format!("{x:?}");
         assert!(shown.contains("redacted") && !shown.contains("secret-pw"));
     }
@@ -651,6 +661,26 @@ mod tests {
         gone.deleted = true;
         let x = export_logins(&[with("p"), with(""), gone, login("b.com", "u", "p", "")]);
         assert_eq!((x.logins, x.passkeys_left_out), (2, 2));
+        // A passkey alone stays out with a username and notes too: the row would pass for a login.
+        let mut alone = with("");
+        (alone.host, alone.notes) = (String::new(), "n".into());
+        let x = export_logins(&[alone]);
+        assert_eq!((x.logins, x.passkeys_left_out), (0, 1));
+    }
+
+    #[test]
+    fn a_typed_item_is_not_exported() {
+        let mut item = login("", "", "", "a secure note's text");
+        item.item = Some(crate::item::Item::default());
+        assert_eq!(parse(&logins_csv(&[item])).len(), 1);
+    }
+
+    #[test]
+    fn a_record_the_app_keeps_for_itself_is_not_exported() {
+        // One of a kind this version does not know reaches the export.
+        let mut record = login("", "", "", "{\"new\":1}");
+        record.id = "vulti-newer-1".into();
+        assert_eq!(parse(&logins_csv(&[record])).len(), 1);
     }
 
     #[test]

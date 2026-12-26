@@ -96,6 +96,16 @@ class PasswordImportBeforeTest {
         assertTrue(added > 1_000 && other > 1_000, "$added $other")
     }
 
+    @Test fun `logins with only a username or notes are exported, and read back`() {
+        fun entry(user: String, notes: String) = PasswordImportBefore.newEntry("", user, "", notes, false, null, "", 5)
+        val entries = listOf(entry("just a username", ""), entry("a username", "and,\n\"a note\""), entry("", "just a note"))
+        val csv = loginsCsv(entries).toByteArray()
+        for (plan in listOf<(List<Entry>) -> ImportPlan>({ PasswordImport.plan(csv, it, 5) }, { PasswordImportBefore.plan(csv, it, 5) })) {
+            assertEquals(entries.map { it.copy(id = "") }, plan(emptyList()).entries.map { it.copy(id = "") })
+            assertEquals(listOf(0, 3), plan(entries).let { listOf(it.count, it.duplicates) })
+        }
+    }
+
     @Test fun `a new login is the same, by the core and by the Kotlin`() {
         if (RustCore.sites) for (site in cells) for (user in cells) {
             val was = PasswordImportBefore.newEntry(site, user, " pw", "n ", site.length % 2 == 0, null, site, 5)

@@ -379,9 +379,10 @@ fun backupTest(net: LocalNet) {
     a.vault!!.add("spaces.example", "s", "  spaced  ", "")
     a.vault!!.add("crlf.example", "c", "multi\nline", "a\r\nb")
     a.vault!!.add("", "", "", "a note alone", quick = false)
+    a.vault!!.add("", "a username alone", "", "", quick = false)
     val rows = parseCsv(String(a.vault!!.loginsCsv(), Charsets.UTF_8))
     check(rows.first() == listOf("Title", "URL", "Username", "Password", "Notes", "OTPAuth"), "csv: Safari's columns")
-    val logins = a.entries().filter { it.file == null && (it.host.isNotEmpty() || it.password.isNotEmpty()) }
+    val logins = a.entries().filter { !it.deleted && it.file == null && it.item == null }
     val back = rows.drop(1).map { listOf(it[1].removePrefix("https://"), it[2], it[3], it[4]) }.toSet()
     check(back == logins.map { listOf(it.host, it.username, it.password, it.notes) }.toSet() && rows.size == logins.size + 1,
         "csv: every login reads back unchanged (${rows.size - 1})")
@@ -389,7 +390,7 @@ fun backupTest(net: LocalNet) {
     val t = parseOtpauth(row[5])
     check(t.secret == "GEZDGNBVGY3TQOJQ" && t.issuer == "Acme & Co" && t.account == "me@x.com" &&
         totpCode(t, 59u).code == totpCode(awkward.totp!!, 59u).code, "csv: the one-time code reads back as the same code")
-    check(rows.none { r -> r.any { it == "a note alone" } }, "csv: a note alone is not exported")
+    check(listOf("", "", "", "", "a note alone", "") in rows && listOf("", "", "a username alone", "", "", "") in rows, "csv: a note alone and a username alone are exported")
 
     // The login page (SPEC.md 6.20): in the vault, through an edit, in the CSV; never in the quick store.
     check(normalizeLoginUrl("https://u:p@Accounts.Page.example/signin?next=1#top", "page.example") == "https://accounts.page.example/signin" &&

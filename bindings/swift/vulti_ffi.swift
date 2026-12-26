@@ -18435,7 +18435,7 @@ public func loginLabels() -> [String]  {
 /**
  * The logins of `entries` (from `reconcile`) as a CSV other password
  * managers import: Title, URL, Username, Password, Notes, OTPAuth. Files,
- * notes and deleted entries are left out. Plain text: every password is
+ * typed items and deleted entries are left out. Plain text: every password is
  * readable in it.
  */
 public func loginsCsv(entries: [Entry]) -> String  {
@@ -20699,7 +20699,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_login_labels() != 22602) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_logins_csv() != 42487) {
+    if (uniffi_vulti_ffi_checksum_func_logins_csv() != 45082) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_max_blob_size() != 36224) {

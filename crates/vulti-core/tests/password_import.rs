@@ -463,10 +463,20 @@ fn an_export_is_known() {
         a,
         login("", "", "just a password"),
         login("10.0.0.1", "root", "=1"),
+        login("", "just a username", ""),
+        Entry {
+            notes: "and a note".into(),
+            ..login("", "a username", "")
+        },
+        Entry {
+            notes: "just a note".into(),
+            ..login("", "", "")
+        },
     ];
     let csv = vulti_core::csv::logins_csv(&entries);
-    assert_eq!(counts(&plan(&csv, &entries).unwrap()), [0, 3, 0, 0]);
+    assert_eq!(counts(&plan(&csv, &entries).unwrap()), [0, 6, 0, 0]);
     let back = plan(&csv, &[]).unwrap();
+    assert_eq!(back.entries.len(), entries.len());
     for (old, new) in entries.iter().zip(&back.entries) {
         assert_eq!(
             (

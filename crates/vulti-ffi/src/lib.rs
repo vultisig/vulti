@@ -7115,7 +7115,7 @@ pub fn backup_header_length(preamble: Vec<u8>) -> Result<u64> {
 
 /// The logins of `entries` (from `reconcile`) as a CSV other password
 /// managers import: Title, URL, Username, Password, Notes, OTPAuth. Files,
-/// notes and deleted entries are left out. Plain text: every password is
+/// typed items and deleted entries are left out. Plain text: every password is
 /// readable in it.
 #[uniffi::export]
 pub fn logins_csv(entries: Vec<Entry>) -> String {

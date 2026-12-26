@@ -1846,7 +1846,7 @@ title is its first line with words, without the marks. A note from before
     every password in it. Delete it as soon as the other app has imported
     it." with **Export CSV** (red) and Cancel; then the save dialog
     ("Vulti passwords <yyyy-mm-dd>.csv": Title, URL, Username, Password,
-    Notes, OTPAuth; logins only, retired ones too, no notes alone, no files). The file is for
+    Notes, OTPAuth; logins only, retired ones and those with only a username or notes too; no cards, secure notes or other items, no files). The file is for
     another password manager, never a spreadsheet: a username, password or
     note that starts with `=`, `+`, `-` or `@` is written as it is and runs
     as a formula there. The question before the export must say so ("Do not

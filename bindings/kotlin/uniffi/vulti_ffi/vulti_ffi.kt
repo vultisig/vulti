@@ -2596,7 +2596,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_login_labels() and 0xFFFF) != 22602) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_logins_csv() and 0xFFFF) != 42487) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_logins_csv() and 0xFFFF) != 45082) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_max_blob_size() and 0xFFFF) != 36224) {
@@ -23750,7 +23750,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * The logins of `entries` (from `reconcile`) as a CSV other password
          * managers import: Title, URL, Username, Password, Notes, OTPAuth. Files,
-         * notes and deleted entries are left out. Plain text: every password is
+         * typed items and deleted entries are left out. Plain text: every password is
          * readable in it.
          */ fun `loginsCsv`(`entries`: List<Entry>): kotlin.String {
             return FfiConverterString.lift(

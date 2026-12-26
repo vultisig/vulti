@@ -1972,8 +1972,9 @@ vault it is from to whoever has another of its backups. Sources:
 **Plain CSV.** `logins_csv`: header `Title,URL,Username,Password,Notes,OTPAuth`
 (the layout Apple Passwords and Safari export; Chrome, Firefox, 1Password and
 Bitwarden import it by column name), one row per login: every entry that is
-not a file, not deleted and has a site, a password or a one-time code (a
-note alone is left out). A retired login (6.28) is in it, unmarked, for a
+not a file, not a typed item, not deleted and has a site, a username, a
+password, notes or a one-time code (one with only a username or only notes
+is in it, as the import takes such rows). A retired login (6.28) is in it, unmarked, for a
 CSV has no place to say so: retiring deletes nothing, and a file made for
 leaving must not drop logins silently. Title is the site, URL `https://<site>`, OTPAuth
 an `otpauth://totp/` URI, only for a code that works on its own: a shared

@@ -132,14 +132,16 @@ enum BackupTest {
         ]
         try await csvSession.saveAll(awkward)
         try await csvSession.save(EntryList.new(site: "", username: "", password: "", notes: "a note alone"))
+        try await csvSession.save(EntryList.new(site: "", username: "a username alone", password: "", notes: ""))
         let csv = await csvSession.loginsCSV()
         check(String(decoding: csv, as: UTF8.self).hasPrefix("Title,URL,Username,Password,Notes,OTPAuth\r\n"), "the CSV has Safari's columns")
         let plan = try PasswordImport.plan(csv, existing: [])
         func row(_ e: Entry) -> String { "\(e.host)|\(e.username)|\(e.password)|\(e.notes)|\(e.totp?.secret ?? "")|\(e.totp?.issuer ?? "")" }
-        let all = await csvSession.contents.entries.filter { $0.file == nil && (!$0.host.isEmpty || !$0.password.isEmpty) }
+        let all = await csvSession.contents.entries.filter { !$0.deleted && $0.file == nil && $0.item == nil }
         check(Set(plan.entries.map(row)) == Set(all.map(row)) && plan.entries.count == all.count,
               "every login, commas, quotes and line breaks included, reads back the same through Import (\(plan.entries.count))")
-        check(!plan.entries.contains { $0.notes == "a note alone" }, "a note alone is not exported")
+        check(plan.entries.contains { $0.notes == "a note alone" } && plan.entries.contains { $0.username == "a username alone" },
+              "a note alone and a username alone are exported")
         check(PasswordImport.notIn(all, plan.entries).isEmpty, "importing the CSV into the same vault adds nothing")
     }
 
