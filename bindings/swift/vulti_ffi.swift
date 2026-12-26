@@ -8138,6 +8138,81 @@ public func FfiConverterTypeItemKind_lift(_ buf: RustBuffer) throws -> ItemKind 
 
 
 /**
+ * What a locked device keeps of one bot, to answer its asks (SPEC.md 6.33):
+ * the logins it has ask first that Get finds on a locked device too, as a
+ * grant gives them. `key` and `name` are kept in here, under the same seal
+ * as the passwords, so that nothing beside them can point an Allow at
+ * another key.
+ */
+public struct LockedBot: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    /**
+     * The bot's device key (`SharedMember.key`): grants are sealed to it.
+     */
+    public var key: Data
+    public var logins: [GrantLogin]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, 
+        /**
+         * The bot's device key (`SharedMember.key`): grants are sealed to it.
+         */key: Data, logins: [GrantLogin]) {
+        self.id = id
+        self.name = name
+        self.key = key
+        self.logins = logins
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LockedBot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLockedBot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LockedBot {
+        return
+            try LockedBot(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                key: FfiConverterData.read(from: &buf), 
+                logins: FfiConverterSequenceTypeGrantLogin.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LockedBot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterData.write(value.key, into: &buf)
+        FfiConverterSequenceTypeGrantLogin.write(value.logins, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLockedBot_lift(_ buf: RustBuffer) throws -> LockedBot {
+    return try FfiConverterTypeLockedBot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLockedBot_lower(_ value: LockedBot) -> RustBuffer {
+    return FfiConverterTypeLockedBot.lower(value)
+}
+
+
+/**
  * What the owner allowed a bot, until when (SPEC.md 6.33).
  */
 public struct LoginGrant: Equatable, Hashable {
@@ -13371,6 +13446,31 @@ fileprivate struct FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeLockedBot: FfiConverterRustBuffer {
+    typealias SwiftType = [LockedBot]
+
+    public static func write(_ value: [LockedBot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLockedBot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LockedBot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LockedBot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLockedBot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeLoginGrant: FfiConverterRustBuffer {
     typealias SwiftType = [LoginGrant]
 
@@ -15754,6 +15854,21 @@ public func grantItem(entry: Entry) -> GrantLogin?  {
 })
 }
 /**
+ * The bots of the unlocked vault as a locked device keeps them. Only
+ * logins in quick access (`Entry.quick`): one that a locked Get does not
+ * find is not given while locked either. Never a secret key, which a
+ * locked device does not hold, and never a one-time code.
+ */
+public func lockedBots(state: SharedState, entries: [Entry]) -> [LockedBot]  {
+    return try!  FfiConverterSequenceTypeLockedBot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_locked_bots(
+        FfiConverterTypeSharedState_lower(state),
+        FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
+    )
+})
+}
+/**
  * What member `member_id` gets, for its package: `shared_logins` of
  * `member_share`, and for a bot on Ask first (`SharedMember.agent` and
  * `ask`) its logins not in `open_ids` moved to `ask_first`, without
@@ -15770,6 +15885,22 @@ public func memberLogins(state: SharedState, entries: [Entry], memberId: String,
         FfiConverterString.lower(memberId),
         FfiConverterUInt64.lower(now),
         FfiConverterDictionaryStringString.lower(ranges),uniffiCallStatus
+    )
+})
+}
+/**
+ * Open what `seal_locked_bots` made for the vault with `mark`. One
+ * device-key operation: call it under a user check. Fails for another
+ * vault's.
+ */
+public func openLockedBots(key: DeviceKeyProvider, ownKey: Data, mark: String, sealed: Data)throws  -> [LockedBot]  {
+    return try  FfiConverterSequenceTypeLockedBot.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_open_locked_bots(
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterData.lower(ownKey),
+        FfiConverterString.lower(mark),
+        FfiConverterData.lower(sealed),uniffiCallStatus
     )
 })
 }
@@ -15800,6 +15931,20 @@ public func runningGrants(state: SharedState, entries: [Entry], memberId: String
         FfiConverterSequenceTypeEntry.lower(entries),
         FfiConverterString.lower(memberId),
         FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * Seal `bots` of the vault with `mark` to a device's own quick key
+ * (`device_key`: its public half). Needs no user check.
+ */
+public func sealLockedBots(deviceKey: Data, mark: String, bots: [LockedBot])throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_seal_locked_bots(
+        FfiConverterData.lower(deviceKey),
+        FfiConverterString.lower(mark),
+        FfiConverterSequenceTypeLockedBot.lower(bots),uniffiCallStatus
     )
 })
 }
@@ -16545,13 +16690,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_grant_item() != 62828) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_locked_bots() != 56531) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_member_logins() != 28883) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_open_locked_bots() != 16208) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_open_login_grant() != 50278) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_running_grants() != 34354) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_seal_locked_bots() != 23687) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_seal_login_grant() != 61643) {

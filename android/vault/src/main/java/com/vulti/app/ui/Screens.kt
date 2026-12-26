@@ -203,6 +203,7 @@ fun VultiApp(
                 is Screen.CodeAsk -> OfHomePage(s.home) { CodeAskScreen(s, a) }
                 is Screen.MemberAsk -> OfHomePage(s.ask.home) { MemberAskScreen(s, a) }
                 is Screen.LoginAsk -> OfHomePage(s.ask.home) { LoginAskScreen(s, a) }
+                is Screen.LockedLoginAsk -> OfHomePage(s.ask.home) { LockedLoginAskScreen(s, a) }
                 is Screen.Inbox -> InboxScreen(s.arrived, s.waiting, state.connections, state.connectionsWaiting, state.inboxRefs, state.sharedBy, s.locked, state.syncedAtMs, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
@@ -291,6 +292,7 @@ private fun screenKey(s: Screen): Any = when (s) {
     is Screen.SharingKind -> "sharing:${s.kind}:${s.member ?: ""}"
     is Screen.SharingMember -> "sharing-member:${s.member}"
     is Screen.LoginAsk -> "login-ask:${s.ask.id}"
+    is Screen.LockedLoginAsk -> "locked-ask:${s.ask.id}"
     else -> s::class
 }
 

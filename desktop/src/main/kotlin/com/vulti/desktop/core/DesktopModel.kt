@@ -696,8 +696,9 @@ class DesktopModel(
             error = error,
             codeAsk = codeAsk,
             memberAsk = memberAsk,
-            // Ask first (SPEC.md 6.33): only an unlocked vault shows asks and grants in this version.
-            loginAsk = if (v != null) loginAsk else null,
+            // Ask first (SPEC.md 6.33): grants only with the vault open; an ask on a locked computer behind its own user check.
+            loginAsk = loginAsk?.takeIf { it.locked == (v == null) },
+            lockedAsk = if (v == null && screen is Screen.Home) lockedAsk else null,
             loginGrants = if (v != null && shared?.members?.any { it.agent } == true) try { autoSync.loginGrants() } catch (e: Exception) { emptyList() } else emptyList(),
             botLogins = botLoginsShown(v, shared),
             formError = formError,
@@ -805,6 +806,8 @@ class DesktopModel(
         // Which vault acts was changed on purpose: what this task goes on with is about the one that acts now.
         pin.free()
         forgetBrowser()
+        // Of the vault in front only: another's ask goes with it, and this one's shows.
+        onMain { nextLockedAsk() }
         // The other vault's: read again for this one ([refreshSharing]).
         unopened = false
         try {
@@ -2826,7 +2829,7 @@ class DesktopModel(
             if (memberAsk?.ask?.let { askKey(it) } == home to id) { memberAsk = null; nextAsk() }
         }
         override fun onCodeAnswer(ask: com.vulti.engine.MyAsk) = onMain { publish() }
-        // A bot asks for logins (SPEC.md 6.33): an overlay over any screen, after the code asks; unlocked only.
+        // A bot asks for logins (SPEC.md 6.33): an overlay over any screen, after the code asks.
         override fun onLoginAsk(ask: com.vulti.engine.LoginAsk) = onMain { nextLoginAsk() }
         override fun onLoginAskDone(id: String) = onMain {
             loginSetAside.remove(id)
@@ -2836,6 +2839,7 @@ class DesktopModel(
             nextLoginAsk()
         }
         override fun onLoginGrants() = onMain { publish() }
+        override fun onLockedLoginAsks() = onMain { nextLockedAsk() }
         // Another device of the vault shows a code for this one (APP-PROTOCOL.md
         // "Opening the camera on the other devices"): at rest, the camera opens.
         override fun onScanAsk(home: Int, id: String, purpose: String, by: String, left: Int) = onMain {
@@ -3581,7 +3585,7 @@ class DesktopModel(
         // An ask waiting on the sheet is refused; the agent's grant pauses,
         // and the next unlock of this vault carries it on (SPEC.md 6.22).
         agentAnswer?.complete(null); agentAnswer = null; agentAsk = null
-        // A locked computer shows no ask for logins in this version.
+        // What is still open is asked again on the locked home, behind a user check ([nextLockedAsk]).
         loginAsk = null; loginSetAside.clear()
         // Automatic sessions end with `bye`; hosting stops; this computer browses as a locked device.
         if (vault != null) auto { it.setUnlocked(null) }
@@ -5414,10 +5418,11 @@ class DesktopModel(
     /** Allow: one user check, then the ticked logins go to the bot for [minutes]. Nothing ticked is Decline. */
     override fun allowLoginAsk(ids: Set<String>, minutes: Int) = onMain {
         val shown = loginAsk ?: return@onMain
-        if (shown.allowing || vault == null) return@onMain
+        if (shown.allowing || (vault == null) != shown.locked) return@onMain
         val ask = shown.ask
         val chosen = ids.filter { id -> ask.logins.any { it.id == id } }
         if (chosen.isEmpty()) { declineLoginAsk(); return@onMain }
+        if (shown.locked) { allowLocked(shown, chosen, minutes); return@onMain }
         loginAsk = shown.copy(allowing = true); publish()
         auth.execute {
             val ok = verify(com.vulti.engine.LoginAskWords.checkReason(ask, chosen))
@@ -5434,15 +5439,99 @@ class DesktopModel(
     override fun declineLoginAsk() = onMain {
         val shown = loginAsk ?: return@onMain
         if (shown.allowing) return@onMain
+        if (shown.locked) {
+            auto { it.declineLockedAsk(shown.ask.id, shown.ask.home) }
+            lockedSetAside.add(shown.ask.id)
+            closeReviewed()
+            return@onMain
+        }
         auto { it.declineLoginAsk(shown.ask.id, shown.ask.home) }
         loginAsk = null
         nextLoginAsk()
     }
 
     override fun closeLoginAsk() = onMain {
+        // Set aside while locked, it still shows once the vault is open.
+        if (vault == null) {
+            if (lockedAsk?.checking == true || loginAsk?.allowing == true) return@onMain
+            (lockedAsk?.ask?.id ?: loginAsk?.ask?.id)?.let { lockedSetAside.add(it) }
+            closeReviewed()
+            return@onMain
+        }
         loginAsk?.let { loginSetAside.add(it.ask.id) }
         loginAsk = null
         nextLoginAsk()
+    }
+
+    // ---- the same ask on a locked computer: Review, one user check, then Allow or Decline. All on the main thread.
+
+    private var lockedAsk: LockedLoginAskState? = null
+    private val lockedSetAside = HashSet<String>()
+
+    /** What Review opened (passwords): only while its ask is on the screen. */
+    private var reviewedBots: List<uniffi.vulti_ffi.LockedBot>? = null
+
+    /** What Review opened goes; the next ask waiting, or the same one behind a new check. */
+    private fun closeReviewed() {
+        if (loginAsk?.locked == true) loginAsk = null
+        reviewedBots = null
+        lockedAsk = null
+        nextLockedAsk()
+    }
+
+    /** The oldest ask waiting on this locked computer, of the vault in front, not set aside; one answered elsewhere, or over, goes. */
+    private fun nextLockedAsk() {
+        if (vault != null) {
+            lockedAsk = null; reviewedBots = null
+            if (loginAsk?.locked == true) loginAsk = null
+            nextLoginAsk()
+            return
+        }
+        val open = try { autoSync.lockedLoginAsks() } catch (e: Exception) { emptyList() }
+        val ids = open.map { it.id }.toSet()
+        lockedSetAside.retainAll(ids)
+        val up = loginAsk?.takeIf { it.locked }
+        if (up != null && !up.allowing && up.ask.id !in ids) { loginAsk = null; reviewedBots = null }
+        if (lockedAsk?.let { it.ask.id !in ids } == true) lockedAsk = null
+        if (loginAsk == null && lockedAsk == null)
+            open.sortedBy { it.atMs }.firstOrNull { it.id !in lockedSetAside }?.let { lockedAsk = LockedLoginAskState(it); raise++ }
+        publish()
+    }
+
+    /** Review: one user check opens who asks, and which of the logins it asks for are in quick access here. */
+    override fun reviewLoginAsk() = onMain {
+        val shown = lockedAsk ?: return@onMain
+        if (shown.checking || vault != null) return@onMain
+        val ask = shown.ask
+        lockedAsk = shown.copy(checking = true); publish()
+        fun still() = vault == null && lockedAsk?.ask?.id == ask.id
+        fun back(needsUnlock: Boolean = false) = onMain { if (still()) { lockedAsk = LockedLoginAskState(ask, needsUnlock = needsUnlock); publish() } }
+        approve(com.vulti.engine.LoginAskWords.reviewReason, null, onNo = { back() }) {
+            val bots = try { quick.lockedBots() } catch (e: Exception) { warn("review ask", e); null }
+            val list = bots?.let { ask.reviewed(it) }
+            if (bots == null || list == null) { back(needsUnlock = bots != null); return@approve }
+            onMain {
+                if (!still()) return@onMain
+                lockedAsk = null
+                reviewedBots = bots.filter { it.id == ask.memberId }
+                loginAsk = LoginAskState(list, locked = true, needUnlock = ask.needUnlock(bots))
+                publish()
+                try {
+                    timers.schedule({ onMain { if (loginAsk?.let { it.ask === list && !it.allowing } == true) closeReviewed() } },
+                        com.vulti.engine.LOCKED_REVIEW_MS, TimeUnit.MILLISECONDS)
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /** Allow on the locked computer: the check was Review's. */
+    private fun allowLocked(shown: LoginAskState, chosen: List<String>, minutes: Int) {
+        val bots = reviewedBots ?: run { closeReviewed(); return }
+        loginAsk = shown.copy(allowing = true); publish()
+        io.execute {
+            try { autoSync.allowLockedLogins(shown.ask.id, bots, chosen, minutes, shown.ask.home) } catch (e: Exception) { warn("allow logins, locked", e) }
+            onMain { if (loginAsk?.ask?.id == shown.ask.id) closeReviewed() }
+        }
     }
 
     override fun askOwnerCode(host: String, username: String): String? {

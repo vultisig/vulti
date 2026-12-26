@@ -1890,5 +1890,14 @@
  "This vault is no longer on this device. Close this and try again.": "Ce coffre n’est plus sur cet appareil. Fermez ceci et réessayez.",
  "Vulti could not set those files aside.": "Vulti n’a pas pu mettre ces fichiers de côté.",
  "Vulti is busy. Try again in a moment.": "Vulti est occupé. Réessayez dans un instant.",
- "Your other vault's device": "Appareil de votre autre coffre"
+ "Your other vault's device": "Appareil de votre autre coffre",
+ "A bot is asking for logins": "Un bot demande des identifiants",
+ "Review": "Examiner",
+ "Review to see which bot and what it wants. The vault stays locked.": "Examinez quel bot demande et ce qu’il veut. Le coffre reste verrouillé.",
+ "See what a bot is asking for": "Voir ce qu’un bot demande",
+ "What it asks for isn't in quick access. Unlock to answer.": "Ce qu’il demande n’est pas dans l’accès rapide. Déverrouillez pour répondre.",
+ "Unlock to answer for {0} more.": {
+  "one": "Déverrouillez pour répondre pour {0} autre.",
+  "other": "Déverrouillez pour répondre pour {0} autres."
+ }
 }

@@ -449,3 +449,103 @@ pub fn open_login_grant(
     }
     Ok(note.grant)
 }
+
+/// What a locked device keeps of one bot, to answer its asks (SPEC.md 6.33):
+/// the logins it has ask first that Get finds on a locked device too, as a
+/// grant gives them. `key` and `name` are kept in here, under the same seal
+/// as the passwords, so that nothing beside them can point an Allow at
+/// another key.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct LockedBot {
+    pub id: String,
+    pub name: String,
+    /// The bot's device key (`SharedMember.key`): grants are sealed to it.
+    pub key: Vec<u8>,
+    pub logins: Vec<GrantLogin>,
+}
+
+/// The bots of the unlocked vault as a locked device keeps them. Only
+/// logins in quick access (`Entry.quick`): one that a locked Get does not
+/// find is not given while locked either. Never a secret key, which a
+/// locked device does not hold, and never a one-time code.
+#[uniffi::export]
+pub fn locked_bots(state: SharedState, entries: Vec<Entry>) -> Vec<LockedBot> {
+    state
+        .members
+        .iter()
+        .filter(|m| m.agent && m.ask)
+        .map(|m| LockedBot {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            key: m.key.clone(),
+            logins: {
+                let shared = shared_ids(member_share(state.clone(), m.id.clone()), entries.clone());
+                entries
+                    .iter()
+                    .filter(|e| is_login(e) && e.quick && !m.open_ids.contains(&e.id))
+                    .filter(|e| shared.binary_search(&e.id).is_ok())
+                    .filter_map(|e| grant_item(e.clone()))
+                    .take(MAX_ASK_FIRST)
+                    .collect()
+            },
+        })
+        .filter(|b| !b.logins.is_empty())
+        .collect()
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LockedBotsNote {
+    /// Always "locked_bots".
+    t: String,
+    v: u8,
+    /// The vault they are of.
+    mark: String,
+    bots: Vec<LockedBot>,
+}
+
+const LOCKED_BOTS_TAG: &str = "locked_bots";
+
+/// Seal `bots` of the vault with `mark` to a device's own quick key
+/// (`device_key`: its public half). Needs no user check.
+#[uniffi::export]
+pub fn seal_locked_bots(
+    device_key: Vec<u8>,
+    mark: String,
+    bots: Vec<LockedBot>,
+) -> Result<Vec<u8>> {
+    let recipient = PublicKey::from_sec1_bytes(&device_key).map_err(|_| VultiError::Malformed {
+        reason: "bad device key".into(),
+    })?;
+    let plain = to_blob(&LockedBotsNote {
+        t: LOCKED_BOTS_TAG.to_owned(),
+        v: 1,
+        mark,
+        bots,
+    })?;
+    Ok(vulti_core::share::seal_to_device(
+        &recipient, &plain, &mut OsRng,
+    )?)
+}
+
+/// Open what `seal_locked_bots` made for the vault with `mark`. One
+/// device-key operation: call it under a user check. Fails for another
+/// vault's.
+#[uniffi::export]
+pub fn open_locked_bots(
+    key: Arc<dyn DeviceKeyProvider>,
+    own_key: Vec<u8>,
+    mark: String,
+    sealed: Vec<u8>,
+) -> Result<Vec<LockedBot>> {
+    let own = PublicKey::from_sec1_bytes(&own_key).map_err(|_| VultiError::Malformed {
+        reason: "bad device key".into(),
+    })?;
+    let plain = vulti_core::share::open_with_device(&Adapter(key.as_ref()), &own, &sealed)?;
+    let note: LockedBotsNote = from_blob(&plain)?;
+    if note.t != LOCKED_BOTS_TAG || note.v != 1 || note.mark != mark {
+        return Err(VultiError::Malformed {
+            reason: "not this vault's bots".into(),
+        });
+    }
+    Ok(note.bots)
+}

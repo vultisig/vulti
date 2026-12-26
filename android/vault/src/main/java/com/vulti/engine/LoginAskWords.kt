@@ -57,6 +57,19 @@ object LoginAskWords {
         }
     }
 
+    /** On a locked device, before the user check: that a bot asks, and no more. */
+    val lockedTitle: String get() = tr("A bot is asking for logins")
+    val lockedLine: String get() = tr("Review to see which bot and what it wants. The vault stays locked.")
+
+    /** The user check's reason for Review. */
+    val reviewReason: String get() = tr("See what a bot is asking for")
+
+    /** After it: nothing it asks for is in quick access. */
+    val needsUnlock: String get() = tr("What it asks for isn't in quick access. Unlock to answer.")
+
+    /** Under a locked device's rows: [n] more asked for that only an unlock gives. Null: none. */
+    fun needUnlockLine(n: Int): String? = if (n <= 0) null else trn(n, "Unlock to answer for {0} more.")
+
     /** The bot's own words, in quotes. Never Vulti's. */
     fun says(a: LoginAsk): String = "“${a.reason}”"
 

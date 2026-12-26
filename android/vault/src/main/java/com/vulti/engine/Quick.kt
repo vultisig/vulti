@@ -401,6 +401,20 @@ class QuickTier(
     }
 
     /**
+     * Review, on a bot's ask for logins while locked (SPEC.md 6.33): under
+     * one approval, each bot and the quick access logins it may ask for,
+     * as the vault last left them here. Empty: none kept, or not this vault's.
+     */
+    fun lockedBots(): List<LockedBot> {
+        val own = publicKey?.invoke() ?: return emptyList()
+        val sealed = vaults.lockedBots() ?: return emptyList()
+        val main = vaults.homeVault() ?: return emptyList()
+        synchronized(this) { takeApproval() }
+        return try { openLockedBots(Limited(key, 1), own, vaultMark(main), sealed) }
+        catch (e: VultiException.DeviceKey) { throw e } catch (e: VultiException) { emptyList() }
+    }
+
+    /**
      * Get for what a person types on the home screen: "github" finds every
      * login whose site is named github, each with its site, and any file
      * labelled github; "github.com" is that site only. One approval, one key

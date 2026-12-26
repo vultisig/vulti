@@ -63,6 +63,8 @@ class DesktopStore internal constructor(
     private val mainLogFile = dir.resolve("main.log")
     private val inboxLogFile = dir.resolve("inbox.log")
     private val peerActivityFile = dir.resolve("activity-peers.json")
+    private val lockedBotsFile = dir.resolve("locked-bots.bin")
+    private val lockedGrantsFile = dir.resolve("locked-grants.json")
     private val devicePackageFile = dir.resolve("device.bin")
     private val inboxDoneFile = dir.resolve("inbox-done.txt")
     private val peersFile = dir.resolve("peers.json")
@@ -112,7 +114,7 @@ class DesktopStore internal constructor(
         // A real unlock may write the activity box (the decoy's key and logins) and empties the uses, a decoy
         // unlock never: so they are levelled too.
         // The log copy and the inbox log too: a real unlock writes them, a decoy unlock never.
-        for (f in listOf(quickFile, decoyQuickFile, activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile, peerActivityFile)) if (f.isRegularFile()) {
+        for (f in listOf(quickFile, decoyQuickFile, activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile, peerActivityFile, lockedBotsFile, lockedGrantsFile)) if (f.isRegularFile()) {
             try { Fs.writeAtomic(f, Files.readAllBytes(f)) } catch (e: IOException) {}
             Fs.setTimes(f, now)
         }
@@ -212,6 +214,10 @@ class DesktopStore internal constructor(
     override fun saveInboxLog(bytes: ByteArray?) = locked { put(inboxLogFile, bytes) }
     override fun loadPeerActivity(): ByteArray? = locked { read(peerActivityFile) }
     override fun savePeerActivity(bytes: ByteArray?) = locked { put(peerActivityFile, bytes) }
+    override fun loadLockedBots(): ByteArray? = locked { read(lockedBotsFile) }
+    override fun saveLockedBots(bytes: ByteArray?) = locked { put(lockedBotsFile, bytes) }
+    override fun loadLockedGrants(): ByteArray? = locked { read(lockedGrantsFile) }
+    override fun saveLockedGrants(bytes: ByteArray?) = locked { put(lockedGrantsFile, bytes) }
     // The network identity is the computer's, kept once at the root.
     override fun loadTailcat(): ByteArray? = device.loadTailcat()
     override fun saveTailcat(bytes: ByteArray?) = device.saveTailcat(bytes)

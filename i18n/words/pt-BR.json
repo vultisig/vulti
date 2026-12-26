@@ -1890,5 +1890,14 @@
  "This vault is no longer on this device. Close this and try again.": "Este cofre não está mais neste dispositivo. Feche isto e tente de novo.",
  "Vulti could not set those files aside.": "O Vulti não conseguiu separar esses arquivos.",
  "Vulti is busy. Try again in a moment.": "O Vulti está ocupado. Tente de novo em um momento.",
- "Your other vault's device": "Dispositivo do seu outro cofre"
+ "Your other vault's device": "Dispositivo do seu outro cofre",
+ "A bot is asking for logins": "Um bot está pedindo logins",
+ "Review": "Revisar",
+ "Review to see which bot and what it wants. The vault stays locked.": "Revise qual bot é e o que ele quer. O cofre continua bloqueado.",
+ "See what a bot is asking for": "Ver o que um bot está pedindo",
+ "What it asks for isn't in quick access. Unlock to answer.": "O que ele pede não está no acesso rápido. Desbloqueie para responder.",
+ "Unlock to answer for {0} more.": {
+  "one": "Desbloqueie para responder por mais {0}.",
+  "other": "Desbloqueie para responder por mais {0}."
+ }
 }

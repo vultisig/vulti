@@ -697,8 +697,11 @@ fun <T> codeLoginAsked(logins: List<T>, host: String, username: String, of: (T) 
 const val MAX_KEPT_MEMBERS = 64
 
 /** A phone member of the main vault, public keys only: whom a locked device of the vault lets in ("A member, while locked"). */
-class KeptMember(val id: String, val identity: ByteArray, val key: ByteArray) {
-    fun toJson(): Map<String, Any?> = mapOf("id" to id, "identity" to B64.encode(identity), "key" to B64.encode(key))
+class KeptMember(val id: String, val identity: ByteArray, val key: ByteArray,
+                 /** A bot: a locked device takes its asks for logins, and no one else's (SPEC.md 6.33). */
+                 val bot: Boolean = false) {
+    fun toJson(): Map<String, Any?> = mapOf("id" to id, "identity" to B64.encode(identity), "key" to B64.encode(key)) +
+        (if (bot) mapOf("bot" to true) else emptyMap())
 
     companion object {
         fun from(v: Any?): KeptMember? = try {
@@ -706,7 +709,7 @@ class KeptMember(val id: String, val identity: ByteArray, val key: ByteArray) {
             val id = (o["id"] as String).takeIf { it.length in 1..128 }
             val identity = B64.decode(o["identity"] as String)
             val key = B64.decode(o["key"] as String)
-            if (id == null || !Pins.valid(identity) || key.size != 65) null else KeptMember(id, identity, key)
+            if (id == null || !Pins.valid(identity) || key.size != 65) null else KeptMember(id, identity, key, o["bot"] == true)
         } catch (_: Exception) { null }
     }
 }
@@ -933,6 +936,18 @@ interface DeviceStore : TailcatStore {
      */
     fun loadPeerActivity(): ByteArray? = null
     fun savePeerActivity(bytes: ByteArray?) {}
+    /**
+     * What this device needs to answer a bot's ask for logins while locked
+     * (SPEC.md 6.33): `sealLockedBots`, sealed to its quick key. Null: none.
+     */
+    fun loadLockedBots(): ByteArray? = null
+    fun saveLockedBots(bytes: ByteArray?) {}
+    /**
+     * The grants allowed here while locked that the vault's sharing record
+     * does not have yet ([Vaults.lockedGrants]): ids and times, no passwords. Null: none.
+     */
+    fun loadLockedGrants(): ByteArray? = null
+    fun saveLockedGrants(bytes: ByteArray?) {}
     /** A device package as it came (sealed to this device's key), beside the main vault, waiting for the next Get. */
     fun loadDevicePackage(): ByteArray? = null
     fun saveDevicePackage(bytes: ByteArray?) {}
@@ -1396,6 +1411,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
             files.saveAppLinks(null)
             files.saveActivity(null)
             files.savePeerActivity(null)
+            files.saveLockedBots(null)
+            files.saveLockedGrants(null)
             files.saveUses(null)
             files.saveInboxDone(null)
             files.savePeers(null)
@@ -1608,6 +1625,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
             files.saveInboxLog(null)
             HeldLog.forget(files)
             files.saveDevicePackage(null)
+            files.saveLockedBots(null)
+            files.saveLockedGrants(null)
             files.savePeers(null)
             // There from the start, so its being there says nothing.
             if (files.keepsActivity && files.loadActivity() == null) files.saveActivity(ActivityBox().toBytes())
@@ -1617,6 +1636,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
     /** The home's vault is gone: everything kept beside it for the locked device goes. */
     private fun clearVaultFiles() = synchronized(files) {
         files.saveMain(null)
+        files.saveLockedBots(null)
+        files.saveLockedGrants(null)
         files.saveQuick(null)
         files.saveDecoyQuick(null)
         files.saveMainRoster(null)
@@ -2080,6 +2101,38 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
             codeLogins = codeLogins?.take(MAX_CODE_LOGINS) ?: r.codeLogins)
         if (!next.toBytes().contentEquals(r.toBytes())) files.saveMainRoster(next.toBytes())
     }
+
+    // ------------------------------------- a bot's ask for logins while locked (SPEC.md 6.33)
+
+    /** `sealLockedBots` as the unlocked vault [vault], or an unlocked device of it, last gave it; null: no bot has any. */
+    fun keepLockedBots(vault: ByteArray, sealed: ByteArray?) = synchronized(files) { if (isHomeVault(vault)) files.saveLockedBots(sealed) }
+
+    fun lockedBots(): ByteArray? = synchronized(files) { if (files.loadMain() == null) null else files.loadLockedBots() }
+
+    /** The grants allowed here while locked and not in the vault yet, each with its member's id. */
+    fun lockedGrants(): List<Pair<String, uniffi.vulti_ffi.MemberGrant>> = synchronized(files) {
+        val list = try { files.loadLockedGrants()?.let { Json.parseObject(String(it, Charsets.UTF_8))["grants"] as? List<*> } } catch (_: Exception) { null }.orEmpty()
+        list.mapNotNull { v ->
+            val o = v as? Map<*, *> ?: return@mapNotNull null
+            val id = o["id"] as? String ?: return@mapNotNull null
+            val member = o["member"] as? String ?: return@mapNotNull null
+            fun num(k: String) = ((o[k] as? Number)?.toLong() ?: 0L).coerceAtLeast(0)
+            member to uniffi.vulti_ffi.MemberGrant(id, (o["ids"] as? List<*>).orEmpty().filterIsInstance<String>(), num("keys").toUInt(),
+                if (o["purpose"] == "change") "change" else "use", num("at").toULong(), num("until").toULong())
+        }
+    }
+
+    fun keepLockedGrant(member: String, g: uniffi.vulti_ffi.MemberGrant) = synchronized(files) {
+        saveLockedGrants(lockedGrants().filter { it.second.id != g.id } + (member to g))
+    }
+
+    /** [ids] are in the vault now, or over. */
+    fun dropLockedGrants(ids: Set<String>) = synchronized(files) { saveLockedGrants(lockedGrants().filter { it.second.id !in ids }) }
+
+    private fun saveLockedGrants(l: List<Pair<String, uniffi.vulti_ffi.MemberGrant>>) = files.saveLockedGrants(if (l.isEmpty()) null else
+        Json.write(mapOf("v" to 1, "grants" to l.map { (m, g) ->
+            mapOf("id" to g.id, "member" to m, "ids" to g.ids, "keys" to g.keys.toLong(), "purpose" to g.purpose, "at" to g.at.toLong(), "until" to g.until.toLong())
+        })).toByteArray())
 
     /** A locked device: whether [host] / [username] is a shared login with a code, as the unlocked vault last listed them. */
     fun codeLoginKnown(host: String, username: String): Boolean {

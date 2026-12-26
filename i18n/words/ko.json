@@ -1827,5 +1827,13 @@
  "This vault is no longer on this device. Close this and try again.": "이 보관함은 더 이상 이 기기에 없습니다. 이 창을 닫고 다시 시도하세요.",
  "Vulti could not set those files aside.": "파일을 따로 두지 못했습니다.",
  "Vulti is busy. Try again in a moment.": "Vulti가 작업 중입니다. 잠시 후 다시 시도하세요.",
- "Your other vault's device": "다른 보관함의 기기"
+ "Your other vault's device": "다른 보관함의 기기",
+ "A bot is asking for logins": "봇이 로그인 정보를 요청합니다",
+ "Review": "확인하기",
+ "Review to see which bot and what it wants. The vault stays locked.": "어떤 봇이 무엇을 요청하는지 확인하세요. 보관함은 잠긴 상태로 유지됩니다.",
+ "See what a bot is asking for": "봇이 요청하는 내용 보기",
+ "What it asks for isn't in quick access. Unlock to answer.": "요청한 항목이 빠른 접근에 없습니다. 잠금을 해제하고 응답하세요.",
+ "Unlock to answer for {0} more.": {
+  "other": "{0}개가 더 있습니다. 잠금을 해제하고 응답하세요."
+ }
 }

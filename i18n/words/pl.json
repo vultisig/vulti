@@ -1953,5 +1953,15 @@
  "This vault is no longer on this device. Close this and try again.": "Tego sejfu nie ma już na tym urządzeniu. Zamknij to i spróbuj ponownie.",
  "Vulti could not set those files aside.": "Vulti nie może odłożyć tych plików.",
  "Vulti is busy. Try again in a moment.": "Vulti jest zajęte. Spróbuj ponownie za chwilę.",
- "Your other vault's device": "Urządzenie drugiego sejfu"
+ "Your other vault's device": "Urządzenie drugiego sejfu",
+ "A bot is asking for logins": "Bot prosi o konta",
+ "Review": "Sprawdź",
+ "Review to see which bot and what it wants. The vault stays locked.": "Sprawdź, który bot prosi i o co. Sejf pozostaje zablokowany.",
+ "See what a bot is asking for": "Zobacz, o co prosi bot",
+ "What it asks for isn't in quick access. Unlock to answer.": "Tego, o co prosi, nie ma w szybkim dostępie. Odblokuj, aby odpowiedzieć.",
+ "Unlock to answer for {0} more.": {
+  "one": "Odblokuj, aby odpowiedzieć na jeszcze {0}.",
+  "few": "Odblokuj, aby odpowiedzieć na jeszcze {0}.",
+  "many": "Odblokuj, aby odpowiedzieć na jeszcze {0}."
+ }
 }

@@ -404,6 +404,8 @@ interface Actions {
     fun declineLoginAsk() {}
     /** Back from the ask: set aside on this device. */
     fun closeLoginAsk() {}
+    /** On a locked phone, Review: one user check, then who asks and for what ([Screen.LoginAsk]). */
+    fun reviewLoginAsk() {}
     /** "Share with a phone": the share QR. */
     fun startShare() {}
     /** A tap on the link status: the open vault shows its unlock code again, for another device to open too. */

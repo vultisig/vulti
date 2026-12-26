@@ -1827,5 +1827,13 @@
  "This vault is no longer on this device. Close this and try again.": "此保险库已不在此设备上。请关闭后重试。",
  "Vulti could not set those files aside.": "Vulti 无法搁置这些文件。",
  "Vulti is busy. Try again in a moment.": "Vulti 正忙。请稍后再试。",
- "Your other vault's device": "你的另一个保险库的设备"
+ "Your other vault's device": "你的另一个保险库的设备",
+ "A bot is asking for logins": "有机器人想使用登录信息",
+ "Review": "查看",
+ "Review to see which bot and what it wants. The vault stays locked.": "查看是哪个机器人以及它想要什么。保险库保持锁定。",
+ "See what a bot is asking for": "查看机器人的请求",
+ "What it asks for isn't in quick access. Unlock to answer.": "它请求的内容不在快速访问中。解锁后即可答复。",
+ "Unlock to answer for {0} more.": {
+  "other": "还有 {0} 个，解锁后即可答复。"
+ }
 }

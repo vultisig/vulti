@@ -595,7 +595,18 @@ data class MemberAskState(val ask: com.vulti.engine.MemberAsk, val second: Boole
  * A bot asks for logins (SPEC.md 6.33): Allow (after the user check) or
  * Decline. [allowing]: the user check is open. Allowed, it closes.
  */
-data class LoginAskState(val ask: com.vulti.engine.LoginAsk, val allowing: Boolean = false)
+data class LoginAskState(val ask: com.vulti.engine.LoginAsk, val allowing: Boolean = false,
+                         /** Opened by Review on a locked computer: Allow needs no second check. */
+                         val locked: Boolean = false,
+                         /** Locked: how many more it asks for that only an unlock gives. */
+                         val needUnlock: Int = 0)
+
+/**
+ * The same on a locked computer, before the user check: that a bot asks, and
+ * no more. Review opens [LoginAskState]. [needsUnlock]: nothing it asks for
+ * is in quick access.
+ */
+data class LockedLoginAskState(val ask: com.vulti.engine.LockedLoginAsk, val checking: Boolean = false, val needsUnlock: Boolean = false)
 
 /**
  * What the screens know of the vaults on this device. [colour]: the app's
@@ -622,8 +633,10 @@ data class UiState(
     val screen: Screen = Screen.Loading,
     /** The vaults on this computer: the colour in front, the other one's logo, (+), the colour picker. */
     val homes: HomesUi = HomesUi(),
-    /** A bot's ask for logins ([LoginAskState]); shown over any screen, after the code asks, only while unlocked. */
+    /** A bot's ask for logins ([LoginAskState]); shown over any screen, after the code asks. Locked: only once reviewed. */
     val loginAsk: LoginAskState? = null,
+    /** Locked, that a bot asks ([LockedLoginAskState]): over the locked home. */
+    val lockedAsk: LockedLoginAskState? = null,
     /** Bots' Allows running now (no passwords): each bot's page lists its own, with End access. */
     val loginGrants: List<com.vulti.engine.RunningGrant> = emptyList(),
     /** On a bot's page and its Always available list: the logins it gets, A to Z. */
@@ -1098,6 +1111,8 @@ interface DesktopActions {
     fun declineLoginAsk() {}
     /** The ask set aside on this device, unanswered. */
     fun closeLoginAsk() {}
+    /** On a locked computer, Review: one user check, then who asks and for what. */
+    fun reviewLoginAsk() {}
     /** Share with an account here: it becomes a member and gets its package. */
     fun shareWithAccount(uid: Long)
     /** Show share code: the share QR; a new phone is asked about ([Screen.ShareAsk]), a member updates without a question. */

@@ -89,6 +89,9 @@ internal fun LoginAskScreen(s: Screen.LoginAsk, a: Actions) {
         LoginAskWords.codesLine(ask, ticked)?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        LoginAskWords.needUnlockLine(s.needUnlock)?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tr("For||how long"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

@@ -105,7 +105,8 @@ class DemoActivity : ComponentActivity(), Detached {
                 stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage); stack.addLast(Screen.SharingPage)
                 stack.addLast(Screen.SharingMember(DEMO_BOT.id))
             }
-            is Screen.LoginAsk -> stack.addLast(Screen.VaultList)
+            is Screen.LoginAsk -> stack.addLast(if (s.locked) Screen.Home() else Screen.VaultList)
+            is Screen.LockedLoginAsk -> stack.addLast(Screen.Home())
             is Screen.ShareCode, is Screen.ShareAsk -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage) }
             is Screen.AddLocked, is Screen.AddItemLocked, is Screen.Inbox -> stack.addLast(Screen.Home())
             else -> {}
@@ -230,10 +231,11 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun endLoginAccess(grant: String) { state = state.copy(loginGrants = state.loginGrants.filter { it.id != grant }) }
         override fun allowLoginAsk(ids: Set<String>, minutes: Int) {
             val s = state.screen as? Screen.LoginAsk ?: return
-            if (ids.isEmpty()) declineLoginAsk() else { stack.clear(); show(Screen.VaultList) }
+            if (ids.isEmpty()) declineLoginAsk() else { stack.clear(); show(if (s.locked) Screen.Home() else Screen.VaultList) }
         }
-        override fun declineLoginAsk() { stack.clear(); show(Screen.VaultList) }
-        override fun closeLoginAsk() { stack.clear(); show(Screen.VaultList) }
+        override fun declineLoginAsk() { val s = state.screen; stack.clear(); show(if ((s as? Screen.LoginAsk)?.locked == true) Screen.Home() else Screen.VaultList) }
+        override fun closeLoginAsk() { val s = state.screen; stack.clear(); show(if (s is Screen.LockedLoginAsk) Screen.Home() else Screen.VaultList) }
+        override fun reviewLoginAsk() { show(Screen.LoginAsk(demoLoginAsk(change = false), locked = true, needUnlock = 1)) }
         override fun startShare() = push(Screen.ShareCode(DEMO_SHARE_QR))
         override fun answerShare(share: Boolean) {
             stack.clear(); stack.addLast(Screen.VaultList)
@@ -294,6 +296,9 @@ class DemoActivity : ComponentActivity(), Detached {
             return com.vulti.engine.LoginAsk("ask1", DEMO_BOT.id, DEMO_BOT.name, "", if (change) "change" else "use",
                 if (change) "change the weak and reused passwords" else "pay the electricity bill", logins, System.currentTimeMillis())
         }
+
+        /** The same ask on a locked phone, before its user check. */
+        private fun demoLockedAsk() = com.vulti.engine.LockedLoginAsk("ask1", DEMO_BOT.id, listOf("e4", "e11"), "use", "pay the electricity bill", System.currentTimeMillis())
 
         /** The demo's "what is shared now": Pat's Pixel holds it. */
         private val DEMO_DIGEST = "d".repeat(64)
@@ -503,6 +508,8 @@ class DemoActivity : ComponentActivity(), Detached {
                 "settings-bot-always" -> bot(u, Screen.BotAlways(DEMO_BOT.id))
                 "settings-bot-grant" -> bot(u, Screen.GrantLogins(DEMO_BOT.id, "g1"))
                 "login-ask" -> bot(u, Screen.LoginAsk(demoLoginAsk(change = false)))
+                "login-ask-locked" -> home.copy(screen = Screen.LockedLoginAsk(demoLockedAsk()))
+                "login-ask-reviewed" -> home.copy(screen = Screen.LoginAsk(demoLoginAsk(change = false), locked = true, needUnlock = 1))
                 "login-ask-change" -> bot(u, Screen.LoginAsk(demoLoginAsk(change = true)))
                 "share-code" -> u.copy(screen = Screen.ShareCode(DEMO_SHARE_QR))
                 "share-code-nowifi" -> u.copy(screen = Screen.ShareCode(DEMO_SHARE_QR), onWifi = false)

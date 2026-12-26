@@ -74,6 +74,10 @@ fun LoginAskOverlay(s: LoginAskState, a: DesktopActions, nowMs: Long) = Overlay(
         Text(it, Modifier.padding(horizontal = 24.dp, vertical = 4.dp).testTag("loginCodes"), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    LoginAskWords.needUnlockLine(s.needUnlock)?.let {
+        Text(it, Modifier.padding(horizontal = 24.dp, vertical = 4.dp).testTag("loginNeedUnlock"), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(tr("For||how long"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Segments(LoginAskWords.CHOICES, choice, { choice = it }, "loginFor")

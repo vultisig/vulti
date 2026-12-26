@@ -411,6 +411,24 @@ class UiFlowTest {
             onAllNodesWithText("Reused on 3 logins · Weak. Too short").assertCountEquals(0)
             onNodeWithText("Includes 2FA codes for the next 8 hours.").assertExists()
         }
+        // On a locked computer: that a bot asks, never who or what; then Review, or Unlock when nothing is in quick access.
+        uiTest(Fixtures.lockedHome().copy(lockedAsk = Fixtures.lockedAsk())) { fake ->
+            onNodeWithText("A bot is asking for logins").assertExists()
+            onAllNodesWithText("Example Bot", substring = true).assertCountEquals(0)
+            onAllNodesWithText("example bill", substring = true).assertCountEquals(0)
+            onNodeWithTag("askReview").performClick()
+            assertEquals(listOf("reviewLoginAsk"), fake.calls)
+        }
+        uiTest(Fixtures.lockedHome().copy(lockedAsk = Fixtures.lockedAsk(needsUnlock = true))) { _ ->
+            onAllNodesWithTag("askReview").assertCountEquals(0)
+            onNodeWithTag("askUnlock").assertExists()
+            onNodeWithTag("askNotNow").performClick()
+            mainClock.advanceTimeBy(300)
+            onAllNodesWithTag("lockedAsk").assertCountEquals(0)
+        }
+        uiTest(Fixtures.lockedHome().copy(loginAsk = Fixtures.loginAsk().copy(locked = true, needUnlock = 1))) { _ ->
+            onNodeWithText("Unlock to answer for 1 more.").assertExists()
+        }
         // After an open code ask.
         val code = com.vulti.engine.MemberAsk("c1", "bank.example", "alex@example.com", "Example Phone", "", Fixtures.NOW)
         uiTest(Fixtures.unlocked().copy(loginAsk = Fixtures.loginAsk(), memberAsk = com.vulti.desktop.core.MemberAskState(code))) { _ ->

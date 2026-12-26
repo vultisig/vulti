@@ -135,6 +135,7 @@ fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: Ui
                     state.agentAsk?.let { AgentAccessSheet(it, a, state.agentMinutes) }
                     state.memberAsk?.let { OfHome(it.ask.home) { MemberAskOverlay(it, a) } }
                     // A bot's ask for logins (SPEC.md 6.33): after the code asks.
+                    if (state.memberAsk == null && state.codeAsk == null) state.lockedAsk?.let { OfHome(it.ask.home) { LockedLoginAskOverlay(it, a) } }
                     if (state.memberAsk == null && state.codeAsk == null) state.loginAsk?.let { OfHome(it.ask.home) { LoginAskOverlay(it, a, env.now()) } }
                     state.error?.let { ErrorAlert(it) { a.dismissError() } }
                     state.asking?.let { AskingOverlay(it) }
