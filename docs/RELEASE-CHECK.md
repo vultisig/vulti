@@ -77,8 +77,8 @@ runs it on the tag too, and nothing is released if it fails.
 checkout of what the site was deployed from.
 
 1. **By script.** It is the latest release, every download opens under both
-   addresses, the site shows the version, and every page is the one in the
-   repo.
+   addresses and has the SHA-256 that `SHA256SUMS` says, the site shows the
+   version, and every page is the one in the repo.
 2. **The files themselves.** Download them. `vulti-agent --version` and the
    installers' own version say 26.N, and each carries the runtime's licences.
 3. **Stores.** Each listing that is live shows 26.N, the right pictures and
@@ -203,7 +203,10 @@ Newest first.
 
 **Not checked**
 
-- Store listings: not public yet.
+- The App Store listing: not public yet. Google Play had 26.7 on 26 December:
+  its version, name, publisher, text, data safety answers and privacy link are
+  the ones in `docs/store`, and the site links it. Its pictures could not be
+  opened from here.
 - The Windows `.exe`'s own version, and the Windows, macOS and Arm programs
   beyond the version in their files.
 - An update on each real device.

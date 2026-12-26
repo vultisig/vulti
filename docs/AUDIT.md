@@ -313,6 +313,7 @@ Fix: drop the kind words from the locked table, or list this under "Not protecte
 The release workflow uploads installers and `vulti-agent` as they are. The site's install line for a bot pipes the download straight into `tar`. No Apple, Android or extension build runs in CI.
 Where: `.github/workflows/desktop.yml:246-295`.
 Fix: publish SHA-256 sums and build attestations, sign the installers, and check the sum in the install instructions.
+Since 26 December 2026, for the release after 26.8: `SHA256SUMS` and GitHub build attestations for every download, and how to check them in `docs/REMOTE-AGENT.md`. Still open: the installers are not signed, and the install line for a bot does not check what it downloads.
 
 **V-12. The picture key's robustness is tested only by simulation.** Confirmed.
 "Screenshot, crop, JPEG, or a photo of a print" rests on a simulated JPEG, a simulated print and one crop size. No real printer, camera or JPEG library is in the tests. The one test that hides a key and reads it back is skipped in debug builds, which is how CI runs.

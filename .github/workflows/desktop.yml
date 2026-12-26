@@ -439,11 +439,37 @@ jobs:
           path: desktop/build/dist/vulti-agent-${{ matrix.res }}.tar.gz
           if-no-files-found: error
 
+  # GitHub's signed record that these files were built by this workflow, from
+  # which commit (docs/REMOTE-AGENT.md "Check a download"). On main too, so a
+  # fault shows before a tag. A job of its own: no build step can sign.
+  attest:
+    if: github.event_name == 'push'
+    needs: [desktop, agent]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: vulti-*
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/vulti-agent-*/*.tar.gz
+            dist/vulti-linux-*/deb/*.deb
+            dist/vulti-linux-*/rpm/*.rpm
+            dist/vulti-windows-x64/msi/*.msi
+            dist/vulti-windows-x64/exe/*.exe
+
   # On a v* tag, in this order:
   #   1. release: once every agent build passed, the release is published with
   #      the vulti-agent tarballs, but not as latest.
   #   2. installers: once every desktop build passed too, the installers are
-  #      attached, and only then is the release marked latest.
+  #      attached with SHA256SUMS, each file's attestation is checked, and
+  #      only then is the release marked latest.
   # So releases/latest always has every file. If a desktop build fails, the
   # release before stays latest, and the new one has its tarballs under its tag;
   # re-run the failed jobs to finish it.
@@ -495,7 +521,7 @@ jobs:
   # vulti-windows-x64.msi and .exe, vulti-linux-<x64|arm64>.deb and .rpm.
   installers:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [desktop, installed, release]
+    needs: [desktop, installed, release, attest]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -524,6 +550,23 @@ jobs:
           cp dist/vulti-windows-x64/exe/*.exe out/vulti-windows-x64.exe
           ls -la out
           gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Checksums and attestations
+        # Of the files as the release has them, not as this run built them.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          mkdir released
+          cd released
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'vulti-*'
+          test "$(ls | wc -l)" -eq 11
+          for f in *; do
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --source-ref "refs/tags/$TAG"
+          done
+          sha256sum vulti-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
       - name: Mark latest
         # Not over a newer version: a slow or re-run build of an older tag can end after it.
         env:
