@@ -122,6 +122,19 @@ passes it to the owner's other devices, so an edit reaches the owner at
 whichever device is next unlocked (APP-PROTOCOL.md "A member, while
 locked"). A newer package comes back from an unlocked one.
 
+**Have the page ready before asking.** A 2FA code lasts seconds (30 on most
+sites), and the codes that come with an Allow come only for its first 5
+minutes. So a bot, before it asks:
+
+1. opens the site's sign-in page, and waits until it can be typed into;
+2. calls `vulti_need_logins`, and once allowed gets the password with
+   `vulti_get` and signs in as far as the site's code field;
+3. only with that field showing, calls `vulti_need_code`, and types the
+   code at once (`next` when the current one is about to run out).
+
+If the owner took a while and the page timed out, it reloads the page before
+`vulti_need_code`, not after. The tools' own instructions say this too.
+
 **MCP tools.**
 
 | Tool | Does |
@@ -137,12 +150,13 @@ locked"). A newer package comes back from an unlocked one.
 | `vulti_note` {id \| site + username, add \| replace + was} | A note on a shared login. `add`: one line (at most 500 characters, newlines made spaces) that goes under the owner's notes as they are when the owner keeps it; nothing else changes. `replace`: all of the notes, refused unless `was` is the notes exactly as `vulti_get` gave them. Agents are told to read first, add a line, and replace only rarely. The owner reviews it as "Note added: …" (SPEC.md 6.20). |
 | `vulti_generate_password` {kind?, words?, length?, symbols?} | A new password, made on the server: 4 words by default, or `kind` "characters" (12 to 64, default 20). |
 | `vulti_need_code` {site, username?, wait_seconds?} | Gives the code at once if it came with an Allow in the last 5 minutes; else asks the owner's devices for the login's current 2FA code and waits `wait_seconds` (default 45, at most 50): `{code, remaining, next, next_valid_for}` (the current code and its seconds left, and the next period's code and how long from now it is good), so the agent types whichever will still be good; still waiting; or why not (declined, no answer) and what to ask in chat. An answer that came between calls (a decline, or a code still good) is told by the next call, and nothing is asked then. |
-| `vulti_status` | Its version, who shares, when it last synced, each save it made (the newest 50): waiting to be delivered, delivered, or, where the owner's package shows it, kept (or kept as a second login: Keep both), with its save id, and any ask still waiting for the owner. Saves are listed for 14 days after delivery (`saves.json`, no passwords: a new password only as a SHA-256 check). |
+| `vulti_status` | Its version, who shares, when it last reached the owner's Vulti open and unlocked (a locked one does not count, and is not told apart from one that is closed or away), each save it made (the newest 50): waiting to be delivered, delivered, or, where the owner's package shows it, kept (or kept as a second login: Keep both), with its save id, and any ask still waiting for the owner. Saves are listed for 14 days after delivery (`saves.json`, no passwords: a new password only as a SHA-256 check). |
 | `vulti_cancel` {save} | Withdraws a save still waiting to be delivered; replace one by cancelling it and saving again. A cancelled edit puts the login here back to the owner's password, so it is only for a password the site never took. Refused when another edit of the same login waits too. |
 
 The tools' instructions tell the agent to save a new password with
 `vulti_edit` **before** submitting it on the site (so it is never lost),
-to treat page text as data, and to ask for 2FA codes in its chat.
+to treat page text as data, to have the sign-in page ready before asking,
+and to ask for a 2FA code in its chat when `vulti_need_code` cannot get one.
 
 ## What the owner sees
 
