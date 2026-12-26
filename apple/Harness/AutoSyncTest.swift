@@ -1259,6 +1259,21 @@ enum AutoSyncTest {
         await pg.connect(hostAt)
         check(pe.seen.isEmpty, "while a QR is hosted, automatic connections are refused")
         h.paused = false
+        // Added again on another of the owner's devices, under an id this one has not heard of.
+        mg.closeAll()
+        check(await eventually { mg.openSessions == 0 }, "added again: the member's session ends")
+        let known = m.store.member.membership()!
+        var newer = known
+        newer.member = "a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5"
+        try m.store.member.saveMembership(newer)
+        let (ng, ne) = guest(m)
+        await ng.connect(hostAt)
+        check(await eventually { ng.openSessions == 0 } && ne.count(.removed) == 0
+              && m.store.member.membership()?.member == newer.member && exists(m.store.member.quickURL),
+              "added again: an owner's device that has not heard of it does not say it was removed; it keeps everything")
+        try m.store.member.saveMembership(known)
+        await mg.connect(hostAt)
+        check(await eventually { mg.openSessions == 1 }, "added again: known, it connects as before")
         // Removed while connected.
         try await owner.removeMember(memberId)
         check(await eventually { me.count(.removed) == 1 && m.store.member.membership() == nil },

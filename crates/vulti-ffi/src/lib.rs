@@ -3215,8 +3215,8 @@ impl UnlockedVault {
     /// Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
     /// "The owner taking in a member's saves"): a new login, or a change to
     /// a login that is shared. A save that would change a login that is not
-    /// shared, or one that does not open, is dropped. `entries`: the vault's
-    /// entries now (`VaultContents.entries`).
+    /// shared, a passkey, an item or a file, or one that does not open, is
+    /// dropped. `entries`: the vault's entries now (`VaultContents.entries`).
     pub fn member_save_allowed(
         &self,
         sealed: Vec<u8>,
@@ -3235,9 +3235,9 @@ impl UnlockedVault {
                     e.id == id && !e.deleted && e.item.as_ref().is_some_and(|i| i.kind == "note")
                 });
         }
-        // Nothing else that is not a login: a member never adds an item or
-        // a file.
-        if save.file.is_some() || save.item.is_some() {
+        // Nothing else that is not a login: a member never adds an item, a
+        // file or a passkey.
+        if save.file.is_some() || save.item.is_some() || save.passkey.is_some() {
             return false;
         }
         if shared.all {
@@ -4837,6 +4837,16 @@ pub fn member_share(state: SharedState, member_id: String) -> SharedState {
         kinds,
         ..state
     }
+}
+
+/// Whether the owner removed member `member_id`: it is not in `state`, and
+/// the record says it was taken out. An id the record has never held is not
+/// removed: this device may not have heard of the member yet. Only a removed
+/// member is told so, because it deletes what it was given.
+#[uniffi::export]
+pub fn member_removed(state: SharedState, member_id: String) -> bool {
+    !state.members.iter().any(|m| m.id == member_id)
+        && SharedNote::read(&state.base).is_some_and(|n| n.gone.contains_key(&member_id))
 }
 
 /// `state` with member `member_id` given its own choice (`on`), starting as
@@ -7200,6 +7210,45 @@ mod share_status_tests {
             sent_seq: 0,
             synced_version: 0,
         }
+    }
+
+    #[test]
+    fn only_a_member_taken_out_counts_as_removed() {
+        // As `reconcile` reads the record back.
+        let saved = |state: SharedState| {
+            let e = shared_entry(state.clone()).unwrap();
+            SharedState {
+                updated_at: e.updated_at,
+                base: e.notes,
+                ..state
+            }
+        };
+        let empty = SharedState {
+            all: false,
+            ids: vec![],
+            members: vec![],
+            created_at: 1,
+            updated_at: 1,
+            base: String::new(),
+            codes: true,
+            kinds: vec![],
+        };
+        assert!(!member_removed(empty.clone(), "m".into()));
+        let both = SharedState {
+            members: vec![member("m"), member("n")],
+            ..empty
+        };
+        let with = saved(both);
+        assert!(!member_removed(with.clone(), "m".into()));
+        // Added on another device, which this one has not heard of.
+        assert!(!member_removed(with.clone(), "new".into()));
+        let without = saved(SharedState {
+            members: vec![member("n")],
+            ..with
+        });
+        assert!(member_removed(without.clone(), "m".into()));
+        assert!(!member_removed(without.clone(), "n".into()));
+        assert!(!member_removed(without, "new".into()));
     }
 
     #[test]

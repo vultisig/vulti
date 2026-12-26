@@ -899,6 +899,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_max_file_size(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_member_removed(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_member_share(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_min_passphrase_length(
@@ -1866,6 +1868,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_func_max_file_size(uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_func_member_removed(`state`: RustBuffer.ByValue,`memberId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_vulti_ffi_fn_func_member_share(`state`: RustBuffer.ByValue,`memberId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_min_passphrase_length(uniffi_out_err: Pointer, 
@@ -2374,6 +2378,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_max_file_size() and 0xFFFF) != 47553) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_member_removed() and 0xFFFF) != 16899) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_member_share() and 0xFFFF) != 65007) {
@@ -2937,7 +2944,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_keep_decoy_activity() and 0xFFFF) != 19853) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() and 0xFFFF) != 49446) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() and 0xFFFF) != 54122) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 18030) {
@@ -9570,8 +9577,8 @@ public interface UnlockedVaultInterface {
      * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
      * "The owner taking in a member's saves"): a new login, or a change to
      * a login that is shared. A save that would change a login that is not
-     * shared, or one that does not open, is dropped. `entries`: the vault's
-     * entries now (`VaultContents.entries`).
+     * shared, a passkey, an item or a file, or one that does not open, is
+     * dropped. `entries`: the vault's entries now (`VaultContents.entries`).
      */
     fun `memberSaveAllowed`(`sealed`: kotlin.ByteArray, `entries`: List<Entry>, `shared`: SharedState): kotlin.Boolean
     
@@ -9923,8 +9930,8 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
      * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
      * "The owner taking in a member's saves"): a new login, or a change to
      * a login that is shared. A save that would change a login that is not
-     * shared, or one that does not open, is dropped. `entries`: the vault's
-     * entries now (`VaultContents.entries`).
+     * shared, a passkey, an item or a file, or one that does not open, is
+     * dropped. `entries`: the vault's entries now (`VaultContents.entries`).
      */override fun `memberSaveAllowed`(`sealed`: kotlin.ByteArray, `entries`: List<Entry>, `shared`: SharedState): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
@@ -19416,6 +19423,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     UniffiLib.uniffi_vulti_ffi_fn_func_max_file_size(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether the owner removed member `member_id`: it is not in `state`, and
+         * the record says it was taken out. An id the record has never held is not
+         * removed: this device may not have heard of the member yet. Only a removed
+         * member is told so, because it deletes what it was given.
+         */ fun `memberRemoved`(`state`: SharedState, `memberId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_member_removed(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),
+        FfiConverterString.lower(`memberId`),_status)
 }
     )
     }

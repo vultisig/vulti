@@ -239,6 +239,35 @@ fun recordsTest(net: LocalNet) {
         "tcs: tcs_at carries a whole positive number per device id, 1 to 3")
     listOf(a, b, c, m).forEach { it.auto.stop() }
 
+    // ---- a locked phone carries each member's saves as that member's ----
+    a.lock(); c.lock()
+    /** M saves [site] while A and C are locked: locked B keeps it, and nobody else has it. */
+    fun keptByB(site: String) {
+        val before = b.vaults.memberSaves().size
+        m.biometrics()
+        m.quick.saveLocked(site, "mm", "c4rried")
+        b.auto.start(); m.auto.start()
+        check(eventually { b.vaults.memberSaves().size > before }, "carried: locked B keeps M's save for $site")
+        m.auto.stop(); b.auto.stop()
+        check(unlockBoth(a, c, "records") && eventually { a.vault!!.ready && c.vault!!.ready }, "carried: A and C unlock, M and B away")
+    }
+    keptByB("own-choice.example")
+    check(a.vault!!.setOwnChoice(mId, true), "carried: M gets logins of its own choice")
+    a.auto.start(); b.auto.start()
+    check(eventually { a.entries().any { it.host == "own-choice.example" } && b.vaults.memberSaves().isEmpty() }, "carried: A takes M's save from B")
+    val ownId = a.entries().first { it.host == "own-choice.example" }.id
+    check(eventually { ownId in a.vault!!.sharedState(mId).ids } && ownId !in a.vault!!.sharedState().ids,
+        "carried: the new login is shared with M alone, as when M brings it itself")
+    a.auto.stop(); b.auto.stop()
+    a.lock(); c.lock()
+    keptByB("after-removal.example")
+    check(a.vault!!.removeMember(mId), "carried: the owner removes M, and B has not heard")
+    a.auto.start(); b.auto.start()
+    check(eventually { b.vaults.memberSaves().isEmpty() }, "carried: B hands what it kept to A and lets it go")
+    check(a.vault!!.contents.let { v -> (v.entries.map { it.host } + v.pending.map { it.host }).none { it == "after-removal.example" } },
+        "carried: a removed member's save is not taken in")
+    a.auto.stop(); b.auto.stop()
+
     // ---- records that come in the locked role while the vault is open join it, not the next unlock ----
     c.lock()
     val late = a.vault!!.add("late.example", "l", "l4te", "")
