@@ -270,4 +270,4 @@ fun AddAnotherVaultDialog(onAdd: () -> Unit, onScan: () -> Unit, onDismiss: () -
     }
 }
 
-val ADD_ANOTHER_VAULT: String get() = tr("Keep a second vault on this device, apart from this one. Each has its own code, decoy and inbox.")
+val ADD_ANOTHER_VAULT: String get() = tr("Keep a second vault on this device, apart from this one.")

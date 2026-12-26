@@ -36,7 +36,7 @@ fun AppCheckDialog(app: AppCaller, site: String, answer: AppLinks.Answer?, onFil
                         AppLinks.Answer.OTHER_SIGNER ->
                             Text(tr("{0} has an app with this name, but this copy was signed by someone else. It could be made to steal your password.", site))
                         AppLinks.Answer.NOT_LISTED ->
-                            Text(tr("{0} doesn't say this is its app. Many real apps are missing from their site's list. Fill only if you trust where you got the app.", site))
+                            Text(tr("{0} doesn't say this is its app. Fill only if you trust where you got the app.", site))
                         AppLinks.Answer.UNREACHABLE ->
                             Text(tr("{0} couldn't be reached to check that this is its app. Fill only if you trust where you got the app.", site))
                     }

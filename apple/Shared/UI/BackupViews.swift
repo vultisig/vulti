@@ -231,13 +231,13 @@ struct ExportSection: View {
             Button(tr("Export passwords as CSV…")) { confirmCSV = true }.disabled(busy)
             if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
         } footer: {
-            Text(tr("A backup is encrypted. It opens only in this vault, unlocked with two of your devices. Restoring adds what is missing and never undoes a newer change."))
+            Text(tr("Opens only in this vault, unlocked with two devices. Restoring never undoes newer changes."))
         }
         .task { files = await model.backupFiles() }
         .confirmationDialog(tr("Export every password in plain text?"), isPresented: $confirmCSV, titleVisibility: .visible) {
             Button(tr("Export CSV"), role: .destructive, action: saveCSV)
         } message: {
-            Text(tr("The CSV is not encrypted: anyone who gets the file can read every password in it. Delete it as soon as the other app has imported it."))
+            Text(tr("Anyone with the file can read them. Delete it once it's imported."))
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: type, defaultFilename: name) { result in
             document = nil

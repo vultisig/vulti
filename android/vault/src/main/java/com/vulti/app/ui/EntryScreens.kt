@@ -257,7 +257,7 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
                 OutlinedTextField(
                     value = altSites, onValueChange = { altSites = it }, singleLine = true,
                     label = { Text(tr("Alternate sites")) }, modifier = Modifier.fillMaxWidth(),
-                    supportingText = { Text(tr("Other sites this login also signs in on, with commas between. Filling it on another site adds that site here.")) },
+                    supportingText = { Text(tr("Other sites this login also signs in on, with commas between.")) },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                 )
             }
@@ -838,7 +838,6 @@ private fun PasswordHistoryCard(history: List<PastPassword>, a: Actions) {
     RowCard {
         ListItem(
             headlineContent = { Text(tr("Password history ({0})", history.size)) },
-            supportingContent = { Text(tr("Earlier passwords. Only the current one is filled, shared or shown in the decoy.")) },
             trailingContent = {
                 Icon(Icons.Chevron, contentDescription = if (open) tr("Hide") else tr("Show"),
                     Modifier.rotate(if (open) 90f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1638,7 +1637,7 @@ private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).selectable(selected = on, role = Role.Switch) { set(!on) },
         )
     }
-    Text(say(passwordStrength(style)) + " " + tr("Turn off what a site does not allow; add a word to make up for it."),
+    Text(say(passwordStrength(style)),
          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

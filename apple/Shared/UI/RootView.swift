@@ -429,7 +429,7 @@ struct SetupChoice: View {
         (1, ["iphone", "key.horizontal.fill", "qrcode"], tr("This device, a picture key and a QR code"),
          tr("Use the code or the key each time you open the vault")),
         (0, ["iphone", "applewatch", "qrcode"], tr("This device, a watch and a QR code"),
-         tr("Your watch opens the vault when it's near. The code is for when it can't")),
+         tr("Your watch opens the vault when it's near")),
         (2, ["iphone", "iphone", "key.horizontal.fill"], tr("Two devices and an emergency key"),
          tr("Plus an emergency key, if a device is lost")),
         (3, ["iphone", "laptopcomputer", "iphone"], tr("This phone, a computer and another phone"),

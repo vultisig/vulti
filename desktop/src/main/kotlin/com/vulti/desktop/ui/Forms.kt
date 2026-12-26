@@ -202,7 +202,7 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
                 modifier = Modifier.fillMaxWidth())
             if (!locked && old != null) {
                 OutlinedTextField(value = altSites, onValueChange = { altSites = it }, singleLine = true, label = { Text(tr("Alternate sites")) },
-                    supportingText = { Text(tr("Other sites this login also signs in on, with commas between. Filling it on another site adds that site here.")) },
+                    supportingText = { Text(tr("Other sites this login also signs in on, with commas between.")) },
                     modifier = Modifier.fillMaxWidth())
             }
             if (!locked) {

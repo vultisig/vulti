@@ -91,8 +91,7 @@ screen says which of the two is open.
   detail. No confirmation. Cards, IDs, Wi-Fi, notes and SSH keys can be in
   the decoy like logins. Files cannot be in the decoy and offer neither.
 - **Use retired logins as decoy** (Settings, section **Decoy**; SPEC.md
-  6.12): a switch, on by default, with "The decoy vault also shows every
-  retired login." On, the decoy holds every retired login besides the ones
+  6.12): a switch, on by default. On, the decoy holds every retired login besides the ones
   chosen, as ordinary logins (in its list, no retired pill; Get held finds
   them), so the decoy fills itself as logins are retired. It is saved in
   the vault and syncs; off takes out the retired logins that were not
@@ -173,15 +172,14 @@ never shared, and neither are the photos kept with a card or an ID.
      computer**, all as described here. A member with its own choice says
      so in its line: "Device · Own choice · Up to date · …". Tapping a
      member's row opens **its page**, titled with its name:
-     - a switch **Same as everyone else**, on by default, under it
-       "<name> gets what Sharing chooses by default"; then the member's
+     - a switch **Same as everyone else**, on by default; then the member's
        status line.
      - **What <name> gets**: Everything, the kind rows and their lists,
        exactly as below. While Same as everyone else is on they show the
        default, greyed out: every switch disabled, the lists still open
        (their switches greyed out too, and no "Turn off … to choose one by
        one" line).
-     - Off ("Off: <name> gets only what you choose here"), they turn on,
+     - Off, they turn on,
        for this member alone. It starts as a copy of the
        default; changing it changes nothing for anyone else, and changing
        the default no longer changes it. On again, the member gets the
@@ -222,11 +220,9 @@ never shared, and neither are the photos kept with a card or an ID.
        While the kind's switch is on they all show on and disabled, under
        the line "Turn off <plural> to choose one by one" ("Turn off Logins
        to choose one by one"). With none: "None yet".
-  3. Under it, two quiet lines: "Cards go without their CVV and PIN, and
-     SSH keys without the private key. One-time codes stay with you. Photos
-     on a card or ID are not shared." and "They can look up, update and add
-     to logins and notes, and only look at the rest. They can't unlock or
-     see anything else."
+  3. Under it, two quiet lines: "Not shared: CVVs, PINs, private keys,
+     one-time codes, and photos of cards and IDs." and "They can look up, update and add
+     to logins and notes, and only look at the rest."
 
   There is no "Share all logins" any more: it is the **Logins** switch.
   When a kind's switch is on, the `shared` filter shows every entry of
@@ -263,9 +259,8 @@ never shared, and neither are the photos kept with a card or an ID.
     shows what it allowed, with End access. (A change grant also answers
     the bot's 2FA code asks for those logins in its first 8 hours.)
   - **Remove** on the member's page (confirm: "Stop sharing with <name>? Their
-    device deletes what you shared next time it connects to an unlocked
-    device of yours. Anything they copied or saved stays, files too, so
-    change those passwords if it matters."). It leaves at that contact ("No longer shared"; see
+    device deletes what you shared when it next connects. Anything they
+    copied stays, so change passwords that matter."). It leaves at that contact ("No longer shared"; see
     `docs/APP-PROTOCOL.md` "A member"); a device that never connects again,
     or a changed app, keeps what it had (SPEC.md decision 25).
   - **Other accounts on this computer** (Mac, Windows, Linux; Windows and
@@ -370,8 +365,7 @@ never shared, and neither are the photos kept with a card or an ID.
   - phone + key + code, or laptop + key + code (1 device): "Use the code or the key each time you
     open the vault"
   - phone + watch + code (a co-signer; phones only, not listed on a
-    computer): "Your watch opens the vault when it's near. The code is for
-    when it can't". Greyed with "Soon" on an iPhone with no watch paired, and with "No watch" on an
+    computer): "Your watch opens the vault when it's near". Greyed with "Soon" on an iPhone with no watch paired, and with "No watch" on an
     Android phone with none (shown as usable until Android lets the app see
     the paired devices)
   - phone + phone + key, or laptop + phone + key (2 devices): "Plus an emergency key, if a device is
@@ -437,8 +431,8 @@ never shared, and neither are the photos kept with a card or an ID.
      passphrase to use the code. It can't be recovered.", **Make code**. (On
      iPhone no badge is over the fields, so they fit above the keyboard; a
      small screen scrolls.) Then
-     the QR with "With its passphrase and this device, this opens the
-     vault. Print it, or keep it on another screen. Not on this device.",
+     the QR with "With its passphrase and this device, this opens the vault.
+     Print it, or keep it on another screen.",
      **Save image**, **Save to Files**, **Next**.
   2. **Your picture key** / "Choose a picture to hide it in" (as on the
      picture screen of "Export emergency key"), then "Your spare, for when
@@ -450,9 +444,8 @@ never shared, and neither are the photos kept with a card or an ID.
      picture key**: "Scan the picture you saved, or choose its image"
      (**Scan** first). The wrong kind: "That's your picture key. Check your QR code
      here." (or the other way round). A tick "Keys checked".
-  4. **Back up your vault** / "Your keys open the vault but hold none of
-     it. If this device is lost, only a backup brings your passwords
-     back. Vulti can save one to a folder of yours after every change.":
+  4. **Back up your vault** / "If this device is lost, only a backup brings
+     your passwords back.":
      **Back up automatically…** (first; the folder picker, then the first
      backup is written and the step is done), **Save encrypted backup…**
      and **Not now**.
@@ -466,7 +459,7 @@ never shared, and neither are the photos kept with a card or an ID.
   the watch joins ("Answer on your watch"); if it does not, **Add your
   watch** with **Try again** and **Not now**. Then **Make a spare key** /
   "If you lose this phone, you get your vault back with a backup, your code
-  and this picture. Your watch can't do that." with **Not now**: the
+  and this picture." with **Not now**: the
   picture key of step 2 and its check. Then steps 4 and 5.
   There is no "Saved on my other device". **Your QR code** has **Cancel**.
   Cancel, locking or the app closing before both checks pass leaves
@@ -811,8 +804,7 @@ section says what two homes add.
   logo is read out as "Vulti").
 - **One home:** a small (+) in a circle to the right of the logo, quiet
   grey, the logo's centre line. It opens **Add another vault**: "Keep a
-  second vault on this device, apart from this one. Each has its own
-  code, decoy and inbox." with **Add vault**, **Scan** and **Cancel**
+  second vault on this device, apart from this one." with **Add vault**, **Scan** and **Cancel**
   (the same two a device with no vault has). There is no (+) on a device
   with no vault yet, and none while a vault is open.
 - **Two homes:** the other home's logo, half the size, in its own
@@ -993,9 +985,8 @@ section says what two homes add.
   pages, Get, AutoFill and health leave retired logins out.
 - Row: site, username. Tap/click: detail with username, password (masked,
   reveal), Copy buttons, notes, and **Retire** and **Delete** (confirm)
-  side by side at the end (Retire on Windows and Linux confirms: "Retire
-  it if the account is gone or you no longer use it. It leaves the list,
-  Get and AutoFill, and stays under Retired."). At the top right: **Open
+  side by side at the end (Retire on Windows and Linux confirms: "It leaves
+  the list, Get and AutoFill, and stays under Retired."). At the top right: **Open
   site** (an icon) and **Edit** (the word). A retired login's detail starts with a **Retired**
   card and **Restore**.
 - **Use** (SPEC.md 6.28): a login's detail has a card "Use": "Used 23
@@ -1020,9 +1011,8 @@ section says what two homes add.
   500 uses (docs/APP-PROTOCOL.md "Recent"), so an entry not used among a
   vault's last 500 shows none.
 - **Password history**: once a login's password has been changed, its
-  detail has a folded section **Password history (N)** under the notes,
-  with the line "Earlier passwords. Only the current one is filled, shared
-  or shown in the decoy." Opened, it lists the earlier passwords newest
+  detail has a folded section **Password history (N)** under the notes.
+  Opened, it lists the earlier passwords newest
   first (at most 10), each as "Replaced <date>", masked until revealed,
   with Copy (cleared from the clipboard like the password). It changes
   only through an edit that changes the password (`withPasswordHistory`);
@@ -1053,9 +1043,8 @@ section says what two homes add.
   the browser.
 - **Alternate sites** (SPEC 6.32; every app). Edit of a login, unlocked,
   has an **Alternate sites** field under the notes: the other sites the
-  login also signs in on, commas between, with "Other sites this login
-  also signs in on, with commas between. Filling it on another site adds
-  that site here." Each is kept as its site (`login.microsoftonline.com`
+  login also signs in on, commas between, with "Other sites this login also
+  signs in on, with commas between." Each is kept as its site (`login.microsoftonline.com`
   as `microsoftonline.com`); the login's own site and anything that is no
   site are dropped. The detail shows **Alternate sites** when there are
   any. A login filled from the AutoFill sheet on a site it is not saved
@@ -1066,8 +1055,8 @@ section says what two homes add.
   the app could not add it; "No sign-in fields found on this page." when
   nothing was filled, and then no site is added).
   Android's fill, when the form's site has no login: a dialog "None found
-  for <site>" with "Saved under another site? Look for it; the one you
-  pick is filled here, and <site> is added to it as an alternate site.",
+  for <site>" with "Saved under another site? Pick it to fill here and add
+  <site> to it.",
   a field "Site or name, e.g. northbank", **Get** (the user check "Get
   <typed>") and **Cancel**; then the logins found, username over site,
   or "None found. Try the site's name, e.g. northbank." Tapping one fills
@@ -1084,8 +1073,8 @@ section says what two homes add.
   and a strength line from `passwordStrength(style)`: how long guessing it
   takes from a leaked password list that the site stored properly (bcrypt
   and the like, 10^5 guesses a second), for an attacker who knows how Vulti
-  makes passwords, e.g. "Takes about 11 years to guess." for the default, then
-  "Turn off what a site does not allow; add a word to make up for it." The
+  makes passwords, e.g. "Takes about 11 years to guess." for the default.
+  The
   options are kept for the next form.
 - Files and items are in the same list (see below). When the vault holds
   a file, a one-time code or an item, a filter sits beside the sort menu:
@@ -1216,8 +1205,7 @@ the ones to change before it asks for any password. The decoy vault shows the sa
 - **The page on the Mac**: three sections, and two lists behind them:
   - **Reused and weak passwords**: **Reused** "12 logins share 4
     passwords", **Weak** "7 logins" (or "None"), **To change** "15 of 120
-    logins" (reused or weak, each login once; red when not 0). Footer:
-    "Click Reused or Weak to see those logins." Reused and Weak (when not
+    logins" (reused or weak, each login once; red when not 0). Reused and Weak (when not
     None) open their logins: **Reused passwords**, one section per shared
     password, "Same password on 3 logins", the largest first; **Weak
     passwords**, one section, each row with its "Weak. …" line. Each row:
@@ -1252,9 +1240,8 @@ the ones to change before it asks for any password. The decoy vault shows the sa
   `vulti-relay`) as the command.
 
     **Grok bot / remote**, a bot on its own server (REMOTE-AGENT.md), three:
-    1. "Copy this to the bot (Grok bot, Muse, Dot, or any bot on its own
-       server). It installs Vulti's agent from the latest release, joins,
-       then changes them." The prompt: install `vulti-agent` with `curl -fsSL
+    1. "Copy this to the bot. It installs Vulti's agent, joins, then changes
+       them." The prompt: install `vulti-agent` with `curl -fsSL
        https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz
        | tar xz` (arm64 likewise, Java included); run `vulti-agent/bin/vulti-agent
        --name "YOUR NAME" join 'CODE'` with the share code it is sent; add
@@ -1263,10 +1250,8 @@ the ones to change before it asks for any password. The decoy vault shows the sa
        `vulti_generate_password` saved with `vulti_edit` before submitting
        it, 2FA codes asked for in its chat, and a report of what changed.
     2. "Share the logins it may change: mark them Shared, or turn on Logins
-       in Sharing. A new bot is on Ask first: it sees which passwords need
-       changing, never the passwords, until you allow it. Then Show share
-       code, Copy code, and send the code to the bot. Keep the code open,
-       and Share when Vulti asks."
+       in Sharing. Then Show share code, Copy code, and send the code to the
+       bot. Keep the code open, and Share when Vulti asks."
     3. "When the bot asks to change passwords, untick any you want to
        keep, and Allow. Each new password waits under pending saves until
        you Update it."
@@ -1279,20 +1264,16 @@ the ones to change before it asks for any password. The decoy vault shows the sa
 
     Footer: "A bot on its own server gets the passwords and notes of the
     logins you allow it, for the time you pick or always, and nothing else.
-    It never holds a 2FA secret: it asks your devices for a code, which you
-    send or decline. Remove it under Sharing to stop it."
+    Remove it under Sharing to stop it."
 
-    Footer (on this Mac): "For an agent on this Mac. Chat websites (chatgpt.com, grok.com, Kimi, DeepSeek) cannot run it;
-    their models can, through a tool like these. No tool gives the agent a
-    password: the Vulti extension fills them in on each site, where an
-    agent that reads the page can see them. Every new
-    password waits under pending saves until the agent says the site took
-    it." (Agent access, below.)
+    Footer (on this Mac): "For an agent on this Mac. No tool gives the agent
+    a password: the Vulti extension fills them in on each site, where an
+    agent that reads the page can see them." (Agent access, below.)
 - **The page elsewhere**: one line, "N of M logins need a new password." (or "No
   password needs changing."), and "Turn on the breach check in Settings."
   while it is off. With it on and some replies missing (offline, or Have I
   Been Pwned failed): "Breach check incomplete: some passwords could not be
-  checked. Logins without a breach warning may still be breached." and
+  checked." and
   **Try again**, which asks for the missing ones. Then one section per issue, with its count, in this
   order: **Breached**, **Reused**, **Weak**, **Old**, **No one-time code**.
   Reused is one section per shared password, "Same password on 3 logins"
@@ -1314,8 +1295,8 @@ the ones to change before it asks for any password. The decoy vault shows the sa
   is a row that opens its own page, "Same password on N logins": the
   other logins, each a row (site, then username) that opens its detail,
   with Change password on site under it. Then, on any login with a site, **Change
-  password on site**, and "After changing it on the site, Edit this login to
-  save the new password."
+  password on site**, and "Changed it on the site? Edit this login to save
+  it."
 - **Change password on site** opens the login's login page if it has one,
   otherwise `https://<the login's site>/`, in the
   browser (the default one: Safari unless changed on Mac and iPhone; the
@@ -1324,8 +1305,7 @@ the ones to change before it asks for any password. The decoy vault shows the sa
   and edits the login as usual.
 - **Settings, Password health**: a switch **Check for breached
   passwords**, off by default, with the one line "Sends Have I Been Pwned
-  the first 5 characters of each password's SHA-1 hash, never the password,
-  and compares the rest here." A setting of the device, the same in every
+  the first 5 characters of each password's hash, never the password." A setting of the device, the same in every
   vault on it. See docs/SPEC.md 6.14 for what it sends.
 
 ## Files (unlocked only)
@@ -1615,8 +1595,7 @@ device can only add an item, never change or delete one.
     private key and passphrase copy as secrets. A key Vulti signs with
     shows only its public key, and under it who signs: "The key is in
     this Mac and never leaves it. Touch ID each time ssh or git uses it.",
-    "The key is in another of your devices and never leaves it. Only that
-    device signs with it.", or "Signs with two of your devices together.
+    "The key is in another of your devices and never leaves it.", or "Signs with two of your devices together.
     No device holds the whole key." That line describes SSH signing.
     A full vault unlock separately releases the vault secret on each
     endpoint (SPEC 6.4, 6.31). Deleting a key that is in this Mac
@@ -1776,15 +1755,13 @@ Mac and iPhone: a sheet with **Done** at the top right.
   by default, a setting of the device read at launch, and under it one
   line each for iroh and tailcat with this device's counts ("iroh: first
   14, also connected 2, too slow 0, failed 0"; "failed" is a dial that
-  failed while the other way connected, never one neither got through). Footer: "Between networks,
-  Vulti tries both and uses the first to connect. Close and open Vulti
-  after changing this." (APP-PROTOCOL.md "Over iroh".)
+  failed while the other way connected, never one neither got through). Footer: "Close
+  and open Vulti after changing this." (APP-PROTOCOL.md "Over iroh".)
 - This vault: its name, one row per device of the vault (its name, and
   "This device", "Synced <time>" or "Not synced yet"), and key storage:
   "Secure Enclave" or "Software" (Apple), "StrongBox", "TEE" or "Software"
   (Android), "TPM" or "Software (system keyring)" (Windows, Linux).
-- **Activity** (every device, under This vault): a row "Activity" with the
-  line "Unlocks, Gets and changes, on each device", opening a page titled
+- **Activity** (every device, under This vault): a row "Activity", opening a page titled
   "Activity". It lists what happened with the vault, newest first. Each row
   is one line of what happened, for example "Unlocked with Pixel A",
   "Get for bank.com", "Get found nothing", "Get refused (too many tries)",
@@ -1794,8 +1771,8 @@ Mac and iPhone: a sheet with **Done** at the top right.
   "Declined Helper's ask", "Ended Helper's access", "Helper used bank.com",
   or "In the decoy vault: Unlocked with Pixel A". Under it is the device it
   happened on and when ("Pixel B · 28 Nov 2026, 14:05"). With nothing yet:
-  "Nothing yet". Footer: "The last 100 events. Something you did not do here
-  may mean someone else has one of your devices." The list is read only and
+  "Nothing yet". Footer: "Something you did not do here may mean someone
+  else has one of your devices." The list is read only and
   is gone at lock. In the decoy vault the page looks the same and holds what
   the decoy may show (`docs/SPEC.md` 6.19): no site it does not hold, no
   locked Add, nothing about the real vault's settings.
@@ -1816,15 +1793,13 @@ Mac and iPhone: a sheet with **Done** at the top right.
   needed; cancelling before the last one has scanned changes nothing
   anywhere.
 - **Add device** (every device), with a (?) for "Replacing a device" and
-  the line "Replaces a lost device. Needs your other device and the new
-  one. The lost device can no longer unlock the vault." (in
-  a two-device vault: "Adds a third device. Needs your other device and the
-  new one. Your emergency key stops working."; in a one-device vault: "Adds
-  a second device. Needs only the new one. Your code and key stop working.",
+  the line "Replaces a lost device. Needs your other device and the new one." (in
+  a two-device vault: "Needs your other device and the new one. Your
+  emergency key stops working."; in a one-device vault: "Your
+  code and key stop working.",
   which skips "Scan with your other device", as Add device after opening
-  with the emergency key: the tick says "Your vault is on two devices
-  now, and your keys no longer open it. Export an emergency key with both
-  of them"). Then
+  with the emergency key: the tick says "Your old code and key no longer
+  open the vault"). Then
   biometrics / device passcode, the QR with "Scan with your other device",
   then "Now scan with the new device", then "Adding the new device".
   This device locks as Add device starts (its key share is about to
@@ -1858,15 +1833,13 @@ Mac and iPhone: a sheet with **Done** at the top right.
     once they have saved, wait 30 seconds for the last message, then
     show a cross, "No answer". Nothing they saved is undone; they unlock
     as usual afterwards.
-- **Backup and export** (`docs/SPEC.md` 6.17): one row
-  in Settings, "Encrypted backup, CSV, emergency key", opening a page of
+- **Backup and export** (`docs/SPEC.md` 6.17): one row in Settings, opening a page of
   that name with the rows below and then **Export emergency key** (its own
   footer, below). On the vault
   that is open (the decoy vault: on what it holds, with the same screens).
-  Footer: "A backup is encrypted. It opens only in this vault, unlocked with
-  two of your devices. Restoring adds what is missing and never undoes a
-  newer change." (one-device vault: "… unlocked with this device and a
-  key, or on a new device with the code and the key. …", and above the rows "Last
+  Footer: "Opens only in this vault, unlocked with two devices. Restoring
+  never undoes newer changes." (one-device vault: "Opens only in this vault, or on a new
+  device with the code and key. …", and above the rows "Last
   backup <date>" or "No backup yet").
   - **Back up automatically…** (one-device vault only; `docs/SPEC.md`
     6.17 "Automatic backup"): the folder picker; the first backup is
@@ -1889,9 +1862,8 @@ Mac and iPhone: a sheet with **Done** at the top right.
     / "The backup's files are damaged or cut short. Its logins were
     restored."
   - **Export passwords as CSV…**: first "Export every password in plain
-    text?" / "The CSV is not encrypted: anyone who gets the file can read
-    every password in it. Delete it as soon as the other app has imported
-    it." with **Export CSV** (red) and Cancel; then the save dialog
+    text?" / "Anyone with the file can read them. Delete it once it's
+    imported." with **Export CSV** (red) and Cancel; then the save dialog
     ("Vulti passwords <yyyy-mm-dd>.csv": Title, URL, Username, Password,
     Notes, OTPAuth; logins only, no notes alone, no files); then "CSV
     saved" / "It holds every password in plain text. Delete it as soon as
@@ -2398,28 +2370,25 @@ Extension` (Firefox: `Vulti Extension (Firefox)`, its own manifest). The
 folder is written again when the app's copy changed.
 
 Settings, AutoFill has two rows:
-- **Safari extension**: "Get, Search and Save from Safari's toolbar.
-  Nothing to download." (once on: "On. Click Vulti in Safari's toolbar on a
+- **Safari extension**: "Get, Search and Save from Safari's toolbar." (once on: "On. Click Vulti in Safari's toolbar on a
   login page.") with **Add** (**Settings** once on).
-- **Chrome, Edge, Brave, Arc and Firefox**: "Add the Vulti extension from
-  this Mac, nothing to download. Each fill asks for Touch ID." with one
+- **Chrome, Edge, Brave, Arc and Firefox**: "Add the Vulti extension." with one
   word per browser installed on the Mac (Chrome, Brave, Edge, Arc, Vivaldi,
   Chromium, Firefox) and the (?).
 
 Each opens a sheet, **Add Vulti to <browser>**, with numbered steps:
 - Safari: 1. Open Safari's settings, Extensions (**Open Safari Settings**);
-  2. Tick Vulti; 3. Allow it on every website; 4. optionally place it with
-  Customize Toolbar.
+  2. Tick Vulti; 3. Allow it on every website.
 - Chrome and the others: 1. Open the extensions page (**Open Extensions**);
   2. Turn on Developer mode; 3. Drag the Vulti Extension folder onto the
   page, or Load unpacked (**Show Folder** selects it in Finder); 4. Pin
   Vulti.
 - Firefox: 1. Open This Firefox (**Open in Firefox**); 2. Load Temporary
   Add-on, choosing manifest.json in the Firefox folder (**Show File**); 3.
-  Firefox removes it when it quits: load it again after a restart.
+  Load it again each time Firefox restarts.
 
 Under the steps, **Using it**: on a login page click Vulti or press ⌘⇧L,
-then Touch ID; Search finds any login; a new sign-in offers Save. When the
+then Touch ID. When the
 app's copy changed since the sheet last showed, it first says to click the
 extension's reload arrow (or restart the browser). **Done** closes it.
 
@@ -2671,8 +2640,7 @@ autofill in apps".)
   "Asking <site> if this is its app…" shows while the site is asked. If it
   says yes, the login is filled with no question. If not, one question with
   **Fill anyway** and **Cancel**, and the package name under it:
-  - not listed, "Fill in <app name>?": "<site> doesn't say this is its app.
-    Many real apps are missing from their site's list. Fill only if you trust
+  - not listed, "Fill in <app name>?": "<site> doesn't say this is its app. Fill only if you trust
     where you got the app."
   - signed by someone else, "This may be a fake app": "<site> has an app with
     this name, but this copy was signed by someone else. It could be made to

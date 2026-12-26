@@ -28,7 +28,7 @@ enum HelpTopic: String, Identifiable {
     var panels: [HelpPanel] {
         switch self {
         case .howItWorks: [
-            HelpPanel(tr("Your vault lives on 3 devices, or on 2 and an emergency key. Each holds one key piece."), Draw.threeDevices),
+            HelpPanel(tr("Your vault lives on 3 devices, or on 2 and an emergency key."), Draw.threeDevices),
             HelpPanel(tr("Any 2 pieces together unlock it. One alone can't, so a lost device is safe."), Draw.twoOfThree),
             HelpPanel(tr("To unlock, scan your other device's code, then {0}.", Bio.name), Draw.quickUnlock),
         ]
@@ -45,8 +45,8 @@ enum HelpTopic: String, Identifiable {
             HelpPanel(tr("In a login field, pick Vulti. One match fills; similar sites ask first."), Draw.fillField),
         ]
         case .chrome: [
-            HelpPanel(tr("In Settings, AutoFill, click your browser for its steps: nothing to download. Its button sits in the toolbar."), Draw.chromeAdd),
-            HelpPanel(tr("On a login page, click it or press ⌘⇧L, then {0}. That site only.", Bio.name), Draw.chromeFill),
+            HelpPanel(tr("In Settings, AutoFill, click your browser for its steps: nothing to download."), Draw.chromeAdd),
+            HelpPanel(tr("On a login page, click it or press ⌘⇧L, then {0}.", Bio.name), Draw.chromeFill),
             HelpPanel(tr("After you sign in, it offers to save the login to Vulti."), Draw.chromeSave),
         ]
         case .importing: [
@@ -70,13 +70,13 @@ enum HelpTopic: String, Identifiable {
         case .sharing: [
             HelpPanel(tr("Choose what to share with Share, or by kind in Settings, under Sharing."), Draw.sharedRows),
             HelpPanel(Self.shareHow, Draw.shareScan),
-            HelpPanel(tr("They can look up, update and add to what you share. They can't unlock or see anything else."), Draw.shareLimits),
+            HelpPanel(tr("They can look up, update and add to what you share."), Draw.shareLimits),
         ]
         }
     }
 
     #if os(macOS)
-    static var shareHow: String { tr("To add someone, click Show share code. They scan it with their device. Or share with another account here in Settings.") }
+    static var shareHow: String { tr("To add someone, click Show share code. They scan it with their device.") }
     #else
     static var shareHow: String { tr("To add someone, tap Show share code. They scan it with their device.") }
     #endif

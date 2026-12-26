@@ -166,7 +166,7 @@ struct CodeImportSheet: View {
                 Button { scanning = true } label: { Label(tr("Scan codes"), systemImage: "qrcode.viewfinder") }.vultiLink()
                 Button { choosingFile = true } label: { Label(tr("Choose an export file"), systemImage: "doc") }.vultiLink()
             } footer: {
-                Text(tr("Scan Google Authenticator's export codes (its Transfer accounts screen), one after another. Or choose an Aegis or 2FAS export, or a text file of otpauth:// links. An encrypted backup can't be read — export again without a password."))
+                Text(tr("Scan Google Authenticator's export codes (its Transfer accounts screen), one after another. Or choose an Aegis or 2FAS export, or a text file of otpauth:// links."))
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList().formStyle(.grouped)
     }

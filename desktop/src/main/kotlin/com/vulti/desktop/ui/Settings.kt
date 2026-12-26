@@ -54,11 +54,10 @@ import com.vulti.desktop.core.chooseOneByOne
 import com.vulti.desktop.core.sharingLine
 import com.vulti.desktop.core.SharedRow
 import com.vulti.desktop.core.UiState
-import com.vulti.desktop.core.ACTIVITY_LINE
 import com.vulti.desktop.core.BACKUP_FOOTER
 import com.vulti.desktop.core.CSV_CONFIRM_TEXT
 import com.vulti.desktop.core.CSV_CONFIRM_TITLE
-import com.vulti.desktop.core.activityFooter
+import com.vulti.desktop.core.ACTIVITY_FOOTER
 import com.vulti.desktop.core.csvSavedLine
 import com.vulti.desktop.core.exportKeyLine
 import com.vulti.engine.fileSize
@@ -69,7 +68,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.platform.testTag
-import uniffi.vulti_ffi.activityMaxShown
 import uniffi.vulti_ffi.CodePlacement
 import uniffi.vulti_ffi.CodeSkipReason
 import uniffi.vulti_ffi.Entry
@@ -100,7 +98,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                 VCard {
                     SwitchRow(tr("Use iroh as well as tailcat"), on, tag = "irohTrial") { a.setIrohTrial(it) }
                 }
-                Text((state.irohLines + tr("Between networks, Vulti tries both and uses the first to connect. Close and open Vulti after changing this.")).joinToString("\n"),
+                Text((state.irohLines + tr("Close and open Vulti after changing this.")).joinToString("\n"),
                     Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
@@ -109,7 +107,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                 HelpButton(Help.BROWSERS, a)
             }
             VCard {
-                SettingRow(tr("Chrome, Edge, Brave and Firefox"), tr("Add the Vulti extension. Each fill asks for {0}.", Bio.name))
+                SettingRow(tr("Chrome, Edge, Brave and Firefox"), tr("Add the Vulti extension."))
                 state.browsers.forEach { b ->
                     CardDivider()
                     SettingRow(b.name) {
@@ -129,11 +127,9 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
 
             SectionHeader(tr("Decoy"))
             VCard {
-                SwitchRow(tr("Use retired logins as decoy"), state.decoyRetired, detail = tr("The decoy vault also shows every retired login."),
-                    tag = "decoyRetired") { a.setDecoyRetired(it) }
+                SwitchRow(tr("Use retired logins as decoy"), state.decoyRetired, tag = "decoyRetired") { a.setDecoyRetired(it) }
             }
 
-            SectionHeader(tr("Sharing"))
             VCard {
                 SettingRow(tr("Sharing"), sharingLine(state.members.size, state.sharedIds.size), Modifier.clickable { a.openSharing() }.testTag("sharing")) {
                     Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -163,7 +159,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                     Icon(Icons.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
                 CardDivider()
-                SettingRow(tr("Activity"), ACTIVITY_LINE, Modifier.clickable { a.openActivity() }.testTag("activity")) {
+                SettingRow(tr("Activity"), modifier = Modifier.clickable { a.openActivity() }.testTag("activity")) {
                     Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -172,7 +168,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                     HelpButton(Help.REPLACING, a)
                 }
                 CardDivider()
-                SettingRow(tr("Backup and export"), tr("Encrypted backup, CSV, emergency key"), Modifier.clickable { a.openBackup() }.testTag("backup")) {
+                SettingRow(tr("Backup and export"), modifier = Modifier.clickable { a.openBackup() }.testTag("backup")) {
                     Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -254,8 +250,7 @@ fun SharingMemberScreen(member: String, state: UiState, a: DesktopActions) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (m == null) { Hint(tr("No longer shared with"), Modifier.padding(horizontal = 4.dp, vertical = 8.dp), align = TextAlign.Start); return@Column }
             VCard {
-                SwitchRow(tr("Same as everyone else"), !m.own, tag = "sameAsEveryone",
-                    detail = if (m.own) tr("Off: {0} gets only what you choose here", m.name) else tr("{0} gets what Sharing chooses by default", m.name)) { a.setOwnChoice(member, it) }
+                SwitchRow(tr("Same as everyone else"), !m.own, tag = "sameAsEveryone") { a.setOwnChoice(member, it) }
             }
             Hint(m.line { ago(it, env.now()) }, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
             // On the default: what it gets now, greyed out.
@@ -280,7 +275,7 @@ fun SharingMemberScreen(member: String, state: UiState, a: DesktopActions) {
 
 /** Under "Stop sharing with <name>?". */
 private val REMOVE_MEMBER_LINE: String get() =
-    tr("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters.")
+    tr("Their device deletes what you shared when it next connects. Anything they copied stays, so change passwords that matter.")
 
 /** An entry in a kind's list: a login by its site (its username under it), a file by its label, an item by its title. */
 private fun shareTitle(e: Entry): String = e.file?.label ?: e.item?.let { com.vulti.engine.Items.title(it) } ?: shownSite(e.host)
@@ -483,8 +478,7 @@ fun CodeImportSheetView(sheet: CodeImportSheet, entries: List<Entry>, a: Desktop
                 Secondary(tr("Scan a code picture"), { env.openFile(tr("Scan a code picture"), picture = true)?.let(a::addCodePicture) }, icon = Icons.Image)
                 Secondary(tr("Choose an export file"), { env.openFile(tr("Import codes"))?.let(a::pickCodeExport) }, icon = Icons.File)
                 Hint(tr("Scan Google Authenticator's export codes (its Transfer accounts screen), one picture after another.") + " " +
-                    tr("Or choose an Aegis or 2FAS export, or a text file of otpauth:// links.") + " " +
-                    tr("An encrypted backup can't be read — export again without a password."), align = TextAlign.Start)
+                    tr("Or choose an Aegis or 2FAS export, or a text file of otpauth:// links."), align = TextAlign.Start)
             }
         }
     }
@@ -544,7 +538,7 @@ fun ActivityScreen(state: UiState, a: DesktopActions) {
                 }
             }
             item(key = "footer") {
-                Hint(activityFooter(activityMaxShown().toInt()), Modifier.padding(horizontal = 4.dp, vertical = 8.dp), align = TextAlign.Start)
+                Hint(ACTIVITY_FOOTER, Modifier.padding(horizontal = 4.dp, vertical = 8.dp), align = TextAlign.Start)
             }
         }
     }

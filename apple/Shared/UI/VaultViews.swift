@@ -1057,7 +1057,7 @@ struct EntryDetail: View {
                 } header: {
                     Label(tr("Passkey"), systemImage: "person.badge.key.fill")
                 } footer: {
-                    Text(tr("When {0} asks for a passkey, choose Vulti and confirm it is you. Works while locked, on each device that has synced it.", pk.rpId))
+                    Text(tr("When {0} asks for a passkey, choose Vulti and confirm it is you.", pk.rpId))
                 }
             }
             // A passkey for this login, kept as its own entry and shown here (`passkeyFolds`).
@@ -1069,7 +1069,7 @@ struct EntryDetail: View {
                     } header: {
                         Label(tr("Passkey"), systemImage: "person.badge.key.fill")
                     } footer: {
-                        Text(tr("When {0} asks for a passkey, choose Vulti and confirm it is you. Works while locked, on each device that has synced it.", pk.rpId))
+                        Text(tr("When {0} asks for a passkey, choose Vulti and confirm it is you.", pk.rpId))
                     }
                 }
             }
@@ -1119,7 +1119,6 @@ struct EntryDetail: View {
                     // Retire (SPEC.md 6.28): the account is gone or unused; it leaves the list, Get and AutoFill.
                     if entry.retiredAt == 0 && entry.passkey == nil {
                         Button(tr("Retire")) { retire() }.vultiLink()
-                            .help(tr("Retire: leaves the list, Get and AutoFill; restore it under sort Retired"))
                         Spacer()
                     }
                     Button(tr("Delete"), role: .destructive) { confirmDelete = true }.vultiDestructive()
@@ -1299,8 +1298,6 @@ struct PasswordHistorySection: View {
             } label: {
                 Text(tr("Password history ({0})", history.count))
             }
-        } footer: {
-            Text(tr("Earlier passwords of this login. Only the current one is filled, shared or shown in the decoy."))
         }
     }
 }
@@ -1399,7 +1396,7 @@ struct EntryForm: View {
                         .onChange(of: genDigits) { _, _ in generate() }
                     Toggle(tr("Special character"), isOn: $genSpecial)
                         .onChange(of: genSpecial) { _, _ in generate() }
-                    Text(say(passwordStrength(style: genStyle)) + " " + tr("Turn off what a site does not allow; add a word to make up for it."))
+                    Text(say(passwordStrength(style: genStyle)))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1408,7 +1405,7 @@ struct EntryForm: View {
                     Section {
                         TextField(tr("Alternate sites"), text: $altSites).plainEntry()
                     } footer: {
-                        Text(tr("Other sites this login also signs in on, with commas between. Filling it on another site adds that site here."))
+                        Text(tr("Other sites this login also signs in on, with commas between."))
                     }
                 }
                 if !locked {
@@ -1884,7 +1881,7 @@ struct SettingsView: View {
                     } header: {
                         Text(tr("On trial"))
                     } footer: {
-                        Text(tr("Between networks, Vulti tries both and uses the first to connect. Close and open Vulti after changing this."))
+                        Text(tr("Close and open Vulti after changing this."))
                     }
                 }
                 Section(tr("AutoFill")) {
@@ -1927,8 +1924,7 @@ struct SettingsView: View {
                 // The same in the decoy vault, on its own record.
                 Section {
                     Toggle(isOn: Binding(get: { model.decoyRetired }, set: { model.setDecoyRetired($0) })) {
-                        SettingText(title: tr("Use retired logins as decoy"),
-                                    detail: tr("The decoy vault also shows every retired login."))
+                        Text(tr("Use retired logins as decoy"))
                     }
                 } header: { Text(tr("Decoy")) }
                 Section(tr("This vault")) {
@@ -1975,7 +1971,7 @@ struct SettingsView: View {
                         ActivityView(model: model).vultiTheme()
                     } label: {
                         Label {
-                            SettingText(title: tr("Activity"), detail: tr("Unlocks, Gets and changes, on each device"))
+                            Text(tr("Activity"))
                         } icon: { Image(systemName: "clock.arrow.circlepath") }
                     }
                 }
@@ -1993,10 +1989,10 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text(model.oneDeviceVault
-                         ? tr("Adds a second device. Needs only the new one. Your code and key stop working.")
+                         ? tr("Your code and key stop working.")
                          : model.twoDeviceVault
-                         ? tr("Adds a third device. Needs your other device and the new one. Your emergency key stops working.")
-                         : tr("Replaces a lost device. Needs your other device and the new one. The lost device can no longer unlock the vault."))
+                         ? tr("Needs your other device and the new one. Your emergency key stops working.")
+                         : tr("Replaces a lost device. Needs your other device and the new one."))
                 }
                 Section {
                     NavigationLink {
@@ -2010,7 +2006,7 @@ struct SettingsView: View {
                         .vultiTheme()
                     } label: {
                         Label {
-                            SettingText(title: tr("Backup and export"), detail: tr("Encrypted backup, CSV, emergency key"))
+                            Text(tr("Backup and export"))
                         } icon: { Image(systemName: "externaldrive") }
                     }
                 }
@@ -2140,7 +2136,7 @@ struct ActivityView: View {
                                 detail: "\(row.device) · \(row.at.formatted(date: .abbreviated, time: .shortened))")
                 }
             } footer: {
-                Text(tr("The last {0} events. Something you did not do here may mean someone else has one of your devices.", activityMaxShown()))
+                Text(tr("Something you did not do here may mean someone else has one of your devices."))
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)
@@ -2172,7 +2168,7 @@ struct RenameVaultView: View {
                 CapsuleField(icon: "key", prompt: tr("New name again"), text: $again, focused: $focusedAgain, secure: true)
                     .onSubmit(submit)
                 if VaultNames.differ(name, again) { Hint(tr("The two names are not the same")) }
-                Label(tr("Do not forget the new name. It is the only way in and cannot be recovered."),
+                Label(tr("Don't forget this name. It can't be recovered."),
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.callout.weight(.medium))
                     .foregroundStyle(Palette.review)
@@ -2234,7 +2230,7 @@ struct SshAgentSection: View {
                     .accessibilityLabel(copied ? tr("Copied") : tr("Copy"))
                 }
             }
-        } header: { Text(tr("SSH agent")) }
+        }
     }
 }
 #endif
@@ -2416,8 +2412,8 @@ struct ShareChoiceSection: View {
             Text(title)
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(tr("Cards go without their CVV and PIN, and SSH keys without the private key. One-time codes stay with you. Photos on a card or ID are not shared."))
-                Text(tr("They can look up, update and add to logins and notes, and only look at the rest. They can't unlock or see anything else."))
+                Text(tr("Not shared: CVVs, PINs, private keys, one-time codes, and photos of cards and IDs."))
+                Text(tr("They can look up, update and add to logins and notes, and only look at the rest."))
             }
         }
     }
@@ -2438,8 +2434,7 @@ struct MemberSharePage: View {
             if let m {
                 Section {
                     Toggle(isOn: Binding(get: { !m.own }, set: { model.setOwnChoice(m, !$0) })) {
-                        SettingText(title: tr("Same as everyone else"),
-                                    detail: m.own ? tr("Off: {0} gets only what you choose here", m.name) : tr("{0} gets what Sharing chooses by default", m.name))
+                        Text(tr("Same as everyone else"))
                     }
                 } footer: {
                     Text(SharedWithRows.detail(m, digest: ShareOps.digest(model.contents, member: m.id)))
@@ -2463,7 +2458,7 @@ struct MemberSharePage: View {
                 dismiss()
             }
         } message: {
-            Text(tr("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters."))
+            Text(tr("Their device deletes what you shared when it next connects. Anything they copied stays, so change passwords that matter."))
         }
     }
 }
