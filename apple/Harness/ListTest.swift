@@ -2,10 +2,18 @@
 // site cleaning; and the framing limit.
 import Foundation
 import CoreImage
+import AppKit
 
 enum ListTest {
     static func run() async throws {
         print("-- list")
+        // A copied secret is marked as one for clipboard managers. A clipboard of the test's own, not the person's.
+        let pb = NSPasteboard(name: NSPasteboard.Name("vulti-harness-\(UUID().uuidString)"))
+        Clipboard.put("s3cret", secret: true, on: pb)
+        check(pb.string(forType: .string) == "s3cret" && pb.types?.contains(Clipboard.concealed) == true, "a copied password is marked as one")
+        Clipboard.put("jo", secret: false, on: pb)
+        check(pb.string(forType: .string) == "jo" && pb.types?.contains(Clipboard.concealed) == false, "a copied username is not")
+        pb.releaseGlobally()
         let e1 = Entry(id: "1", host: "b.com", username: "zed", password: "x", notes: "", quick: true, createdAt: 10, updatedAt: 50, deleted: false)
         let e2 = Entry(id: "2", host: "A.com", username: "amy", password: "x", notes: "gym", quick: true, createdAt: 30, updatedAt: 20, deleted: false)
         let e3 = Entry(id: "3", host: "c.org", username: "bob", password: "x", notes: "", quick: true, createdAt: 20, updatedAt: 40, deleted: false)
