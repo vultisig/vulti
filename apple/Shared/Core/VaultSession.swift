@@ -692,7 +692,7 @@ actor VaultSession {
 
     /// This log changed: what `link`'s other end lacks, as delta parts to
     /// send as they are (none when it lacks nothing). Nil when it is not
-    /// known yet what the other end has: send `changed` and it will say.
+    /// known yet what the other end has: it says so first thing on every link.
     func push(to link: UUID) throws -> [Data]? {
         guard let sent = pushed[link] else { return nil }
         let now = try stored.log.summary()

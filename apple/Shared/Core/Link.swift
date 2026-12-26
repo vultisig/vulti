@@ -272,13 +272,12 @@ final class Link: @unchecked Sendable {
             guard let self, self.isOpen else { return }
             do {
                 // What the other side lacks goes to it as a delta at once.
-                // Only before its first summary has come is it asked to
-                // send one (`changed`), as a device from before this does.
-                if let parts = try await self.session.push(to: self.hook) {
-                    for d in parts { self.moved(); try self.channel.send(["t": "delta", "delta": d]) }
-                } else {
-                    try self.channel.send(["t": "changed"])
-                }
+                // Before it has said what it holds there is nothing to send:
+                // it says so first thing on every link, and the answer has
+                // this change too. (Asked for again with `changed`, it would
+                // say it twice and get everything twice.)
+                guard let parts = try await self.session.push(to: self.hook) else { return }
+                for d in parts { self.moved(); try self.channel.send(["t": "delta", "delta": d]) }
             } catch {
                 self.finish(.lost)
             }

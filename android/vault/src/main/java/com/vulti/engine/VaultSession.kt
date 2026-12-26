@@ -1208,7 +1208,7 @@ class VaultSession(
     /**
      * This log changed: what [link]'s other end lacks, as delta parts to send
      * as they are (none when it lacks nothing). Null when it is not known yet
-     * what the other end has: send `changed` and it will say.
+     * what the other end has: it says so first thing on every link.
      */
     fun pushParts(link: Any): List<ByteArray>? = synchronized(lock) {
         val sent = pushed[link] ?: return null

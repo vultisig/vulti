@@ -676,8 +676,10 @@ as linked and keep their lists identical:
   back). The push is `deltaPartsFor(that summary)`; nothing is sent when
   its own summary equals the kept one, so two devices cannot ping-pong.
   A `delta` that was not asked for is applied like any other.
-- Before the other side's first `summary` has come, and on a device from
-  before this, a change is announced with `{"t":"changed"}` instead.
+- Before the other side's first `summary` or `sketch` has come, a change is
+  not announced: that message is on its way (step 6), and its answer has the
+  change. 26.9 and earlier said `{"t":"changed"}` then, which asked for it a
+  second time and sent a device far behind everything twice.
   On receiving `changed`, send a fresh `summary` (or `sketch`). The other side answers
   with a `delta`, which is applied and reconciled as in step 6 (which may
   in turn cause a push or a `changed`).
