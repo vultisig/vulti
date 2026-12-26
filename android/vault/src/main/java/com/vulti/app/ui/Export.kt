@@ -73,14 +73,14 @@ fun ExportSection(state: UiState, a: Actions) {
     if (note != null) {
         Text(note, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium)
     }
-    Text(tr("A backup is encrypted. It opens only in this vault, unlocked with two of your devices. Restoring adds what is missing and never undoes a newer change."),
+    Text(tr("Opens only in this vault, unlocked with two devices. Restoring never undoes newer changes."),
         Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (warning) {
         AlertDialog(
             onDismissRequest = { warning = false },
             title = { Text(tr("Export every password in plain text?")) },
-            text = { Text(tr("The CSV is not encrypted: anyone who gets the file can read every password in it. Delete it as soon as the other app has imported it.")) },
+            text = { Text(tr("Anyone with the file can read them. Delete it once it's imported.")) },
             confirmButton = {
                 TextButton(onClick = { warning = false; a.exportCsv() },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(tr("Export CSV")) }
@@ -128,7 +128,7 @@ internal fun ImportScreen(sheet: ImportView?, a: Actions) {
                     if (sheet.discarded) {
                         Text(tr("The CSV is deleted."), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
                     } else {
-                        Text(tr("The CSV holds every password in plain text. Delete it now that Vulti has them."),
+                        Text(tr("The CSV holds every password in plain text."),
                             Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
                         Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                             OutlinedButton(onClick = { a.discardImportFile() }, modifier = PageButton,

@@ -57,7 +57,6 @@ import com.vulti.engine.Items
 import com.vulti.engine.shownSite
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.SharedMember
-import uniffi.vulti_ffi.activityMaxShown
 import com.vulti.engine.say
 import com.vulti.engine.trn
 import com.vulti.engine.tr
@@ -183,7 +182,7 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
                     trailingContent = { Switch(checked = on, onCheckedChange = null) },
                     modifier = Modifier.selectable(selected = on, role = Role.Switch) { a.setIrohTrial(!on) }.padding(horizontal = 8.dp),
                 )
-                Text((state.irohLines + tr("Between networks, Vulti tries both and uses the first to connect. Close and open Vulti after changing this.")).joinToString("\n"),
+                Text((state.irohLines + tr("Close and open Vulti after changing this.")).joinToString("\n"),
                     Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SectionHeader(tr("This vault"))
@@ -237,20 +236,18 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
             )
             ListItem(
                 headlineContent = { Text(tr("Activity")) },
-                supportingContent = { Text(tr("Unlocks, Gets and changes, on each device")) },
                 modifier = Modifier.clickable { a.openActivity() }.padding(horizontal = 8.dp),
             )
             ListItem(
                 headlineContent = { Text(tr("Add device"), color = MaterialTheme.colorScheme.primary) },
-                supportingContent = { Text(if (state.oneDevice) tr("Adds a second device. Needs only the new one. Your code and key stop working.")
-                    else if (state.twoDevices) tr("Adds a third device. Needs your other device and the new one. Your emergency key stops working.")
-                    else tr("Replaces a lost device. Needs your other device and the new one. The lost device can no longer unlock the vault.")) },
+                supportingContent = { Text(if (state.oneDevice) tr("Your code and key stop working.")
+                    else if (state.twoDevices) tr("Needs your other device and the new one. Your emergency key stops working.")
+                    else tr("Replaces a lost device. Needs your other device and the new one.")) },
                 trailingContent = { HelpButton(HelpTopic.NewDevice) },
                 modifier = Modifier.clickable(role = Role.Button) { a.askAddDevice() }.padding(horizontal = 8.dp),
             )
             ListItem(
                 headlineContent = { Text(tr("Backup and export")) },
-                supportingContent = { Text(tr("Encrypted backup, CSV, emergency key")) },
                 modifier = Modifier.clickable { a.openBackup() }.padding(horizontal = 8.dp),
             )
             Spacer(Modifier.height(32.dp))
@@ -350,7 +347,7 @@ internal fun ActivityScreen(state: UiState, a: Actions) {
                 )
             }
             item {
-                Text(tr("The last {0} events. Something you did not do here may mean someone else has one of your devices.", activityMaxShown()),
+                Text(tr("Something you did not do here may mean someone else has one of your devices."),
                     Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -364,7 +361,6 @@ private fun DecoySection(state: UiState, a: Actions) {
     SectionHeader(tr("Decoy"))
     ListItem(
         headlineContent = { Text(tr("Use retired logins as decoy")) },
-        supportingContent = { Text(tr("The decoy vault also shows every retired login.")) },
         trailingContent = { Switch(checked = state.decoyRetired, onCheckedChange = null) },
         modifier = Modifier.selectable(selected = state.decoyRetired, role = Role.Switch) { a.setDecoyRetired(!state.decoyRetired) }.padding(horizontal = 8.dp),
     )
@@ -429,8 +425,8 @@ private fun ShareChoice(view: com.vulti.engine.Sharing.View, everything: (Boolea
     }
     // No switch for one-time codes: a code shows only with two of your own devices (SPEC.md 6.23).
     for (line in listOf(
-        tr("Cards go without their CVV and PIN, and SSH keys without the private key. One-time codes stay with you. Photos on a card or ID are not shared."),
-        tr("They can look up, update and add to logins and notes, and only look at the rest. They can't unlock or see anything else."))) {
+        tr("Not shared: CVVs, PINs, private keys, one-time codes, and photos of cards and IDs."),
+        tr("They can look up, update and add to logins and notes, and only look at the rest."))) {
         Text(line, Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -453,7 +449,6 @@ internal fun MemberSharePage(member: String, state: UiState, a: Actions) {
             }
             ListItem(
                 headlineContent = { Text(tr("Same as everyone else")) },
-                supportingContent = { Text(if (m.own) tr("Off: {0} gets only what you choose here", m.name) else tr("{0} gets what Sharing chooses by default", m.name)) },
                 trailingContent = { Switch(checked = !m.own, onCheckedChange = null) },
                 modifier = Modifier.selectable(selected = !m.own, role = Role.Switch) { a.setOwnChoice(member, m.own) }.padding(horizontal = 8.dp),
             )
@@ -478,7 +473,7 @@ internal fun MemberSharePage(member: String, state: UiState, a: Actions) {
         AlertDialog(
             onDismissRequest = { removing = false },
             title = { Text(tr("Stop sharing with {0}?", m.name)) },
-            text = { Text(tr("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters.")) },
+            text = { Text(tr("Their device deletes what you shared when it next connects. Anything they copied stays, so change passwords that matter.")) },
             confirmButton = {
                 TextButton(onClick = { removing = false; a.removeMember(m.id); a.back() },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(tr("Remove")) }
@@ -619,7 +614,7 @@ fun DeleteVaultDialog(line: String, onDismiss: () -> Unit, onDelete: () -> Unit)
 fun FillSearchDialog(site: String, found: List<uniffi.vulti_ffi.FoundLogin>?, busy: Boolean, problem: String?,
                      onGet: (String) -> Unit, onPick: (uniffi.vulti_ffi.FoundLogin) -> Unit, onDone: () -> Unit,
                      title: String = tr("None found for {0}", site),
-                     intro: String = tr("Saved under another site? Look for it; the one you pick is filled here, and {0} is added to it as an alternate site.", site),
+                     intro: String = tr("Saved under another site? Pick it to fill here and add {0} to it.", site),
                      first: String = "") {
     var typed by remember { mutableStateOf(first) }
     VultiTheme {

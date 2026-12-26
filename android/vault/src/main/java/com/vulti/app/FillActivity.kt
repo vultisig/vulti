@@ -146,7 +146,7 @@ class FillActivity : FragmentActivity() {
     /** The search for an app's login, with the first one's result already in it. */
     private fun searchApp(controller: Controller, form: FormInfo, app: AppCaller, first: String?, got: List<FoundLogin>?) {
         showSearch(controller, form, app.label, got, title = tr("Choose a login for {0}", app.label),
-            intro = tr("The one you pick is filled here, and its site's logins are offered in this app from now on."), first = first ?: "") { login ->
+            intro = tr("The one you pick is filled here and offered in this app from now on."), first = first ?: "") { login ->
             confirm(controller, app, login.site) {
                 val d = dataset(form, login)
                 if (d != null && flow.filledInApp(login)) give(d) else finish()
@@ -248,7 +248,7 @@ class FillActivity : FragmentActivity() {
     }
 
     private fun showSearch(controller: Controller, form: FormInfo, site: String, got: List<FoundLogin>? = null, title: String = tr("None found for {0}", site),
-                           intro: String = tr("Saved under another site? Look for it; the one you pick is filled here, and {0} is added to it as an alternate site.", site),
+                           intro: String = tr("Saved under another site? Pick it to fill here and add {0} to it.", site),
                            first: String = "", onPick: (FoundLogin) -> Unit) {
         val found = androidx.compose.runtime.mutableStateOf(got)
         val busy = androidx.compose.runtime.mutableStateOf(false)

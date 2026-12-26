@@ -21,9 +21,9 @@ enum HealthWords {
     static var title: String { tr("Password health") }
     static var change: String { tr("Change password on site") }
     static var breachSwitch: String { tr("Check for breached passwords") }
-    static var breachIncomplete: String { tr("Breach check incomplete: some passwords could not be checked. Logins without a breach warning may still be breached.") }
-    static var breachFooter: String { tr("Sends Have I Been Pwned the first 5 characters of each password's SHA-1 hash, never the password, and compares the rest here.") }
-    static var afterChange: String { tr("After changing it on the site, Edit this login to save the new password.") }
+    static var breachIncomplete: String { tr("Breach check incomplete: some passwords could not be checked.") }
+    static var breachFooter: String { tr("Sends Have I Been Pwned the first 5 characters of each password's hash, never the password.") }
+    static var afterChange: String { tr("Changed it on the site? Edit this login to save it.") }
 
     static func breached(_ n: UInt64) -> String {
         trn(n, "Seen {0} times in leaked password lists")
@@ -37,7 +37,7 @@ enum HealthWords {
     static var old: String { tr("Unchanged for over a year") }
     static var noTotp: String { tr("No one-time code") }
     static var retire: String { tr("Retire") }
-    static var retireLine: String { tr("Retire it if the account is gone or you no longer use it. It leaves the list, Get and AutoFill, and stays under Retired.") }
+    static var retireLine: String { tr("It leaves the list, Get and AutoFill, and stays under Retired.") }
     /// "Not used since March 2026" (SPEC.md 6.28).
     static func unused(_ since: UInt64) -> String {
         tr("Not used since {0}", Date(timeIntervalSince1970: TimeInterval(since)).formatted(.dateTime.month(.wide).year()))
@@ -189,8 +189,6 @@ struct HealthPage: View {
                 }
             } header: {
                 Text(tr("Reused and weak passwords"))
-            } footer: {
-                Text(tr("Click Reused or Weak to see those logins."))
             }
             let unused = r.logins.filter { $0.unusedSince > 0 }
             if !unused.isEmpty {
@@ -225,9 +223,9 @@ struct HealthPage: View {
                     }
                     .pickerStyle(.segmented)
                     if setup.isRemote {
-                        step(1, tr("Copy this to the bot (Grok bot, Muse, Dot, or any bot on its own server). It installs Vulti's agent from the latest release, joins, then changes them."))
+                        step(1, tr("Copy this to the bot. It installs Vulti's agent, joins, then changes them."))
                         PromptBox(text: setup.prompt(helper: Self.helperPath))
-                        step(2, tr("Share the logins it may change: mark them Shared, or turn on Logins in Sharing. A new bot is on Ask first: it sees which passwords need changing, never the passwords, until you allow it. Then Show share code, Copy code, and send the code to the bot. Keep the code open, and Share when Vulti asks."))
+                        step(2, tr("Share the logins it may change: mark them Shared, or turn on Logins in Sharing. Then Show share code, Copy code, and send the code to the bot. Keep the code open, and Share when Vulti asks."))
                         step(3, tr("When the bot asks to change passwords, untick any you want to keep, and Allow. Each new password waits under pending saves until you Update it."))
                     } else {
                         step(1, tr("Copy this to your agent. It installs Vulti's MCP server, then changes them."))
@@ -238,9 +236,9 @@ struct HealthPage: View {
                     Text(tr("Let an agent change them"))
                 } footer: {
                     if setup.isRemote {
-                        Text(tr("A bot on its own server gets the passwords and notes of the logins you allow it, for the time you pick or always, and nothing else. It never holds a 2FA secret: it asks your devices for a code, which you send or decline. Remove it under Sharing to stop it."))
+                        Text(tr("A bot on its own server gets the passwords and notes of the logins you allow it, for the time you pick or always, and nothing else. Remove it under Sharing to stop it."))
                     } else {
-                        Text(tr("For an agent on this Mac. Chat websites (chatgpt.com, grok.com, Kimi, DeepSeek) cannot run it; their models can, through a tool like these. No tool gives the agent a password: the Vulti extension fills them in on each site, where an agent that reads the page can see them. Every new password waits under pending saves until the agent says the site took it."))
+                        Text(tr("For an agent on this Mac. No tool gives the agent a password: the Vulti extension fills them in on each site, where an agent that reads the page can see them."))
                     }
                 }
             }
@@ -402,7 +400,7 @@ struct ReusedWithPage: View {
             Section {
                 ForEach(others, id: \.id) { e in HealthLoginRow(entry: e, line: nil) }
             } footer: {
-                Text(tr("Same password as this login. Change it on each site so one leak can't open the others."))
+                Text(tr("Same password as this login."))
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)

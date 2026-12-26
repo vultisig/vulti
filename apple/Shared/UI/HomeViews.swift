@@ -112,7 +112,7 @@ struct HomeLogos: View {
                 Button(tr("Scan")) { model.addAnotherVault(scan: true) }
                 Button(tr("Cancel"), role: .cancel) {}
             } message: {
-                Text(tr("Keep a second vault on this device, apart from this one. Each has its own code, decoy and inbox."))
+                Text(tr("Keep a second vault on this device, apart from this one."))
             }
             .padding(.horizontal, -16)
     }

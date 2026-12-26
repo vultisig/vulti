@@ -468,8 +468,8 @@ private fun BackupDueLine(none: Boolean, a: DesktopActions) {
 private fun PasswordHistoryCard(history: List<uniffi.vulti_ffi.PastPassword>, a: DesktopActions) {
     var open by remember { mutableStateOf(false) }
     VCard {
-        SettingRow(tr("Password history ({0})", history.size), tr("Earlier passwords. Only the current one is filled, shared or shown in the decoy."),
-            Modifier.clickable { open = !open }.testTag("passwordHistory")) {
+        SettingRow(tr("Password history ({0})", history.size),
+            modifier = Modifier.clickable { open = !open }.testTag("passwordHistory")) {
             Icon(Icons.Chevron, contentDescription = if (open) tr("Hide") else tr("Show"), Modifier.rotate(if (open) 90f else 0f),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -969,7 +969,7 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
 }
 
 /** What Retire does (SPEC.md 6.28). */
-internal val RETIRE_LINE: String get() = tr("Retire it if the account is gone or you no longer use it. It leaves the list, Get and AutoFill, and stays under Retired.")
+internal val RETIRE_LINE: String get() = tr("It leaves the list, Get and AutoFill, and stays under Retired.")
 
 /** "Use": how often and where the login is used (SPEC.md 6.28), with a bar a month for the last 12. */
 @Composable

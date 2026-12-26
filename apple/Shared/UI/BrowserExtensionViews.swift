@@ -83,7 +83,7 @@ struct BrowserExtensionRows: View {
                 SettingText(title: tr("Safari extension"),
                             detail: safariOn == true
                                 ? tr("On. Click Vulti in Safari's toolbar on a login page.")
-                                : tr("Get, Search and Save from Safari's toolbar. Nothing to download."))
+                                : tr("Get, Search and Save from Safari's toolbar."))
             } icon: { Image(systemName: "safari") }
             Spacer()
             Button(safariOn == true ? tr("Settings") : tr("Add")) { showing = .safari }.vultiLink()
@@ -92,7 +92,7 @@ struct BrowserExtensionRows: View {
         HStack {
             Label {
                 SettingText(title: tr("Chrome, Edge, Brave, Arc and Firefox"),
-                            detail: tr("Add the Vulti extension from this Mac, nothing to download. Each fill asks for {0}.", Bio.name))
+                            detail: tr("Add the Vulti extension."))
             } icon: { Image(systemName: "puzzlepiece.extension") }
             Spacer()
             // One Add per browser on this Mac: its steps, in a sheet.
@@ -141,7 +141,7 @@ struct ExtensionSteps: View {
             Divider()
             VStack(alignment: .leading, spacing: 6) {
                 Text(tr("Using it")).font(.headline)
-                Text(tr("On a login page, click Vulti in the toolbar or press ⌘⇧L, then {0}: it fills that site's login. Search finds any login; after you sign in somewhere new, it offers to save the login to Vulti.", Bio.name))
+                Text(tr("On a login page, click Vulti in the toolbar or press ⌘⇧L, then {0}: it fills that site's login.", Bio.name))
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
             }
@@ -174,8 +174,7 @@ struct ExtensionSteps: View {
             return [
                 Step(text: tr("Open Safari's settings, Extensions."), button: (tr("Open Safari Settings"), open)),
                 Step(text: tr("Tick Vulti.")),
-                Step(text: tr("Allow it on every website: Edit Websites, then Allow for Other Websites. Otherwise Safari asks on each site.")),
-                Step(text: tr("Optional: in Safari, choose View, Customize Toolbar to put Vulti where you want it.")),
+                Step(text: tr("Allow it on every website: Edit Websites, then Allow for Other Websites.")),
             ]
         case .chromium:
             return [
@@ -190,7 +189,7 @@ struct ExtensionSteps: View {
                 Step(text: tr("Open Firefox's This Firefox page."), button: (tr("Open in Firefox"), open)),
                 Step(text: tr("Click Load Temporary Add-on, then choose manifest.json in the Vulti Extension (Firefox) folder."),
                      button: (tr("Show File"), { reveal(firefox: true) })),
-                Step(text: tr("Firefox removes a temporary add-on when it quits: load it again after a restart.")),
+                Step(text: tr("Load it again each time Firefox restarts.")),
             ]
         }
     }

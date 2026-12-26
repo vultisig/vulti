@@ -35,12 +35,12 @@ class HomesUiTest {
         onNodeWithTag("addAnotherVault").performClick()
         mainClock.advanceTimeBy(600)
         onNodeWithText("Add another vault").assertExists()
-        onNodeWithText("Keep a second vault on this device, apart from this one. Each has its own code, decoy and inbox.").assertExists()
+        onNodeWithText("Keep a second vault on this device, apart from this one.").assertExists()
         onNodeWithTag("addAnotherScan").assertExists()
         onNodeWithTag("addAnotherAdd").performClick()
         mainClock.advanceTimeBy(600)
         assertEquals(listOf("addAnotherVault:false"), fake.calls.filter { it.startsWith("addAnotherVault") })
-        onNodeWithText("Keep a second vault on this device, apart from this one. Each has its own code, decoy and inbox.").assertDoesNotExist()
+        onNodeWithText("Keep a second vault on this device, apart from this one.").assertDoesNotExist()
     }
 
     @Test

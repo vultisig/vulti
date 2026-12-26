@@ -148,8 +148,6 @@ struct ShareView: View {
                     Section {
                         Button { step = .get(edit: false) } label: { Label(tr("Get"), systemImage: "key") }
                         Button { step = .add } label: { Label(tr("New login"), systemImage: "plus") }
-                    } footer: {
-                        Text(tr("Get finds the login saved for this site. New login saves one for it; it joins the vault at its next unlock."))
                     }
                     .disabled(typedSite.isEmpty)
                 }

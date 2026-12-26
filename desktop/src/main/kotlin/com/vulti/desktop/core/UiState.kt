@@ -566,7 +566,7 @@ data class GenStyle(val words: Int = 3, val digits: Boolean = true, val special:
     val style: uniffi.vulti_ffi.PasswordStyle get() = uniffi.vulti_ffi.PasswordStyle(words.coerceIn(2, 5).toUByte(), digits, special)
     /** About how many bits of strength. */
     val bits: Int get() = uniffi.vulti_ffi.passwordBits(style).toInt()
-    val strengthLine: String get() = say(uniffi.vulti_ffi.passwordStrength(style)) + " " + tr("Turn off what a site does not allow; add a word to make up for it.")
+    val strengthLine: String get() = say(uniffi.vulti_ffi.passwordStrength(style))
 }
 
 /** Everything the window shows. Immutable; a new one comes for every change. */
@@ -1254,15 +1254,15 @@ val ONE_QR_LINE: String get() = tr("You'll scan it each time you open the vault"
 val ONE_QR_WARNING: String get() = tr("With its passphrase and this device, this opens the vault. Print it, or keep it on another screen. Not on this device.")
 val ONE_PICTURE_LINE: String get() = tr("Your spare, for when the QR code is lost")
 val ONE_PICTURE_WARNING: String get() = tr("With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR code.")
-val KEEP_BACKUP_LINE: String get() = tr("Your keys open the vault but hold none of it. If this device is lost, only a backup brings your passwords back.")
+val KEEP_BACKUP_LINE: String get() = tr("If this device is lost, only a backup brings your passwords back.")
 val SECOND_DEVICE_LINE: String get() = tr("With a second device, losing one isn't the end, and you won't need a key to open the vault.")
 val BACKUP_DUE: String get() = tr("Back up your vault. Your keys don't hold your passwords; a backup does.")
 val NO_BACKUP_YET: String get() = tr("No backup yet. Your keys don't hold your passwords; a backup does.")
 val OPEN_WITH_KEY_TO_SEE: String get() = tr("Open the vault with your key to see it")
 val NEW_KEYS_LINE: String get() = tr("For when the code or key is lost. Both are replaced.")
-val ADD_DEVICE_LINE_ONE: String get() = tr("Adds a second device. Needs only the new one. Your code and key stop working.")
+val ADD_DEVICE_LINE_ONE: String get() = tr("Your code and key stop working.")
 val DELETE_LINE_ONE: String get() = tr("This is the vault's only device. Only a backup and the code and the key bring it back.")
-val BACKUP_FOOTER_ONE: String get() = tr("A backup is encrypted. It opens only in this vault, unlocked with this device and a key, or on a new device with the code and the key. Restoring adds what is missing and never undoes a newer change.")
+val BACKUP_FOOTER_ONE: String get() = tr("Opens only in this vault, or on a new device with the code and key. Restoring never undoes newer changes.")
 /** The title of a one-device check screen ([OneStep]), else "Check your emergency key" for a [picture], "… code" for a QR. */
 fun checkTitle(step: OneStep?, picture: Boolean) = when (step) {
     OneStep.CHECK_QR -> tr("Check your QR code")
@@ -1315,8 +1315,8 @@ val NAMES_DIFFER: String get() = tr("Names don't match")
 val NEW_NAME_WARNING: String get() = tr("This name can't be recovered")
 val KEY_NOT_SAVED: String get() = tr("Your emergency key is not saved. With two devices it is the only way back if one is lost.")
 val NAME_WARNING: String get() = tr("Don't forget this name. It can't be recovered.")
-val ADD_DEVICE_LINE: String get() = tr("Replaces a lost device. Needs your other device and the new one. The lost device can no longer unlock the vault.")
-val ADD_DEVICE_LINE_TWO: String get() = tr("Adds a third device. Needs your other device and the new one. Your emergency key stops working.")
+val ADD_DEVICE_LINE: String get() = tr("Replaces a lost device. Needs your other device and the new one.")
+val ADD_DEVICE_LINE_TWO: String get() = tr("Needs your other device and the new one. Your emergency key stops working.")
 val DELETE_LINE: String get() = tr("Your other two devices keep the vault.")
 val DELETE_LINE_TWO: String get() = tr("Your other device keeps the vault.")
 /** Delete on a file or an item (confirm). */
@@ -1348,14 +1348,13 @@ fun exportKeyLine(twoDevices: Boolean) = if (twoDevices) tr("For when one of you
 /** The Export emergency key form's hint. */
 fun exportKeyHint(twoDevices: Boolean) = if (twoDevices) tr("Replaces the current key. Needs both devices")
     else tr("Replaces the current key. Needs all three devices")
-val BACKUP_FOOTER: String get() = tr("A backup is encrypted. It opens only in this vault, unlocked with two of your devices. Restoring adds what is missing and never undoes a newer change.")
+val BACKUP_FOOTER: String get() = tr("Opens only in this vault, unlocked with two devices. Restoring never undoes newer changes.")
 val CSV_CONFIRM_TITLE: String get() = tr("Export every password in plain text?")
-val CSV_CONFIRM_TEXT: String get() = tr("The CSV is not encrypted: anyone who gets the file can read every password in it. Delete it as soon as the other app has imported it.")
+val CSV_CONFIRM_TEXT: String get() = tr("Anyone with the file can read them. Delete it once it's imported.")
 /** "CSV saved": what it says about [name]. */
 fun csvSavedLine(name: String) = tr("{0} holds every password in plain text. Delete it as soon as the other app has imported it.", name)
-val ACTIVITY_LINE: String get() = tr("Unlocks, Gets and changes, on each device")
 /** The Activity page's footer. */
-fun activityFooter(max: Int) = tr("The last {0} events. Something you did not do here may mean someone else has one of your devices.", max)
+val ACTIVITY_FOOTER: String get() = tr("Something you did not do here may mean someone else has one of your devices.")
 val OPENED_WITH_KEY: String get() = tr("Opened with your key")
 val STALE_KEY: String get() = tr("This key no longer opens the vault")
 /** Scan with a camera, after four seconds with no code (a picture key cannot be read through the camera). */
@@ -1373,8 +1372,8 @@ fun sendCodeMail(code: String): String {
 val OWN_VAULT: String get() = tr("This is your own vault")
 /** The two quiet lines under the Sharing pane's "What they get". */
 val SHARING_LINES: List<String> get() = listOf(
-    tr("Cards go without their CVV and PIN, and SSH keys without the private key. One-time codes stay with you. Photos on a card or ID are not shared."),
-    tr("They can look up, update and add to logins and notes, and only look at the rest. They can't unlock or see anything else."),
+    tr("Not shared: CVVs, PINs, private keys, one-time codes, and photos of cards and IDs."),
+    tr("They can look up, update and add to logins and notes, and only look at the rest."),
 )
 
 /** Under the Settings row **Sharing**: "Off" while nobody is shared with, else "2 people · 41 shared" ("1 person"). */

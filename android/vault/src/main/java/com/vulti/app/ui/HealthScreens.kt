@@ -58,13 +58,13 @@ object HealthWords {
     val TITLE: String get() = tr("Password health")
     val CHANGE: String get() = tr("Change password on site")
     val BREACH_SWITCH: String get() = tr("Check for breached passwords")
-    val BREACH_INCOMPLETE: String get() = tr("Breach check incomplete: some passwords could not be checked. Logins without a breach warning may still be breached.")
-    val BREACH_FOOTER: String get() = tr("Sends Have I Been Pwned the first 5 characters of each password's SHA-1 hash, never the password, and compares the rest here.")
-    val AFTER_CHANGE: String get() = tr("After changing it on the site, Edit this login to save the new password.")
+    val BREACH_INCOMPLETE: String get() = tr("Breach check incomplete: some passwords could not be checked.")
+    val BREACH_FOOTER: String get() = tr("Sends Have I Been Pwned the first 5 characters of each password's hash, never the password.")
+    val AFTER_CHANGE: String get() = tr("Changed it on the site? Edit this login to save it.")
     val OLD: String get() = tr("Unchanged for over a year")
     val NO_TOTP: String get() = tr("No one-time code")
     val RETIRE: String get() = tr("Retire")
-    val RETIRE_LINE: String get() = tr("Retire it if the account is gone or you no longer use it. It leaves the list, Get and AutoFill, and stays under Retired.")
+    val RETIRE_LINE: String get() = tr("It leaves the list, Get and AutoFill, and stays under Retired.")
 
     /** "Not used since March 2026" (SPEC.md 6.28). */
     fun unused(since: ULong): String =
