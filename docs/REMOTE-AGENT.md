@@ -81,7 +81,7 @@ Windows 10 and 11) unpacks it. The bot installs the latest with:
 curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz
 ```
 
-**Check a download.** From the release after 26.8 on, each release has
+**Check a download.** From 26.9 on, each release has
 `SHA256SUMS` for all its files, and GitHub keeps a signed attestation that
 each file was built by this repository's workflow, and from which commit.
 The attestation is the stronger check: the sums come from the same place as

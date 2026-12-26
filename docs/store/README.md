@@ -12,9 +12,9 @@ Published by Vulti Holdings Limited. Order: Google Play, the Apple App
 Store, then the Chrome Web Store. Every app is `org.vulti.app`. Android
 26.8 (8) is public on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app)
 since 2026-12-26, the day 26.7 (7) came out there first. iPhone 26.7 (7) was sent for review 2026-12-25 and waits for
-Apple, then for the owner to release it. 26.8 (8) goes to
-Apple only once 26.7 is public there: a new submission before that restarts
-26.7's review. Chrome is a draft. Versions go by
+Apple, then for the owner to release it. 26.9 (9) goes to
+Apple only once 26.7 is public there, in place of 26.8 (8): a new submission
+before that restarts 26.7's review. Chrome is a draft. Versions go by
 year and build (26.N is always build N, on every app): the stores launch on
 26.7 (7). A build number is spent once a file is uploaded to a store, even in
 a draft.
@@ -123,7 +123,7 @@ notarized download, not on the Mac App Store.
 | Item | Status | Where |
 |---|---|---|
 | App icon 1024 | ✅ | apple/Phone/Assets.xcassets/AppIcon.appiconset/icon-1024.png (in the build) |
-| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`, and uploaded 2026-12-25; the locked home retaken for 26.8, not uploaded yet |
+| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`, and uploaded 2026-12-25; retaken again for 26.9, not uploaded yet |
 | Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, retaken for 26.8, not uploaded yet (26.7's were uploaded 2026-12-25). Retake: `zsh scripts/shots/watch.sh` |
 | Name, subtitle, promo text, description, keywords | ✏️ | store-listing.md |
 | Category, age rating answers | ✏️ | store-listing.md |

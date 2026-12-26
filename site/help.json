@@ -722,7 +722,7 @@
       "ul": [
        "Malware on an unlocked device can read the whole vault.",
        "Two devices, or one device and the emergency key, open the vault.",
-       "Someone with one device and its passcode can look up any site they can guess, one at a time.",
+       "Someone with one device and its passcode can look up any site they can guess, one at a time. If they can also break into its system, they can list the quick access logins a bot may ask you for.",
        "A forgotten vault name, or two lost key parts, can't be recovered."
       ]
      },
@@ -818,7 +818,7 @@
       ]
      },
      {
-      "p": "Confirm with **Share** when your device asks. A bot starts on **Ask first**: it sees which logins it may use but no passwords, and asks with its reason. Your unlocked device shows the ask: tick logins, pick 1 day, 1 week, 1 month or 1 year, and **Allow**. The bot's page shows what it uses until when, with **End access**. Mark a login, or the whole bot, **Always available** to skip the ask. The bot can then get, add and edit those logins; its edits wait under pending saves. If a login you allow has a 2FA code, **Allow** also covers its codes for the next 5 minutes, or for 8 hours if the bot asked to change the password. After that, the bot [asks your devices](#codes) for each code. Codes last seconds, so have the bot open the site's sign-in page before it asks you for a login, and reach the code field before it asks for a code. It can also read a login's notes and add a line under them, label logins, and ask you to retire unused ones."
+      "p": "Confirm with **Share** when your device asks. A bot starts on **Ask first**: it sees which logins it may use but no passwords, and asks with its reason. Your unlocked device shows the ask: tick logins, pick 1 day, 1 week, 1 month or 1 year, and **Allow**. A locked one says that a bot is asking: choose **Review**, approve, then **Allow**. That works for logins in quick access; the others, secret keys and 2FA codes need an unlock. The bot's page shows what it uses until when, with **End access**. Mark a login, or the whole bot, **Always available** to skip the ask. The bot can then get, add and edit those logins; its edits wait under pending saves. If a login you allow has a 2FA code, **Allow** also covers its codes for the next 5 minutes, or for 8 hours if the bot asked to change the password. After that, the bot [asks your devices](#codes) for each code. Codes last seconds, so have the bot open the site's sign-in page before it asks you for a login, and reach the code field before it asks for a code. It can also read a login's notes and add a line under them, label logins, and ask you to retire unused ones."
      },
      {
       "p": "**What you can ask.**"
@@ -937,7 +937,7 @@
        "A new device shows “Getting your vault from” the other device, with a progress bar, while its records arrive.",
        "The bottom of the list shows the link and how it goes: \"Linked to MacBook (local)\", \"(direct)\" or \"(relay)\", and the last sync.",
        "On the same network, devices connect directly. Apart, they use tailcat, and iroh beside it: both are tried at once and the first to connect wins. Neither needs an account. Settings, **On trial** turns iroh off and counts which one connected first.",
-       "The **Inbox**, at the top right of the locked home and the list on every app, shows what arrived from your other devices, what waits for your vault, and which devices are connected now, or why one isn't."
+       "The **Inbox**, at the top left of the locked home and the top right of the list on every app, shows what arrived from your other devices, what waits for your vault, and which devices are connected now, or why one isn't."
       ]
      }
     ],
@@ -1161,6 +1161,23 @@
     "use": [
      {
       "p": "Windows, Linux and `vulti-agent` downloads are on [GitHub releases](https://github.com/vultisig/vulti/releases). Android is on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app), where a new version can arrive later."
+     },
+     {
+      "h": "26.9 · 26 December 2026"
+     },
+     {
+      "ul": [
+       "**Answer a bot while Vulti is locked.** The locked home says a bot is asking for logins: choose **Review**, approve, then **Allow**. It works for logins in quick access; the others, and 2FA codes, need an unlock. After updating, unlock each device once first.",
+       "**One design for every request** from a bot, a member or another device. A bot's request names the whole site, such as accounts.google.com, so two logins on one site can't be mixed up.",
+       "A vault on one device can share with Android, Windows, Linux and bots, not only iPhone and Mac.",
+       "Someone you remove and add again no longer loses the logins you share.",
+       "People and bots you share with can no longer add a passkey to your vault, and a save from someone you removed is dropped.",
+       "**Mac:** a copied password stays on that Mac, is marked as a password for clipboard managers, and is cleared when Vulti quits.",
+       "Android, Windows and Linux: devices reconnect sooner after a link ends, and a new unlock code no longer goes missing on your network.",
+       "The Inbox on the locked home is at the top left, and explanations in the apps are shorter.",
+       "**Downloads** come with checksums and GitHub's signed record of how each was built.",
+       "**For a bot on a server,** get the new `vulti-agent` there too. Its request shows within seconds after you close and reopen Vulti, and it is told to have the sign-in page ready before it asks."
+      ]
      },
      {
       "h": "26.8 · 25 December 2026"
