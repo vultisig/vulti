@@ -134,7 +134,7 @@ enum EmergencyCopy {
     static var pictureWarning: String { tr("With one of your devices, this picture opens the vault. Keep it off your devices.") }
     static var qrWarning: String { tr("With its passphrase and one of your devices, this opens the vault. Keep it off your devices.") }
     /// One-device vaults (docs/APP-UI.md "Adding a vault").
-    static var oneQRWarning: String { tr("With its passphrase and this device, this opens the vault. Print it, or keep it on another screen.") }
+    static var oneQRWarning: String { tr("With its passphrase and this device, this opens the vault. Print it, or keep it on another screen. Not on this device.") }
     static var onePictureWarning: String { tr("With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR code.") }
     /// Under the picture when more than one device took part: one picture, the same everywhere.
     /// In place of Done or Check key until every device has the picture.
@@ -1025,7 +1025,7 @@ struct SpareKeyView: View {
             VStack(spacing: 14) {
                 Badge(systemImage: "photo")
                 Guide(title: tr("Make a spare key"),
-                      hint: tr("If you lose this phone, you get your vault back with a backup, your code and this picture."))
+                      hint: tr("If you lose this phone, you get your vault back with a backup, your code and this picture. Your watch can't do that."))
             }
             VStack(spacing: 8) {
                 Primary(tr("Make a spare key")) { model.makeWatchSpare() }

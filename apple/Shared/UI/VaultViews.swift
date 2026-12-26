@@ -2211,8 +2211,7 @@ struct SshAgentSection: View {
     var body: some View {
         Section {
             Toggle(isOn: $on) {
-                SettingText(title: tr("SSH agent"),
-                            detail: tr("ssh and git sign with your SSH keys through Vulti. Vulti stays in the menu bar and opens at login."))
+                Text(tr("ssh and git sign with your SSH keys through Vulti. Vulti stays in the menu bar and opens at login."))
             }
             .onChange(of: on) { _, now in SshAgentSetting.openAtLogin(now) }
             if on {
@@ -2230,7 +2229,7 @@ struct SshAgentSection: View {
                     .accessibilityLabel(copied ? tr("Copied") : tr("Copy"))
                 }
             }
-        }
+        } header: { Text(tr("SSH agent")) }
     }
 }
 #endif

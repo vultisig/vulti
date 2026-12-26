@@ -432,7 +432,7 @@ never shared, and neither are the photos kept with a card or an ID.
      iPhone no badge is over the fields, so they fit above the keyboard; a
      small screen scrolls.) Then
      the QR with "With its passphrase and this device, this opens the vault.
-     Print it, or keep it on another screen.",
+     Print it, or keep it on another screen. Not on this device.",
      **Save image**, **Save to Files**, **Next**.
   2. **Your picture key** / "Choose a picture to hide it in" (as on the
      picture screen of "Export emergency key"), then "Your spare, for when
@@ -459,7 +459,7 @@ never shared, and neither are the photos kept with a card or an ID.
   the watch joins ("Answer on your watch"); if it does not, **Add your
   watch** with **Try again** and **Not now**. Then **Make a spare key** /
   "If you lose this phone, you get your vault back with a backup, your code
-  and this picture." with **Not now**: the
+  and this picture. Your watch can't do that." with **Not now**: the
   picture key of step 2 and its check. Then steps 4 and 5.
   There is no "Saved on my other device". **Your QR code** has **Cancel**.
   Cancel, locking or the app closing before both checks pass leaves

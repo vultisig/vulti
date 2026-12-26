@@ -1585,7 +1585,7 @@ private fun SecretField(value: String, onChange: (String) -> Unit, placeholder: 
 /** What the export form and the picture screen say about the picture. */
 val PICTURE_WARNING: String get() = tr("With one of your devices, this picture opens the vault. Keep it off your devices.")
 val QR_WARNING: String get() = tr("With its passphrase and one of your devices, this opens the vault. Keep it off your devices.")
-val ONE_QR_WARNING: String get() = tr("With its passphrase and this device, this opens the vault. Print it, or keep it on another screen.")
+val ONE_QR_WARNING: String get() = tr("With its passphrase and this device, this opens the vault. Print it, or keep it on another screen. Not on this device.")
 /** In place of Done or Check key until every device has the picture. */
 val WAITING_FOR_DEVICES: String get() = tr("Waiting for every device to get this picture")
 /** Under the picture when more than one device took part: one picture, the same everywhere. */
@@ -2163,7 +2163,7 @@ private fun AddWatchScreen(why: String?, a: Actions) = CenteredPage {
 private fun SpareKeyScreen(a: Actions) = CenteredPage {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Gallery)
-        Guide(tr("Make a spare key"), tr("If you lose this phone, you get your vault back with a backup, your code and this picture."))
+        Guide(tr("Make a spare key"), tr("If you lose this phone, you get your vault back with a backup, your code and this picture. Your watch can't do that."))
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary(tr("Make a spare key"), { a.makeSpare() })
