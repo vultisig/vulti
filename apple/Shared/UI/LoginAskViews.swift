@@ -125,13 +125,35 @@ struct LockedLoginAskSheet: View {
         RequestSheet(model: model, colour: colour, title: LoginAsks.lockedTitle,
                      notes: [cur.needsUnlock ? LoginAsks.needsUnlock : LoginAsks.lockedLine]) {
         } buttons: {
-            RequestMain(cur.needsUnlock ? tr("Unlock") : tr("Review")) {
+            RequestMain(cur.needsUnlock ? tr("Unlock") : tr("Review"), colour: colour) {
                 if cur.needsUnlock { model.closeLockedAsk(); model.askUnlock() } else { Task { await model.reviewLoginAsk() } }
             }
             .disabled(cur.checking)
             RequestQuiet(tr("Not now"), colour: colour) { model.closeLockedAsk() }
                 .disabled(cur.checking)
         }
+    }
+}
+
+/// Both sheets of a bot's ask, apart from `RootView`'s own: one more there
+/// and the compiler can't type-check its body in reasonable time.
+struct LoginAskSheets: ViewModifier {
+    @ObservedObject var model: AppModel
+    /// No code ask is open: those go first.
+    private var free: Bool { model.codeAsk == nil && model.memberAsk == nil }
+
+    func body(content: Content) -> some View {
+        content
+            // A bot asks for logins (SPEC.md 6.33), on the locked home: that one asks, and no more, until Review.
+            .sheet(item: Binding(get: { free ? model.lockedAskShown : nil },
+                                 set: { if $0 == nil, model.lockedAskShown != nil { model.closeLockedAsk() } })) { ask in
+                LockedLoginAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.ask.mark))
+            }
+            // The ask itself: on an unlocked device, or reviewed on a locked one; after the code asks.
+            .sheet(item: Binding(get: { free ? model.loginAsk : nil },
+                                 set: { if $0 == nil, model.loginAsk != nil { model.closeLoginAsk() } })) { ask in
+                LoginAskSheet(model: model, ask: ask).vultiTheme(model.colour(ofAsk: ask.ask.mark))
+            }
     }
 }
 
