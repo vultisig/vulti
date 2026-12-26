@@ -570,6 +570,13 @@ fun shareTest(net: LocalNet) {
  * instead of DNS-SD; every connection, offer, handshake and message is real.
  */
 fun autoSyncTest(net: LocalNet) {
+    // A connection that ends just as a message goes to all of them: the list is copied whole (toList() throws here).
+    val open = java.util.concurrent.CopyOnWriteArrayList<Int>()
+    val churn = Thread { repeat(400_000) { open.add(it); open.clear() } }.also { it.start() }
+    var copies = 0
+    while (churn.isAlive) if (open.snapshot().size <= 1) copies++
+    check(copies > 0, "auto: the open connections are listed while they come and go")
+
     val hub = net.hub("Auto Mac")
     val a = Device("Auto A", net)
     val b = Device("Auto B", net)
