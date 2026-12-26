@@ -241,10 +241,31 @@ struct RequestMain: View {
             // The colour's own text on it: the system's white can't be read on dark mode's light gold.
             Text(title).fontWeight(.semibold).foregroundStyle(Palette.tones(colour).onPrimary).frame(maxWidth: .infinity)
         }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+        #if os(macOS)
+        .buttonStyle(RequestMainStyle(colour: colour))
+        #else
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        #endif
     }
 }
+
+#if os(macOS)
+/// The Mac's own prominent button turns grey while another app is in front,
+/// which is when most requests come. This one keeps its colour.
+private struct RequestMainStyle: ButtonStyle {
+    let colour: HomeColour
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(minHeight: 32)
+            .background(Palette.tones(colour).primary, in: Capsule())
+            .opacity(enabled ? 1 : 0.4)
+            .contentShape(Capsule())
+            .pressEffect(configuration.isPressed, dim: 0.8)
+    }
+}
+#endif
 
 /// A request's other answers: a word, as wide as [RequestMain] above it.
 struct RequestQuiet: View {
