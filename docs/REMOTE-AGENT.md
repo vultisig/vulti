@@ -81,6 +81,20 @@ Windows 10 and 11) unpacks it. The bot installs the latest with:
 curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz
 ```
 
+**Check a download.** From the release after 26.8 on, each release has
+`SHA256SUMS` for all its files, and GitHub keeps a signed attestation that
+each file was built by this repository's workflow, and from which commit.
+The attestation is the stronger check: the sums come from the same place as
+the files. It needs the GitHub CLI, signed in:
+
+```sh
+gh attestation verify vulti-agent-linux-x64.tar.gz --repo vultisig/vulti
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+The Windows and Linux installers have both too. The installers themselves are
+not signed, so Windows warns about an unknown publisher.
+
 **Runtime and upgrades.** The launcher uses the bundled Java 17 runtime in
 `runtime/`. Keep `bin/`, `lib/` and `runtime/` together. Use the absolute
 launcher path in your MCP configuration so it works after a restart without

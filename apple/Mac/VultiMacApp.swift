@@ -132,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser?.stop()
         agent?.stop()
         ssh?.stop()
+        Clipboard.clearSecret()
     }
 
     /// Starts or stops the SSH agent as its setting says.

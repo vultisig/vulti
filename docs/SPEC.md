@@ -4274,7 +4274,9 @@ the page's site and two choices:
   with Copy for the username, the password and the current one-time code.
   Every copy is made as the app copies a secret: on the iPhone local only
   (no Universal Clipboard) and gone after 60 seconds, on Android marked
-  sensitive and cleared after 60 seconds.
+  sensitive and cleared after 60 seconds. On a Mac the app marks a copied
+  secret `org.nspasteboard.ConcealedType`, keeps it on that Mac, and clears
+  it after 60 seconds or when it quits.
 - **New login** is the Add form with the site and, as the login page, the
   shared address through `normalize_login_url` (6.20). On the iPhone it is
   the extension's locked Add form (the one AutoFill Save uses), so it is a
