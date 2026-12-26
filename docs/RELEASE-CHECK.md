@@ -91,6 +91,60 @@ checkout of what the site was deployed from.
 
 Newest first.
 
+### 26.9 (26 December 2026, before the tag)
+
+**Found and fixed before the release**
+
+- The spec said that answering a bot while locked keeps nothing a stolen
+  device's quick store does not already give up. It keeps a list: someone with
+  the device, its passcode and a way past the app reads those logins without
+  guessing each site. `docs/SPEC.md` and the site's security page say so now.
+
+**Right**
+
+- `release-check.py before`: versions, builds, app IDs, changelog, policies,
+  pictures, claims, tests, languages, store text lengths and links.
+- Advisories, from OSV's bulk files of the same day: seven match what ships,
+  and `docs/DEPENDENCIES.md` answers each. No dependency changed since 26.8.
+- The whole engine test, 1,580 checks, on the code of 31ac58a (only docs
+  changed after it). `harness` and `flows` there, the five `vulti-agent`
+  builds, and the Linux Arm app.
+- The Swift code of each change was built and checked on a Mac before it was
+  merged.
+- The release files' checksums and attestations: main's first `attest` job
+  signed 11 files.
+- Read for security: the changes since 26.8. No personal data in them. Every
+  retaken picture was looked at.
+- `vulti-core` has not changed since 26.8, so the gallery pictures were not
+  run again.
+
+**Known, for the next release**
+
+- A locked device keeps whichever list of members reached it last. An older
+  one from another device can bring back a removed member, or drop a new bot,
+  until it next syncs with an unlocked device that is up to date. A bot's ask
+  still needs the owner's Allow.
+- An iPhone or Mac that asks someone else for a login or code can wait 40
+  seconds or more after that person closes and reopens Vulti.
+- The rest of V-04 in `docs/AUDIT.md`. The Windows installer is not signed.
+
+**Not finished or not run**
+
+The owner chose to release without waiting for these.
+
+- At 31ac58a the Windows and Linux x64 jobs of `desktop` had not finished,
+  nor the installers updated from 26.8. The tag's own run does those builds
+  and tests again, and the update from 26.6, before the release becomes the
+  latest.
+- On a Mac, on the final code: `test-apple.sh`, `interop-inbox.sh`,
+  `vflows.py daily`, and the update from 26.8 in the Simulator and an
+  emulator.
+- A real bot asking for logins while the owner is locked, above all in the
+  Mac app with Touch ID.
+- That a copied password stays on its Mac and goes when Vulti quits: only read.
+- An update on a real Mac, iPhone, Android phone or watch.
+- The extension in Safari, and in branded Chrome on a Mac.
+
 ### 26.8 (25 December 2026, once live)
 
 **Right**
