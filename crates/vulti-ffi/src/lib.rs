@@ -3215,8 +3215,8 @@ impl UnlockedVault {
     /// Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
     /// "The owner taking in a member's saves"): a new login, or a change to
     /// a login that is shared. A save that would change a login that is not
-    /// shared, or one that does not open, is dropped. `entries`: the vault's
-    /// entries now (`VaultContents.entries`).
+    /// shared, a passkey, an item or a file, or one that does not open, is
+    /// dropped. `entries`: the vault's entries now (`VaultContents.entries`).
     pub fn member_save_allowed(
         &self,
         sealed: Vec<u8>,
@@ -3235,9 +3235,9 @@ impl UnlockedVault {
                     e.id == id && !e.deleted && e.item.as_ref().is_some_and(|i| i.kind == "note")
                 });
         }
-        // Nothing else that is not a login: a member never adds an item or
-        // a file.
-        if save.file.is_some() || save.item.is_some() {
+        // Nothing else that is not a login: a member never adds an item, a
+        // file or a passkey.
+        if save.file.is_some() || save.item.is_some() || save.passkey.is_some() {
             return false;
         }
         if shared.all {

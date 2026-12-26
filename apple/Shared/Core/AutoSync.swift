@@ -1897,20 +1897,21 @@ final class AutoSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
         let raw = Array(((m["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves))
         let members = (m["members"] as? [Any]) ?? []
         let mark = SharedContainer.inboxMark(try device.session.stored.vault.toBytes())
-        var items: [Data] = [], forMembers: [Data] = []
+        var items: [Data] = [], forMembers: [(member: String, save: Data)] = []
         for (i, v) in raw.enumerated() {
             guard let item = (v as? String).flatMap({ Data(base64Encoded: $0) }), !item.isEmpty else { continue }
-            if (i < members.count ? members[i] as? String ?? "" : "").isEmpty {
+            let member = i < members.count ? members[i] as? String ?? "" : ""
+            if member.isEmpty {
                 items.append(item)
             } else if item.count > mark.count, item.prefix(mark.count) == mark {
-                forMembers.append(Data(item.dropFirst(mark.count)))
+                forMembers.append((member, Data(item.dropFirst(mark.count))))
             }
         }
         // A save already in the vault, or retired there, changes nothing
         // (`VaultLog.add` never fails): the others still count.
         try await device.takeInInbox(items)
         if !forMembers.isEmpty {
-            do { try await device.takeIn(forMembers) } catch { Log.net("auto: member saves: \(error)") }
+            do { try await device.takeInCarried(forMembers) } catch { Log.net("auto: member saves: \(error)") }
         }
     }
 

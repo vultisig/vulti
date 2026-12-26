@@ -2321,7 +2321,8 @@ travels apart. These rules are the whole of how a blob reaches a member.
 
 For each delivered save (the bytes of `Vault.sealEntry`, at most 65536
 bytes), first `UnlockedVault.memberSaveAllowed(save, contents.entries,
-state)`: false drops it. That is a save that does not open, or one whose
+state)`: false drops it. That is a save that does not open, a file, a
+passkey or an item (but an Edit of a shared note is kept), or one whose
 login (site and `editOf`, or else username) is an existing login that is
 not shared (always true while `state.all`). A member never sees such a
 login, so only a forged save names one. For each save that is kept:
@@ -3050,7 +3051,10 @@ unlocked one:
   `inbox` (the member id, or `""` for the vault's own devices).
 - **Taking in.** An unlocked host takes a guest's saves marked with a
   member through the member checks ("The owner taking in a member's
-  saves": `memberSaveAllowed`, then the shared ids), the others as before.
+  saves": `memberSaveAllowed`, then the shared ids), each by what that
+  member gets, the others as before. A save of a member the owner removed
+  (`memberRemoved`) is dropped: the locked device had not heard. One whose
+  member is not known here (it may be new) goes by the default.
   At an unlock the device's own member copies wait for the session's first
   reconcile and are then taken in the same way, and settled (done list).
 - **The member** keeps every save until an unlocked owner device takes it

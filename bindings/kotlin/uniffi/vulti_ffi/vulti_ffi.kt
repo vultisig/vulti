@@ -2944,7 +2944,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_keep_decoy_activity() and 0xFFFF) != 19853) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() and 0xFFFF) != 49446) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() and 0xFFFF) != 54122) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 18030) {
@@ -9577,8 +9577,8 @@ public interface UnlockedVaultInterface {
      * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
      * "The owner taking in a member's saves"): a new login, or a change to
      * a login that is shared. A save that would change a login that is not
-     * shared, or one that does not open, is dropped. `entries`: the vault's
-     * entries now (`VaultContents.entries`).
+     * shared, a passkey, an item or a file, or one that does not open, is
+     * dropped. `entries`: the vault's entries now (`VaultContents.entries`).
      */
     fun `memberSaveAllowed`(`sealed`: kotlin.ByteArray, `entries`: List<Entry>, `shared`: SharedState): kotlin.Boolean
     
@@ -9930,8 +9930,8 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
      * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
      * "The owner taking in a member's saves"): a new login, or a change to
      * a login that is shared. A save that would change a login that is not
-     * shared, or one that does not open, is dropped. `entries`: the vault's
-     * entries now (`VaultContents.entries`).
+     * shared, a passkey, an item or a file, or one that does not open, is
+     * dropped. `entries`: the vault's entries now (`VaultContents.entries`).
      */override fun `memberSaveAllowed`(`sealed`: kotlin.ByteArray, `entries`: List<Entry>, `shared`: SharedState): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {

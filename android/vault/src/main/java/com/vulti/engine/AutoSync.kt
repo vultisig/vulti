@@ -460,7 +460,7 @@ class HomeSync internal constructor(
             vaults.peerBoxes().forEach { (id, b) -> s.takeActivityBox(b.box, id) }
             val carried = vaults.memberSaves()
             if (carried.isNotEmpty()) {
-                try { s.takeIn(carried.map { it.second }) } catch (_: Exception) { return }
+                try { s.takeInCarried(carried.map { it.third to it.second }) } catch (_: Exception) { return }
                 vaults.settleInbox(carried.map { it.first })
                 listener.onDeviceSynced(vaults.home, System.currentTimeMillis())
             }
@@ -3498,16 +3498,17 @@ class HomeSync internal constructor(
             val members = strings(h["members"])
             val mark = Vaults.inboxMark(session.vaultBytes)
             val own = ArrayList<ByteArray>()
-            val forMembers = ArrayList<ByteArray>()
+            val forMembers = ArrayList<Pair<String, ByteArray>>()
             raw.forEachIndexed { i, v ->
                 val item = (v as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
                     ?.takeIf { it.isNotEmpty() && it.size <= MAX_SHARE_SAVE + 8 } ?: return@forEachIndexed
-                if (members.getOrNull(i).isNullOrEmpty()) own += item
-                else if (item.size > mark.size && mark.indices.all { j -> item[j] == mark[j] }) forMembers += item.copyOfRange(mark.size, item.size)
+                val member = members.getOrNull(i) ?: ""
+                if (member.isEmpty()) own += item
+                else if (item.size > mark.size && mark.indices.all { j -> item[j] == mark[j] }) forMembers += member to item.copyOfRange(mark.size, item.size)
             }
             try {
                 session.takeInInbox(own)
-                if (forMembers.isNotEmpty()) session.takeIn(forMembers)
+                session.takeInCarried(forMembers)
             } catch (_: Exception) { return false }
             // The files among them: their blobs are on the guest only.
             val named = strings(h["blobs"]).toHashSet()

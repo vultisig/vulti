@@ -921,6 +921,20 @@ class VaultSession(
     }
 
     /**
+     * Members' saves a locked device kept for them (APP-PROTOCOL.md "A member, while locked"), as
+     * (member id, save): each member's as if it had brought them itself, so for the logins it gets and
+     * no others. A removed member's are dropped: the locked device had not heard. A member not known
+     * here may be new; its saves go by the default.
+     */
+    fun takeInCarried(saves: List<Pair<String, ByteArray>>) {
+        saves.groupBy({ it.first }, { it.second }).forEach { (id, theirs) ->
+            if (wasRemoved(id)) return@forEach
+            val m = sharedState().members.firstOrNull { it.id == id }
+            takeIn(theirs, from = m?.name ?: "", memberId = m?.id ?: "")
+        }
+    }
+
+    /**
      * Automatic sync, a locked device's `device_hello` (APP-PROTOCOL.md "A
      * locked device of the vault"): its inbox items join the log as at an
      * unlock (`VaultLog.add`, then one reconcile). Only items marked with this
