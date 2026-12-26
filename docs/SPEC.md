@@ -270,7 +270,9 @@ Notes on the table:
 - **Someone who has one device and its passcode.** The quick-tier key is meant
   to accept biometrics or the device passcode. With the passcode, the holder
   can approve one lookup after another and so read every quick entry whose
-  domain they can guess. **[inferred]**
+  domain they can guess. **[inferred]** The quick access logins of a bot on
+  Ask first are also kept as a list (6.33), so there nothing has to be
+  guessed by someone who can also get past the app.
 - **An unlocked device with a wrong clock.** Among authenticated versions of
   an entry, merge is last-writer-wins on device-supplied timestamps (sections
   6.6 and 10.4). A locked device's timestamps no longer matter.
@@ -3516,9 +3518,11 @@ a password only when the owner approves its use, for a time.
   more." and gives none. To do this an unlocked device keeps, for the vault,
   its bots and each one's ask-first quick access logins, sealed to the same
   device key as the quick store (`locked-bots.bin`), and gives the vault's
-  locked devices the same (`device_bots`). That is what a stolen device's
-  quick store already gives up after its user check, plus the bots' names;
-  no new password is readable. A grant allowed while locked is kept by ids
+  locked devices the same (`device_bots`). It holds no password
+  the quick store lacks, but it is a list: someone with the device, its
+  passcode and a way past the app reads these logins after one check, sites
+  included, where the quick store makes them guess each site. The app itself
+  shows only what a bot asks for. A grant allowed while locked is kept by ids
   and times only and joins the vault's record and activity at the next
   unlock. A bot is told nothing about the lock, and with two vaults only the
   one in front shows its asks (6.37).

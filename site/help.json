@@ -722,7 +722,7 @@
       "ul": [
        "Malware on an unlocked device can read the whole vault.",
        "Two devices, or one device and the emergency key, open the vault.",
-       "Someone with one device and its passcode can look up any site they can guess, one at a time.",
+       "Someone with one device and its passcode can look up any site they can guess, one at a time. If they can also break into its system, they can list the quick access logins a bot may ask you for.",
        "A forgotten vault name, or two lost key parts, can't be recovered."
       ]
      },
