@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -44,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vulti.app.Screen
 import com.vulti.engine.LOGIN_GRANT_MINUTES
@@ -63,21 +62,10 @@ internal fun LoginAskScreen(s: Screen.LoginAsk, a: Actions) {
     val ask = s.ask
     var ticked by remember(ask.id) { mutableStateOf(ask.logins.map { it.id }.toSet()) }
     var choice by remember(ask.id) { mutableStateOf(LoginAskWords.DEFAULT_CHOICE) }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // With two vaults: that vault's logo, small, before the title.
-            val homes = LocalHomes.current
-            if (homes.two) HomeLogo(homes.colourOf(ask.home), Modifier.padding(top = 4.dp).size(24.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(LoginAskWords.title(ask), style = MaterialTheme.typography.headlineSmall)
-                // The bot's own words, never Vulti's.
-                if (ask.reason.isNotEmpty()) Text(LoginAskWords.says(ask), style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    // The reason is the bot's own words, never Vulti's.
+    RequestPage(LoginAskWords.title(ask), notes = if (ask.reason.isEmpty()) emptyList() else listOf(LoginAskWords.says(ask)), home = ask.home, content = {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Column {
                     ask.logins.forEachIndexed { i, l ->
                         if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -88,21 +76,21 @@ internal fun LoginAskScreen(s: Screen.LoginAsk, a: Actions) {
                             .fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             if (choose) Checkbox(on, onCheckedChange = null)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(LoginAskWords.rowTitle(l).ifEmpty { dash }, style = MaterialTheme.typography.titleMedium)
+                            Column(Modifier.weight(1f), horizontalAlignment = if (choose) Alignment.Start else Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val align = if (choose) TextAlign.Start else TextAlign.Center
+                                Text(LoginAskWords.rowTitle(l).ifEmpty { dash }, style = MaterialTheme.typography.titleMedium, textAlign = align)
                                 if (LoginAskWords.rowDetail(l).isNotEmpty()) Text(LoginAskWords.rowDetail(l), style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align)
                             }
                         }
                     }
                 }
             }
-            LoginAskWords.codesLine(ask, ticked)?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            LoginAskWords.codesLine(ask, ticked)?.let { Hint(it) }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr("For||how long"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Hint(tr("For||how long"))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 LoginAskWords.CHOICES.forEachIndexed { i, label ->
                     // No tick: the fill says it, and the words get the room.
@@ -111,10 +99,9 @@ internal fun LoginAskScreen(s: Screen.LoginAsk, a: Actions) {
                 }
             }
         }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Primary(tr("Allow"), { a.allowLoginAsk(ticked, LOGIN_GRANT_MINUTES[choice]) }, enabled = !s.allowing)
-            Secondary(tr("Decline"), { a.declineLoginAsk() }, enabled = !s.allowing)
-        }
+    }) {
+        Primary(tr("Allow"), { a.allowLoginAsk(ticked, LOGIN_GRANT_MINUTES[choice]) }, enabled = !s.allowing)
+        Secondary(tr("Decline"), { a.declineLoginAsk() }, enabled = !s.allowing)
     }
 }
 

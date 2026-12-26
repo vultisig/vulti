@@ -840,7 +840,7 @@
  "On your other device, press Share.": "もう一方のデバイスで「共有」を押してください。",
  "On your other device: open Vulti there": "もう一方のデバイス: Vultiを開いてください",
  "On. Click Vulti in Safari's toolbar on a login page.": "オン。ログインページでSafariのツールバーのVultiをクリックしてください。",
- "On: always available, for jobs that run with nobody to approve them.": "オン: 常に利用できます。承認する人がいない状態で実行されるジョブ向けです。",
+ "For jobs that run with nobody to approve them.": "承認する人がいない状態で実行されるジョブ向けです。",
  "One shows": "片方で表示",
  "One-time code": "ワンタイムコード",
  "One-time code copied. It leaves the clipboard after a minute.": "ワンタイムコードをコピーしました。1分後にクリップボードから消えます。",
@@ -1752,7 +1752,7 @@
  "{0} secret keys": {
   "other": "{0}件のシークレットキー"
  },
- "{0} sees which logins it may use and which passwords need changing, and asks you before it gets a password.": "{0}は、使用できるログイン情報と、変更が必要なパスワードを確認できます。パスワードを取得する前には、あなたに許可を求めます。",
+ "{0} sees its logins, and asks before it gets a password.": "{0}は自分のログイン情報を確認でき、パスワードを取得する前に許可を求めます。",
  "{0} shared logins with you": "{0}があなたにログイン情報を共有しました",
  "{0} so far — scan the next code": "これまでに{0}件。次のコードをスキャンしてください",
  "{0} unsynced changes": {

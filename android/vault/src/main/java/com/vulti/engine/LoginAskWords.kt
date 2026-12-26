@@ -107,13 +107,13 @@ object LoginAskWords {
 
     /** The bot's page: the Logins choice's explanatory line. */
     fun choiceLine(name: String, askFirst: Boolean): String =
-        if (askFirst) tr("{0} sees which logins it may use and which passwords need changing, and asks you before it gets a password.", name)
+        if (askFirst) tr("{0} sees its logins, and asks before it gets a password.", name)
         else tr("{0} holds the passwords of the logins it gets.", name)
 
     /** The "Always available" row: "None" or "<n> logins". */
     fun alwaysLine(n: Int): String = if (n == 0) tr("None") else logins(n)
 
-    val ALWAYS_FOOTER: String get() = tr("On: always available, for jobs that run with nobody to approve them.")
+    val ALWAYS_FOOTER: String get() = tr("For jobs that run with nobody to approve them.")
 
     /**
      * A change ask's health line: "Breached · Reused on 3 logins · Weak. Too

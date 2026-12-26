@@ -19,94 +19,23 @@ struct LoginAskSheet: View {
     var body: some View {
         let cur = model.loginAsk?.id == ask.id ? model.loginAsk! : ask
         let a = cur.ask
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .top, spacing: 12) {
-                if model.twoHomes { VultiMark(colour: colour).frame(width: 24, height: 24) }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(LoginAsks.title(a)).font(.title2.weight(.semibold)).foregroundStyle(tones.onSurface)
-                    if !a.reason.isEmpty {
-                        // The bot's own words, never Vulti's.
-                        Text("\u{201C}\(a.reason)\u{201D}").font(.body).foregroundStyle(tones.onSurfaceVariant)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            VStack(alignment: .leading, spacing: 10) {
+        // The reason is the bot's own words, never Vulti's.
+        RequestSheet(model: model, colour: colour, title: LoginAsks.title(a),
+                     notes: a.reason.isEmpty ? [] : ["\u{201C}\(a.reason)\u{201D}"]) {
+            VStack(spacing: 10) {
                 list(a)
                 if let codes = LoginAsks.codesLine(a, ticked: ticked) {
                     Text(codes).font(.callout).foregroundStyle(tones.onSurfaceVariant)
+                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(tr("For")).font(.callout).foregroundStyle(tones.onSurfaceVariant)
-                duration
-            }
-            VStack(spacing: 8) {
-                Button { Task { await model.allowLoginAsk(ticked, minutes: minutes) } } label: {
-                    Text(tr("Allow")).fontWeight(.semibold).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+            RequestTimes(colour: colour, choices: LoginAsks.choices, minutes: $minutes, name: LoginAsks.duration)
+        } buttons: {
+            RequestMain(tr("Allow")) { Task { await model.allowLoginAsk(ticked, minutes: minutes) } }
                 .disabled(cur.phase == .allowing)
-                Button { model.declineLoginAsk() } label: {
-                    Text(tr("Decline")).font(.body.weight(.medium)).foregroundStyle(tones.primary)
-                        .frame(maxWidth: .infinity, minHeight: Self.declineHeight)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.press)
-            }
+            RequestQuiet(tr("Decline"), colour: colour) { model.declineLoginAsk() }
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 28)
-        .padding(.bottom, 16)
-        #if os(macOS)
-        .frame(width: 400)
-        #else
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([height > 0 ? .height(height) : .medium])
-        #endif
-    }
-
-    #if os(macOS)
-    private static let declineHeight: CGFloat = 32
-    #else
-    private static let declineHeight: CGFloat = 44
-    #endif
-
-    /// 1 day / 1 week / 1 month / 1 year, as wide as the sheet's other parts.
-    /// The Mac's own segmented picker is only as wide as its words.
-    @ViewBuilder private var duration: some View {
-        #if os(macOS)
-        HStack(spacing: 0) {
-            ForEach(LoginAsks.choices, id: \.self) { m in
-                let on = minutes == m
-                Button { minutes = m } label: {
-                    Text(LoginAsks.duration(m)).font(.body.weight(on ? .semibold : .regular))
-                        .lineLimit(1).minimumScaleFactor(0.65)
-                        .padding(.horizontal, 6)
-                        .frame(maxWidth: .infinity, minHeight: 28)
-                        .foregroundStyle(on ? tones.onPrimary : tones.onSurface)
-                        .background(on ? tones.primary : .clear, in: RoundedRectangle(cornerRadius: 7))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.press)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(3)
-        .background(tones.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(tr("For"))
-        #else
-        Picker(tr("For"), selection: $minutes) {
-            ForEach(LoginAsks.choices, id: \.self) { Text(LoginAsks.duration($0)).tag($0) }
-        }
-        .labelsHidden()
-        .pickerStyle(.segmented)
-        #endif
     }
 
     /// The sheet wears its vault's colour, whatever is in front.
@@ -116,9 +45,6 @@ struct LoginAskSheet: View {
     /// The login list's most height; more scrolls.
     static let listMax: CGFloat = 260
     @State private var rowsHeight: CGFloat = 0
-    #if !os(macOS)
-    @State private var height: CGFloat = 0
-    #endif
 
     /// A card as tall as its rows, up to [listMax]; past that it scrolls instead of growing the sheet.
     private func list(_ a: LoginAsks.Pending) -> some View {
@@ -127,7 +53,7 @@ struct LoginAskSheet: View {
                 ForEach(a.logins) { l in
                     if l.id != a.logins.first?.id { Divider().overlay(tones.outlineVariant).padding(.horizontal, 16) }
                     // One login has nothing to choose: Allow or Decline is the answer.
-                    if a.logins.count > 1 { tickRow(l) } else { rowText(l).padding(.horizontal, 16).padding(.vertical, 12) }
+                    if a.logins.count > 1 { tickRow(l) } else { rowText(l, centred: true).padding(.horizontal, 16).padding(.vertical, 12) }
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
@@ -156,14 +82,14 @@ struct LoginAskSheet: View {
     }
 
     /// The site, whole (it wraps, never cut), and the username under it.
-    private func rowText(_ l: LoginAsks.Login) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+    private func rowText(_ l: LoginAsks.Login, centred: Bool = false) -> some View {
+        VStack(alignment: centred ? .center : .leading, spacing: 3) {
             Text(l.rowTitle.isEmpty ? "\u{2014}" : l.rowTitle).font(.body.weight(.semibold)).foregroundStyle(tones.onSurface)
             if !l.rowDetail.isEmpty { Text(l.rowDetail).font(.callout).foregroundStyle(tones.onSurfaceVariant) }
         }
-        .multilineTextAlignment(.leading)
+        .multilineTextAlignment(centred ? .center : .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -201,7 +127,7 @@ struct BotLoginsSection: View {
             Text(tr("Logins"))
         } footer: {
             Text(member.ask
-                 ? tr("{0} sees which logins it may use and which passwords need changing, and asks you before it gets a password.", member.name)
+                 ? tr("{0} sees its logins, and asks before it gets a password.", member.name)
                  : tr("{0} holds the passwords of the logins it gets.", member.name))
         }
     }
@@ -227,7 +153,7 @@ struct BotAlwaysList: View {
                     }
                 }
             } footer: {
-                Text(tr("On: always available, for jobs that run with nobody to approve them."))
+                Text(tr("For jobs that run with nobody to approve them."))
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)

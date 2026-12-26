@@ -248,6 +248,14 @@ object Fixtures {
         "56e-bot-always-available" to botPage(screen = Screen.BotAlways("b1")),
         "56f-login-ask" to unlocked().copy(loginAsk = loginAsk()),
         "56g-login-ask-change" to unlocked().copy(loginAsk = loginAsk(change = true)),
+        "56i-login-ask-many" to unlocked().copy(loginAsk = loginAsk().let { s ->
+            s.copy(ask = s.ask.copy(logins = (1..9).map { uniffi.vulti_ffi.AskFirstLogin("m$it", "service$it.example.com", "alex@example.com", it == 1, null) })) }),
+        "56j-code-ask" to locked.copy(codeAsk = com.vulti.desktop.core.CodeAskState("bank.example", "alex@example.com")),
+        "56k-code-ask-share" to locked.copy(codeAsk = com.vulti.desktop.core.CodeAskState("bank.example", "alex@example.com", back = true)),
+        "56l-member-ask" to locked.copy(memberAsk = com.vulti.desktop.core.MemberAskState(
+            com.vulti.engine.MemberAsk("c1", "bank.example", "alex@example.com", "Example Bot", "Example Bot", NOW))),
+        "56m-agent-access" to unlocked().copy(agentAsk = com.vulti.desktop.core.AgentAsk("change the weak passwords", (1..6).map {
+            com.vulti.desktop.core.AgentLogin("g$it", "service$it.example.com", "alex@example.com", 900, it == 1, it == 2, it == 3, "") }, setOf("g1", "g2"))),
         "56h-login-ask-one" to unlocked().copy(loginAsk = loginAskOne()),
         "56c-sharing-kind" to withKinds(unlocked(screen = Screen.SharingKind("login")), listOf("login")),
         "57-settings-reminder-off" to unlocked(screen = Screen.Settings).copy(remindUnsynced = false),
@@ -422,6 +430,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun openGrant(member: String, grant: String) = note("openGrant:$member:$grant")
     override fun endLoginAccess(grant: String) = note("endLoginAccess:$grant")
     override fun allowLoginAsk(ids: Set<String>, minutes: Int) = note("allowLoginAsk:${ids.sorted().joinToString(",")}:$minutes")
+    override fun declineAsk() { note("declineAsk"); state = state.copy(memberAsk = null) }
     override fun declineLoginAsk() { note("declineLoginAsk"); state = state.copy(loginAsk = null) }
     override fun closeLoginAsk() { note("closeLoginAsk"); state = state.copy(loginAsk = null) }
     override fun shareWithAccount(uid: Long) = note("shareWithAccount")

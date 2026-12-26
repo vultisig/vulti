@@ -189,8 +189,8 @@ never shared, and neither are the photos kept with a card or an ID.
      - **A bot only** (a member that joined with vulti-agent; its row says
        "Bot" in place of "Device"), after What <name> gets: **Logins**, a
        choice **Ask first** / **Always available** (SPEC.md 6.33). Under
-       Ask first: "<name> sees which logins it may use and which passwords
-       need changing, and asks you before it gets a password." Under
+       Ask first: "<name> sees its logins, and asks before it gets a
+       password." Under
        Always available: "<name> holds the passwords of the logins it
        gets." With Ask first, a row **Always available** ("None" or "<n>
        logins") opens the logins <name> gets, each with a switch: on, that
@@ -592,6 +592,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
   CVV**; the CVV has no seconds left. It shows here and on the device
   whose Get asked. No piece here: "No CVV here for this
   card."
+- **Request screens** share one design, in every app: a bot asking for
+  logins, the 2FA ask, a member's ask, an SSH signature and an agent's
+  access. All centred: a headline in the vault's colour (with two vaults,
+  that vault's logo before it), who or what under it, the choices if there
+  are any, then the main button, filled, with the other answers under it
+  as words. Phones, a low window and large text scroll or shorten the list
+  before any button is cut off.
 - **2FA ask** (every device, locked or unlocked): when another device of
   the vault sends its piece after a Get or a fill (browser or system
   AutoFill), a sheet shows, first and over any screen (where a form or
@@ -622,7 +629,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
   6.30): first and over any screen, like the 2FA ask, "<member> asks for
   the 2FA code" (an agent: "<member>'s agent asks for the 2FA code"),
   "<site> · <username>" on one line (the site with its subdomain), and
-  **Share**; closing it declines. On Windows and Linux the window comes to the
+  **Share** and **Decline**; closing it declines too. On Windows and Linux the window comes to the
   front, as for a bot's ask for logins.
   Share: the user check; unlocked, the code goes (the current one and the
   next; the member uses whichever is still good when typed in) and the
