@@ -114,3 +114,10 @@ object Connections {
 
     private fun tell() = listeners.forEach { try { it() } catch (_: Exception) {} }
 }
+
+/**
+ * The list as it is now, while other threads add to it and take from it.
+ * Never `toList()`: for a list of one that asks the size, then takes the
+ * first, and throws when the last connection ends in between.
+ */
+internal fun <T> CopyOnWriteArrayList<T>.snapshot(): List<T> = ArrayList(this)

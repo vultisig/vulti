@@ -81,7 +81,8 @@ enum AutoSync {
 ///
 ///   roster.json   {"v":1,"device":N,"roster":{"1":"<b64>",...},"tcs":{"1":"<tailcat address>",...}}
 ///                 public keys, and the other devices' tailcat addresses
-///                 also "members":[{"id","identity","key"}] (the vault's phone members, public keys only)
+///                 also "members":[{"id","identity","key","at"}] (the vault's phone members, public keys only)
+///                 and "membersGone":{"<id>":<when>} (the removed ones)
 ///                 and "codeLogins":["<hex SHA-256 of host \0 username>",...] (shared logins with a code)
 ///   main.log      VaultLog.toBytes() of the main vault's log, written at every save of it
 ///   inbox.log     records of the main vault that came while locked, merged at the next unlock
@@ -122,7 +123,7 @@ extension SharedContainer {
         // What it had stays until said again (`noteHave`, at each change): it still has all of it.
         if let old { for k in ["have", "from"] { if let v = old[k] { j[k] = v } } }
         // The vault's phone members stay until the unlocked vault lists them again ("A member, while locked").
-        if let m = old?["members"] { j["members"] = m }
+        for k in ["members", "membersGone"] { if let m = old?[k] { j[k] = m } }
         // And the shared logins with a code, for a member's ask ("A member asking for a code").
         if let c = old?["codeLogins"] { j["codeLogins"] = c }
         // And the co-signers, with what waits for them (docs/APP-PROTOCOL.md "Co-signers").
@@ -684,20 +685,27 @@ extension SharedContainer {
         ((rosterJSON()?["members"] as? [Any]) ?? []).prefix(Self.maxKeptMembers).compactMap(KeptMember.parse)
     }
 
-    /// The unlocked main vault's phone members (or an unlocked host's list),
-    /// kept beside its roster so the locked device lets them in. Only when
-    /// they changed.
-    func keepMembers(_ members: [KeptMember]) {
-        let list = Array(members.prefix(Self.maxKeptMembers))
-        guard var j = rosterJSON(), keptMembers() != list else { return }
-        if list.isEmpty { j["members"] = nil } else { j["members"] = list.map(\.json) }
+    /// The unlocked main vault's phone members, and the removed ones with
+    /// when, kept beside its roster so the locked device lets them in. Only
+    /// when they changed.
+    func keepMembers(_ list: MemberList) {
+        guard var j = rosterJSON() else { return }
+        let members = Array(list.members.map(KeptMember.init).prefix(Self.maxKeptMembers))
+        let gone = list.dated ? KeptMember.goneJSON(list.gone) : nil
+        if keptMembers() == members, j["membersGone"].map(KeptMember.gone) == gone.map(KeptMember.gone) { return }
+        j["members"] = members.isEmpty ? nil : members.map(\.json)
+        j["membersGone"] = gone
         writeRosterJSON(j)
     }
 
-    /// The same from a `device_package` / `device_same` (`members`).
-    func keepMembers(from any: Any?) {
-        guard let l = any as? [Any] else { return }
-        keepMembers(l.prefix(Self.maxKeptMembers).compactMap(KeptMember.parse))
+    /// The same from an unlocked host's `device_package` / `device_same`
+    /// (`members`, `membersGone`). That device may not know yet of a member
+    /// added or removed on another, so the later of its list and the kept
+    /// one counts, member by member (`join_member_lists`).
+    func hearMembers(from m: JSON) {
+        guard let l = m["members"] as? [Any], let j = rosterJSON() else { return }
+        let heard = KeptMember.list(l.prefix(Self.maxKeptMembers).compactMap(KeptMember.parse), gone: m["membersGone"])
+        keepMembers(joinMemberLists(kept: KeptMember.list(keptMembers(), gone: j["membersGone"]), heard: heard))
     }
 
     /// How many shared logins with a code a locked device keeps beside its roster.
@@ -845,10 +853,13 @@ struct KeptMember: Equatable, Sendable {
     let key: Data
     /// A bot: a locked device takes its asks for logins, and no one else's (SPEC.md 6.33).
     var bot = false
+    /// When it was added, or its key last changed; 0: not said (26.9 and earlier).
+    var at: UInt64 = 0
 
     var json: JSON {
         var j: JSON = ["id": id, "identity": Wire.b64(identity), "key": Wire.b64(key)]
         if bot { j["bot"] = true }
+        if at > 0 { j["at"] = at }
         return j
     }
 
@@ -856,21 +867,54 @@ struct KeptMember: Equatable, Sendable {
         guard let o = any as? [String: Any], let id = o["id"] as? String, isMemberId(id),
               let identity = (o["identity"] as? String).flatMap({ Data(base64Encoded: $0) }), Pin.valid(identity),
               let key = (o["key"] as? String).flatMap({ Data(base64Encoded: $0) }), key.count == 65 else { return nil }
-        return KeptMember(id: id, identity: identity, key: key, bot: o["bot"] as? Bool == true)
+        return KeptMember(id: id, identity: identity, key: key, bot: o["bot"] as? Bool == true, at: time(o["at"]) ?? 0)
     }
 
-    /// The unlocked vault's phone members as a locked device keeps them.
-    static func of(_ contents: VaultContents) -> [KeptMember] {
-        Array(ShareOps.state(contents).members
-            .filter { $0.kind == "phone" && Pin.valid($0.identity) && $0.key.count == 65 && isMemberId($0.id) }
-            .map { KeptMember(id: $0.id, identity: $0.identity, key: $0.key, bot: $0.agent) }
+    private static func time(_ any: Any?) -> UInt64? {
+        (any as? NSNumber).flatMap { $0.int64Value >= 0 ? UInt64($0.int64Value) : nil }
+    }
+
+    /// The unlocked vault's phone members as a locked device keeps them, and the removed ones with when.
+    static func of(_ contents: VaultContents) -> MemberList {
+        var l = memberList(state: ShareOps.state(contents))
+        l.members = Array(l.members
+            .filter { Pin.valid($0.identity) && $0.key.count == 65 && isMemberId($0.id) }
             .prefix(SharedContainer.maxKeptMembers))
+        return l
+    }
+
+    /// How many removed members a list names: as many as the core keeps (`join_member_lists`).
+    private static let maxGone = 256
+
+    /// `"membersGone"`: `{"<member id>":<when>}`.
+    static func gone(_ any: Any) -> [String: UInt64] {
+        var out: [String: UInt64] = [:]
+        for (id, at) in ((any as? [String: Any]) ?? [:]).prefix(maxGone) where (1...128).contains(id.count) {
+            if let at = time(at) { out[id] = at }
+        }
+        return out
+    }
+
+    static func goneJSON(_ gone: [GoneMember]) -> JSON {
+        JSON(gone.map { ($0.id, $0.at) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Kept or heard members, with their `membersGone` (nil: the list came without times), as the core joins them.
+    static func list(_ members: [KeptMember], gone any: Any?) -> MemberList {
+        MemberList(members: members.map { ListedMember(id: $0.id, identity: $0.identity, key: $0.key, bot: $0.bot, at: $0.at) },
+                   gone: any.map { gone($0).map { GoneMember(id: $0.key, at: $0.value) } } ?? [], dated: any != nil)
     }
 
     /// A member id as it may be kept beside an inbox item: 1 to 128
     /// letters, digits, `-` or `_`, nothing that could make a path.
     static func isMemberId(_ s: String) -> Bool {
         (1...128).contains(s.count) && s.allSatisfy { ($0.isLetter || $0.isNumber) && $0.isASCII || $0 == "-" || $0 == "_" }
+    }
+}
+
+extension KeptMember {
+    init(_ m: ListedMember) {
+        self.init(id: m.id, identity: m.identity, key: m.key, bot: m.bot, at: m.at)
     }
 }
 
@@ -1808,7 +1852,9 @@ final class AutoSyncHost: SyncHosting, SyncRoom, @unchecked Sendable {
             // How many changes the guest has not seen (entries and pending
             // saves), beside the package, in the session only; and the
             // vault's phone members, so it lets them in while locked.
-            var news: JSON = ["members": KeptMember.of(contents).map(\.json),
+            let members = KeptMember.of(contents)
+            var news: JSON = ["members": members.members.map { KeptMember($0).json },
+                              "membersGone": KeptMember.goneJSON(members.gone),
                               // And the shared logins with a code, for a member's ask while locked.
                               "codeLogins": CodeAsks.codeLogins(contents).sorted()]
             // What those changes are, and what was used on the other devices:
@@ -2538,7 +2584,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                     if botsCame.value != true { main.keepLockedBots(nil) }
                 }
                 // The vault's phone members, let in while locked ("A member, while locked").
-                main.keepMembers(from: m["members"])
+                main.hearMembers(from: m)
                 // The shared logins with a code, for a member's ask ("A member asking for a code").
                 main.keepCodeLogins(from: m["codeLogins"])
                 // What the other devices changed that this one has not seen (SPEC.md 6.26).

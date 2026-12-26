@@ -2684,7 +2684,7 @@ device's next unlock.
    its blob store with `blob` pieces or `blob_none`. A guest from before
    this answers neither, and the file shows as not on the device yet, as
    before.
-3. H→G `{"t":"device_package","package":"<b64 sealDevicePackage(key, DevicePackage(mark, seq: now, entries, recent))>","members":[...]}`,
+3. H→G `{"t":"device_package","package":"<b64 sealDevicePackage(key, DevicePackage(mark, seq: now, entries, recent))>","members":[...],"membersGone":{...}}`,
    where `entries` is what H's own quick store is rebuilt from for this
    vault, in the vault's Recent order (`sealDevicePackage` keeps only what
    the quick store uses: the opened entries have no ids or dates and go to
@@ -3033,7 +3033,17 @@ unlocked one:
 - **Kept members.** An unlocked main vault writes its phone members (id,
   identity key, device key, and `"bot":true` for a bot; never a name) into the roster copy beside the
   main vault (`"members"`), and an unlocked host sends them to a locked
-  guest with every `device_package` / `device_same`. A locked host pins
+  guest with every `device_package` / `device_same`. Each also has `"at"`,
+  when it was added or its key last changed, and beside the list goes
+  `"membersGone":{"<member id>":<when>}`, the members the owner removed (the
+  latest 256), both from the sharing record. An unlocked host may not know
+  yet of a member added or removed on another device, so a locked guest does
+  not put the heard list in place of its own: it joins the two, for each
+  member whichever is later (`join_member_lists`). An older list then neither
+  brings a removed member back nor drops a new one. A list without
+  `membersGone` (26.9 and earlier) takes the place of the kept one, but
+  brings back nobody the kept one knows was removed. The device's own vault,
+  once unlocked, writes the list anew. A locked host pins
   them with its roster. A Mac account member goes through the shared
   folder as before and is not kept.
 - **A locked host.** After `sync_hello` from a kept member (`mark` the main

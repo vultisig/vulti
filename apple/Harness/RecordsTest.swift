@@ -454,12 +454,25 @@ enum RecordsTest {
               "the unlocked main vault keeps its phone members beside the roster")
         let rosterJSON = try Wire.parse(try Data(contentsOf: mac.store.main.rosterURL))
         let kept = (rosterJSON["members"] as? [[String: Any]])?.first
-        check(kept.map { Set($0.keys) } == ["id", "identity", "key"], "id, identity and key only: never a name")
+        check(kept.map { Set($0.keys) } == ["id", "identity", "key", "at"], "id, identity, key and when it was added only: never a name")
         let (h, hAt) = try await AutoSyncTest.host(owner, mac)
         let (pg, _) = LockedInboxTest.lockedGuest(phone)
         await pg.connect(hAt)
         check(await eventually { phone.store.main.keptMembers().contains { $0.id == mId } },
               "the locked phone learned the member from the unlocked host's package")
+        // Another of the vault's devices may not know yet of a member added or removed here: the later list counts.
+        let main = phone.store.main
+        let added = try Wire.parse(try Data(contentsOf: main.rosterURL))
+        let at = (added["members"] as? [[String: Any]])?.first { $0["id"] as? String == mId }?["at"] as? NSNumber
+        check((at?.uint64Value ?? 0) > 0 && added["membersGone"] != nil, "with when it was added, and who was removed")
+        main.hearMembers(from: ["members": [JSON](), "membersGone": JSON()])
+        check(main.keptMembers().contains { $0.id == mId }, "an older list of members, from another device, does not drop it")
+        main.hearMembers(from: ["members": [JSON](), "membersGone": [mId: (at?.uint64Value ?? 0) + 1]])
+        check(!main.keptMembers().contains { $0.id == mId }, "a later one that has it removed does")
+        main.hearMembers(from: ["members": added["members"]!, "membersGone": added["membersGone"]!])
+        main.hearMembers(from: ["members": added["members"]!])
+        check(!main.keptMembers().contains { $0.id == mId }, "and an older one, or one from an older version, does not bring it back")
+        try Wire.json(added).write(to: main.rosterURL, options: .atomic)
         // The member meets the unlocked Mac: its package carries the vault's devices' keys, the phone's too.
         let (mg0, _) = AutoSyncTest.guest(m)
         await mg0.connect(hAt)

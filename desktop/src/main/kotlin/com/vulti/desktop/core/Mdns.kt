@@ -181,7 +181,7 @@ class JmdnsSyncBrowser : SyncBrowser, Mdns.Resettable {
         synchronized(this) {
             lost = now?.second ?: return
             listener = null // it went with the old responder
-            gone = named.toList()
+            gone = ArrayList(named) // not toList(): others may remove from it meanwhile
             named.clear()
         }
         // Outside this lock: the engine takes its own for these, and holds it when it stops this browser.
