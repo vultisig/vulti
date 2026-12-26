@@ -2215,7 +2215,9 @@ A member device, on a package it accepts:
    Otherwise it keeps what it has. So when two owner devices both send one,
    a device that has not yet synced a change cannot undo the other's.
    It refuses a package whose `vault` is its own main vault ("This is your
-   own vault").
+   own vault"). `package.roster` names one to three devices, by ids 1 to 3:
+   a vault may be on one device alone, and how few there are says nothing
+   about who sent the package.
 2. Keeps what it is given in its own place, beside any vault of the
    device's own (a `member` folder next to the main vault's files): `package.vault` (the public `Vault` bytes
    that Add seals with), a **shared quick store** rebuilt from

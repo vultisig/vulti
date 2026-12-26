@@ -3199,9 +3199,8 @@ class Engine(
                 throw ProtocolException("bad package")
             }
             val roster = pkg.roster.mapKeys { it.key.toInt() }
-            // Two or three devices: a two-device vault's roster has two (SPEC.md 6.21).
-            if (roster.keys.size < 2 || !roster.keys.all { it in 1..3 } || roster.values.any { !Pins.valid(it) } ||
-                roster.values.none { Pins.same(it, ch.session.peerIdentity()) }) throw ProtocolException("bad package")
+            // The roster must name the device that sent it.
+            if (!Pins.validOwners(roster) || roster.values.none { Pins.same(it, ch.session.peerIdentity()) }) throw ProtocolException("bad package")
             Vault.fromBytes(pkg.vault).unlockChallenge() // parses and is usable
             // This device's own vault is not shared with it: not the vault of this home, and not the other home's.
             if (vaults.homeVault()?.contentEquals(pkg.vault) == true || vaults.inAnotherHome(pkg.vault)) {

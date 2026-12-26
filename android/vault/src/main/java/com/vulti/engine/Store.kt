@@ -28,6 +28,14 @@ object Pins {
         return true
     }
 
+    /**
+     * The owner's devices in a share package (APP-PROTOCOL.md "The package"): one to three, as a vault may
+     * be on one device alone (SPEC.md 6.27), each with a whole identity. How few there are proves nothing:
+     * who the package is from is checked apart from this.
+     */
+    fun validOwners(roster: Map<Int, ByteArray>): Boolean =
+        roster.isNotEmpty() && roster.keys.all { it in 1..3 } && roster.values.all { valid(it) }
+
     /** A key for "distinct devices" checks: hex of the P-256 key. */
     fun deviceOf(k: ByteArray): String = hex(k.copyOf(minOf(k.size, EC_LEN)))
 }
