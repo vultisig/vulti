@@ -570,6 +570,13 @@ fun shareTest(net: LocalNet) {
  * instead of DNS-SD; every connection, offer, handshake and message is real.
  */
 fun autoSyncTest(net: LocalNet) {
+    // A connection that ends just as a message goes to all of them: the list is copied whole (toList() throws here).
+    val open = java.util.concurrent.CopyOnWriteArrayList<Int>()
+    val churn = Thread { repeat(400_000) { open.add(it); open.clear() } }.also { it.start() }
+    var copies = 0
+    while (churn.isAlive) if (open.snapshot().size <= 1) copies++
+    check(copies > 0, "auto: the open connections are listed while they come and go")
+
     val hub = net.hub("Auto Mac")
     val a = Device("Auto A", net)
     val b = Device("Auto B", net)
@@ -1623,6 +1630,7 @@ fun askFirstTest(net: LocalNet, a: Device, b: Device, c: Device, m: Device, totp
 fun lockedAsksTest(net: LocalNet, a: Device, b: Device, c: Device, bank: Entry, mail: Entry) {
     val key = a.vault!!.addItem("secret", "Locked key", mapOf("secret" to "sk-locked", "type" to "API key"), "")
     a.vault!!.setShared(key, true)
+    val beforeBot = c.vaults.mainRoster()!!
     val bot = Device("Night Bot", net, windowMs = 14_000)
     bot.auto.openGrant = { sealed -> bot.key.authenticate(); openLoginGrant(bot.key, bot.key.publicKey, sealed) }
     a.qrs.clear(); a.asked.clear()
@@ -1642,6 +1650,12 @@ fun lockedAsksTest(net: LocalNet, a: Device, b: Device, c: Device, bank: Entry, 
         check(k.name == "Night Bot" && k.logins.map { it.id }.toSet().containsAll(listOf(bank.id, mail.id)) && k.logins.none { it.id == key.id },
             "locked asks: with its name and its quick access logins, never a secret key")
     }
+    // Another phone that has not heard of the bot yet: its list is older, and drops nobody.
+    fun hears(r: MainRoster) = c.vaults.keepMembers(c.store.main!!, r.members, r.membersGone, heard = true)
+    fun knows() = c.vaults.mainRoster()!!.members.any { it.id == botId }
+    hears(beforeBot)
+    check(knows(), "locked asks: an older list of members, from another phone, does not drop the bot")
+    val withBot = c.vaults.mainRoster()!!
     check(throws<NotApprovedException> { a.quick.lockedBots() }, "locked asks: never opened without a user check")
     val clear = listOf(a, c).flatMap { listOf(it.store.lockedBots!!, it.store.mainRoster!!) }.map { String(it, Charsets.ISO_8859_1) }
     check(clear.none { "b4nk" in it || "bank.example" in it || "Night Bot" in it }, "locked asks: neither the passwords, the sites nor the bot's name is in the clear")
@@ -1695,6 +1709,11 @@ fun lockedAsksTest(net: LocalNet, a: Device, b: Device, c: Device, bank: Entry, 
     bot.auto.stop()
     a.vault!!.removeMember(botId)
     check(eventually { listOf(a, c).all { d -> d.store.lockedBots == null } }, "locked asks: a bot removed leaves nothing kept")
+    check(eventually { !knows() && c.vaults.mainRoster()!!.membersGone?.containsKey(botId) == true }, "locked asks: and the locked phone knows it was removed")
+    hears(withBot)
+    check(!knows(), "locked asks: an older list from another phone does not bring it back")
+    hears(withBot.copy(membersGone = null))
+    check(!knows(), "locked asks: nor does one from an older version")
     a.vault!!.delete(a.entry(key.id)!!)
 }
 

@@ -31,9 +31,11 @@ mod behind;
 mod cosigner;
 pub use behind::*;
 mod health;
+mod kept_members;
 pub use ask_first::*;
 pub use cosigner::*;
 pub use health::*;
+pub use kept_members::*;
 
 const THRESHOLD: u8 = 2;
 const MEMBERS: [u8; 3] = [1, 2, 3];

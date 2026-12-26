@@ -439,11 +439,12 @@ class HomeSync internal constructor(
     }
     private val keepingUp = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    /** The unlocked vault's phone members as a locked device keeps them. */
-    private fun keptMembers(s: VaultSession): List<KeptMember> = try {
-        s.sharedState().members.filter { it.kind == "phone" && Pins.valid(it.identity) && it.key.size == 65 && isMemberId(it.id) }
-            .map { KeptMember(it.id, it.identity, it.key, bot = it.agent) }.take(MAX_KEPT_MEMBERS)
-    } catch (_: Exception) { emptyList() }
+    /** The unlocked vault's phone members as a locked device keeps them, and the removed ones with when. */
+    private fun keptMembers(s: VaultSession): Pair<List<KeptMember>, Map<String, Long>?> = try {
+        KeptMember.of(memberList(s.sharedState())).let { (l, gone) ->
+            l.filter { Pins.valid(it.identity) && it.key.size == 65 && isMemberId(it.id) }.take(MAX_KEPT_MEMBERS) to gone
+        }
+    } catch (_: Exception) { emptyList<KeptMember>() to null }
 
     /** The shared logins with a code, hashed ([codeLoginHash]); null if they cannot be listed now. */
     private fun codeLoginHashes(s: VaultSession): List<String>? =
@@ -481,12 +482,12 @@ class HomeSync internal constructor(
         try {
             if (!vaults.isHomeVault(s.vaultBytes)) return
             // With the shared logins that have a code, so a locked device takes a member's ask for one (SPEC.md 6.30).
-            val members = keptMembers(s)
+            val (members, gone) = keptMembers(s)
             val codes = codeLoginHashes(s)
             val c = s.contents
             // Locked meanwhile: these were read from a vault already emptied, and what was kept before stays.
             if (s.isLocked) return
-            vaults.keepMembers(s.vaultBytes, members, codes)
+            vaults.keepMembers(s.vaultBytes, members, gone, codes)
             keepBots(s)
             // What this device has now: said when it is locked, so what it lacks is counted for it (SPEC.md 6.26).
             NewsTag.have(c, nowSeconds()).let { (tags, from) -> vaults.noteHave(s.vaultBytes, tags, from) }
@@ -973,7 +974,7 @@ class HomeSync internal constructor(
         ended = true
         try { setUnlocked(null) } catch (_: Exception) {}
         try { stop() } catch (_: Exception) {}
-        codeSessions.toList().forEach { try { it.end() } catch (_: Exception) {} }
+        codeSessions.snapshot().forEach { try { it.end() } catch (_: Exception) {} }
         Connections.forget(vaults.home)
     }
 
@@ -1632,10 +1633,10 @@ class HomeSync internal constructor(
             (if (both) mapOf("both" to true) else emptyMap()))
         val others = rosterAndMe()?.let { (r, me) -> r.keys - me }.orEmpty()
         synchronized(codesSent) { dropOldSent(); codesSent[id] = CodeSent(m.message, System.currentTimeMillis(), others) }
-        val to = codeSessions.toList()
+        val to = codeSessions.snapshot()
         to.forEach { it.sendCode(m) }
         // And an unlocked device linked by automatic sync.
-        val ls = links.toList()
+        val ls = links.snapshot()
         ls.forEach { it.sendCodePiece(m.message) }
         // The devices not connected now are tried at once, not at the next round.
         dialNow()
@@ -2295,8 +2296,8 @@ class HomeSync internal constructor(
         }
         for (id in ids) {
             val ack = ackFor(id) ?: continue
-            codeSessions.toList().forEach { it.sendCode(CodePiece(ack)) }
-            links.toList().forEach { it.sendCodePiece(ack) }
+            codeSessions.snapshot().forEach { it.sendCode(CodePiece(ack)) }
+            links.snapshot().forEach { it.sendCodePiece(ack) }
         }
     }
 
@@ -2442,8 +2443,8 @@ class HomeSync internal constructor(
 
     /** To the vault's other devices, on every session and link open now. */
     private fun toOwnDevices(m: JsonObject) {
-        codeSessions.toList().forEach { it.sendCode(CodePiece(m)) }
-        links.toList().forEach { it.sendCodePiece(m) }
+        codeSessions.snapshot().forEach { it.sendCode(CodePiece(m)) }
+        links.snapshot().forEach { it.sendCodePiece(m) }
     }
 
     private fun giveMessage(id: String, code: String, untilSec: Long, period: Long, next: String?): JsonObject =
@@ -2594,7 +2595,7 @@ class HomeSync internal constructor(
             a
         }
         val m = mapOf("t" to "code_ask") + askJson(a)
-        memberConns.toList().forEach { it.postAsk(m, a.id) }
+        memberConns.snapshot().forEach { it.postAsk(m, a.id) }
         if (running) { seeAgain(); startDialing() }
         return a.id
     }
@@ -2617,7 +2618,7 @@ class HomeSync internal constructor(
             myAsks[id] = b
             b
         }
-        memberConns.toList().filter { it !== from }.forEach { it.post(mapOf("t" to "code_ask_end", "id" to id)) }
+        memberConns.snapshot().filter { it !== from }.forEach { it.post(mapOf("t" to "code_ask_end", "id" to id)) }
         try { listener.onCodeAnswer(answered) } catch (_: Exception) {}
     }
 
@@ -3063,7 +3064,7 @@ class HomeSync internal constructor(
     private fun endHere(askId: String, memberId: String, untilSec: Long) {
         synchronized(loginLock) { loginEnds[askId] = memberId to untilSec; loginAnswers.remove(askId) }
         val msg: JsonObject = mapOf("t" to "login_end", "id" to askId)
-        memberHosts.toList().filter { it.member?.id == memberId }.forEach { it.sendCode(CodePiece(msg)) }
+        memberHosts.snapshot().filter { it.member?.id == memberId }.forEach { it.sendCode(CodePiece(msg)) }
         loginToOwnDevices("end:$askId", mapOf("t" to "login_end", "id" to askId, "member" to memberId, "until" to untilSec), untilSec * 1000)
     }
 
@@ -3276,7 +3277,7 @@ class HomeSync internal constructor(
         }
         if (reused != null) {
             val m = mapOf("t" to "login_ask") + memberMarkField() + loginAskJson(reused)
-            memberConns.toList().forEach { it.post(m); it.check() }
+            memberConns.snapshot().forEach { it.post(m); it.check() }
             if (running) { seeAgain(); startDialing() }
             return reused.id
         }
@@ -3291,7 +3292,7 @@ class HomeSync internal constructor(
             myLoginAsks[a.id] = a
             a to old
         }
-        val conns = memberConns.toList()
+        val conns = memberConns.snapshot()
         old.forEach { id -> conns.forEach { it.post(mapOf("t" to "login_ask_end", "id" to id)) } }
         val m = mapOf("t" to "login_ask") + memberMarkField() + loginAskJson(a)
         conns.forEach { it.post(m); it.check() }
@@ -3455,7 +3456,7 @@ class HomeSync internal constructor(
             keepMyGrants()
             a.copy(state = MyLoginAsk.State.ALLOWED, untilSec = until, allowed = grant.logins.map { it.id }).also { myLoginAsks[id] = it }
         }
-        memberConns.toList().filter { it !== from }.forEach { it.post(mapOf("t" to "login_ask_end", "id" to id)) }
+        memberConns.snapshot().filter { it !== from }.forEach { it.post(mapOf("t" to "login_ask_end", "id" to id)) }
         try { listener.onLoginAnswer(answered) } catch (_: Exception) {}
     }
 
@@ -3466,7 +3467,7 @@ class HomeSync internal constructor(
             val a = myLoginAsks[id]?.takeIf { it.state == MyLoginAsk.State.ASKING } ?: return
             a.copy(state = MyLoginAsk.State.DECLINED).also { myLoginAsks[id] = it }
         }
-        memberConns.toList().filter { it !== from }.forEach { it.post(mapOf("t" to "login_ask_end", "id" to id)) }
+        memberConns.snapshot().filter { it !== from }.forEach { it.post(mapOf("t" to "login_ask_end", "id" to id)) }
         try { listener.onLoginAnswer(answered) } catch (_: Exception) {}
     }
 
@@ -3782,7 +3783,7 @@ class HomeSync internal constructor(
                 (if (relayed.isEmpty()) emptyMap() else mapOf("relaySig" to relayed.joinToString("\u0003") { (a, n, l) -> "${a.id}\u0002${a.seen}\u0002$n\u0002${sig(l)}" })) +
                 (if (tookBatch > 0) mapOf("took" to tookBatch) else emptyMap()) +
                 (if (notes == null) emptyMap() else mapOf("changesSig" to notes.joinToString("\u0001") { "${it.kind}\u0000${it.site}\u0000${it.username}\u0000${it.at}\u0000${it.by}" })) +
-                mapOf("members" to keptMembers(session).map { it.toJson() }) +
+                keptMembers(session).let { (l, gone) -> mapOf("members" to l.map { it.toJson() }) + (if (gone == null) emptyMap() else mapOf("membersGone" to gone)) } +
                 // And which shared logins have a code (hashes only), for a member's ask while locked (SPEC.md 6.30).
                 mapOf("codeLogins" to codeLoginHashes(session))
             /** [news] as it goes on the wire. */
@@ -4173,7 +4174,7 @@ class HomeSync internal constructor(
         private fun takeNews(m: JsonObject) {
             (m["members"] as? List<*>)?.let { l -> try {
                 vaults.keepMembers(main, l.take(MAX_KEPT_MEMBERS).mapNotNull { KeptMember.from(it) },
-                    (m["codeLogins"] as? List<*>)?.filterIsInstance<String>()?.filter { it.length == 64 })
+                    KeptMember.gone(m["membersGone"]), (m["codeLogins"] as? List<*>)?.filterIsInstance<String>()?.filter { it.length == 64 }, heard = true)
             } catch (_: Exception) {} }
             // And what they are, with what was used there: for the `seen` this hello said.
             // The lists it made for the other locked devices this one told it of: carried to them.

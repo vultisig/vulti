@@ -7572,6 +7572,63 @@ public func FfiConverterTypeFoundLogin_lift(_ buf: RustBuffer) throws -> FoundLo
 
 
 /**
+ * A member the owner removed, and when.
+ */
+public struct GoneMember: Equatable, Hashable {
+    public var id: String
+    public var at: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, at: UInt64) {
+        self.id = id
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension GoneMember: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGoneMember: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GoneMember {
+        return
+            try GoneMember(
+                id: FfiConverterString.read(from: &buf), 
+                at: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GoneMember, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterUInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGoneMember_lift(_ buf: RustBuffer) throws -> GoneMember {
+    return try FfiConverterTypeGoneMember.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeGoneMember_lower(_ value: GoneMember) -> RustBuffer {
+    return FfiConverterTypeGoneMember.lower(value)
+}
+
+
+/**
  * One login a grant lets a bot use, or one secret key (`kind` "secret":
  * `password` is its secret, `title`, `key_type`, `passphrase` and
  * `public` its other fields; no host, username or notes).
@@ -8138,6 +8195,81 @@ public func FfiConverterTypeItemKind_lift(_ buf: RustBuffer) throws -> ItemKind 
 
 
 /**
+ * One member as a locked device keeps it: public keys only, never a name.
+ */
+public struct ListedMember: Equatable, Hashable {
+    public var id: String
+    public var identity: Data
+    public var key: Data
+    public var bot: Bool
+    /**
+     * When it was added, or its key last changed. 0: the list did not say.
+     */
+    public var at: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, identity: Data, key: Data, bot: Bool, 
+        /**
+         * When it was added, or its key last changed. 0: the list did not say.
+         */at: UInt64) {
+        self.id = id
+        self.identity = identity
+        self.key = key
+        self.bot = bot
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ListedMember: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeListedMember: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ListedMember {
+        return
+            try ListedMember(
+                id: FfiConverterString.read(from: &buf), 
+                identity: FfiConverterData.read(from: &buf), 
+                key: FfiConverterData.read(from: &buf), 
+                bot: FfiConverterBool.read(from: &buf), 
+                at: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ListedMember, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterData.write(value.identity, into: &buf)
+        FfiConverterData.write(value.key, into: &buf)
+        FfiConverterBool.write(value.bot, into: &buf)
+        FfiConverterUInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeListedMember_lift(_ buf: RustBuffer) throws -> ListedMember {
+    return try FfiConverterTypeListedMember.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeListedMember_lower(_ value: ListedMember) -> RustBuffer {
+    return FfiConverterTypeListedMember.lower(value)
+}
+
+
+/**
  * What a locked device keeps of one bot, to answer its asks (SPEC.md 6.33):
  * the logins it has ask first that Get finds on a locked device too, as a
  * grant gives them. `key` and `name` are kept in here, under the same seal
@@ -8610,6 +8742,76 @@ public func FfiConverterTypeMemberGrant_lift(_ buf: RustBuffer) throws -> Member
 #endif
 @Sendable public func FfiConverterTypeMemberGrant_lower(_ value: MemberGrant) -> RustBuffer {
     return FfiConverterTypeMemberGrant.lower(value)
+}
+
+
+public struct MemberList: Equatable, Hashable {
+    public var members: [ListedMember]
+    /**
+     * Empty from a version that does not send it.
+     */
+    public var gone: [GoneMember]
+    /**
+     * The list came with its times. False: from 26.9 or earlier.
+     */
+    public var dated: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(members: [ListedMember], 
+        /**
+         * Empty from a version that does not send it.
+         */gone: [GoneMember], 
+        /**
+         * The list came with its times. False: from 26.9 or earlier.
+         */dated: Bool) {
+        self.members = members
+        self.gone = gone
+        self.dated = dated
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberList: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberList: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberList {
+        return
+            try MemberList(
+                members: FfiConverterSequenceTypeListedMember.read(from: &buf), 
+                gone: FfiConverterSequenceTypeGoneMember.read(from: &buf), 
+                dated: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberList, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeListedMember.write(value.members, into: &buf)
+        FfiConverterSequenceTypeGoneMember.write(value.gone, into: &buf)
+        FfiConverterBool.write(value.dated, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberList_lift(_ buf: RustBuffer) throws -> MemberList {
+    return try FfiConverterTypeMemberList.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberList_lower(_ value: MemberList) -> RustBuffer {
+    return FfiConverterTypeMemberList.lower(value)
 }
 
 
@@ -13371,6 +13573,31 @@ fileprivate struct FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeGoneMember: FfiConverterRustBuffer {
+    typealias SwiftType = [GoneMember]
+
+    public static func write(_ value: [GoneMember], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeGoneMember.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [GoneMember] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [GoneMember]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeGoneMember.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeGrantLogin: FfiConverterRustBuffer {
     typealias SwiftType = [GrantLogin]
 
@@ -13438,6 +13665,31 @@ fileprivate struct FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeItemKind.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeListedMember: FfiConverterRustBuffer {
+    typealias SwiftType = [ListedMember]
+
+    public static func write(_ value: [ListedMember], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeListedMember.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ListedMember] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ListedMember]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeListedMember.read(from: &buf))
         }
         return seq
     }
@@ -16260,6 +16512,33 @@ public func passwordHealth(entries: [Entry], now: UInt64, ranges: [String: Strin
     )
 })
 }
+/**
+ * What a locked device keeps, having `kept`, when it hears `heard`: every
+ * member either has, by its later version, without those removed since.
+ * `heard` may be the older of the two. One without times
+ * (`MemberList.dated`) takes the place of `kept`, but brings back nobody
+ * `kept` knows was removed.
+ */
+public func joinMemberLists(kept: MemberList, heard: MemberList) -> MemberList  {
+    return try!  FfiConverterTypeMemberList_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_join_member_lists(
+        FfiConverterTypeMemberList_lower(kept),
+        FfiConverterTypeMemberList_lower(heard),uniffiCallStatus
+    )
+})
+}
+/**
+ * The phone members of the unlocked vault, for `join_member_lists`.
+ */
+public func memberList(state: SharedState) -> MemberList  {
+    return try!  FfiConverterTypeMemberList_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_member_list(
+        FfiConverterTypeSharedState_lower(state),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -16790,6 +17069,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_password_health() != 62667) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_join_member_lists() != 52638) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_member_list() != 31275) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_activitybox_record() != 32472) {
