@@ -184,6 +184,24 @@ struct RequestSheet<Content: View, Buttons: View>: View {
     }
 }
 
+/// Text with sites, usernames or a key's fingerprint in it. When one is too long
+/// for its line the system breaks it with a hyphen that isn't in it, so it reads
+/// as another one. Here it breaks between any two characters, with nothing
+/// added; what is spoken is the plain text.
+struct ExactText: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View { Text(Self.breakable(text)).accessibilityLabel(text) }
+
+    /// A zero-width space between the characters of each long word that is a site, a username or a fingerprint.
+    static func breakable(_ s: String) -> String {
+        s.split(separator: " ", omittingEmptySubsequences: false).map { w in
+            w.count > 12 && w.contains(where: { ".@:_/".contains($0) }) ? w.map(String.init).joined(separator: "\u{200B}") : String(w)
+        }.joined(separator: " ")
+    }
+}
+
 /// The top of a request: the headline (with two vaults, its vault's logo above it) and the lines under it.
 struct RequestHeader: View {
     let colour: HomeColour
@@ -197,11 +215,11 @@ struct RequestHeader: View {
         let t = Palette.tones(colour)
         VStack(spacing: 6) {
             if logo { VultiMark(colour: colour).frame(width: 28, height: 28).padding(.bottom, 4) }
-            Text(title).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
-            if !detail.isEmpty { Text(detail).font(.headline).foregroundStyle(t.onSurfaceVariant) }
+            ExactText(title).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
+            if !detail.isEmpty { ExactText(detail).font(.headline).foregroundStyle(t.onSurfaceVariant) }
             ForEach(notes, id: \.self) { Text($0).font(.callout).foregroundStyle(t.onSurfaceVariant) }
             if !code.isEmpty {
-                Text(code).font(.caption.monospaced()).foregroundStyle(t.onSurfaceVariant)
+                ExactText(code).font(.caption.monospaced()).foregroundStyle(t.onSurfaceVariant)
                     #if os(macOS)
                     .lineLimit(1).minimumScaleFactor(0.8)
                     #endif

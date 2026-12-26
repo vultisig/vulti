@@ -58,7 +58,7 @@ struct LoginAskSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicatorsFlash(onAppear: true)
-        .frame(height: a.logins.count > 5 ? rowsHeight / CGFloat(a.logins.count) * 5.5 : rowsHeight)
+        .frame(height: a.logins.count > 5 ? rowsHeight / CGFloat(a.logins.count) * 5.7 : rowsHeight)
         .background(tones.surfaceContainerHigh)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         #else
@@ -101,8 +101,8 @@ struct LoginAskSheet: View {
     /// The site, whole (it wraps, never cut), and the username under it.
     private func rowText(_ l: LoginAsks.Login, centred: Bool = false) -> some View {
         VStack(alignment: centred ? .center : .leading, spacing: 3) {
-            Text(l.rowTitle.isEmpty ? "\u{2014}" : l.rowTitle).font(.body.weight(.semibold)).foregroundStyle(tones.onSurface)
-            if !l.rowDetail.isEmpty { Text(l.rowDetail).font(.callout).foregroundStyle(tones.onSurfaceVariant) }
+            ExactText(l.rowTitle.isEmpty ? "\u{2014}" : l.rowTitle).font(.body.weight(.semibold)).foregroundStyle(tones.onSurface)
+            if !l.rowDetail.isEmpty { ExactText(l.rowDetail).font(.callout).foregroundStyle(tones.onSurfaceVariant) }
         }
         .multilineTextAlignment(centred ? .center : .leading)
         .fixedSize(horizontal: false, vertical: true)
