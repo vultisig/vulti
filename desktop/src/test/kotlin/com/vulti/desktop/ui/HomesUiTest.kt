@@ -67,7 +67,7 @@ class HomesUiTest {
             assertEquals(front.center.x, edge / 2f, 1.5f)
             assertEquals(front.center.y, box.center.y, 1f)
             assertTrue(!box.overlaps(inbox) && !box.overlaps(front), "it covers neither the Inbox button nor the logo")
-            assertTrue(edge - inbox.right <= 16f * dp, "the Inbox button is at the top right, as with one vault")
+            assertTrue(inbox.left <= 16f * dp && inbox.top <= 16f * dp, "the Inbox button is at the top left, as with one vault")
             // A click at its centre, and near each corner of it, brings the other vault to the front.
             onRoot().performTouchInput { click(box.center) }
             onRoot().performTouchInput { click(Offset(box.left + 3f, box.top + 3f + 14f * dp)) }

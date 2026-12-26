@@ -700,10 +700,10 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
         if (!usingGet) Text(appVersion, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 4.dp)
             .semantics { contentDescription = tr("Version {0}", appVersion) },
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-        // The Inbox, top right: what arrived, what waits for the vault, and who is connected.
+        // The Inbox, top left: what arrived, what waits for the vault, and who is connected.
         val two = LocalHomes.current.two
         if (hasMain && !usingGet) InboxButton(unsynced + news.coerceAtLeast(0), a,
-            Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 4.dp, bottom = 4.dp, start = 4.dp, end = 4.dp))
+            Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(4.dp))
         // The other vault's logo: whole, 64dp, its centre at 75% of the width, centred on the 128dp logo (28dp from the top). Below the Inbox.
         if (two && !usingGet && s.found == null && s.notFound == null) OtherLogo(Modifier.align(Alignment.TopStart).fillMaxWidth().safeDrawingPadding().padding(top = 60.dp))
     }
