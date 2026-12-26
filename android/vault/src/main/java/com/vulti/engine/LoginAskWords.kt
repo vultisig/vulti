@@ -62,7 +62,7 @@ object LoginAskWords {
 
     /** On a locked device, before the user check: that a bot asks, and no more. */
     val lockedTitle: String get() = tr("A bot is asking for logins")
-    val lockedLine: String get() = tr("Review to see which bot and what it wants. The vault stays locked.")
+    val lockedLine: String get() = tr("The vault stays locked.")
 
     /** The user check's reason for Review. */
     val reviewReason: String get() = tr("See what a bot is asking for")

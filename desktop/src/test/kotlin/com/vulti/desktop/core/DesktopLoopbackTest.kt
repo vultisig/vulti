@@ -657,7 +657,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertTrue(Regex("^([A-Z][a-z]+){3}[0-9]{3}[!@#$%&*?]$").matches(pw), pw)
         d.model.setGenStyle(GenStyle(2, digits = false, special = false))
         assertTrue(Regex("^([A-Z][a-z]+){2}$").matches(d.model.generatePassword()))
-        assertEquals("Takes about 21 seconds to guess. Turn off what a site does not allow; add a word to make up for it.", d.await("style") { it.genStyle.words == 2 }.genStyle.strengthLine)
+        assertEquals("Takes about 21 seconds to guess.", d.await("style") { it.genStyle.words == 2 }.genStyle.strengthLine)
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)
         d.screen<Screen.Detail>("saved")
         d.lock()

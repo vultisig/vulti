@@ -2904,7 +2904,7 @@ class Controller private constructor(context: Context) {
                         newKey?.destroy(); newCheck?.close()
                         show(Screen.Result(true, tr("Device added"), when {
                             // A two-device vault has its two devices again: the next export makes its key.
-                            addingWithKey && addingToOne -> tr("Your vault is on two devices now, and your old code and key no longer open it")
+                            addingWithKey && addingToOne -> tr("Your old code and key no longer open the vault")
                             addingWithKey && addingToTwo -> tr("Now export a new emergency key with both devices")
                             addingWithKey -> tr("Add your third device the same way, then export a new emergency key")
                             addingToTwo -> tr("Your vault now has three devices. Export a new emergency key if you want one")

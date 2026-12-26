@@ -40,7 +40,7 @@ import com.vulti.engine.tr
 /** Under the setups: what the chosen one means. */
 private val THREE_DEVICES_LINE: String get() = tr("Recommended. Any two of them open the vault")
 private val TWO_DEVICES_LINE: String get() = tr("Plus an emergency key, if a device is lost")
-private val WATCH_LINE: String get() = tr("Your watch opens the vault when it's near. The code is for when it can't")
+private val WATCH_LINE: String get() = tr("Your watch opens the vault when it's near")
 private val ONE_DEVICE_LINE: String get() = tr("Use the code or the key each time you open the vault")
 
 /** One setup: the devices it means (0: this one with a watch), its pictures, and what they say aloud. */

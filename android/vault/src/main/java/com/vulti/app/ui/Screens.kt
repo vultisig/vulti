@@ -2113,7 +2113,7 @@ private fun checkTitle(one: Controller.OneStep?, picture: Boolean) = when (one) 
 private fun KeepBackupScreen(state: UiState, a: Actions) = CenteredPage {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Download)
-        Guide(tr("Back up your vault"), tr("Your keys open the vault but hold none of it. If this device is lost, only a backup brings your passwords back."))
+        Guide(tr("Back up your vault"), tr("If this device is lost, only a backup brings your passwords back."))
         state.exportNote?.let { Hint(it) }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {

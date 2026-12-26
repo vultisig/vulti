@@ -899,7 +899,6 @@ class UiFlowTest {
 
     @Test
     fun activityListsWhatHappened() = uiTest(Fixtures.unlocked(screen = Screen.Settings), height = 2400) { fake ->
-        onNodeWithText(com.vulti.desktop.core.ACTIVITY_LINE).assertExists()
         onNodeWithTag("activity").performClick()
         mainClock.advanceTimeBy(300)
         assertTrue("openActivity" in fake.calls, "${fake.calls}")

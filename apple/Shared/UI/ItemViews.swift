@@ -190,7 +190,7 @@ struct ItemForm: View {
                         Section {
                             Button(action: newKeyHere) { Label(tr("New key on this Mac"), systemImage: "touchid") }.vultiLink()
                         } footer: {
-                            Text(tr("Made in this Mac and never leaves it: Touch ID each time ssh or git uses it. Or paste a key below to keep it in the vault."))
+                            Text(tr("The key never leaves this Mac and asks for Touch ID each time. Or paste a key below."))
                         }
                     }
                     #endif
@@ -680,7 +680,7 @@ enum SshKeyText {
             return mac ? tr("The key is in this Mac and never leaves it. Touch ID each time ssh or git uses it.")
                        : tr("The key is in this device and never leaves it.")
         }
-        return tr("The key is in another of your devices and never leaves it. Only that device signs with it.")
+        return tr("The key is in another of your devices and never leaves it.")
     }
 }
 

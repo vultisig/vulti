@@ -81,7 +81,7 @@ private class HelpPanel(val caption: String, val draw: (Sketch) -> Unit)
 private val Help.panels: List<HelpPanel>
     get() = when (this) {
         Help.INTRO -> listOf(
-            HelpPanel(tr("Your vault lives on 3 devices, or on 2 and an emergency key. Each holds one key piece."), Sketch::threeDevices),
+            HelpPanel(tr("Your vault lives on 3 devices, or on 2 and an emergency key."), Sketch::threeDevices),
             HelpPanel(tr("Any 2 pieces together unlock it. One alone can't, so a lost device is safe."), Sketch::twoOfThree),
             HelpPanel(tr("To unlock, scan your other device's code, then {0}.", Bio.name), Sketch::quickUnlock),
         )
@@ -94,8 +94,8 @@ private val Help.panels: List<HelpPanel>
             HelpPanel(tr("Add saves now. It joins the vault at the next unlock."), Sketch::addLocked),
         )
         Help.BROWSERS -> listOf(
-            HelpPanel(tr("Add the Vulti extension in Chrome, Edge, Brave or Firefox. Its button sits in the toolbar."), Sketch::chromeAdd),
-            HelpPanel(tr("On a login page, click it or press Ctrl+Shift+L, then {0}. That site only.", Bio.name), Sketch::chromeFill),
+            HelpPanel(tr("Add the Vulti extension in Chrome, Edge, Brave or Firefox."), Sketch::chromeAdd),
+            HelpPanel(tr("On a login page, click it or press Ctrl+Shift+L, then {0}.", Bio.name), Sketch::chromeFill),
             HelpPanel(tr("After you sign in, it offers to save the login to Vulti."), Sketch::chromeSave),
         )
         Help.IMPORT -> listOf(
@@ -117,9 +117,9 @@ private val Help.panels: List<HelpPanel>
         )
         Help.SHARING -> listOf(
             HelpPanel(tr("Choose what to share with Share, or by kind in Settings, under Sharing."), Sketch::sharedRows),
-            HelpPanel(tr("To add someone, click Show share code. They scan it with their device. Or share with another account here in Settings."),
+            HelpPanel(tr("To add someone, click Show share code. They scan it with their device."),
                 Sketch::shareScan),
-            HelpPanel(tr("They can look up, update and add to what you share. They can't unlock or see anything else."), Sketch::shareLimits),
+            HelpPanel(tr("They can look up, update and add to what you share."), Sketch::shareLimits),
         )
     }
 

@@ -428,8 +428,8 @@ extension AppModel {
                     return
                 }
                 self.screen = .finished(title: tr("Device added"),
-                                        hint: one ? tr("Your vault is on two devices now, and your old code and key no longer open it")
-                                            : two ? tr("Your vault has two devices again. Export a new emergency key with both of them")
+                                        hint: one ? tr("Your old code and key no longer open the vault")
+                                            : two ? tr("Now export a new emergency key with both devices")
                                                   : tr("Add your third device the same way, then export a new emergency key"))
             } catch {
                 // A run that failed after this device saved its new share

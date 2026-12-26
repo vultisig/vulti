@@ -899,7 +899,7 @@ final class LoginAsks: @unchecked Sendable {
 
     /// On a locked device, before the user check: that a bot asks, and no more.
     static var lockedTitle: String { tr("A bot is asking for logins") }
-    static var lockedLine: String { tr("Review to see which bot and what it wants. The vault stays locked.") }
+    static var lockedLine: String { tr("The vault stays locked.") }
     /// The user check of Review.
     static var reviewReason: String { tr("See what a bot is asking for") }
     /// After it: nothing it asks for is in quick access.

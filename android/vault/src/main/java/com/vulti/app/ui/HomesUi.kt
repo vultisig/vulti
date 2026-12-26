@@ -271,5 +271,5 @@ fun AddAnotherVaultDialog(onAdd: () -> Unit, onScan: () -> Unit, onDismiss: () -
         dismissButton = { Row { TextButton(onClick = onDismiss) { Text(tr("Cancel")) }; TextButton(onClick = onScan) { Text(tr("Scan")) } } })
 }
 
-val ADD_ANOTHER_VAULT: String get() = tr("Keep a second vault on this device, apart from this one. Each has its own code, decoy and inbox.")
+val ADD_ANOTHER_VAULT: String get() = tr("Keep a second vault on this device, apart from this one.")
 val OTHER_VAULT_STAYS: String get() = tr("Your other vault on this device stays.")

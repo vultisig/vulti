@@ -101,7 +101,6 @@ class ShareActivity : FragmentActivity() {
         AlertDialog(
             onDismissRequest = ::finish,
             title = { Text(site) },
-            text = { Text(tr("Get finds the login saved for this site. New login saves one for it.")) },
             confirmButton = { TextButton(onClick = get) { Text(tr("Get")) } },
             dismissButton = {
                 Row {

@@ -822,7 +822,7 @@ struct KeepBackupView: View {
             VStack(spacing: 14) {
                 Badge(systemImage: "externaldrive.badge.checkmark")
                 Guide(title: tr("Back up your vault"),
-                      hint: tr("Your keys open the vault but hold none of it. If this device is lost, only a backup brings your passwords back. Vulti can save one to a folder of yours after every change."))
+                      hint: tr("If this device is lost, only a backup brings your passwords back."))
             }
             VStack(spacing: 8) {
                 Primary(tr("Back up automatically…")) { choosing = true }.disabled(busy)

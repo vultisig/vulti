@@ -2545,7 +2545,7 @@ class DesktopModel(
                     is Outcome.Renamed -> show(Screen.Result(true, tr("Renamed"), tr("Unlock with {0} from now on", outcome.newName)))
                     is Outcome.CosignerAdded -> show(Screen.Result(true, tr("{0} is a co-signer", outcome.name)))
                     is Outcome.Added, is Outcome.AddedDevice -> show(Screen.Result(true, tr("Device added"), when {
-                        withKey && toOne -> tr("Your vault is on two devices now, and your old code and key no longer open it")
+                        withKey && toOne -> tr("Your old code and key no longer open the vault")
                         // A two-device vault has its two devices again: the next export makes its key.
                         withKey && toTwo -> tr("Now export a new emergency key with both devices")
                         withKey -> tr("Add your third device the same way, then export a new emergency key")

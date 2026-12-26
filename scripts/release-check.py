@@ -218,11 +218,29 @@ def fetch(url, start=False):
     return status, b"", url
 
 
+def sums(ver):
+    """SHA256SUMS names every file, with the SHA-256 GitHub lists (from the release after 26.8 on)."""
+    if tuple(map(int, ver.split("."))) <= (26, 8):
+        return
+    status, body, _ = fetch(f"https://github.com/{REPO}/releases/download/v{ver}/SHA256SUMS")
+    if status != 200:
+        return bad(f"SHA256SUMS {status}")
+    said = {name: s for s, name in (l.split() for l in body.decode().splitlines() if l.strip())}
+    status, body, _ = fetch(f"https://api.github.com/repos/{REPO}/releases/tags/v{ver}")
+    if status != 200:
+        return unseen.append(f"the release's own SHA-256 list: {status}")
+    listed = {a["name"]: (a.get("digest") or "").removeprefix("sha256:") for a in json.loads(body)["assets"]}
+    for a in ASSETS:
+        if not said.get(a) or said[a] != listed.get(a):
+            bad(f"SHA256SUMS says {said.get(a)} for {a}, GitHub {listed.get(a)}")
+
+
 def live(ver):
     base = f"https://github.com/{REPO}/releases"
     status, _, url = fetch(f"{base}/latest", start=True)
     if not url.endswith(f"/v{ver}"):
         bad(f"the latest release is {url.rsplit('/', 1)[-1]}, not v{ver} ({status})")
+    sums(ver)
     downloads = [f"{base}/{where}/{a}" for a in ASSETS for where in ("latest/download", f"download/v{ver}")]
     pages = sorted(p.relative_to(ROOT / "site").as_posix() for p in (ROOT / "site").rglob("*")
                    if p.is_file() and p.suffix in (".html", ".json", ".txt", ".xml", ".css", "") and p.name != ".DS_Store")

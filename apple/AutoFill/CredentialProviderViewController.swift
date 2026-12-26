@@ -266,7 +266,7 @@ private struct PasskeySaveView: View {
                     LabeledContent(tr("Site"), value: request.rpId)
                     LabeledContent(tr("Account"), value: request.userName.isEmpty ? "—" : request.userName)
                 } footer: {
-                    Text(tr("You sign in to {0} with Face ID, no password. The passkey joins your vault at its next unlock and works on your other devices then.", request.rpId))
+                    Text(tr("You sign in to {0} with Face ID, no password.", request.rpId))
                 }
                 if let failed { Text(failed).foregroundStyle(.red) }
             }
