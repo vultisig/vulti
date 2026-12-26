@@ -431,6 +431,8 @@ data class MainRoster(
     val cosignCodes: Map<String, String> = emptyMap(),
     /** When each co-signer last helped here, unix seconds. */
     val cosignUsed: Map<Int, Long> = emptyMap(),
+    /** The members the owner removed, and when, written with [members]; null: they came without times (26.9 and earlier). */
+    val membersGone: Map<String, Long>? = null,
 ) {
     fun toBytes(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -438,6 +440,7 @@ data class MainRoster(
         "seq" to seq,
     ) + Tailcat.fields(tcs, tcsAt) +
         (if (members.isEmpty()) emptyMap() else mapOf("members" to members.map { it.toJson() })) +
+        (if (membersGone == null) emptyMap() else mapOf("membersGone" to membersGone.toSortedMap())) +
         (if (seen > 0) mapOf("seen" to seen) else emptyMap()) +
         (if (mine.isEmpty()) emptyMap() else mapOf("mine" to mine)) +
         (if (news >= 0) mapOf("news" to news) else emptyMap()) +
@@ -474,7 +477,8 @@ data class MainRoster(
                 (j["cosigners"] as? List<*>).orEmpty().mapNotNull { CosignerEntry.from(it) },
                 (j["cosign_codes"] as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap(),
                 (j["cosign_used"] as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) ->
-                    (k as? String)?.toIntOrNull()?.let { id -> (v as? Number)?.toLong()?.let { id to it } } }.toMap())
+                    (k as? String)?.toIntOrNull()?.let { id -> (v as? Number)?.toLong()?.let { id to it } } }.toMap(),
+                KeptMember.gone(j["membersGone"]))
         } catch (e: Exception) { null }
 
         /** Write [roster] beside the main vault if [vault] is the main vault and it changed. */
@@ -493,7 +497,8 @@ data class MainRoster(
                 // What it had stays until said again ([Vaults.noteHave], at each change): it still has all of it.
                 files.saveMainRoster(MainRoster(roster, old?.seq ?: 0, merged, old?.members.orEmpty(), seen = nowSeconds(),
                     codeLogins = old?.codeLogins.orEmpty(), tcsAt = mergedAt, have = old?.have.orEmpty(), from = old?.from ?: 0,
-                    cosigners = old?.cosigners.orEmpty(), cosignCodes = old?.cosignCodes.orEmpty(), cosignUsed = old?.cosignUsed.orEmpty()).toBytes())
+                    cosigners = old?.cosigners.orEmpty(), cosignCodes = old?.cosignCodes.orEmpty(), cosignUsed = old?.cosignUsed.orEmpty(),
+                    membersGone = old?.membersGone).toBytes())
             }
         }
     }
@@ -707,9 +712,11 @@ const val MAX_KEPT_MEMBERS = 64
 /** A phone member of the main vault, public keys only: whom a locked device of the vault lets in ("A member, while locked"). */
 class KeptMember(val id: String, val identity: ByteArray, val key: ByteArray,
                  /** A bot: a locked device takes its asks for logins, and no one else's (SPEC.md 6.33). */
-                 val bot: Boolean = false) {
+                 val bot: Boolean = false,
+                 /** When it was added, or its key last changed; 0: not said (26.9 and earlier). */
+                 val at: Long = 0) {
     fun toJson(): Map<String, Any?> = mapOf("id" to id, "identity" to B64.encode(identity), "key" to B64.encode(key)) +
-        (if (bot) mapOf("bot" to true) else emptyMap())
+        (if (bot) mapOf("bot" to true) else emptyMap()) + (if (at > 0) mapOf("at" to at) else emptyMap())
 
     companion object {
         fun from(v: Any?): KeptMember? = try {
@@ -717,8 +724,24 @@ class KeptMember(val id: String, val identity: ByteArray, val key: ByteArray,
             val id = (o["id"] as String).takeIf { it.length in 1..128 }
             val identity = B64.decode(o["identity"] as String)
             val key = B64.decode(o["key"] as String)
-            if (id == null || !Pins.valid(identity) || key.size != 65) null else KeptMember(id, identity, key, o["bot"] == true)
+            if (id == null || !Pins.valid(identity) || key.size != 65) null else KeptMember(id, identity, key, o["bot"] == true, (o["at"] as? Number)?.toLong()?.coerceAtLeast(0) ?: 0L)
         } catch (_: Exception) { null }
+
+        /** How many removed members a list names: as many as the core keeps (`join_member_lists`). */
+        private const val MAX_GONE = 256
+
+        /** `"membersGone"`: `{"<member id>":<when>}`; null: the list came without times. */
+        fun gone(v: Any?): Map<String, Long>? = (v as? Map<*, *>)?.entries?.take(MAX_GONE)?.mapNotNull { (id, at) ->
+            if (id is String && id.length in 1..128 && at is Number && at.toLong() >= 0) id to at.toLong() else null }?.toMap()
+
+        /** [members] and [gone] as the core joins them. */
+        internal fun list(members: List<KeptMember>, gone: Map<String, Long>?) = uniffi.vulti_ffi.MemberList(
+            members.map { uniffi.vulti_ffi.ListedMember(it.id, it.identity, it.key, it.bot, it.at.toULong()) },
+            gone.orEmpty().map { (id, at) -> uniffi.vulti_ffi.GoneMember(id, at.toULong()) }, gone != null)
+
+        internal fun of(l: uniffi.vulti_ffi.MemberList): Pair<List<KeptMember>, Map<String, Long>?> =
+            l.members.map { KeptMember(it.id, it.identity, it.key, it.bot, it.at.toLong()) } to
+                (if (l.dated) l.gone.associate { it.id to it.at.toLong() } else null)
     }
 }
 
@@ -2100,12 +2123,18 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
     /**
      * The unlocked main vault's phone members, kept beside its roster so a
      * locked device of the vault lets them in. Only for the main vault, and
-     * only when they changed.
+     * only when they changed. [heard]: an unlocked device's list, told to this
+     * one while locked. That device may not know yet of a member added or
+     * removed on another, so the later of the two counts, member by member
+     * (`join_member_lists`).
      */
-    fun keepMembers(vault: ByteArray, members: List<KeptMember>, codeLogins: List<String>? = null) = synchronized(files) {
+    fun keepMembers(vault: ByteArray, members: List<KeptMember>, gone: Map<String, Long>?, codeLogins: List<String>? = null,
+                    heard: Boolean = false) = synchronized(files) {
         if (!isHomeVault(vault)) return@synchronized
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
-        val next = r.copy(members = members.take(MAX_KEPT_MEMBERS),
+        val (list, left) = if (!heard) members to gone
+            else KeptMember.of(uniffi.vulti_ffi.joinMemberLists(KeptMember.list(r.members, r.membersGone), KeptMember.list(members, gone)))
+        val next = r.copy(members = list.take(MAX_KEPT_MEMBERS), membersGone = left,
             codeLogins = codeLogins?.take(MAX_CODE_LOGINS) ?: r.codeLogins)
         if (!next.toBytes().contentEquals(r.toBytes())) files.saveMainRoster(next.toBytes())
     }

@@ -439,11 +439,12 @@ class HomeSync internal constructor(
     }
     private val keepingUp = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    /** The unlocked vault's phone members as a locked device keeps them. */
-    private fun keptMembers(s: VaultSession): List<KeptMember> = try {
-        s.sharedState().members.filter { it.kind == "phone" && Pins.valid(it.identity) && it.key.size == 65 && isMemberId(it.id) }
-            .map { KeptMember(it.id, it.identity, it.key, bot = it.agent) }.take(MAX_KEPT_MEMBERS)
-    } catch (_: Exception) { emptyList() }
+    /** The unlocked vault's phone members as a locked device keeps them, and the removed ones with when. */
+    private fun keptMembers(s: VaultSession): Pair<List<KeptMember>, Map<String, Long>?> = try {
+        KeptMember.of(memberList(s.sharedState())).let { (l, gone) ->
+            l.filter { Pins.valid(it.identity) && it.key.size == 65 && isMemberId(it.id) }.take(MAX_KEPT_MEMBERS) to gone
+        }
+    } catch (_: Exception) { emptyList<KeptMember>() to null }
 
     /** The shared logins with a code, hashed ([codeLoginHash]); null if they cannot be listed now. */
     private fun codeLoginHashes(s: VaultSession): List<String>? =
@@ -481,12 +482,12 @@ class HomeSync internal constructor(
         try {
             if (!vaults.isHomeVault(s.vaultBytes)) return
             // With the shared logins that have a code, so a locked device takes a member's ask for one (SPEC.md 6.30).
-            val members = keptMembers(s)
+            val (members, gone) = keptMembers(s)
             val codes = codeLoginHashes(s)
             val c = s.contents
             // Locked meanwhile: these were read from a vault already emptied, and what was kept before stays.
             if (s.isLocked) return
-            vaults.keepMembers(s.vaultBytes, members, codes)
+            vaults.keepMembers(s.vaultBytes, members, gone, codes)
             keepBots(s)
             // What this device has now: said when it is locked, so what it lacks is counted for it (SPEC.md 6.26).
             NewsTag.have(c, nowSeconds()).let { (tags, from) -> vaults.noteHave(s.vaultBytes, tags, from) }
@@ -3782,7 +3783,7 @@ class HomeSync internal constructor(
                 (if (relayed.isEmpty()) emptyMap() else mapOf("relaySig" to relayed.joinToString("\u0003") { (a, n, l) -> "${a.id}\u0002${a.seen}\u0002$n\u0002${sig(l)}" })) +
                 (if (tookBatch > 0) mapOf("took" to tookBatch) else emptyMap()) +
                 (if (notes == null) emptyMap() else mapOf("changesSig" to notes.joinToString("\u0001") { "${it.kind}\u0000${it.site}\u0000${it.username}\u0000${it.at}\u0000${it.by}" })) +
-                mapOf("members" to keptMembers(session).map { it.toJson() }) +
+                keptMembers(session).let { (l, gone) -> mapOf("members" to l.map { it.toJson() }) + (if (gone == null) emptyMap() else mapOf("membersGone" to gone)) } +
                 // And which shared logins have a code (hashes only), for a member's ask while locked (SPEC.md 6.30).
                 mapOf("codeLogins" to codeLoginHashes(session))
             /** [news] as it goes on the wire. */
@@ -4173,7 +4174,7 @@ class HomeSync internal constructor(
         private fun takeNews(m: JsonObject) {
             (m["members"] as? List<*>)?.let { l -> try {
                 vaults.keepMembers(main, l.take(MAX_KEPT_MEMBERS).mapNotNull { KeptMember.from(it) },
-                    (m["codeLogins"] as? List<*>)?.filterIsInstance<String>()?.filter { it.length == 64 })
+                    KeptMember.gone(m["membersGone"]), (m["codeLogins"] as? List<*>)?.filterIsInstance<String>()?.filter { it.length == 64 }, heard = true)
             } catch (_: Exception) {} }
             // And what they are, with what was used there: for the `seen` this hello said.
             // The lists it made for the other locked devices this one told it of: carried to them.

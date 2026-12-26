@@ -1133,6 +1133,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_health(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_join_member_lists(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_member_list(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_activitybox_record(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_activitybox_to_bytes(
@@ -2108,6 +2112,10 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_password_health(`entries`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,`usage`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_join_member_lists(`kept`: RustBuffer.ByValue,`heard`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_member_list(`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer, 
@@ -2741,6 +2749,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_password_health() and 0xFFFF) != 62667) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_join_member_lists() and 0xFFFF) != 52638) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_member_list() and 0xFFFF) != 31275) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_activitybox_record() and 0xFFFF) != 32472) {
@@ -13008,6 +13022,47 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
 
 
 /**
+ * A member the owner removed, and when.
+ */
+data class GoneMember (
+    var `id`: kotlin.String
+    , 
+    var `at`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGoneMember: FfiConverterRustBuffer<GoneMember> {
+    override fun read(buf: ByteBuffer): GoneMember {
+        return GoneMember(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GoneMember) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterULong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: GoneMember, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterULong.write(value.`at`, buf)
+    }
+}
+
+
+
+/**
  * One login a grant lets a bot use, or one secret key (`kind` "secret":
  * `password` is its secret, `title`, `key_type`, `passphrase` and
  * `public` its other fields; no host, username or notes).
@@ -13446,6 +13501,65 @@ public object FfiConverterTypeItemKind: FfiConverterRustBuffer<ItemKind> {
 
 
 /**
+ * One member as a locked device keeps it: public keys only, never a name.
+ */
+data class ListedMember (
+    var `id`: kotlin.String
+    , 
+    var `identity`: kotlin.ByteArray
+    , 
+    var `key`: kotlin.ByteArray
+    , 
+    var `bot`: kotlin.Boolean
+    , 
+    /**
+     * When it was added, or its key last changed. 0: the list did not say.
+     */
+    var `at`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeListedMember: FfiConverterRustBuffer<ListedMember> {
+    override fun read(buf: ByteBuffer): ListedMember {
+        return ListedMember(
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ListedMember) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterByteArray.allocationSize(value.`identity`) +
+            FfiConverterByteArray.allocationSize(value.`key`) +
+            FfiConverterBoolean.allocationSize(value.`bot`) +
+            FfiConverterULong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: ListedMember, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterByteArray.write(value.`identity`, buf)
+            FfiConverterByteArray.write(value.`key`, buf)
+            FfiConverterBoolean.write(value.`bot`, buf)
+            FfiConverterULong.write(value.`at`, buf)
+    }
+}
+
+
+
+/**
  * What a locked device keeps of one bot, to answer its asks (SPEC.md 6.33):
  * the logins it has ask first that Get finds on a locked device too, as a
  * grant gives them. `key` and `name` are kept in here, under the same seal
@@ -13794,6 +13908,55 @@ public object FfiConverterTypeMemberGrant: FfiConverterRustBuffer<MemberGrant> {
             FfiConverterULong.write(value.`at`, buf)
             FfiConverterULong.write(value.`until`, buf)
             FfiConverterBoolean.write(value.`ended`, buf)
+    }
+}
+
+
+
+data class MemberList (
+    var `members`: List<ListedMember>
+    , 
+    /**
+     * Empty from a version that does not send it.
+     */
+    var `gone`: List<GoneMember>
+    , 
+    /**
+     * The list came with its times. False: from 26.9 or earlier.
+     */
+    var `dated`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMemberList: FfiConverterRustBuffer<MemberList> {
+    override fun read(buf: ByteBuffer): MemberList {
+        return MemberList(
+            FfiConverterSequenceTypeListedMember.read(buf),
+            FfiConverterSequenceTypeGoneMember.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MemberList) = (
+            FfiConverterSequenceTypeListedMember.allocationSize(value.`members`) +
+            FfiConverterSequenceTypeGoneMember.allocationSize(value.`gone`) +
+            FfiConverterBoolean.allocationSize(value.`dated`)
+    )
+
+    override fun write(value: MemberList, buf: ByteBuffer) {
+            FfiConverterSequenceTypeListedMember.write(value.`members`, buf)
+            FfiConverterSequenceTypeGoneMember.write(value.`gone`, buf)
+            FfiConverterBoolean.write(value.`dated`, buf)
     }
 }
 
@@ -17983,6 +18146,34 @@ public object FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer<List<Fo
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeGoneMember: FfiConverterRustBuffer<List<GoneMember>> {
+    override fun read(buf: ByteBuffer): List<GoneMember> {
+        val len = buf.getInt()
+        return List<GoneMember>(len) {
+            FfiConverterTypeGoneMember.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<GoneMember>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeGoneMember.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<GoneMember>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeGoneMember.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeGrantLogin: FfiConverterRustBuffer<List<GrantLogin>> {
     override fun read(buf: ByteBuffer): List<GrantLogin> {
         val len = buf.getInt()
@@ -18057,6 +18248,34 @@ public object FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer<List<Item
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeItemKind.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeListedMember: FfiConverterRustBuffer<List<ListedMember>> {
+    override fun read(buf: ByteBuffer): List<ListedMember> {
+        val len = buf.getInt()
+        return List<ListedMember>(len) {
+            FfiConverterTypeListedMember.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ListedMember>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeListedMember.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ListedMember>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeListedMember.write(it, buf)
         }
     }
 }
@@ -21536,6 +21755,39 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterULong.lower(`now`),
         FfiConverterMapStringString.lower(`ranges`),
         FfiConverterSequenceTypeUsageRecord.lower(`usage`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What a locked device keeps, having `kept`, when it hears `heard`: every
+         * member either has, by its later version, without those removed since.
+         * `heard` may be the older of the two. One without times
+         * (`MemberList.dated`) takes the place of `kept`, but brings back nobody
+         * `kept` knows was removed.
+         */ fun `joinMemberLists`(`kept`: MemberList, `heard`: MemberList): MemberList {
+            return FfiConverterTypeMemberList.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_join_member_lists(
+    
+        
+        FfiConverterTypeMemberList.lower(`kept`),
+        FfiConverterTypeMemberList.lower(`heard`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The phone members of the unlocked vault, for `join_member_lists`.
+         */ fun `memberList`(`state`: SharedState): MemberList {
+            return FfiConverterTypeMemberList.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_member_list(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),_status)
 }
     )
     }

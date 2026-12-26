@@ -2046,6 +2046,16 @@ uint32_t uniffi_vulti_ffi_fn_func_health_old_after_days(RustCallStatus *_Nonnull
 RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustBuffer usage, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_JOIN_MEMBER_LISTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_JOIN_MEMBER_LISTS
+RustBuffer uniffi_vulti_ffi_fn_func_join_member_lists(RustBuffer kept, RustBuffer heard, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_LIST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_LIST
+RustBuffer uniffi_vulti_ffi_fn_func_member_list(RustBuffer state, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_vulti_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -3335,6 +3345,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_health_old_after_days(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
 uint16_t uniffi_vulti_ffi_checksum_func_password_health(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_JOIN_MEMBER_LISTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_JOIN_MEMBER_LISTS
+uint16_t uniffi_vulti_ffi_checksum_func_join_member_lists(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MEMBER_LIST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MEMBER_LIST
+uint16_t uniffi_vulti_ffi_checksum_func_member_list(void
     
 );
 #endif
