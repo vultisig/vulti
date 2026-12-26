@@ -109,8 +109,16 @@ Newest first.
 - The whole engine test, 1,580 checks, on the code of 31ac58a (only docs
   changed after it). `harness` and `flows` there, the five `vulti-agent`
   builds, and the Linux Arm app.
-- The Swift code of each change was built and checked on a Mac before it was
-  merged.
+- On a Mac at 31ac58a, by hand on test copies with a stand-in for the user
+  check. An iPhone in the Simulator and an Android emulator, updated from 26.8
+  with a vault in it: unlock, link, a login saved on Android while locked
+  before the update, sync from Android to the iPhone, a 2FA code on both, and
+  fill in Chrome and Safari (Safari's field was filled, not read back). A real
+  `vulti-agent` asking the locked Mac app: only the quick access login was
+  listed and sent, and after a reopen a new ask showed in 6 seconds. A
+  password copied on the Mac is marked as one, and is gone after Vulti quits.
+- On a Mac at 31ac58a, `test-apple.sh`: 2,453 checks pass in 12 of its 13
+  parts, none fails. The last is below.
 - The release files' checksums and attestations: main's first `attest` job
   signed 11 files.
 - Read for security: the changes since 26.8. No personal data in them. Every
@@ -136,12 +144,13 @@ The owner chose to release without waiting for these.
   nor the installers updated from 26.8. The tag's own run does those builds
   and tests again, and the update from 26.6, before the release becomes the
   latest.
-- On a Mac, on the final code: `test-apple.sh`, `interop-inbox.sh`,
-  `vflows.py daily`, and the update from 26.8 in the Simulator and an
-  emulator.
-- A real bot asking for logins while the owner is locked, above all in the
-  Mac app with Touch ID.
-- That a copied password stays on its Mac and goes when Vulti quits: only read.
+- `test-apple.sh`, the part `couple`: stopped before it had a result.
+  `interop-inbox.sh` and `vflows.py daily`: not run, so the ledger has nothing
+  new for this release.
+- After the update: a login added on the iPhone, and opening a file or a
+  password there. The Mac and watch apps were not updated from 26.8.
+- A bot's ask while locked with real Touch ID, and on the phones.
+- That a password copied on a Mac stays off the iPhone's clipboard.
 - An update on a real Mac, iPhone, Android phone or watch.
 - The extension in Safari, and in branded Chrome on a Mac.
 
