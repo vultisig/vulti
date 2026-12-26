@@ -583,7 +583,9 @@ private fun bytesUnder(dir: java.nio.file.Path): Map<String, List<Byte>> = Files
  * A save in one home also writes every home's files again with the same bytes (DesktopStore.levelLocked).
  */
 private fun settledBytesUnder(dir: java.nio.file.Path): Map<String, List<Byte>> {
+    // A file gone between its listing and its read: from Files.walk that comes wrapped.
     fun read() = try { bytesUnder(dir) } catch (_: java.nio.file.NoSuchFileException) { null }
+        catch (e: java.io.UncheckedIOException) { if (e.cause is java.nio.file.NoSuchFileException) null else throw e }
     var last = read()
     repeat(40) {
         Thread.sleep(500)
