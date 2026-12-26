@@ -20,6 +20,11 @@ Apps: Mac (macOS 14+), iPhone (iOS 17+), Android (12+), Windows (10 1803+,
 11) and Linux (x64, arm64), an Apple Watch or Wear OS app that helps its
 phone unlock, plus a browser extension for Chromium browsers and Firefox. Not independently audited.
 
+Out now: Android on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app),
+and Windows, Linux and `vulti-agent` on
+[GitHub releases](https://github.com/vultisig/vulti/releases/latest). A new
+version can reach Google Play later than GitHub.
+
 ## What a full unlock protects
 
 Full unlock takes two matching shares and the vault data. A single locked
