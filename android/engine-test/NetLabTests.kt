@@ -94,6 +94,12 @@ class NetLab : TailcatLab {
     }
     fun goOnline(name: String) { synchronized(lock) { offline.remove(name) } }
 
+    /** [name]'s app is closed without a word: its connections go silent, and the other ends are never told, whatever [name] closes later. */
+    fun vanish(name: String) {
+        val pipes = synchronized(lock) { live.filter { it.first.first == name || it.first.second == name }.map { it.second } }
+        pipes.forEach { it.stall(untold = true) }
+    }
+
     /** Fails every live connection of [name] at once (both ends see it closed). */
     fun cut(name: String) {
         val pipes = synchronized(lock) { live.filter { it.first.first == name || it.first.second == name }.map { it.second } }
@@ -167,9 +173,14 @@ class LabPipe(private val lab: NetLab, a: String, b: String, private val path: N
     fun end(side: Int): Transport = LabEnd(this, side)
 
     /** Nothing more arrives either way, and nothing says so: the other side just went quiet. */
-    fun stall() = synchronized(lock) { stalled = true }
+    fun stall(untold: Boolean = false) = synchronized(lock) { stalled = true; if (untold) this.untold = true }
+
+    /** [stall]ed for good: a side that closes ends only its own end. */
+    private var untold = false
+    private val shut = booleanArrayOf(false, false)
 
     fun close() = synchronized(lock) { isClosed = true; lock.notifyAll() }
+    fun close(side: Int) = synchronized(lock) { if (untold) { shut[side] = true; lock.notifyAll() } else close() }
 
     /** [side] sends [data]: it reaches the other side after the path's time. */
     fun send(side: Int, data: ByteArray, final: Boolean) {
@@ -228,7 +239,7 @@ class LabPipe(private val lab: NetLab, a: String, b: String, private val path: N
                     }
                     return got
                 }
-                if (isClosed) throw SocketException("lab: closed")
+                if (isClosed || shut[side]) throw SocketException("lab: closed")
                 if (ended[side]) return -1
                 if (deadline > 0) {
                     val left = deadline - System.currentTimeMillis()
@@ -251,16 +262,16 @@ class LabEnd(private val pipe: LabPipe, private val side: Int) : Transport {
             return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
         }
         override fun read(b: ByteArray, off: Int, len: Int): Int = pipe.read(side, b, off, len, timeoutMs)
-        override fun close() = pipe.close()
+        override fun close() = pipe.close(side)
     }
     override val output: OutputStream = object : OutputStream() {
         override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
         override fun write(b: ByteArray, off: Int, len: Int) = pipe.send(side, b.copyOfRange(off, off + len), false)
-        override fun close() = pipe.close()
+        override fun close() = pipe.close(side)
     }
     override fun setReadTimeout(ms: Int) { timeoutMs = ms }
     override fun shutdownOutput() = pipe.send(side, ByteArray(0), true)
-    override fun close() = pipe.close()
+    override fun close() = pipe.close(side)
 }
 
 /** A host on the local network that takes the connection and never says a word: Wi-Fi with client isolation, a captive portal, a firewall. */
@@ -385,8 +396,8 @@ fun netLabTest() {
     }
 
     part("a bot's ask made while the vault is locked shows soon after it is unlocked") {
-        // As in the app: a round of dials a minute, but every askDialMs while an ask waits.
-        val bot = Device("Lab Bot", LocalNet(), config = EngineConfig(helloTimeoutMs = 15_000, pingMs = 1_000, deadMs = 4_000,
+        // As in the app: a round of dials a minute, but every askDialMs while an ask waits; a session quiet for 50 s is lost.
+        val bot = Device("Lab Bot", LocalNet(), config = EngineConfig(helloTimeoutMs = 15_000, pingMs = 1_000, deadMs = 50_000,
             bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300, autoRetryMs = 500, tailcat = true, autoDialMs = 60_000, askDialMs = 2_000), windowMs = 14_000)
         lab.node(bot.name, bot.store)
         if (!unlockBoth(m, p, LAB_VAULT)) { labCheck(false, "(Mac and phone unlocked)"); return@part }
@@ -412,6 +423,17 @@ fun netLabTest() {
         val shown = eventually(20_000) { m.auto.loginAsks().any { it.id == ask } }
         labCheck(shown && since(t) < 10_000, "the ask shows ${secs(since(t))} after the unlock (limit 10 s; the next round of dials is a minute away)")
         labCheck(eventually { bot.auto.ownerUnlockedNow() }, "and the bot knows an unlocked device has it")
+
+        // The app is closed without a word and opened again: the bot's session with it looks open, with nothing behind it.
+        // (The Mac's own end, at its short timers, is over by the time it is back.)
+        m.auto.declineLoginAsk(ask)
+        labCheck(eventually { bot.auto.pendingLoginAsk() == null }, "(answered)")
+        lab.vanish(m.name)
+        Thread.sleep(5_000)
+        val asked = System.currentTimeMillis()
+        val second = bot.auto.askLogins(listOf(bank.id), "use", "Pay the next bill", "Lab Bot")!!
+        val seen = eventually(40_000) { m.auto.loginAsks().any { it.id == second } }
+        labCheck(seen && since(asked) < 15_000, "an ask made just after the app was closed and reopened shows in ${secs(since(asked))} (limit 15 s; the lost session would be noticed after 50 s)")
         bot.auto.stop()
         stopAuto(m, p)
         m.lock(); p.lock()

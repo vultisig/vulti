@@ -1635,7 +1635,9 @@ fun lockedAsksTest(net: LocalNet, a: Device, b: Device, c: Device, bank: Entry, 
     val botId = bot.vaults.membership()!!.member
     fun opened(d: Device): List<LockedBot> { d.biometrics(); return d.quick.lockedBots() }
     check(eventually { a.store.lockedBots != null && opened(a).any { it.id == botId } }, "locked asks: the unlocked phone keeps what the bot may ask for, sealed to itself")
-    check(eventually { c.store.lockedBots != null && opened(c).any { it.id == botId } }, "locked asks: and gives a locked phone the same, sealed to that phone")
+    // (And that it is a member. C takes both phones' lists, and one of B's from before the bot can still be on its way: it settles first.)
+    fun ready(d: Device) = d.store.lockedBots != null && opened(d).any { it.id == botId } && d.vaults.mainRoster()?.members?.any { it.id == botId } == true
+    check(eventually(20_000) { ready(b) && ready(c) && run { Thread.sleep(1_500); ready(c) } }, "locked asks: and gives a locked phone the same, sealed to that phone")
     opened(c).first { it.id == botId }.let { k ->
         check(k.name == "Night Bot" && k.logins.map { it.id }.toSet().containsAll(listOf(bank.id, mail.id)) && k.logins.none { it.id == key.id },
             "locked asks: with its name and its quick access logins, never a secret key")

@@ -3334,6 +3334,12 @@ open ask per member; a new one replaces it (`login_ask_end` for the old).
 While an ask of its own waits (this one, or one for a code), a member dials
 the owner devices it has no session with every 10 seconds, not every 60, so
 one that was just unlocked shows the ask.
+An app closed without a word leaves its session open on the member, with
+nothing behind it. So a member also checks each open one: with the ask, and
+after 10 seconds with nothing received while the ask waits, it sends
+`blob_want` for an id no file has (64 zeros). Every host answers `blob_none`
+at once, locked or not. With nothing received for 6 seconds after a check,
+the member ends the session and dials again.
 
 **An owner device** that is unlocked takes it only from a current
 member that is a bot, and keeps only ids that member gets and has ask

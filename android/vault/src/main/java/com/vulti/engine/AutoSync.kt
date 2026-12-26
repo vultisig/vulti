@@ -3276,7 +3276,7 @@ class HomeSync internal constructor(
         }
         if (reused != null) {
             val m = mapOf("t" to "login_ask") + memberMarkField() + loginAskJson(reused)
-            memberConns.toList().forEach { it.post(m) }
+            memberConns.toList().forEach { it.post(m); it.check() }
             if (running) { seeAgain(); startDialing() }
             return reused.id
         }
@@ -3294,7 +3294,7 @@ class HomeSync internal constructor(
         val conns = memberConns.toList()
         old.forEach { id -> conns.forEach { it.post(mapOf("t" to "login_ask_end", "id" to id)) } }
         val m = mapOf("t" to "login_ask") + memberMarkField() + loginAskJson(a)
-        conns.forEach { it.post(m) }
+        conns.forEach { it.post(m); it.check() }
         if (running) { seeAgain(); startDialing() }
         return a.id
     }
@@ -3957,6 +3957,8 @@ class HomeSync internal constructor(
         var handedOver = false
         /** This connection's claim in [sessions]. */
         var sessionClaim: Any? = null
+        /** A member's session that stopped answering: its device is looked for again at once. */
+        var again = false
         try {
             if (gen != generation) return
             c.setReadTimeout(config.helloTimeoutMs)
@@ -4078,6 +4080,7 @@ class HomeSync internal constructor(
             conn.run()
             guestEnds.remove(ender)
             if (conn is MemberGuest && conn.lostAsk) retry?.invoke(config.autoRetryMs)
+            again = conn is MemberGuest && conn.unanswered
         } catch (e: Exception) {
             note("guest: ${e::class.java.simpleName}")
         } finally {
@@ -4085,8 +4088,13 @@ class HomeSync internal constructor(
             sessionClaim?.let { sessions.remove(hostId, it) }
             guestEnds.remove(closeIt)
             if (!handedOver) c.close()
+            // (After the claim is gone. The dial starts tailcatHeadStartMs later, when this one's thread has ended.)
+            if (again && running && gen == generation && askWaits()) { seeAgain(); startDialing() }
         }
     }
+
+    /** A blob id no file has ([MemberGuest.check]). */
+    private val NO_BLOB = "0".repeat(64)
 
     /** Ticks (about a second each) between checks for new saves to carry. */
     private val INBOX_CHECK_TICKS = 5
@@ -4288,6 +4296,32 @@ class HomeSync internal constructor(
         fun postAsk(msg: JsonObject, id: String) {
             synchronized(this) { if (held.isNotEmpty()) held = held + id; posted += id }
             post(msg)
+            check()
+        }
+
+        /** When the owner device was last asked whether it is still there, unanswered so far; 0: it answered. */
+        @Volatile private var checkedAt = 0L
+        /** It did not answer: the session was given up, and the device is dialed again. */
+        @Volatile var unanswered = false
+            private set
+
+        /**
+         * Is the owner device still there? Asks for a blob nobody has: every
+         * host answers `blob_none` at once, locked or not, and says nothing
+         * else by it. A check not answered yet keeps its time.
+         */
+        fun check() {
+            if (checkedAt == 0L || ch.lastReceived >= checkedAt) checkedAt = System.currentTimeMillis()
+            post(mapOf("t" to "blob_want", "ids" to listOf(NO_BLOB)))
+        }
+
+        /** An app closed without a word leaves its session open here until [EngineConfig.deadMs]: too long for an ask that waits. */
+        private fun checkWhileAsking() {
+            if (!askWaits()) { checkedAt = 0L; return }
+            val now = System.currentTimeMillis()
+            if (checkedAt > 0 && ch.lastReceived >= checkedAt) checkedAt = 0L
+            if (checkedAt == 0L) { if (now - ch.lastReceived >= config.askCheckMs) check() }
+            else if (now - checkedAt >= config.askAnswerMs) { unanswered = true; note("guest: no answer from the owner's device"); end() }
         }
 
         /** Asks sent as `code_ask` on this session, not in its hello. */
@@ -4302,6 +4336,7 @@ class HomeSync internal constructor(
 
         override fun onTick() {
             if (synchronized(this) { held }.let { h -> h.isNotEmpty() && h.none { myAskOpen(it) } }) finish()
+            if (open) checkWhileAsking()
         }
 
         override fun onEnd() { memberConns.remove(this) }
