@@ -219,7 +219,7 @@ def fetch(url, start=False):
 
 
 def sums(ver):
-    """SHA256SUMS names every file, with the SHA-256 GitHub lists (from the release after 26.8 on)."""
+    """SHA256SUMS names every file, with the SHA-256 GitHub lists (from 26.9 on)."""
     if tuple(map(int, ver.split("."))) <= (26, 8):
         return
     status, body, _ = fetch(f"https://github.com/{REPO}/releases/download/v{ver}/SHA256SUMS")

@@ -12,9 +12,9 @@ Published by Vulti Holdings Limited. Order: Google Play, the Apple App
 Store, then the Chrome Web Store. Every app is `org.vulti.app`. Android
 26.8 (8) is public on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app)
 since 2026-12-26, the day 26.7 (7) came out there first. iPhone 26.7 (7) was sent for review 2026-12-25 and waits for
-Apple, then for the owner to release it. 26.8 (8) goes to
-Apple only once 26.7 is public there: a new submission before that restarts
-26.7's review. Chrome is a draft. Versions go by
+Apple, then for the owner to release it. 26.9 (9) goes to
+Apple only once 26.7 is public there, in place of 26.8 (8): a new submission
+before that restarts 26.7's review. Chrome is a draft. Versions go by
 year and build (26.N is always build N, on every app): the stores launch on
 26.7 (7). A build number is spent once a file is uploaded to a store, even in
 a draft.

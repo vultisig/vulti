@@ -19,8 +19,8 @@ android {
         minSdk = 31
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 36
-        versionCode = 8
-        versionName = "26.8"
+        versionCode = 9
+        versionName = "26.9"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         // A browser that Fill trusts in this build only, beside the listed ones:
         // empty here, so release and profile builds serve the listed browsers alone.

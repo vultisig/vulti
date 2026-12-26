@@ -17,8 +17,8 @@ android {
         // 31 is the first Android version whose hardware keystore can do ECDH.
         minSdk = 31
         targetSdk = 36
-        versionCode = 8
-        versionName = "26.8"
+        versionCode = 9
+        versionName = "26.9"
     }
 
     compileOptions {

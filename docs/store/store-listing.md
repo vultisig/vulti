@@ -97,8 +97,8 @@ declaration with ANSSI, upload it to App Store Connect, set the key to
 Apple says exempt apps may still owe the US a yearly self-classification
 report (for 2026, due 1 February 2027): confirm with counsel.
 
-**What's new** [4000] (26.8, once 26.7 is public; Apple asks for none on a first version):
-`Allow a bot a login and its 2FA codes for the next 5 minutes go with it, so signing in takes one approval. Later sign-ins ask you again. A bot's 2FA request for a login on a subdomain, such as accounts.google.com, now shows, and always sends that login's own code. A bot's request that was open when Vulti locked comes back after you unlock.`
+**What's new** [4000] (26.9, once 26.7 is public; Apple asks for none on a first version):
+`Answer a bot's request for logins while Vulti is locked: Review, approve, then Allow. It works for logins in quick access. Allow also covers a login's 2FA codes for the next 5 minutes when Vulti is unlocked. Every request now has one design and names the whole site, such as accounts.google.com. Someone you remove and add again no longer loses the logins you share. The Inbox is at the top left of the locked home, and explanations are shorter.`
 
 **Privacy policy URL**: https://vulti.org/privacy.html  **Support URL**: https://vulti.org/docs.html  **Marketing URL**: https://vulti.org/
 
@@ -188,8 +188,8 @@ No account or login exists. Create a vault on the phone:
 To reopen: tap Unlock, choose the saved QR code or picture, and enter the same vault name (and the passphrase for the code). A screen lock must be set on the phone.
 ```
 
-**What's new** [500] (26.8):
-`Allow a bot a login and its 2FA codes for the next 5 minutes go with it, so signing in takes one approval. Later sign-ins ask you again. When a bot asks for the code of a login on a subdomain, such as accounts.google.com, it always gets that login's own code.`
+**What's new** [500] (26.9):
+`Answer a bot's request for logins while Vulti is locked: Review, approve, then Allow. It works for logins in quick access. Every request now has one design and names the whole site, such as accounts.google.com. A vault on one device can share with any app. Someone you remove and add again no longer loses the logins you share. Devices reconnect sooner. The Inbox is at the top left of the locked home.`
 
 **Privacy policy URL**: https://vulti.org/privacy.html (required even with no data collected).
 **Contact email**: info@vultisig.com (Play shows it publicly). **Website**: https://vulti.org/.
