@@ -250,8 +250,7 @@ never shared, and neither are the photos kept with a card or an ID.
     Title "<name> wants 3 logins" (whether it will use or change them;
     with secret keys "<name> wants 1 secret key" or "<name> wants 2 logins
     and 1 secret key"); under it the bot's words, in quotes:
-    “pay the electricity bill”. With two vaults, that vault's logo stands
-    before both. Then a card with one row per login: the site whole
+    “pay the electricity bill”. Then a card with one row per login: the site whole
     (accounts.google.com, never shortened to google.com as in the list),
     and the username under it (a secret key: its title, and its type under
     it), and a tick box, all ticked; one login alone has no tick box (no
@@ -595,10 +594,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Request screens** share one design, in every app: a bot asking for
   logins, the 2FA ask, a member's ask, an SSH signature and an agent's
   access. All centred: a headline in the vault's colour (with two vaults,
-  that vault's logo before it), who or what under it, the choices if there
+  that vault's logo above it), who or what under it, the choices if there
   are any, then the main button, filled, with the other answers under it
   as words. Phones, a low window and large text scroll or shorten the list
-  before any button is cut off.
+  before any button is cut off. A list too long to
+  show whole says so: a phone scrolls the whole screen, with the buttons after
+  the last row; elsewhere the list scrolls, with its bar showing.
 - **2FA ask** (every device, locked or unlocked): when another device of
   the vault sends its piece after a Get or a fill (browser or system
   AutoFill), a sheet shows, first and over any screen (where a form or

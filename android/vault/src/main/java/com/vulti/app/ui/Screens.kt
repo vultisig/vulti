@@ -1031,7 +1031,7 @@ private fun OfHomePage(home: Int, content: @Composable () -> Unit) =
 
 /**
  * Every request another device, member or bot makes of this one: centred, a
- * headline in the vault's colour (with two vaults, that vault's logo before
+ * headline in the vault's colour (with two vaults, that vault's logo above
  * it), who or what under it, the choices if there are any, then the buttons,
  * a Primary with Secondary ones under it.
  */
@@ -1041,11 +1041,9 @@ internal fun RequestPage(title: String, detail: String = "", notes: List<String>
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(32.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val homes = LocalHomes.current
-                if (homes.two) HomeLogo(homes.colourOf(home), Modifier.size(22.dp))
-                Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-            }
+            val homes = LocalHomes.current
+            if (homes.two) HomeLogo(homes.colourOf(home), Modifier.padding(bottom = 4.dp).size(28.dp))
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center)
             notes.forEach { Hint(it) }

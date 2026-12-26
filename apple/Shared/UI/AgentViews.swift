@@ -66,7 +66,7 @@ struct AgentAccessSheet: View {
                 $0 == 60 ? tr("1 hour") : $0 == 1440 ? tr("1 day") : tr("1 week")
             }
             VStack(spacing: 8) {
-                RequestMain(tr("Allow")) { model.answerAgent(AgentChoice(ids: chosen, minutes: minutes)) }
+                RequestMain(tr("Allow"), colour: colour) { model.answerAgent(AgentChoice(ids: chosen, minutes: minutes)) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(chosen.isEmpty)
                 RequestQuiet(tr("Decline"), colour: colour) { model.answerAgent(nil) }

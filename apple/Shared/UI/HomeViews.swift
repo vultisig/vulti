@@ -148,6 +148,8 @@ struct RequestSheet<Content: View, Buttons: View>: View {
     var detail = ""
     /// Quieter lines under the detail.
     var notes: [String] = []
+    /// A line to compare character by character (a key's fingerprint), in a monospaced font.
+    var code = ""
     @ViewBuilder var content: () -> Content
     @ViewBuilder var buttons: () -> Buttons
     #if !os(macOS)
@@ -169,7 +171,7 @@ struct RequestSheet<Content: View, Buttons: View>: View {
 
     private var parts: some View {
         VStack(spacing: 28) {
-            RequestHeader(colour: colour, logo: model.twoHomes, title: title, detail: detail, notes: notes)
+            RequestHeader(colour: colour, logo: model.twoHomes, title: title, detail: detail, notes: notes, code: code)
             VStack(spacing: 20) {
                 content()
                 VStack(spacing: 8) { buttons() }
@@ -182,23 +184,28 @@ struct RequestSheet<Content: View, Buttons: View>: View {
     }
 }
 
-/// The top of a request: the headline (with two vaults, its vault's logo before it) and the lines under it.
+/// The top of a request: the headline (with two vaults, its vault's logo above it) and the lines under it.
 struct RequestHeader: View {
     let colour: HomeColour
     var logo = false
     let title: String
     var detail = ""
     var notes: [String] = []
+    var code = ""
 
     var body: some View {
         let t = Palette.tones(colour)
         VStack(spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                if logo { VultiMark(colour: colour).frame(width: 22, height: 22) }
-                Text(title).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
-            }
+            if logo { VultiMark(colour: colour).frame(width: 28, height: 28).padding(.bottom, 4) }
+            Text(title).font(.title2.weight(.semibold)).foregroundStyle(t.primary)
             if !detail.isEmpty { Text(detail).font(.headline).foregroundStyle(t.onSurfaceVariant) }
             ForEach(notes, id: \.self) { Text($0).font(.callout).foregroundStyle(t.onSurfaceVariant) }
+            if !code.isEmpty {
+                Text(code).font(.caption.monospaced()).foregroundStyle(t.onSurfaceVariant)
+                    #if os(macOS)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    #endif
+            }
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -208,10 +215,14 @@ struct RequestHeader: View {
 /// A request's yes: filled, as wide as the sheet.
 struct RequestMain: View {
     let title: String
+    let colour: HomeColour
     let action: () -> Void
-    init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
+    init(_ title: String, colour: HomeColour, action: @escaping () -> Void) { self.title = title; self.colour = colour; self.action = action }
     var body: some View {
-        Button(action: action) { Text(title).fontWeight(.semibold).frame(maxWidth: .infinity) }
+        Button(action: action) {
+            // The colour's own text on it: the system's white can't be read on dark mode's light gold.
+            Text(title).fontWeight(.semibold).foregroundStyle(Palette.tones(colour).onPrimary).frame(maxWidth: .infinity)
+        }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
     }
@@ -249,7 +260,7 @@ struct RequestTimes: View {
     var body: some View {
         let t = Palette.tones(colour)
         VStack(spacing: 8) {
-            Text(tr("For")).font(.callout).foregroundStyle(t.onSurfaceVariant)
+            Text(tr("For||how long")).font(.callout).foregroundStyle(t.onSurfaceVariant)
             #if os(macOS)
             HStack(spacing: 0) {
                 ForEach(choices, id: \.self) { m in
@@ -270,9 +281,9 @@ struct RequestTimes: View {
             .padding(3)
             .background(t.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10))
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(tr("For"))
+            .accessibilityLabel(tr("For||how long"))
             #else
-            Picker(tr("For"), selection: $minutes) {
+            Picker(tr("For||how long"), selection: $minutes) {
                 ForEach(choices, id: \.self) { Text(name($0)).tag($0) }
             }
             .labelsHidden()
