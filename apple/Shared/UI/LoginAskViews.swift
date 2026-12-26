@@ -38,7 +38,7 @@ struct LoginAskSheet: View {
             }
             RequestTimes(colour: colour, choices: LoginAsks.choices, minutes: $minutes, name: LoginAsks.duration)
         } buttons: {
-            RequestMain(tr("Allow")) { Task { await model.allowLoginAsk(ticked, minutes: minutes) } }
+            RequestMain(tr("Allow"), colour: colour) { Task { await model.allowLoginAsk(ticked, minutes: minutes) } }
                 .disabled(cur.phase == .allowing)
             RequestQuiet(tr("Decline"), colour: colour) { model.declineLoginAsk() }
         }
@@ -48,26 +48,37 @@ struct LoginAskSheet: View {
     private var colour: HomeColour { model.colour(ofAsk: ask.ask.mark) }
     private var tones: Palette.Tones { Palette.tones(colour) }
 
-    /// The login list's most height; more scrolls.
-    static let listMax: CGFloat = 260
-    @State private var rowsHeight: CGFloat = 0
-
-    /// A card as tall as its rows, up to [listMax]; past that it scrolls instead of growing the sheet.
+    /// Every login is in sight before Allow. On a phone the list is whole and the
+    /// sheet scrolls, so Allow comes after the last row. On the Mac more than five
+    /// scroll in their card, cut in the middle of a row so it shows there are more.
     private func list(_ a: LoginAsks.Pending) -> some View {
+        #if os(macOS)
         ScrollView {
-            VStack(spacing: 0) {
-                ForEach(a.logins) { l in
-                    if l.id != a.logins.first?.id { Divider().overlay(tones.outlineVariant).padding(.horizontal, 16) }
-                    // One login has nothing to choose: Allow or Decline is the answer.
-                    if a.logins.count > 1 { tickRow(l) } else { rowText(l, centred: true).padding(.horizontal, 16).padding(.vertical, 12) }
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
+            rows(a).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(rowsHeight, Self.listMax))
+        .scrollIndicatorsFlash(onAppear: true)
+        .frame(height: a.logins.count > 5 ? rowsHeight / CGFloat(a.logins.count) * 5.5 : rowsHeight)
         .background(tones.surfaceContainerHigh)
         .clipShape(RoundedRectangle(cornerRadius: 16))
+        #else
+        rows(a)
+            .background(tones.surfaceContainerHigh)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        #endif
+    }
+    #if os(macOS)
+    @State private var rowsHeight: CGFloat = 0
+    #endif
+
+    private func rows(_ a: LoginAsks.Pending) -> some View {
+        VStack(spacing: 0) {
+            ForEach(a.logins) { l in
+                if l.id != a.logins.first?.id { Divider().overlay(tones.outlineVariant).padding(.horizontal, 16) }
+                // One login has nothing to choose: Allow or Decline is the answer.
+                if a.logins.count > 1 { tickRow(l) } else { rowText(l, centred: true).padding(.horizontal, 16).padding(.vertical, 12) }
+            }
+        }
     }
 
     private func tickRow(_ l: LoginAsks.Login) -> some View {

@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -53,23 +51,21 @@ fun LoginAskOverlay(s: LoginAskState, a: DesktopActions) {
     RequestOverlay({}, LoginAskWords.title(ask), notes = if (ask.reason.isEmpty()) emptyList() else listOf(LoginAskWords.says(ask)),
         home = ask.home, tag = "loginAsk", content = {
             Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                VCard(Modifier.weight(1f, fill = false)) {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
-                        itemsIndexed(ask.logins, key = { _, l -> l.id }) { i, l ->
-                            if (i > 0) CardDivider()
-                            // One login has nothing to choose: Allow or Decline is the answer.
-                            val choose = ask.logins.size > 1
-                            val on = l.id in ticked
-                            Row((if (choose) Modifier.toggleable(on, role = Role.Checkbox) { ticked = if (it) ticked + l.id else ticked - l.id } else Modifier)
-                                .testTag("loginTick-${l.id}").fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                if (choose) Checkbox(on, onCheckedChange = null)
-                                Column(Modifier.weight(1f), horizontalAlignment = if (choose) Alignment.Start else Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    val align = if (choose) TextAlign.Start else TextAlign.Center
-                                    Text(LoginAskWords.rowTitle(l).ifEmpty { DASH }, style = MaterialTheme.typography.titleMedium, textAlign = align)
-                                    if (LoginAskWords.rowDetail(l).isNotEmpty()) Hint(LoginAskWords.rowDetail(l), align = align)
-                                }
+                RequestList(Modifier.weight(1f, fill = false), 260.dp) {
+                    itemsIndexed(ask.logins, key = { _, l -> l.id }) { i, l ->
+                        if (i > 0) CardDivider()
+                        // One login has nothing to choose: Allow or Decline is the answer.
+                        val choose = ask.logins.size > 1
+                        val on = l.id in ticked
+                        Row((if (choose) Modifier.toggleable(on, role = Role.Checkbox) { ticked = if (it) ticked + l.id else ticked - l.id } else Modifier)
+                            .testTag("loginTick-${l.id}").fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            if (choose) Checkbox(on, onCheckedChange = null)
+                            Column(Modifier.weight(1f), horizontalAlignment = if (choose) Alignment.Start else Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val align = if (choose) TextAlign.Start else TextAlign.Center
+                                Text(LoginAskWords.rowTitle(l).ifEmpty { DASH }, style = MaterialTheme.typography.titleMedium, textAlign = align)
+                                if (LoginAskWords.rowDetail(l).isNotEmpty()) Hint(LoginAskWords.rowDetail(l), align = align)
                             }
                         }
                     }

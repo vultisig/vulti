@@ -1755,13 +1755,13 @@ struct CodeAskSheet: View {
             if ask.back, cur?.failed != true {
                 // A code field waits on the other device: Share fills it there and closes;
                 // Show code is only for reading it here. Closing declines.
-                RequestMain(tr("Share")) { Task { await model.shareCode() } }.keyboardShortcut(.defaultAction)
+                RequestMain(tr("Share"), colour: colour) { Task { await model.shareCode() } }.keyboardShortcut(.defaultAction)
                 if cur?.code == nil { RequestQuiet(show, colour: colour) { Task { await model.showCode() } } }
                 #if os(macOS)
                 Button("") { model.closeCodeAsk() }.keyboardShortcut(.cancelAction).hidden().frame(height: 0)
                 #endif
             } else {
-                if cur?.code == nil, cur?.failed != true { RequestMain(show) { Task { await model.showCode() } } }
+                if cur?.code == nil, cur?.failed != true { RequestMain(show, colour: colour) { Task { await model.showCode() } } }
                 RequestQuiet(tr("Done"), colour: colour) { model.closeCodeAsk() }
             }
         }
@@ -1785,19 +1785,18 @@ struct SshAskSheet: View {
     var body: some View {
         // The colour of the vault the key is in.
         let colour = model.colour(ofHome: ask.home)
-        RequestSheet(model: model, colour: colour, title: line, detail: tr("SSH key “{0}”", ask.key.name), notes: notes) {
+        RequestSheet(model: model, colour: colour, title: line, detail: tr("SSH key “{0}”", ask.key.name), notes: [tr("Asked by {0} on {1}", say(ask.program), DeviceNames.display(ask.device))], code: serverKey) {
         } buttons: {
-            RequestMain(tr("Sign once")) { model.answerSsh(.once) }
+            RequestMain(tr("Sign once"), colour: colour) { model.answerSsh(.once) }
             RequestQuiet(tr("Allow for 15 minutes"), colour: colour) { model.answerSsh(.allow) }
             RequestQuiet(tr("Decline"), colour: colour) { model.answerSsh(.decline) }
         }
     }
 
-    /// Which program on which device; for a sign-in, the server's key.
-    private var notes: [String] {
-        let by = tr("Asked by {0} on {1}", say(ask.program), DeviceNames.display(ask.device))
-        guard case .login(_, let host?) = ask.request else { return [by] }
-        return [by, tr("Server key {0}", sshFingerprint(blob: host))]
+    /// For a sign-in, the server's key.
+    private var serverKey: String {
+        guard case .login(_, let host?) = ask.request else { return "" }
+        return tr("Server key {0}", sshFingerprint(blob: host))
     }
 }
 
@@ -1917,7 +1916,7 @@ struct MemberAskSheet: View {
             if cur.phase == .otherDevice {
                 RequestQuiet(tr("Done"), colour: colour) { model.closeMemberAsk() }
             } else {
-                RequestMain(tr("Share")) { Task { await model.sendMemberCode() } }
+                RequestMain(tr("Share"), colour: colour) { Task { await model.sendMemberCode() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(cur.phase == .sending)
                 // As closing does.
@@ -1965,6 +1964,8 @@ struct TotpCardRow: View {
                     Text(grouped(code))
                         .font(large ? .largeTitle.monospaced().weight(.medium) : .title3.monospaced().weight(.medium))
                         .monospacedDigit()
+                        // A small phone: smaller digits, never on two lines.
+                        .lineLimit(1).minimumScaleFactor(0.6)
                         .foregroundStyle(Palette.onSurface)
                         .textSelection(.enabled)
                     if let from = joined?.from ?? (given ? tr("your other device") : nil) {

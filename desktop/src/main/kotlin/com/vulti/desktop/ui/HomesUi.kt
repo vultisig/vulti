@@ -7,6 +7,14 @@ package com.vulti.desktop.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalScrollbarStyle
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -81,7 +89,7 @@ fun HomeLogo(colour: String, modifier: Modifier = Modifier.size(18.dp)) =
 
 /**
  * Every request another device, member or bot makes of this one: centred, a
- * headline in the vault's colour (with two vaults, that vault's logo before
+ * headline in the vault's colour (with two vaults, that vault's logo above
  * it), who or what under it, the choices if there are any, then the buttons,
  * a Primary with Secondary ones under it, each [RequestButton] wide. In a low
  * window [content] gives way (its list takes a weight), never the buttons.
@@ -93,11 +101,9 @@ fun RequestOverlay(onDismiss: () -> Unit, title: String, detail: String = "", no
     Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 20.dp).testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(28.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val homes = LocalHomes.current
-                if (homes.two && home != null) HomeLogo(homes.colourOf(home), Modifier.size(22.dp))
-                Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-            }
+            val homes = LocalHomes.current
+            if (homes.two && home != null) HomeLogo(homes.colourOf(home), Modifier.padding(bottom = 4.dp).size(28.dp))
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center)
             notes.forEach { Hint(it) }
@@ -105,6 +111,18 @@ fun RequestOverlay(onDismiss: () -> Unit, title: String, detail: String = "", no
         if (content != null) Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
+    }
+}
+
+/** A request's list in its card, at most [max] tall; when more is below, its bar shows. */
+@Composable
+fun RequestList(modifier: Modifier, max: Dp, rows: LazyListScope.() -> Unit) = VCard(modifier) {
+    val at = rememberLazyListState()
+    Box {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = max), at, content = rows)
+        if (at.canScrollForward || at.canScrollBackward) VerticalScrollbar(rememberScrollbarAdapter(at),
+            Modifier.matchParentSize().wrapContentWidth(Alignment.End).padding(horizontal = 4.dp, vertical = 8.dp),
+            style = LocalScrollbarStyle.current.copy(unhoverColor = MaterialTheme.colorScheme.outline, hoverColor = MaterialTheme.colorScheme.primary))
     }
 }
 

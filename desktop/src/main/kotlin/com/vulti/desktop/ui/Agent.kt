@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -58,16 +56,14 @@ fun AgentAccessSheet(ask: AgentAsk, a: DesktopActions, lastMinutes: Int = 60) {
                     TextButton({ chosen = chosen + shown.map { it.id } }) { Text(tr("All")) }
                     TextButton({ chosen = chosen - shown.map { it.id }.toSet() }) { Text(tr("None||untick all")) }
                 }
-                VCard(Modifier.weight(1f, fill = false)) {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).padding(vertical = 4.dp)) {
-                        items(shown, key = { it.id }) { l ->
-                            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = Gutter, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(l.id in chosen, { on -> chosen = if (on) chosen + l.id else chosen - l.id }, Modifier.testTag("agent-${l.id}"))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(l.site, style = MaterialTheme.typography.titleMedium)
-                                    val line = listOfNotNull(l.username.takeIf { it.isNotEmpty() }) + agentFlags(l)
-                                    if (line.isNotEmpty()) Hint(line.joinToString(" · "), align = TextAlign.Start)
-                                }
+                RequestList(Modifier.weight(1f, fill = false), 320.dp) {
+                    items(shown, key = { it.id }) { l ->
+                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = Gutter, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(l.id in chosen, { on -> chosen = if (on) chosen + l.id else chosen - l.id }, Modifier.testTag("agent-${l.id}"))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(l.site, style = MaterialTheme.typography.titleMedium)
+                                val line = listOfNotNull(l.username.takeIf { it.isNotEmpty() }) + agentFlags(l)
+                                if (line.isNotEmpty()) Hint(line.joinToString(" · "), align = TextAlign.Start)
                             }
                         }
                     }
