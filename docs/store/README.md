@@ -13,7 +13,8 @@ Store, then the Chrome Web Store. Every app is `org.vulti.app`. Android
 26.8 (8) is public on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app)
 since 2026-12-26, the day 26.7 (7) came out there first. iPhone 26.7 (7) is public
 on the [App Store](https://apps.apple.com/app/id6851315119) since 2026-12-27.
-26.9 (9) comes next there, in place of 26.8 (8). Chrome is a draft. Versions go by
+26.9 (9) was sent for review there the same day, in place of 26.8 (8), and waits
+for Apple, then for the owner to release it. Chrome is a draft. Versions go by
 year and build (26.N is always build N, on every app): the stores launch on
 26.7 (7). A build number is spent once a file is uploaded to a store, even in
 a draft.
@@ -32,7 +33,8 @@ You (Vulti Holdings):
    the same day and taken out 2026-12-25 for 26.7 (7), public since 2026-12-27. The review notes need no Mac: one or two iPhones.
 2. Review video: done, attached to the review information 2026-12-24
    (assets/app-store/review-video.mp4). Recorded in the iOS Simulator, so
-   the camera scan is not shown.
+   the camera scan is not shown. A new version does not carry it over:
+   attach it again each time (26.9: done).
 3. App Privacy answers, export compliance (exempt, without France; ask counsel
    whether the yearly US self-classification report is due), EU trader status under the DSA
    (the address, phone and email shown on EU listings).
@@ -122,8 +124,8 @@ notarized download, not on the Mac App Store.
 | Item | Status | Where |
 |---|---|---|
 | App icon 1024 | ✅ | apple/Phone/Assets.xcassets/AppIcon.appiconset/icon-1024.png (in the build) |
-| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`, and uploaded 2026-12-25; retaken again for 26.9, not uploaded yet |
-| Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, retaken for 26.8, not uploaded yet (26.7's were uploaded 2026-12-25). Retake: `zsh scripts/shots/watch.sh` |
+| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`, and uploaded 2026-12-25; retaken again for 26.9, uploaded 2026-12-27 |
+| Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, retaken for 26.9 and uploaded 2026-12-27. They show the version, so retake them for every release, which `pictures.py` does not ask for: `zsh scripts/shots/watch.sh` |
 | Name, subtitle, promo text, description, keywords | ✏️ | store-listing.md |
 | Category, age rating answers | ✏️ | store-listing.md |
 | App Privacy answers | ✅ | store-listing.md ("Data Not Collected", published 2026-12-24) |
@@ -138,7 +140,7 @@ notarized download, not on the Mac App Store.
 | Package name | ✏️ | `org.vulti.app` (android/vault), as on Apple. Permanent after the first upload; a new Play app, since `com.vulti.app` was the internal test's. (`com.vulti.devicetest` is the test module, android/app, never uploaded) |
 | App icon 512 × 512 | ✅ | assets/play/icon-512.png (from the iOS 1024 icon) |
 | Feature graphic 1024 × 500 | ✅ | assets/play/feature-graphic.png (headline is draft copy) |
-| Phone screenshots (2–8, 9:16) | ✅ | assets/play/phone/light (6, 1080 × 1920, captioned; captions are draft copy), dark the same. Retaken 2026-12-24 for 26.7, and uploaded 2026-12-25. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
+| Phone screenshots (2–8, 9:16) | ✅ | assets/play/phone/light (6, 1080 × 1920, captioned; captions are draft copy), dark the same. Retaken 2026-12-27 for 26.9. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
 | Title, short and full description | ✏️ | store-listing.md |
 | Category, content rating (IARC) answers | ✏️ | store-listing.md |
 | Data safety answers | ✏️ | store-listing.md (Device ID, processed ephemerally) |

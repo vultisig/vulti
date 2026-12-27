@@ -592,7 +592,7 @@
       "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
         "code": "1fbabc6b938f7807",
-        "files": "9baf894e71b1d0da"
+        "files": "692c3a7ef28520e7"
       }
     },
     "play-list": {
@@ -645,7 +645,7 @@
       "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
         "code": "c626caedb6688da7",
-        "files": "1ad0fd8c1967b93f"
+        "files": "2d50f2097bbdea50"
       }
     },
     "play-keypick": {
@@ -668,9 +668,8 @@
       "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
         "code": "e84508c8f94cbdcc",
-        "files": "9647397dc296b9ad"
-      },
-      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+        "files": "3d63cba08602b91f"
+      }
     },
     "play-health": {
       "shows": "Password health, Google Play",
@@ -734,8 +733,8 @@
       "words": [],
       "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
       "taken": {
-        "code": "16f6ae654da2fc54",
-        "files": "c14454672d33cfc1"
+        "code": "d9b200bb5c900100",
+        "files": "1567d991e5a1b262"
       }
     },
     "chrome-home": {
