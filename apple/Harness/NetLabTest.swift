@@ -297,11 +297,12 @@ enum NetLabTest {
         check(await eventually(10) { CodeAsks.shared.asks().contains { $0.id == first } }, "an ask shows on the owner's Mac")
         CodeAsks.shared.decline(first)
         check(await eventually { CodeAsks.shared.status(first)?.state == .declined }, "(answered)")
-        // A session that answers stays: nothing is dialed again for an ask.
+        // A session that answers stays, and its device is not dialed again (the owner's others, with no session, are).
         lab.resetCounts()
         let kept = CodeAsks.shared.ask(host: "lab-code.example", username: "finn")
         try await Task.sleep(nanoseconds: 8_000_000_000)
-        check(guest.openSessions == 1 && lab.dials.filter { $0.from == f.name }.isEmpty, "a session that answers is kept while an ask waits")
+        check(guest.openSessions == 1 && !lab.dials.contains { $0.from == f.name && $0.to == m.name },
+              "a session that answers is kept while an ask waits")
         CodeAsks.shared.decline(kept)
         check(await eventually { CodeAsks.shared.status(kept)?.state == .declined }, "(answered)")
         lab.vanish(m.name)
