@@ -2,6 +2,17 @@
   "about": "What the public pages say, and the code that makes it true, for scripts/claims.py. `says` is text on the page; `because` is a pattern found in the code or in the test that proves it. Add a claim here when you write one with a number, a limit, a cipher or a promise in it.",
   "claims": [
     {
+      "claim": "A file's decrypted preview is removed",
+      "says": {
+        "docs/SPEC.md": "removed when the preview closes, on lock (which closing the Mac's window or quitting does too) and at app start"
+      },
+      "because": {
+        "apple/Mac/VultiMacApp.swift": "publisher\\(for: NSWindow\\.willCloseNotification\\)[\\s\\S]{0,600}?model\\.lock\\(\\)",
+        "apple/Shared/UI/AppModel.swift": "fileDraft = nil\\s+importDraft = nil\\s+Self\\.clearPreviews\\(\\)",
+        "apple/Shared/UI/FileViews.swift": "if now == nil \\{ AppModel\\.clearPreviews\\(\\) \\}"
+      }
+    },
+    {
       "claim": "Auto-lock",
       "says": {
         "site/docs.html": "locks after 15 minutes idle"

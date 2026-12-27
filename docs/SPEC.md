@@ -1160,8 +1160,8 @@ locked save and every screen are unverified on a device.
 **In the apps.** Files are in the unlocked list with logins
 (`docs/APP-UI.md` "Files"). Apple: `apple/Shared/Core/BlobStore.swift`,
 `Link.swift`, `Shared/UI/FileViews.swift`; a preview is a decrypted copy in
-the app's temporary directory, removed when the preview closes, on lock and
-at app start. Android: `engine/Link.kt`, `engine/VaultSession.kt`,
+the app's temporary directory, removed when the preview closes, on lock
+(which closing the Mac's window or quitting does too) and at app start. Android: `engine/Link.kt`, `engine/VaultSession.kt`,
 `app/Preview.kt`; a preview is decoded in memory and nothing decrypted is
 written to storage. On Android the app does not lock when it goes to the
 background because the system file picker or "save as" dialog is in front;

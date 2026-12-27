@@ -176,7 +176,7 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 | B7 | A card's CVV shows only on your other device. A card's PIN and an SSH private key never go in the lookup table. | Holds | `quick.rs:377-426`. |
 | B8 | Add a login or file without unlocking; it joins at the next unlock. | Holds | Sealed to the vault's public key; the device cannot read it back. |
 | B9 | Lock and auto-lock (1, 5 or 15 minutes; phones on leaving; a Mac with its screen, on sleep, on switching users). | Holds | The key is wiped when the session is dropped. Decrypted file previews sit in a temp folder until close, lock or next start. V-26. |
-| B10 | Copied passwords are cleared from the clipboard after 60 seconds where the system allows. | Holds, with limits | A timer in the app, lost if the app quits. On a Mac the copy is not marked as a password, so Universal Clipboard and clipboard managers receive it. V-26. |
+| B10 | Copied passwords are cleared from the clipboard after 60 seconds where the system allows. | Holds, with limits | A timer in the app. Since 26.9 a Mac copy stays on that Mac, is marked as a password and also goes when the app quits. V-26. |
 
 ### C. The decoy vault
 
@@ -217,7 +217,7 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 |---|---|---|---|
 | F1 | No servers, no accounts. | Holds | No Vulti server exists in the code. tailcat makes its own identity with no Tailscale account. |
 | F2 | No analytics, advertising, tracking or crash reporting. | Holds | None in any app or the extension. tailcat is built with Tailscale's log upload and metrics left out. |
-| F3 | The app uses the network only for: sync, Tailscale relays when devices are apart, the breach check, sharing, help pages, opening a site. | Holds, with limits | The apps also download the relay list from `tailcat.dev` and time a connection to each relay region whenever they run, not only when devices are apart. The store draft of the policy says part of this; the site's policy does not. V-20. |
+| F3 | The app uses the network only for: sync, Tailscale relays when devices are apart, the breach check, sharing, help pages, opening a site. | Holds, with limits | The apps also download the relay list from `tailcat.dev` and time a connection to each relay region whenever they run, not only when devices are apart. The privacy policy says so since that review. V-20. |
 | F4 | Relays and network observers see only encrypted traffic. | Holds, with limits | Contents are encrypted. Each device's identity key is sent in the clear at the start of a session, so an observer can recognise a device. |
 | F5 | Devices announce themselves locally under a random name; the device name is included only while showing a code. | Holds | A new random name per start. |
 | F6 | The breach check is off by default and sends only the first 5 characters of each password's SHA-1 hash. | Holds | Padding is requested; no username or site is sent. |
@@ -355,13 +355,13 @@ Since 27 December 2026, for the release after 26.9: a new grant ends the open ch
 | # | Finding | Where | Status |
 |---|---|---|---|
 | V-19 | Three more ways to tell the real vault from the decoy: the "key not saved" banner, `quick-memo.bin`, and automatic sync. | `apple/Shared/Core/Storage.swift:392`, `QuickTier.swift:189-197`, `AutoSyncModel.swift:140` | Banner confirmed; others reported |
-| V-20 | The apps fetch the relay list and time every relay region whenever they run. The site's policy says Tailscale is involved only when devices are apart. | `apple/Shared/Core/Tailcat.swift:82-97`, `android/.../engine/Tailcat.kt:81-126` | Confirmed |
+| V-20 | The apps fetch the relay list and time every relay region whenever they run. The site's policy said Tailscale is involved only when devices are apart. | `apple/Shared/Core/Tailcat.swift:82-97`, `android/.../engine/Tailcat.kt:81-126` | Words fixed: the policy now says relays can be contacted at startup, even when devices are near |
 | V-21 | On a shared Mac, the account name shown when sharing is chosen by the other account. | `apple/Shared/Core/SharedFolder.swift:188-196` | Confirmed, on Windows and Linux too. Fixed on 27 December 2026, for the release after 26.9 |
 | V-22 | Two extension calls check the rate limit but are not counted by it, and one returns a site's usernames. | `apple/Shared/Core/QuickTier.swift:396-458` | Fixed on 27 December 2026, for the release after 26.9 |
 | V-23 | A recorded unlock partial stays useful after a lost device is replaced (the spec says "until the next reshare"). Older, non-hybrid handshakes are still accepted. | `crates/vulti-core/src/unlock.rs:44-61`, `pairing.rs:802-834` | Reported |
 | V-24 | A removed member's saves can still be taken in through a locked device. | `apple/Shared/Core/LockedInbox.swift:795-812`, `AutoSync.swift:1350-1368` | Fixed on 26 December 2026 in 26.9 |
 | V-25 | Help pages: on Apple an image address in the downloaded file is not held to vulti.org; on Android a help link can open any kind of address. Both need vulti.org to be compromised. | `apple/Shared/UI/HelpViews.swift:929-931`, `android/.../ui/HelpScreens.kt:187` | Fixed on 27 December 2026, for the release after 26.9 |
-| V-26 | A Mac copy is not marked as a password, so Universal Clipboard and clipboard managers get it. Decrypted previews sit in a temp folder and survive a crash. | `apple/Shared/Core/Clipboard.swift:14-22`, `apple/Shared/UI/AppModel.swift:2014-2033` | The copy: fixed on 26 December 2026 in 26.9. It stays on that Mac, is marked as a password, and goes when the app quits. Previews: unchanged, removed at the next start after a crash |
+| V-26 | A Mac copy is not marked as a password, so Universal Clipboard and clipboard managers get it. Decrypted previews sit in a temp folder and survive a crash. | `apple/Shared/Core/Clipboard.swift:14-22`, `apple/Shared/UI/AppModel.swift:2014-2033` | The copy: fixed on 26 December 2026 in 26.9. It stays on that Mac, is marked as a password, and goes when the app quits. Previews: unchanged. Quitting with one open removes it (tried on a Mac on 27 December 2026); after a crash it goes at the next start |
 | V-28 | Stale lines in the design documents. The spec still names P-256 only among its primitives (10.5), and `docs/PQ-HYBRID.md` opens by saying the hybrid seal is unused. The two site lines first listed here are corrected. | as named | Confirmed |
 | V-29 | Anyone with Vulti's reader can tell a picture is a key, and gallery pictures are the same for everyone. The landing page says only "Nothing in it says Vulti". | `crates/vulti-core/src/picture/hidden/mod.rs:61-66`, `:213-218` | Reported |
 | V-30 | Android's lookup key is in the TEE, never StrongBox. On Apple, a Secure Enclave failure falls back to a software key without asking (Settings shows it). | `android/.../app/Keys.kt:281`, `apple/Shared/Core/DeviceKeys.swift:150-158` | Reported |
@@ -398,8 +398,8 @@ The docs page no longer says the vault "isn't ready until this passes".
 
 1. **V-01.** Done on 24 December 2026: the helper path on Windows is closed. Still to do: run one agent password change through a real browser on each platform.
 2. **V-04, V-05.** Two code changes that remove ways to put the wrong login in front of someone. V-05 is now described on the site, which does not make the list safe on a look-alike domain.
-3. **V-20.** The privacy policy still says Tailscale is involved only when devices are apart.
-4. **V-11.** Checksums and signatures on releases.
+3. **V-20.** Done: the privacy policy says relays can be contacted at startup, even when devices are near.
+4. **V-11.** Done in 26.9, but for signed installers: releases carry checksums and build attestations.
 5. **V-03, and older vaults under V-02.** Build the device key's post-quantum half, and a way to move an older two-device or one-device vault to the hybrid format.
 
 ## Archive · What held up well
