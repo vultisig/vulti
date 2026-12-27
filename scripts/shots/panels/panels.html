@@ -2,18 +2,19 @@
 <!-- The App Store and Google Play listing pictures, as one wide strip cut into
      panels. Rendered by render.mjs (?set=ios or ?set=play). Every screen and
      every enlarged piece is a crop of a real capture in docs/store/assets:
-     nothing of the app is drawn here. Panels go in pairs that share a
-     background and a shape across the seam, so neighbours read as one picture. -->
+     nothing of the app is drawn here. The strip is one picture: colours change in
+     waves, one ribbon runs on from the second panel, and phones and enlarged pieces
+     cross from a panel into the next. Text never crosses a seam. -->
 <html><head><meta charset="utf-8"><style>
 @font-face { font-family: Panel; src: url(font/schibsted-grotesk.woff2); font-weight: 400 900; }
 * { box-sizing: border-box; margin: 0; }
 html, body { overflow: hidden; }
 #strip { position: relative; overflow: hidden; font-family: Panel; -webkit-font-smoothing: antialiased; }
 .bg, .art, .text, .phone, .piece { position: absolute; }
-.bg { top: 0; bottom: 0; overflow: hidden; }
-.dark  { background: #1a120a; --ink: #fff3e2; --soft: #d9bd94; }
-.cream { background: #fbeedb; --ink: #2a1c0a; --soft: #755930; }
-.gold  { background: #ecbd7e; --ink: #2a1a05; --soft: #5b3f12; }
+.bg { inset: 0; }
+.dark  { --ink: #fff3e2; --soft: #d9bd94; }
+.cream { --ink: #2a1c0a; --soft: #755930; }
+.gold  { --ink: #2a1a05; --soft: #5b3f12; }
 .text h1 { color: var(--ink); font-weight: 780; line-height: 1; letter-spacing: -.035em; text-wrap: balance; }
 .text p { color: var(--soft); font-weight: 500; line-height: 1.26; letter-spacing: -.012em; text-wrap: balance; }
 .phone { transform-origin: 50% 50%; }
@@ -47,23 +48,23 @@ const SETS = {
       { h: 'Each device holds part of the key.', p: 'Scan one code to add the second. No Vulti account.',
         phones: [{ img: 'app-store/6.9/light/05-setup-qr.png', w: 960, x: 265, y: 1010, r: 4 }] },
       { h: 'Everything in one vault.', p: 'Logins, passkeys, files, cards, IDs, Wi-Fi and notes.',
-        phones: [{ img: 'app-store/6.9/light/02-list.png', w: 1060, x: 130, y: 960 }],
-        pieces: [{ img: 'app-store/6.9/light/02-list.png', crop: [60, 1082, 1200, 595], w: 1210, x: 55, y: 1775, radius: 64 }] },
+        phones: [{ img: 'app-store/6.9/light/02-list.png', w: 1080, x: 320, y: 960 }],
+        pieces: [{ img: 'app-store/6.9/light/02-list.png', crop: [60, 1082, 1200, 595], w: 1230, x: 300, y: 1795, radius: 64 }] },
       { h: 'The password and its 2FA code, together.', p: 'Copy either one with a tap.',
-        phones: [{ img: 'app-store/6.9/light/03-detail.png', w: 1060, x: 130, y: 960 }],
-        pieces: [{ img: 'app-store/6.9/light/03-detail.png', crop: [60, 882, 1200, 176], w: 1240, x: 40, y: 1650, radius: 90 }] },
+        phones: [{ img: 'app-store/6.9/light/03-detail.png', w: 980, x: 290, y: 960 }],
+        pieces: [{ img: 'app-store/6.9/light/03-detail.png', crop: [60, 882, 1200, 176], w: 1080, x: 225, y: 1578, radius: 90 }] },
       { h: 'Get a 2FA code while locked.', p: 'Your other device sends it.',
-        phones: [{ img: 'app-store/6.9/light/04-code.png', w: 1000, x: 160, y: 790 }],
-        pieces: [{ img: 'app-store/6.9/light/04-code.png', crop: [125, 2228, 1070, 270], w: 1140, x: 90, y: 2363, radius: 72 }] },
+        phones: [{ img: 'app-store/6.9/light/04-code.png', w: 920, x: 60, y: 860 }],
+        pieces: [{ img: 'app-store/6.9/light/04-code.png', crop: [125, 2228, 1070, 270], w: 1000, x: 20, y: 2315, radius: 72 }] },
       { h: 'Hide a spare key in a picture.', p: 'It opens the vault with one of your devices. Keep it somewhere else.',
-        phones: [{ img: '../../../site/img/ios-keypick-light.png', w: 860, x: 430, y: 1000, r: 4 },
-                 { img: '../../../site/img/ios-key-light.png', w: 860, x: 50, y: 1300, r: -4 }] },
+        phones: [{ img: '../../../site/img/ios-keypick-light.png', w: 800, x: -400, y: 1130, r: 5, back: true },
+                 { img: '../../../site/img/ios-key-light.png', w: 940, x: 370, y: 1010, r: -3 }] },
       { h: 'Find reused and weak passwords.', p: 'Then open each site to change them.',
-        phones: [{ img: 'app-store/6.9/light/06-health.png', w: 1060, x: 130, y: 960 }],
-        pieces: [{ img: 'app-store/6.9/light/06-health.png', crop: [60, 820, 1200, 508], w: 1210, x: 55, y: 1585, radius: 72 }] },
+        phones: [{ img: 'app-store/6.9/light/06-health.png', w: 1080, x: 320, y: 960 }],
+        pieces: [{ img: 'app-store/6.9/light/06-health.png', crop: [60, 820, 1200, 508], w: 1230, x: 300, y: 1595, radius: 72 }] },
       { h: 'Files and cards, locked up too.', p: 'Encrypted on your devices. Vulti hosts no copy.',
-        phones: [{ img: 'app-store/6.9/light/07-files.png', w: 1060, x: 130, y: 945 }],
-        pieces: [{ img: 'app-store/6.9/light/08-card.png', crop: [60, 758, 1200, 645], w: 1160, x: 80, y: 2200, radius: 68 }] },
+        phones: [{ img: 'app-store/6.9/light/07-files.png', w: 1000, x: 290, y: 960 }],
+        pieces: [{ img: 'app-store/6.9/light/08-card.png', crop: [60, 758, 1200, 645], w: 1140, x: 145, y: 2205, radius: 68 }] },
     ] },
   play: {
     W: 1080, H: 1920, margin: 78, top: 110, h1: 116, p: 46, gap: 26, shot: [1080, 2424], island: false,
@@ -74,47 +75,58 @@ const SETS = {
       { h: 'Hide your key in a picture.', p: 'Save it somewhere other than your phone.',
         phones: [{ img: 'play/raw/keypick-light.png', w: 740, x: 255, y: 640, r: 4 }] },
       { h: 'Look up a login while locked.', p: 'The vault stays closed.',
-        phones: [{ img: 'play/raw/get-light.png', w: 800, x: 140, y: 560 }],
-        pieces: [{ img: 'play/raw/get-light.png', crop: [42, 542, 996, 360], w: 990, x: 45, y: 965, radius: 40 }] },
+        phones: [{ img: 'play/raw/get-light.png', w: 760, x: 330, y: 560 }],
+        pieces: [{ img: 'play/raw/get-light.png', crop: [42, 542, 996, 360], w: 960, x: 290, y: 940, radius: 40 }] },
       { h: 'The password and its 2FA code, together.', p: 'Copy either one with a tap.',
-        phones: [{ img: 'play/raw/detail-light.png', w: 800, x: 140, y: 560 }],
-        pieces: [{ img: 'play/raw/detail-light.png', crop: [42, 893, 996, 173], w: 1000, x: 40, y: 1215, radius: 40 }] },
+        phones: [{ img: 'play/raw/detail-light.png', w: 720, x: 290, y: 580 }],
+        pieces: [{ img: 'play/raw/detail-light.png', crop: [42, 893, 996, 173], w: 830, x: 235, y: 1170, radius: 40 }] },
       { h: 'Find reused and weak passwords.', p: 'Then open each site to change them.',
-        phones: [{ img: 'play/raw/health-light.png', w: 800, x: 140, y: 560 }],
-        pieces: [{ img: 'play/raw/health-light.png', crop: [42, 599, 996, 598], w: 990, x: 45, y: 995, radius: 40 }] },
+        phones: [{ img: 'play/raw/health-light.png', w: 760, x: 290, y: 580 }],
+        pieces: [{ img: 'play/raw/health-light.png', crop: [42, 599, 996, 598], w: 920, x: 225, y: 1010, radius: 40 }] },
       { h: 'Files, locked up too.', p: 'Encrypted on your devices. Vulti hosts no copy.',
-        phones: [{ img: 'play/raw/files-light.png', w: 800, x: 140, y: 560 }] },
+        phones: [{ img: 'play/raw/files-light.png', w: 720, x: 295, y: 580 }] },
     ] },
 }
 
 const S = SETS[set], u = S.W / 1320
 strip.style.width = S.W * S.panels.length + 'px'; strip.style.height = S.H + 'px'
 
-// One background a pair, with one shape over its seam.
-S.pairs.forEach((tone, i) => {
-  const bg = add(strip, 'bg ' + tone, { left: i * 2 * S.W, width: 2 * S.W })
-  const cy = S.H * (S.island ? .6 : .66), k = u * (S.island ? 7.6 : 6.6)
-  if (i === 0) // the shield in two halves: a part of the key on each side
-    bg.innerHTML = `<svg width="${2 * S.W}" height="${S.H}"><defs>
-      <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f3c78a"/><stop offset="1" stop-color="#8a601d"/></linearGradient>
-      <clipPath id="l"><rect x="-120" y="-130" width="120" height="260"/></clipPath><clipPath id="r"><rect y="-130" width="120" height="260"/></clipPath>
-      <mask id="m"><path d="${SHIELD}" fill="#fff"/><path d="${HOLE}" fill="#000"/></mask></defs>
-      ${[['l', -5], ['r', 5]].map(([c, d]) => `<g transform="translate(${S.W} ${cy}) scale(${k}) translate(${d} 0)" clip-path="url(#${c})"><path d="${SHIELD}" fill="url(#g)" mask="url(#m)"/></g>`).join('')}</svg>`
-  else { // the shield's outline, repeated outwards
-    const line = { cream: '#f3dcb9', gold: '#e0a95f', dark: '#3a2a17' }[tone]
-    bg.innerHTML = `<svg width="${2 * S.W}" height="${S.H}">${[14, 11, 8, 5].map((n, j) =>
-      `<path d="${SHIELD}" transform="translate(${S.W} ${cy}) scale(${u * n})" fill="${line}" fill-opacity="${.32 + j * .1}"/>`).join('')}</svg>`
-  }
-})
+const total = S.W * S.panels.length, TONE = { dark: '#1a120a', cream: '#fbeedb', gold: '#ecbd7e' }
+const MID = { cream: '#c08a45', gold: '#f6d5a4', dark: '#6d4a1b' } // the wave between two colours
+const RIBBON = { dark: '#d79a4c', cream: '#e6b06a', gold: '#fbe6c6' }
+const cy = S.H * (S.island ? .6 : .66), k = u * (S.island ? 7.6 : 6.6)
+// Beside the headlines the colour changes on the seam; under them it sweeps into both panels.
+const wave = (x, shift) => {
+  const w = S.W, h = S.H, X = v => x + v * w + shift * w
+  return `M${x} 0V${h * .3}C${x} ${h * .42} ${X(.5)} ${h * .42} ${X(.5)} ${h * .58}S${X(-.42)} ${h * .74} ${X(-.42)} ${h}H${total}V0Z`
+}
+const joins = S.pairs.map((t, i) => [t, S.pairs[i + 1], (i + 1) * 2 * S.W]).filter(j => j[1])
+// The ribbon starts behind the second phone and crosses every later seam at the height set here.
+const seams = S.island ? [.8, .87, .5, .88, .47, .86, .5, .9] : [.84, .9, .46, .88, .48, .9]
+const pts = seams.map((y, i) => [(i ? i + 1 : 1.6) * S.W, y * S.H])
+let ribbon = `M${pts[0]}`
+for (let i = 1; i < pts.length; i++) ribbon += `C${pts[i - 1][0] + S.W * .5} ${pts[i - 1][1]} ${pts[i][0] - S.W * .5} ${pts[i][1]} ${pts[i]}`
+const stops = S.pairs.map((t, i) => [.12, .88].map(f => `<stop offset="${(i + f) / S.pairs.length}" stop-color="${RIBBON[t]}"/>`).join('')).join('')
+const mark = ([c, d]) => `<g transform="translate(${S.W} ${cy}) scale(${k}) translate(${d} 0)" clip-path="url(#${c})"><path d="${SHIELD}" fill="url(#g)" mask="url(#m)"/></g>`
+add(strip, 'bg', {}, `<svg width="${total}" height="${S.H}"><defs>
+  <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f3c78a"/><stop offset="1" stop-color="#8a601d"/></linearGradient>
+  <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${total}" y2="0">${stops}</linearGradient>
+  <clipPath id="l"><rect x="-120" y="-130" width="120" height="260"/></clipPath><clipPath id="r"><rect y="-130" width="120" height="260"/></clipPath>
+  <mask id="m"><path d="${SHIELD}" fill="#fff"/><path d="${HOLE}" fill="#000"/></mask></defs>
+  <rect width="${total}" height="${S.H}" fill="${TONE[S.pairs[0]]}"/>
+  ${joins.map(([, to, x]) => `<path d="${wave(x, -.13)}" fill="${MID[to]}"/><path d="${wave(x, 0)}" fill="${TONE[to]}"/>`).join('')}
+  <path d="${ribbon}" fill="none" stroke="url(#b)" stroke-width="${150 * u}" stroke-linecap="round"/>
+  ${mark(['l', -5])}${mark(['r', 5])}
+</svg>`)
 
 S.panels.forEach((p, i) => {
-  const cell = add(strip, S.pairs[i >> 1], { position: 'absolute', left: i * S.W, top: 0, width: S.W, height: S.H, background: 'none', overflow: 'hidden' })
-  add(cell, 'text', { left: S.margin, right: S.margin, top: S.top },
+  const cell = add(strip, S.pairs[i >> 1], { position: 'absolute', left: i * S.W, top: 0, width: S.W, height: S.H })
+  add(cell, 'text', { left: S.margin, right: S.margin, top: S.top, zIndex: '4' },
     `<h1 style="font-size:${S.h1}px">${p.h}</h1><p style="font-size:${S.p}px;margin-top:${S.gap}px">${p.p}</p>`)
   for (const f of p.phones) {
     const s = f.w / 1000, rim = 9 * s, bez = 27 * s, sw = f.w - 2 * (rim + bez), sh = sw * S.shot[1] / S.shot[0]
     const h = sh + 2 * (rim + bez), R = (S.island ? 158 : 108) * s
-    const el = add(cell, 'phone', { left: f.x, top: f.y, width: f.w, height: h, transform: `rotate(${f.r || 0}deg)`,
+    const el = add(cell, 'phone', { left: f.x, top: f.y, width: f.w, height: h, zIndex: f.back ? '1' : '2', transform: `rotate(${f.r || 0}deg)`,
       filter: `drop-shadow(0 ${50 * s}px ${60 * s}px rgba(30,16,0,.34))` })
     for (const [side, y, l] of S.island ? [['left', .17, .03], ['left', .235, .06], ['left', .31, .06], ['right', .25, .1]] : [['right', .2, .05], ['right', .28, .1]])
       add(el, 'key', { [side]: -6 * s, top: h * y, height: h * l, width: 12 * s, borderRadius: 5 * s })
@@ -126,7 +138,7 @@ S.panels.forEach((p, i) => {
   }
   for (const c of p.pieces || []) {
     const [x, y, w, h] = c.crop, z = c.w / w
-    add(cell, 'piece', { left: c.x, top: c.y, width: c.w, height: h * z, borderRadius: c.radius,
+    add(cell, 'piece', { zIndex: '3', left: c.x, top: c.y, width: c.w, height: h * z, borderRadius: c.radius,
       backgroundImage: `url(${A + c.img})`, backgroundSize: `${S.shot[0] * z}px auto`, backgroundPosition: `${-x * z}px ${-y * z}px`,
       boxShadow: `0 ${36 * u}px ${80 * u}px rgba(40,22,0,.34), 0 ${6 * u}px ${16 * u}px rgba(40,22,0,.16)` })
   }

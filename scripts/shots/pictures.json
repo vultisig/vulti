@@ -256,7 +256,7 @@
       "retake": "zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "b886910e40a70d57",
-        "files": "96059e761d00a121"
+        "files": "a66da7970fe5982b"
       }
     },
     "site-iphone-key": {
@@ -279,7 +279,7 @@
       "retake": "zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "f774ac7cbd0a8087",
-        "files": "3e99b634adfe6d89"
+        "files": "4ee2e9500f6e5300"
       }
     },
     "site-mac-vault": {
@@ -393,7 +393,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "1e75058944b7dbc8",
-        "files": "fc8c845eed53afbd"
+        "files": "50d8a069c3efdc82"
       }
     },
     "app-store-detail": {
@@ -423,7 +423,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "b9ad1e57f4684809",
-        "files": "587ea5414f9042f4"
+        "files": "1d62cff7085d4bd8"
       }
     },
     "app-store-code": {
@@ -445,7 +445,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "4a66cc2436c8af2c",
-        "files": "a4d858ec24fa2131"
+        "files": "2a05eceb1fdadfec"
       }
     },
     "app-store-setup-qr": {
@@ -467,7 +467,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "e0c03887208ecf2c",
-        "files": "013da6ce1e1aa418"
+        "files": "67f0ec21052f7d57"
       }
     },
     "app-store-health": {
@@ -492,7 +492,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "f992bf0fa4c5498d",
-        "files": "f7a5e08a12230c98"
+        "files": "cbca04c94233a132"
       }
     },
     "app-store-files": {
@@ -515,7 +515,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "4f1512aa0fb4f38e",
-        "files": "fb9490e9597a2379"
+        "files": "cc14ac29f3210ec0"
       }
     },
     "app-store-card": {
@@ -536,7 +536,7 @@
       "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "3c34117b121bb03d",
-        "files": "67d0961bb061a123"
+        "files": "221ab3666208b152"
       }
     },
     "app-store-watch": {
@@ -600,7 +600,7 @@
       "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "1fbabc6b938f7807",
-        "files": "63b818a72e8ae178"
+        "files": "0feb36af6b8eacae"
       }
     },
     "play-list": {
@@ -653,7 +653,7 @@
       "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "c626caedb6688da7",
-        "files": "75397ffaa7e5aec6"
+        "files": "b1fb0094e7177f95"
       }
     },
     "play-keypick": {
@@ -676,7 +676,7 @@
       "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "e84508c8f94cbdcc",
-        "files": "30fdb0150a004bc5"
+        "files": "59e0a42b644ad3ae"
       }
     },
     "play-health": {
@@ -699,7 +699,7 @@
       "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "7ee130dbed25bc7a",
-        "files": "ae5816acac842ad9"
+        "files": "f2e0fb956e8208c7"
       }
     },
     "play-files": {
@@ -723,7 +723,7 @@
       "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "4c7cef53f810e2c5",
-        "files": "c13f46f50d9c47b3"
+        "files": "579426efb939b3a7"
       }
     },
     "play-feature": {
