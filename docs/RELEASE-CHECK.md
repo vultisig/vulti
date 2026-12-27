@@ -117,7 +117,10 @@ Newest first.
 **Not checked**
 
 - `gh attestation verify` on a download, from here: the network blocks it.
-- Store listings: Google Play has 26.8, the App Store has none yet.
+- Store listings for 26.9: neither store has it yet. Google Play has 26.8. The
+  App Store has 26.7 since 27 December: its description is word for word
+  v26.7's, the seller, age rating and iOS version are right, and the site links
+  it. Its eight pictures and its privacy answers can't be read from here.
 - The Windows `.exe`'s own version, and the Windows, macOS and Arm programs
   beyond the version in their files.
 - A bot's ask while locked with real Touch ID, and on the phones.

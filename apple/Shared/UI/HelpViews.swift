@@ -842,6 +842,13 @@ struct HelpDoc: Decodable {
     static let file = URL(string: "https://vulti.org/help.json")!
     static let docsPage = URL(string: "https://vulti.org/docs.html")!
 
+    /// A page's picture: only one on the site, whatever address the file gives.
+    static func picture(_ path: String) -> URL? {
+        guard let url = URL(string: path, relativeTo: base)?.absoluteURL,
+              url.scheme == base.scheme, url.host == base.host, url.port == nil, url.user == nil else { return nil }
+        return url
+    }
+
     /// The topics under their group names, in order.
     var groups: [(name: String, topics: [Topic])] {
         var out: [(name: String, topics: [Topic])] = []
@@ -957,7 +964,7 @@ struct HelpTopicView: View {
                 HelpText(topic.desc).font(.title3).foregroundStyle(Palette.onSurfaceVariant)
                 Text(tr("How to use")).font(.headline).foregroundStyle(Palette.onSurface).padding(.top, 6)
                 HelpBlocks(blocks: topic.use)
-                if let p = topic.image, let url = URL(string: scheme == .dark ? p.dark : p.light, relativeTo: HelpDoc.base) {
+                if let p = topic.image, let url = HelpDoc.picture(scheme == .dark ? p.dark : p.light) {
                     // The site's screenshot; no room taken if it can't be fetched.
                     AsyncImage(url: url) { phase in
                         switch phase {

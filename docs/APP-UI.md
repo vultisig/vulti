@@ -1261,9 +1261,9 @@ the ones to change before it asks for any password. The decoy vault shows the sa
 
     **Grok bot / remote**, a bot on its own server (REMOTE-AGENT.md), three:
     1. "Copy this to the bot. It installs Vulti's agent, joins, then changes
-       them." The prompt: install `vulti-agent` with `curl -fsSL
-       https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz
-       | tar xz` (arm64 likewise, Java included); run `vulti-agent/bin/vulti-agent
+       them." The prompt: install `vulti-agent` with `curl -fsSLO
+       https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz`,
+       unpacked only if it matches the release's `SHA256SUMS` (arm64 likewise, Java included); run `vulti-agent/bin/vulti-agent
        --name "YOUR NAME" join 'CODE'` with the share code it is sent; add
        `{"mcpServers":{"vulti":{"command":"/full/path/vulti-agent/bin/vulti-agent","args":["mcp"]}}}`;
        then for each site in `vulti_list`: `vulti_get`, a new password from

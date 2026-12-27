@@ -202,8 +202,9 @@ enum AgentMCP {
 
         /// The release asset a remote bot downloads (desktop/build.gradle.kts agentTar, attached to each GitHub release).
         static func agentDownload(_ arch: String) -> String {
-            "https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-\(arch).tar.gz"
+            "\(downloads)/vulti-agent-linux-\(arch).tar.gz"
         }
+        private static let downloads = "https://github.com/vultisig/vulti/releases/latest/download"
 
         /// What the user copies to the agent: install Vulti, then do the job.
         func prompt(helper: String) -> String {
@@ -211,9 +212,10 @@ enum AgentMCP {
                 return """
                 Install Vulti's agent, join the logins I share with you, then change their weak and reused passwords.
 
-                1. Install it once on your server. Java is included. Keep the extracted folder together.
-                curl -fsSL \(Self.agentDownload("x64")) | tar xz
-                On an ARM server: \(Self.agentDownload("arm64"))
+                1. Install it once on your server. Java is included. Keep the extracted folder together. The second line unpacks it only if its checksum is right.
+                curl -fsSLO \(Self.agentDownload("x64"))
+                curl -fsSL \(Self.downloads)/SHA256SUMS | sha256sum --check --ignore-missing && tar xzf vulti-agent-linux-x64.tar.gz
+                On an ARM server, use vulti-agent-linux-arm64.tar.gz in both lines.
 
                 2. I will send you a share code. Run this as soon as you get it, while I keep the code on my screen, with your own name and the code:
                 vulti-agent/bin/vulti-agent --name "YOUR NAME" join 'CODE'
