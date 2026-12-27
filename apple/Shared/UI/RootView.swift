@@ -439,9 +439,8 @@ struct SetupChoice: View {
             ForEach(Self.setups, id: \.devices) { s in
                 let needsWatch = s.devices == 0 && !watch
                 let line = needsWatch ? tr("Needs a paired watch") : s.line
-                SetupRow(symbols: s.symbols, line: line, recommended: s.devices == 3) { pick(s.devices) }
+                SetupRow(symbols: s.symbols, line: line, recommended: s.devices == 3, faint: needsWatch) { pick(s.devices) }
                     .disabled(needsWatch)
-                    .opacity(needsWatch ? 0.55 : 1)
                     .accessibilityLabel("\(s.spoken). \(line)")
             }
         }
@@ -472,26 +471,35 @@ struct SetupPictures: View {
 }
 
 /// One setup to tap: its pictures over its line; the recommended one is gold.
+/// One that can't be chosen has faint pictures, and its line, which says why, stays readable.
 private struct SetupRow: View {
     let symbols: [String]
     let line: String
     let recommended: Bool
+    let faint: Bool
     let pick: () -> Void
 
     var body: some View {
         Button(action: pick) {
             VStack(spacing: 8) {
-                SetupPictures(symbols: symbols, gold: recommended)
+                SetupPictures(symbols: symbols, gold: recommended).opacity(faint ? 0.55 : 1)
                 Text(line).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: .infinity)
             .background(recommended ? Palette.primary.opacity(0.16) : Palette.surface, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(recommended ? Palette.primary : Palette.outlineVariant.opacity(0.6),
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(recommended ? Palette.primary : Palette.outlineVariant.opacity(faint ? 0.33 : 0.6),
                                                                      lineWidth: recommended ? 2 : 1))
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SetupRowStyle())
+    }
+}
+
+/// As `.plain`, which would also fade the line of a disabled row.
+private struct SetupRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 

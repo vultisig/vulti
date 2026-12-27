@@ -377,7 +377,7 @@ never shared, and neither are the photos kept with a card or an ID.
     open the vault"
   - phone + watch + code (a co-signer; phones only, not listed on a
     computer): "Your watch opens the vault when it's near". With no watch
-    paired it is greyed and its line is "Needs a paired watch"; an Android phone shows it as usable until Android lets the app see
+    paired its pictures are faint, it can't be tapped and its line is "Needs a paired watch"; an Android phone shows it as usable until Android lets the app see
     the paired devices
   - phone + phone + key, or laptop + phone + key (2 devices): "Plus an emergency key, if a device is
     lost"

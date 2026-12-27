@@ -78,8 +78,8 @@ fun SetupPictures(devices: Int) {
 
 /** A setup's pictures joined by "+". */
 @Composable
-private fun Pictures(icons: List<ImageVector>, tint: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun Pictures(icons: List<ImageVector>, tint: Color, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         icons.forEachIndexed { i, icon ->
             if (i > 0) Icon(Icons.Add, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Icon(icon, null, Modifier.size(30.dp), tint = tint)
@@ -87,7 +87,10 @@ private fun Pictures(icons: List<ImageVector>, tint: Color) {
     }
 }
 
-/** One setup to tap: its pictures over its line; the recommended one is gold. */
+/**
+ * One setup to tap: its pictures over its line; the recommended one is gold.
+ * One that can't be chosen has faint pictures, and its line, which says why, stays readable.
+ */
 @Composable
 private fun SetupRow(s: Setup, needsWatch: Boolean, pick: () -> Unit) {
     val line = if (needsWatch) tr("Needs a paired watch") else setupLine(s.devices)
@@ -95,16 +98,16 @@ private fun SetupRow(s: Setup, needsWatch: Boolean, pick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     val gold = MaterialTheme.colorScheme.primary
     Box(
-        Modifier.fillMaxWidth().alpha(if (needsWatch) 0.55f else 1f).clip(shape)
+        Modifier.fillMaxWidth().clip(shape)
             .background(if (recommended) gold.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface)
-            .border(if (recommended) 2.dp else 1.dp, if (recommended) gold else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), shape)
+            .border(if (recommended) 2.dp else 1.dp, if (recommended) gold else MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (needsWatch) 0.33f else 0.6f), shape)
             .clickable(enabled = !needsWatch, role = Role.Button, onClick = pick)
             .clearAndSetSemantics { contentDescription = s.spoken + ". " + line },
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pictures(s.icons, if (recommended) gold else MaterialTheme.colorScheme.onSurfaceVariant)
+            Pictures(s.icons, if (recommended) gold else MaterialTheme.colorScheme.onSurfaceVariant, Modifier.alpha(if (needsWatch) 0.55f else 1f))
             Text(line, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
