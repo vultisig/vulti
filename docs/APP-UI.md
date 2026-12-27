@@ -376,9 +376,9 @@ never shared, and neither are the photos kept with a card or an ID.
   - phone + key + code, or laptop + key + code (1 device): "Use the code or the key each time you
     open the vault"
   - phone + watch + code (a co-signer; phones only, not listed on a
-    computer): "Your watch opens the vault when it's near". Greyed with "Soon" on an iPhone with no watch paired, and with "No watch" on an
-    Android phone with none (shown as usable until Android lets the app see
-    the paired devices)
+    computer): "Your watch opens the vault when it's near". With no watch
+    paired it is greyed and its line is "Needs a paired watch"; an Android phone shows it as usable until Android lets the app see
+    the paired devices
   - phone + phone + key, or laptop + phone + key (2 devices): "Plus an emergency key, if a device is
     lost"
   - phone + laptop + phone, or laptop + phone + phone (3 devices), gold: "Recommended. Any two of them

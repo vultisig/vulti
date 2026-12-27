@@ -568,10 +568,10 @@
       "words": [],
       "retake": "by hand in the iPhone simulator (Mac)",
       "taken": {
-        "code": "131f6962543fac23",
+        "code": "dc1a117603e1f6f5",
         "files": "6e409d94b0adc4d5"
       },
-      "same": "Every step and button is as in 26.9. The first screen's logo is now bigger, without the name under it, and a few lines are shorter; only Apple's reviewers see it"
+      "same": "Every step and button is as in 26.9. The first screen's logo is bigger, without the name under it, and a few lines are shorter; the greyed watch row, on screen for two seconds, now says it needs a paired watch instead of Soon. Only Apple's reviewers see it"
     },
     "play-get": {
       "shows": "Two logins found while locked, Google Play",

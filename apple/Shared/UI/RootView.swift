@@ -406,7 +406,7 @@ enum VaultNames {
 /// it means under them. The device in hand is drawn first: the computer in
 /// every setup on a Mac, the phone on an iPhone. A tap goes on to the name.
 /// 3 devices is the recommended one, in gold. The watch (a co-signer, SPEC.md
-/// 6.35) is offered on iPhone only, and says "Soon" with none paired.
+/// 6.35) is offered on iPhone only; with none paired, its row says it needs one.
 struct SetupChoice: View {
     var watch = false
     let pick: (_ devices: Int) -> Void
@@ -437,9 +437,12 @@ struct SetupChoice: View {
     var body: some View {
         VStack(spacing: 12) {
             ForEach(Self.setups, id: \.devices) { s in
-                let soon = s.devices == 0 && !watch
-                SetupRow(symbols: s.symbols, line: s.line, recommended: s.devices == 3, soon: soon) { pick(s.devices) }
-                    .accessibilityLabel("\(s.spoken). \(s.line)\(soon ? ". " + tr("Soon") : "")")
+                let needsWatch = s.devices == 0 && !watch
+                let line = needsWatch ? tr("Needs a paired watch") : s.line
+                SetupRow(symbols: s.symbols, line: line, recommended: s.devices == 3) { pick(s.devices) }
+                    .disabled(needsWatch)
+                    .opacity(needsWatch ? 0.55 : 1)
+                    .accessibilityLabel("\(s.spoken). \(line)")
             }
         }
         .frame(maxWidth: 400)
@@ -473,7 +476,6 @@ private struct SetupRow: View {
     let symbols: [String]
     let line: String
     let recommended: Bool
-    let soon: Bool
     let pick: () -> Void
 
     var body: some View {
@@ -484,22 +486,12 @@ private struct SetupRow: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: .infinity)
-            .overlay(alignment: .topTrailing) {
-                if soon {
-                    Text(tr("Soon")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Palette.surfaceContainerHigh, in: Capsule())
-                        .padding(10)
-                }
-            }
             .background(recommended ? Palette.primary.opacity(0.16) : Palette.surface, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(recommended ? Palette.primary : Palette.outlineVariant.opacity(0.6),
                                                                      lineWidth: recommended ? 2 : 1))
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .disabled(soon)
-        .opacity(soon ? 0.55 : 1)
     }
 }
 

@@ -2,7 +2,7 @@
 // step: each setup drawn as its devices and keys joined by "+", with what it
 // means under them. A tap goes on to the name. 3 devices is the recommended
 // one, in gold. The watch (a co-signer, SPEC.md 6.35) can be
-// tapped where one is paired.
+// tapped where one is paired; elsewhere its row says it needs one.
 package com.vulti.app.ui
 
 import androidx.compose.foundation.background
@@ -30,7 +30,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vulti.engine.say
@@ -67,7 +66,7 @@ private fun setupLine(devices: Int): String = when (devices) {
 @Composable
 fun SetupChoice(watch: Boolean, onPick: (Int) -> Unit) {
     Column(Modifier.widthIn(max = 400.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        setups.forEach { s -> SetupRow(s, soon = s.devices == 0 && !watch) { onPick(s.devices) } }
+        setups.forEach { s -> SetupRow(s, needsWatch = s.devices == 0 && !watch) { onPick(s.devices) } }
     }
 }
 
@@ -90,26 +89,24 @@ private fun Pictures(icons: List<ImageVector>, tint: Color) {
 
 /** One setup to tap: its pictures over its line; the recommended one is gold. */
 @Composable
-private fun SetupRow(s: Setup, soon: Boolean, pick: () -> Unit) {
+private fun SetupRow(s: Setup, needsWatch: Boolean, pick: () -> Unit) {
+    val line = if (needsWatch) tr("Needs a paired watch") else setupLine(s.devices)
     val recommended = s.devices == 3
     val shape = RoundedCornerShape(14.dp)
     val gold = MaterialTheme.colorScheme.primary
     Box(
-        Modifier.fillMaxWidth().alpha(if (soon) 0.55f else 1f).clip(shape)
+        Modifier.fillMaxWidth().alpha(if (needsWatch) 0.55f else 1f).clip(shape)
             .background(if (recommended) gold.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface)
             .border(if (recommended) 2.dp else 1.dp, if (recommended) gold else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), shape)
-            .clickable(enabled = !soon, role = Role.Button, onClick = pick)
-            .clearAndSetSemantics { contentDescription = s.spoken + ". " + setupLine(s.devices) + if (soon) ". " + tr("Needs a paired watch") else "" },
+            .clickable(enabled = !needsWatch, role = Role.Button, onClick = pick)
+            .clearAndSetSemantics { contentDescription = s.spoken + ". " + line },
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Pictures(s.icons, if (recommended) gold else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(setupLine(s.devices), style = MaterialTheme.typography.bodyMedium,
+            Text(line, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
-        if (soon) Text(tr("No watch"), Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
