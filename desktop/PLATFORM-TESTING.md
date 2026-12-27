@@ -79,7 +79,7 @@ On an account with only a password (Settings > Accounts > Sign-in options: no PI
 2. `userCheck.verify` returns `false (not verified)` at once or after a Windows message "Windows Hello isn't set up"; no crash.
 3. In the app: the UI tells the user to set up a Windows Hello PIN (app side; check it does).
 4. Set up a PIN; within 10 s `available` turns `true` (the result is cached for 10 s).
-5. Cloud-agent Windows Server VMs have no Hello. Launch the build-tree app with `VULTI_DEV=1` (exact value): PlatformFactory picks DevPlatform, unlock answers yes, data in `%LOCALAPPDATA%\Vulti-Desktop-dev`. Without that flag, and in every release build, Hello is still required.
+5. Cloud-agent Windows Server VMs have no Hello. Launch the build-tree app with `VULTI_DEV=1` (exact value): PlatformFactory picks DevPlatform, unlock answers yes, data in `%LOCALAPPDATA%\Vulti-Desktop-dev`. Without that flag, and in every packaged app (which ignores it), Hello is still required.
 
 ### W4. Session lock
 

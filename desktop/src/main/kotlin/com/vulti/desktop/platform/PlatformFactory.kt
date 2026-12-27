@@ -11,7 +11,7 @@ object PlatformFactory {
 
     @Volatile private var chosen: Platform? = null
 
-    /** The one Platform of this process: macOS and VULTI_DEV=1 get the development platform. */
+    /** The one Platform of this process: macOS and, from the build tree, VULTI_DEV=1 get the development platform. */
     fun forThisSystem(): Platform = chosen ?: synchronized(this) {
         chosen ?: create(System.getProperty("os.name").orEmpty(), vultiDevEnabled()).also { chosen = it }
     }

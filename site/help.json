@@ -182,7 +182,7 @@
       "p": "Each device keeps a local quick store that never syncs. Each site has a slot, found like a [vault name's](#name) with the hardware device key. The slot holds that site's logins, encrypted. The table contains no host names."
      },
      {
-      "p": "The [device key](#settings) needs a user check (on Android and desktop, one check lasts 15 seconds). The quick store is rebuilt after each full unlock. What items keep out of it is under [items](#items)."
+      "p": "The [device key](#settings) needs a user check (on Android and desktop, one check lasts 15 seconds). On Windows and Linux, Vulti does the asking, not the TPM, so another program running as you could use the key without a check. The quick store is rebuilt after each full unlock. What items keep out of it is under [items](#items)."
      },
      {
       "p": "The app, not the hardware, enforces one site per approval. Someone with the device and its passcode can approve guesses one at a time, slowed by the rate limit."
@@ -981,7 +981,7 @@
     },
     "tech": [
      {
-      "p": "Each device has two hardware keys, separate from any vault: an ECDSA identity key for handshakes, and an ECDH device key for slots, which needs a user check. They live in the Secure Enclave, StrongBox or TEE, or the TPM. Settings shows \"Software\" if a device fell back to software."
+      "p": "Each device has two hardware keys, separate from any vault: an ECDSA identity key for handshakes, and an ECDH device key for slots, which needs a [user check](#get). They live in the Secure Enclave, StrongBox or TEE, or the TPM. Settings shows \"Software\" if a device fell back to software."
      },
      {
       "p": "The key share isn't a hardware key. It's stored in the vault's slot and used in memory."

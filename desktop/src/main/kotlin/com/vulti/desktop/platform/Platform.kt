@@ -262,7 +262,11 @@ interface Platform {
 }
 
 /**
- * Development / test unlock: only the exact environment value `VULTI_DEV=1`.
- * Release and production builds never set it; any other value is ignored.
+ * Development / test unlock: only the exact environment value `VULTI_DEV=1`,
+ * and never in a packaged app, whatever its environment says.
  */
-fun vultiDevEnabled(value: String? = System.getenv("VULTI_DEV")): Boolean = value == "1"
+fun vultiDevEnabled(value: String? = System.getenv("VULTI_DEV"), packaged: Boolean = packagedApp()): Boolean =
+    value == "1" && !packaged
+
+/** Started by the launcher jpackage makes (every installer's), which passes its own path; a run from the build tree has none. */
+fun packagedApp(): Boolean = System.getProperty("jpackage.app-path") != null
