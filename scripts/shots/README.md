@@ -30,7 +30,7 @@ with the new pictures.
 
 ## Android (`android-shots.py`)
 
-    python3 scripts/shots/android-shots.py && zsh scripts/shots/play-shots.sh
+    python3 scripts/shots/android-shots.py && node scripts/shots/panels/render.mjs
 
 The shots come from the real app, a debug build, on an emulator (AVD
 `vulti-store`, Pixel 9, Android 16 `google_apis` arm64, 1080 × 2424, screen
@@ -42,8 +42,17 @@ ever used: a phone may be plugged in. Build first with
 `./gradlew :vault:assembleDebug`. When a button's words change, it stops with
 what it looked for and what is on the screen.
 
-## Play feature graphic
+## Store listing panels (`panels/`)
 
-`play-shots.sh` makes it, with `swift scripts/shots/render-html.swift scripts/shots/feature-graphic.html
-docs/store/assets/play/feature-graphic.png 1024 500`, which
-renders the HTML with WebKit to an opaque PNG (Play refuses alpha).
+    node scripts/shots/panels/render.mjs
+
+Makes every picture the listings show: `app-store/panels/6.9` and `6.3`,
+`play/panels`, and Play's banner (`feature-graphic.html`), all opaque PNGs. It
+needs Playwright with Chromium and runs on any system. `panels.html` holds the
+headlines, layout and colours. Every screen, and every enlarged piece, is a crop
+of a capture made above, so run it after retaking any. A crop is given in the
+capture's pixels: if a screen's layout moves, look at the panels and set it
+again. Headlines must be true of the app (docs/store/store-listing.md).
+
+The font is Schibsted Grotesk (`panels/font`, SIL Open Font License); it is not
+in any app.

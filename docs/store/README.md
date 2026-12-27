@@ -124,7 +124,7 @@ notarized download, not on the Mac App Store.
 | Item | Status | Where |
 |---|---|---|
 | App icon 1024 | ✅ | apple/Phone/Assets.xcassets/AppIcon.appiconset/icon-1024.png (in the build) |
-| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`, and uploaded 2026-12-25; retaken again for 26.9, uploaded 2026-12-27 |
+| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`, and uploaded 2026-12-25; retaken again for 26.9, uploaded 2026-12-27. Designed panels for the next upload, not uploaded yet: assets/app-store/panels/6.3 and 6.9, 8 each |
 | Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, retaken for 26.9 and uploaded 2026-12-27. They show the version, so retake them for every release, which `pictures.py` does not ask for: `zsh scripts/shots/watch.sh` |
 | Name, subtitle, promo text, description, keywords | ✏️ | store-listing.md |
 | Category, age rating answers | ✏️ | store-listing.md |
@@ -139,8 +139,8 @@ notarized download, not on the Mac App Store.
 |---|---|---|
 | Package name | ✏️ | `org.vulti.app` (android/vault), as on Apple. Permanent after the first upload; a new Play app, since `com.vulti.app` was the internal test's. (`com.vulti.devicetest` is the test module, android/app, never uploaded) |
 | App icon 512 × 512 | ✅ | assets/play/icon-512.png (from the iOS 1024 icon) |
-| Feature graphic 1024 × 500 | ✅ | assets/play/feature-graphic.png (headline is draft copy) |
-| Phone screenshots (2–8, 9:16) | ✅ | assets/play/phone/light (6, 1080 × 1920, captioned; captions are draft copy), dark the same. Retaken 2026-12-27 for 26.9. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
+| Feature graphic 1024 × 500 | ✅ | assets/play/feature-graphic.png, in the panels' look; not uploaded yet |
+| Phone screenshots (2–8, 9:16) | ✅ | assets/play/panels (6, 1080 × 1920), not uploaded yet. Captures retaken 2026-12-27 for 26.9. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
 | Title, short and full description | ✏️ | store-listing.md |
 | Category, content rating (IARC) answers | ✏️ | store-listing.md |
 | Data safety answers | ✏️ | store-listing.md (Device ID, processed ephemerally) |
@@ -154,13 +154,16 @@ All are of a demo vault (alex@morgan.example), never a real one; the
 recipe and scripts are in [scripts/shots](../../scripts/shots/README.md).
 The site's own images (site/img) come from the same iPhone and Mac run.
 
-| App Store (6.9") | Play |
+The listing pictures are the panels, made from those captures by
+`node scripts/shots/panels/render.mjs`:
+
+| App Store | Play |
 |---|---|
-| 01 locked home (Get) | 01 a lookup while locked |
-| 02 the vault | 02 the vault |
-| 03 a login with its 2FA code | 03 a login with its 2FA code |
-| 04 a 2FA code asked from another device | 04 the picture key |
-| 05 setup: scan with your other device | 05 password health |
-| 06 password health | 06 files |
-| 07 files | |
-| 08 a card | |
+| 01 No master password (locked home) | 01 No master password (the vault) |
+| 02 Each device holds part of the key (setup) | 02 Hide your key in a picture |
+| 03 Everything in one vault | 03 Look up a login while locked |
+| 04 The password and its 2FA code, together | 04 The password and its 2FA code, together |
+| 05 Get a 2FA code while locked | 05 Find reused and weak passwords |
+| 06 Hide a spare key in a picture | 06 Files, locked up too |
+| 07 Find reused and weak passwords | |
+| 08 Files and cards, locked up too | |

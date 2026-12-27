@@ -238,7 +238,8 @@
     "site-iphone-keypick": {
       "shows": "Choosing the picture for the emergency key, on the site",
       "files": [
-        "site/img/ios-keypick-*.png"
+        "site/img/ios-keypick-*.png",
+        "docs/store/assets/app-store/panels/*/06-key.png"
       ],
       "look": "apple",
       "code": [
@@ -252,16 +253,17 @@
         "Upload a picture",
         "Or pick one"
       ],
-      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "retake": "zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "b886910e40a70d57",
-        "files": "de9fd984cc3cb4f3"
+        "files": "96059e761d00a121"
       }
     },
     "site-iphone-key": {
       "shows": "The picture with the emergency key in it, on the site",
       "files": [
-        "site/img/ios-key-*.png"
+        "site/img/ios-key-*.png",
+        "docs/store/assets/app-store/panels/*/06-key.png"
       ],
       "look": "apple",
       "code": [
@@ -274,10 +276,10 @@
         "Save image",
         "Save to Files"
       ],
-      "retake": "zsh scripts/shots/take.sh (Mac)",
+      "retake": "zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "f774ac7cbd0a8087",
-        "files": "bc755e45df5ee66b"
+        "files": "3e99b634adfe6d89"
       }
     },
     "site-mac-vault": {
@@ -348,7 +350,8 @@
     "app-store-locked": {
       "shows": "The locked home, App Store",
       "files": [
-        "docs/store/assets/app-store/6.*/*/01-locked.png"
+        "docs/store/assets/app-store/6.*/*/01-locked.png",
+        "docs/store/assets/app-store/panels/*/01-locked.png"
       ],
       "look": "apple",
       "code": [
@@ -361,16 +364,17 @@
         "Scan",
         "Unlock"
       ],
-      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "0915704dbea0b4ad",
-        "files": "67f58d3613f2a448"
+        "files": "8f6d949732aaaeb3"
       }
     },
     "app-store-list": {
       "shows": "The unlocked list, App Store",
       "files": [
-        "docs/store/assets/app-store/6.*/*/02-list.png"
+        "docs/store/assets/app-store/6.*/*/02-list.png",
+        "docs/store/assets/app-store/panels/*/03-list.png"
       ],
       "look": "apple",
       "code": [
@@ -386,16 +390,17 @@
         "Recent",
         "Search"
       ],
-      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "1e75058944b7dbc8",
-        "files": "5c0a221b7582cae4"
+        "files": "fc8c845eed53afbd"
       }
     },
     "app-store-detail": {
       "shows": "A login, App Store",
       "files": [
-        "docs/store/assets/app-store/6.*/*/03-detail.png"
+        "docs/store/assets/app-store/6.*/*/03-detail.png",
+        "docs/store/assets/app-store/panels/*/04-detail.png"
       ],
       "look": "apple",
       "code": [
@@ -415,16 +420,17 @@
         "No label",
         "Show in decoy"
       ],
-      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "b9ad1e57f4684809",
-        "files": "1e3c412e2bf0b57c"
+        "files": "587ea5414f9042f4"
       }
     },
     "app-store-code": {
       "shows": "A 2FA code on a locked iPhone, App Store",
       "files": [
-        "docs/store/assets/app-store/6.*/*/04-code.png"
+        "docs/store/assets/app-store/6.*/*/04-code.png",
+        "docs/store/assets/app-store/panels/*/05-code.png"
       ],
       "look": "apple",
       "code": [
@@ -436,16 +442,17 @@
       "words": [
         "One-time code"
       ],
-      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "4a66cc2436c8af2c",
-        "files": "3b6e0e38a31121e2"
+        "files": "a4d858ec24fa2131"
       }
     },
     "app-store-setup-qr": {
       "shows": "The setup code, App Store",
       "files": [
-        "docs/store/assets/app-store/6.*/*/05-setup-qr.png"
+        "docs/store/assets/app-store/6.*/*/05-setup-qr.png",
+        "docs/store/assets/app-store/panels/*/02-setup-qr.png"
       ],
       "look": "apple",
       "code": [
@@ -457,16 +464,17 @@
         "Waiting to join",
         "Scan with your other device"
       ],
-      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "e0c03887208ecf2c",
-        "files": "d9fb05fc531405c3"
+        "files": "013da6ce1e1aa418"
       }
     },
     "app-store-health": {
       "shows": "Password health, App Store",
       "files": [
-        "docs/store/assets/app-store/6.*/*/06-health.png"
+        "docs/store/assets/app-store/6.*/*/06-health.png",
+        "docs/store/assets/app-store/panels/*/07-health.png"
       ],
       "look": "apple",
       "code": [
@@ -481,17 +489,17 @@
         "Weak",
         "No one-time code"
       ],
-      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "f992bf0fa4c5498d",
-        "files": "1a38aa5cde11d4b4"
-      },
-      "same": "Retaken for 26.9 and identical: the changed text is below the part shown"
+        "files": "f7a5e08a12230c98"
+      }
     },
     "app-store-files": {
       "shows": "Files and folders, App Store",
       "files": [
-        "docs/store/assets/app-store/6.*/*/07-files.png"
+        "docs/store/assets/app-store/6.*/*/07-files.png",
+        "docs/store/assets/app-store/panels/*/08-files.png"
       ],
       "look": "apple",
       "code": [
@@ -504,17 +512,17 @@
         "Files",
         "Secure note"
       ],
-      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "4f1512aa0fb4f38e",
-        "files": "404f00d1505dc13b"
-      },
-      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+        "files": "fb9490e9597a2379"
+      }
     },
     "app-store-card": {
       "shows": "A payment card, App Store",
       "files": [
-        "docs/store/assets/app-store/6.*/*/08-card.png"
+        "docs/store/assets/app-store/6.*/*/08-card.png",
+        "docs/store/assets/app-store/panels/*/08-files.png"
       ],
       "look": "apple",
       "code": [
@@ -525,10 +533,10 @@
       "words": [
         "Show in decoy"
       ],
-      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh (Mac)",
+      "retake": "APPSTORE_ONLY=1 zsh scripts/shots/take.sh && node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "3c34117b121bb03d",
-        "files": "94132394e59e5497"
+        "files": "67d0961bb061a123"
       }
     },
     "app-store-watch": {
@@ -577,7 +585,7 @@
       "shows": "Two logins found while locked, Google Play",
       "files": [
         "docs/store/assets/play/raw/get-*.png",
-        "docs/store/assets/play/phone/*/01-get.png"
+        "docs/store/assets/play/panels/03-get.png"
       ],
       "look": "android",
       "code": [
@@ -589,17 +597,17 @@
         "2FA code on your other device",
         "Get"
       ],
-      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "1fbabc6b938f7807",
-        "files": "692c3a7ef28520e7"
+        "files": "63b818a72e8ae178"
       }
     },
     "play-list": {
       "shows": "The unlocked list, Google Play",
       "files": [
         "docs/store/assets/play/raw/list-*.png",
-        "docs/store/assets/play/phone/*/02-list.png"
+        "docs/store/assets/play/panels/01-list.png"
       ],
       "look": "android",
       "code": [
@@ -616,17 +624,17 @@
         "Password health",
         "Opened with your key"
       ],
-      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "1a33e88a70666335",
-        "files": "36063df4129a6250"
+        "files": "228ae6bae95adddb"
       }
     },
     "play-detail": {
       "shows": "A login, Google Play",
       "files": [
         "docs/store/assets/play/raw/detail-*.png",
-        "docs/store/assets/play/phone/*/03-detail.png"
+        "docs/store/assets/play/panels/04-detail.png"
       ],
       "look": "android",
       "code": [
@@ -642,17 +650,17 @@
         "Change password on site",
         "Show in decoy"
       ],
-      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "c626caedb6688da7",
-        "files": "2d50f2097bbdea50"
+        "files": "75397ffaa7e5aec6"
       }
     },
     "play-keypick": {
       "shows": "Choosing the picture for the picture key, Google Play",
       "files": [
         "docs/store/assets/play/raw/keypick-*.png",
-        "docs/store/assets/play/phone/*/04-keypick.png"
+        "docs/store/assets/play/panels/02-keypick.png"
       ],
       "look": "android",
       "code": [
@@ -665,17 +673,17 @@
         "Choose a picture to hide it in",
         "Upload a picture"
       ],
-      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "e84508c8f94cbdcc",
-        "files": "3d63cba08602b91f"
+        "files": "30fdb0150a004bc5"
       }
     },
     "play-health": {
       "shows": "Password health, Google Play",
       "files": [
         "docs/store/assets/play/raw/health-*.png",
-        "docs/store/assets/play/phone/*/05-health.png"
+        "docs/store/assets/play/panels/05-health.png"
       ],
       "look": "android",
       "code": [
@@ -688,18 +696,17 @@
         "Reused",
         "Weak"
       ],
-      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "7ee130dbed25bc7a",
-        "files": "75cee03b6cea2642"
-      },
-      "same": "Retaken for 26.7 on 24 December 2026: it came out the same"
+        "files": "ae5816acac842ad9"
+      }
     },
     "play-files": {
       "shows": "Files, Google Play",
       "files": [
         "docs/store/assets/play/raw/files-*.png",
-        "docs/store/assets/play/phone/*/06-files.png"
+        "docs/store/assets/play/panels/06-files.png"
       ],
       "look": "android",
       "code": [
@@ -713,28 +720,27 @@
         "Files",
         "Search"
       ],
-      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
         "code": "4c7cef53f810e2c5",
-        "files": "1b7bc5dca8fc014d"
+        "files": "c13f46f50d9c47b3"
       }
     },
     "play-feature": {
-      "shows": "Get and the list, in Play's banner",
+      "shows": "The list, in Play's banner",
       "files": [
         "docs/store/assets/play/feature-graphic.png"
       ],
       "look": null,
       "code": [
         "scripts/shots/feature-graphic.html",
-        "docs/store/assets/play/raw/get-light.png",
         "docs/store/assets/play/raw/list-light.png"
       ],
       "words": [],
-      "retake": "python3 scripts/shots/android-shots.py, then zsh scripts/shots/play-shots.sh (Mac)",
+      "retake": "python3 scripts/shots/android-shots.py, then node scripts/shots/panels/render.mjs (Mac)",
       "taken": {
-        "code": "d9b200bb5c900100",
-        "files": "1567d991e5a1b262"
+        "code": "1864d25ec35a7d73",
+        "files": "2c7a471fcabe13b1"
       }
     },
     "chrome-home": {
