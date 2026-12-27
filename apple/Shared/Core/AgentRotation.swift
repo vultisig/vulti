@@ -320,7 +320,9 @@ actor AgentRotations {
 
     // MARK: grant
 
-    /// Asks the user, in the app, which logins the agent may change.
+    /// Asks the user, in the app, which logins the agent may change. The
+    /// answer replaces the grant before it: a rotation of a login it leaves
+    /// out ends, as at `end`.
     func requestAccess(reason: String) async throws -> (logins: [AgentLogin], until: Date) {
         guard let s = await session() else { throw AgentFailure(Self.lockedText) }
         let all = Self.logins(await s.contents.entries, now: clock())
@@ -337,7 +339,10 @@ actor AgentRotations {
                       vault: s.stored.vaultPublicKey, session: ObjectIdentifier(s))
         grant = g
         made = []
+        let out = rotations.filter { !g.ids.contains($0.value.entryId) }
+        for id in out.keys { rotations[id] = nil }
         store(g)
+        await dropNew(Array(out.values), in: s)
         changed(g)
         return (all.filter { g.ids.contains($0.id) }, g.until)
     }
@@ -388,9 +393,17 @@ actor AgentRotations {
     private func dropUnfilled(in s: VaultSession?, startedBefore: Date = .distantFuture) async {
         guard let s else { return }
         for (id, r) in rotations where r.open && !r.changeFilled && r.startedAt < startedBefore {
-            if let p = await s.contents.pending.first(where: { $0.record == r.record }) { try? await s.resolve(p, .reject) }
+            await dropNew([r], in: s)
             rotations[id]?.state = .aborted
             rotations[id]?.armedUntil = nil
+        }
+    }
+
+    /// Discards the new passwords that never went into a change form; one
+    /// that did stays a pending save.
+    private func dropNew(_ from: [Rotation], in s: VaultSession) async {
+        for r in from where r.holds && !r.changeFilled {
+            if let p = await s.contents.pending.first(where: { $0.record == r.record }) { try? await s.resolve(p, .reject) }
         }
     }
 

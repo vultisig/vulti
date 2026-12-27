@@ -2493,7 +2493,8 @@ grant ends at that time, when the user presses End on the list's banner, or
 at `vulti_end_session`. A lock pauses it: while locked every tool answers
 that Vulti is locked, and the next unlock of the same vault carries the
 grant on until its time (another vault unlocked ends it). Rotations open at
-the lock are not carried on (below). While a grant
+the lock are not carried on (below). A new answer to `vulti_request_access`
+replaces the grant: rotations of logins it leaves out end, and the others go on. While a grant
 holds, idle time does not lock the app, so an agent can work unattended for
 the time the user gave; every other lock (by hand, and on the Mac the
 computer sleeping, the screen locking or the window closing) still locks.

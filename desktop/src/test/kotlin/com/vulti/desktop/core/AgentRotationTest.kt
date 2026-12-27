@@ -414,6 +414,38 @@ class AgentRotationTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /** Access given again without a login: its open change can't be filled or finished any more. */
+    @Test fun aNewAnswerEndsTheChangesItLeavesOut() {
+        val (d, a, _) = newVault()
+        d.add("shop.example", "me", "password1")
+        d.add("bank.example", "me", "password2")
+        d.add("mail.example", "me", "password3")
+        fun id(site: String) = login(d.state.entries, site)!!.id
+        fun fill(host: String) = BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to host), d.model.browserActions, fromBrowser = true)["fill"]
+        fun start(site: String) = tool(d, "vulti_start_rotation", mapOf("login_id" to id(site)))["rotation_id"] as String
+        fun arm(rotation: String) = tool(d, "vulti_arm_fill", mapOf("rotation_id" to rotation, "form" to "change"))
+        requestAccess(d) { ask -> ask.logins.map { it.id }.toSet() }
+        val shop = start("shop.example"); val bank = start("bank.example"); val mail = start("mail.example")
+        // The mail site's change form got its new password; the shop's is armed.
+        arm(mail)
+        assertNotNull(fill("mail.example"))
+        BrowserRequests.handle(mapOf("type" to "agent-filled", "rotation" to mail,
+            "filled" to mapOf("current_password" to true, "new_password_fields" to 2L)), d.model.browserActions)
+        arm(shop)
+        d.await("three new passwords") { it.pending.size == 3 }
+
+        requestAccess(d) { setOf(id("bank.example")) }
+        assertNull(fill("shop.example"), "a login left out is not filled")
+        for (gone in listOf(shop, mail)) for (t in listOf("vulti_rotation_status", "vulti_commit_rotation", "vulti_abort_rotation"))
+            assertEquals("No such rotation.", toolError(d, t, mapOf("rotation_id" to gone)), t)
+        // Never in a form: dropped. In a change form: the user settles it. Still allowed: goes on.
+        assertEquals(setOf("bank.example", "mail.example"), d.await("the shop's dropped") { it.pending.size == 2 }.pending.map { it.host }.toSet())
+        arm(bank)
+        assertNotNull(fill("bank.example"), "a login still allowed goes on")
+        assertEquals("password1", login(d.state.entries, "shop.example")!!.password)
+        lockBoth(d, a)
+    }
+
     /** Two vaults on this computer (SPEC.md 6.37): an agent's access is for the open one, never the other, whatever their names and logins. */
     @Test fun anAgentsAccessIsForTheOpenVaultNotTheOtherOne() {
         val (d, a, _) = newVault()

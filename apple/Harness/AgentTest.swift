@@ -378,6 +378,31 @@ enum AgentTest {
         check(!pendingNow.contains { $0.record == left.record } && pendingNow.contains { $0.record == changed.record } && endedGrant == nil,
               "end: an unfilled rotation is dropped, a change-filled one stays a pending save")
 
+        // Access given again without a login: its open change can't be filled or finished.
+        w.answer = AgentChoice(ids: [weak.id, twofa.id, fine.id], minutes: 30)
+        _ = try await agent.requestAccess(reason: "again")
+        let outArmed = try await agent.start(loginId: twofa.id, style: style)
+        let outFilled = try await agent.start(loginId: fine.id, style: style)
+        let stays = try await agent.start(loginId: weak.id, style: style)
+        _ = try await agent.arm(outFilled.id, form: "change")
+        _ = await agent.fill(host: "fine.example")
+        await agent.filled(outFilled.id, AgentFillReport(username: false, current: true, new: 2, code: false))
+        _ = try await agent.arm(outArmed.id, form: "change")
+        w.answer = AgentChoice(ids: [weak.id], minutes: 30)
+        _ = try await agent.requestAccess(reason: "again")
+        check(await agent.fill(host: "twofa.example") == nil, "asked again: a login left out is not filled")
+        let outStatus = await failure { _ = try await agent.status(outArmed.id) }
+        let outCommit = await failure { _ = try await agent.commit(outFilled.id) }
+        let outAbort = await failure { _ = try await agent.abort(outFilled.id) }
+        check(outStatus == "No such rotation." && outCommit == outStatus && outAbort == outStatus,
+              "asked again: a change of a login left out can't be finished")
+        let outPending = await session.contents.pending
+        check(!outPending.contains { $0.record == outArmed.record } && outPending.contains { $0.record == outFilled.record },
+              "asked again: its new password is dropped, or stays for the user once in a change form")
+        _ = try await agent.arm(stays.id, form: "change")
+        check(await agent.fill(host: "weak.example")?.new == stays.new, "asked again: a login still allowed goes on")
+        _ = try await agent.abort(stays.id)
+
         // Time and lock end access.
         _ = try await agent.requestAccess(reason: "again")
         w.now = w.now.addingTimeInterval(31 * 60)
@@ -586,7 +611,8 @@ enum AgentTest {
               "setup: Claude Code's command, quoted when the path has a space")
         check(AgentMCP.Setup.codex.snippet(helper: helper) == "[mcp_servers.vulti]\ncommand = \"\(helper)\"", "setup: Codex's config.toml")
         let remote = AgentMCP.Setup.remote.prompt(helper: helper)
-        check(remote.contains("curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz")
+        check(remote.contains("curl -fsSLO https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz\n")
+              && remote.contains("releases/latest/download/SHA256SUMS | sha256sum --check --ignore-missing && tar xzf vulti-agent-linux-x64.tar.gz\n")
               && remote.contains("vulti-agent-linux-arm64.tar.gz") && remote.contains("join 'CODE'")
               && remote.contains(#""args":["mcp"]"#) && !remote.contains(helper),
               "setup: a remote bot installs vulti-agent from the release, joins with the share code, runs its mcp")

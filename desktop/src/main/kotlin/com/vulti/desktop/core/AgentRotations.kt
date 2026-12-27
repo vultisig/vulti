@@ -266,7 +266,11 @@ class AgentRotations(
 
     // ------------------------------------------------------------------ grant
 
-    /** Asks the user, in the app, which logins the agent may change. */
+    /**
+     * Asks the user, in the app, which logins the agent may change. The answer
+     * replaces the grant before it: a rotation of a login it leaves out ends,
+     * as at [end].
+     */
     fun requestAccess(reason: String): Pair<List<AgentLogin>, Long> {
         val s = session() ?: throw AgentFailure(LOCKED)
         val all = logins(s.contents.entries, clock())
@@ -278,7 +282,12 @@ class AgentRotations(
         if (session() !== s) throw AgentFailure(LOCKED)
         val minutes = choice.minutes.coerceIn(1, MAX_MINUTES)
         val g = Grant(choice.ids.intersect(all.map { it.id }.toSet()), clock() + minutes * 60_000L, s.slot.name, s)
-        synchronized(lock) { grant = g; made.clear() }
+        val out = synchronized(lock) {
+            grant = g
+            made.clear()
+            rotations.values.filter { it.entryId !in g.ids }.onEach { rotations.remove(it.id) }
+        }
+        dropNew(s, out)
         changed(g)
         return all.filter { it.id in g.ids } to g.until
     }
@@ -322,10 +331,14 @@ class AgentRotations(
     /** Discards the new password of each open rotation (begun before [startedBefore]) that never went into a change form. */
     private fun dropUnfilled(s: VaultSession, startedBefore: Long = Long.MAX_VALUE) {
         val gone = synchronized(lock) { rotations.values.filter { it.open && !it.changeFilled && it.startedAt < startedBefore } }
-        for (r in gone) {
+        dropNew(s, gone)
+        synchronized(lock) { for (r in gone) rotations[r.id] = r.copy(state = State.ABORTED, armedUntil = null) }
+    }
+
+    /** Discards the new passwords of [from] that never went into a change form; one that did stays a pending save. */
+    private fun dropNew(s: VaultSession, from: List<Rotation>) {
+        for (r in from) if (r.holds && !r.changeFilled)
             s.contents.pending.firstOrNull { it.record == r.record }?.let { runCatching { s.resolve(it, SaveResolution.Reject) } }
-            synchronized(lock) { rotations[r.id] = r.copy(state = State.ABORTED, armedUntil = null) }
-        }
     }
 
 
