@@ -34,6 +34,7 @@
     </nav>
   </div>
 </header>
+<!-- Pictures: the first source is for scripts/build-help.py (the apps read the PNG); browsers skip it. -->
 <main class="wrap">
   <div class="title">
     <h1>Help and documentation</h1>
@@ -53,7 +54,7 @@
       <h3>How to use</h3>
       <ol><li>On a device with no vault, choose <b>Add vault</b>.</li><li>Type a vault name twice. Vulti doesn't store it, so pick a memorable one.</li><li>Choose your setup: three devices, two devices, one device, or a phone and its <a href="#watch">watch</a>.</li><li>On each other device, choose <b>Scan</b>, scan the code and approve. Numbered steps show each device as it joins.</li><li>With two devices, save the <a href="#emergency">emergency key</a> and let Vulti check it.</li></ol><p><b>One device:</b> Vulti makes a <b>picture key</b> for unlocking and a backup <b>QR code</b> with a passphrase (<a href="#emergency">using them</a>). Save both away from the device; Vulti checks both before saving the vault. Then back up the vault (the keys hold none of it) and add a second device when you can.</p><p>Do this somewhere private: setup has no confirmation code to catch someone on the same network.</p>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="The emergency key screen at the end of a two-device setup" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-key-dark.png" media="not all"><source srcset="img/ios-key-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-key-light.avif" type="image/avif"><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="The emergency key screen at the end of a two-device setup" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -69,7 +70,7 @@
       <h3>How to use</h3>
       <ul><li>Capitals and extra spaces are ignored.</li><li>The field starts empty, with no suggestions or history.</li><li>A forgotten name can't be recovered; the emergency key needs it too.</li><li>To change it, choose <b>Edit</b> by the name in Settings on any device; every device must take part.</li></ul>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-unlock-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-unlock-light.png" alt="The Unlock vault screen asking for the vault name" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-unlock-dark.png" media="not all"><source srcset="img/ios-unlock-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-unlock-light.avif" type="image/avif"><source srcset="img/ios-unlock-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-unlock-light.png" alt="The Unlock vault screen asking for the vault name" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -85,7 +86,7 @@
       <h3>How to use</h3>
       <ol><li>On one device, choose <b>Unlock</b>, type the name and approve. It shows a code.</li><li>Your other devices open their camera by themselves, on any network (an unlocked one locks first). Point one at the code and approve. Or choose <b>Scan</b>. On a phone, the Camera app also opens a Vulti code in Vulti.</li></ol><ul><li>Renaming the vault, adding a device and exporting the emergency key open the camera the same way.</li><li><b>Lock</b> closes the vault. Auto-lock is 15 minutes idle.</li><li>Phones lock when you leave Vulti. A Mac locks with its screen, on sleep or on a user switch.</li><li>For a third device, tap the link status at the bottom of the list.</li><li>The devices can be on different networks (see <a href="#sync">Syncing</a>).</li></ul>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-vault-light.png" alt="The unlocked vault list on an iPhone" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-vault-dark.png" media="not all"><source srcset="img/ios-vault-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-vault-light.avif" type="image/avif"><source srcset="img/ios-vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-vault-light.png" alt="The unlocked vault list on an iPhone" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -116,7 +117,7 @@
       <h3>How to use</h3>
       <ol><li>On the locked screen, type a site (<code>bank.com</code> or <code>bank</code>).</li><li>Choose <b>Get</b> and approve.</li><li>Copy the username, password or 2FA code.</li></ol><ul><li>Copied passwords clear after 60 seconds where the system allows.</li><li>Get also finds <a href="#items">items</a> by any title word or by kind: <code>card</code>, <code>id</code>, <code>wifi</code>, <code>note</code>, <code>ssh</code>.</li><li>A card shows its number and expiry. Press <b>Show CVV</b> on your other device and the CVV shows on both. An SSH key shows only its public key.</li><li>If nothing is found, choose <b>Add</b>.</li><li>Items recently used on any of your devices come first, under <b>Recent</b>.</li><li>After 5 misses, one try every 10 minutes; after 30 hits, one every 2 minutes.</li><li>Turn off <b>Quick access</b> on a login to keep it out of Get and AutoFill.</li><li><b>Hold</b> Get for half a second to search only what the <a href="#decoy">decoy</a> shows, and logins shared with this device. A tap searches the real vault.</li></ul>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-locked-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-locked-light.png" alt="The locked home screen with the site field and Get" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-locked-dark.png" media="not all"><source srcset="img/ios-locked-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-locked-light.avif" type="image/avif"><source srcset="img/ios-locked-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-locked-light.png" alt="The locked home screen with the site field and Get" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -164,7 +165,7 @@
       <h3>How to use</h3>
       <ul><li><b>Add:</b> the round <b>+</b>, then <b>Login</b>.</li><li><b>Open:</b> tap a row for Copy, Edit, Delete and Open site.</li><li><b>Find:</b> search, sort or filter. Sort by <b>Username</b> puts the logins on one email, number or name together.</li><li><b>Alternate sites:</b> fill a login on a site it isn't saved for (in AutoFill, or the extension's <b>Fill on &lt;site&gt;</b>) and it's found there from then on. Edit them in Edit.</li><li>Logins are grouped by main domain, so <code>beta.example.com</code> is under <code>example.com</code>. Several accounts on one site share a row.</li><li>Lists show <b>Recent</b>, then <b>All</b>; large vaults then show letter tiles.</li><li><b>Label</b> a login Finance, Work, Home, Health, Shopping, Social, Entertainment, Travel, Government, Education or Other, or give it <b>Your own…</b> label. Sort by <b>Label</b> groups the list; each heading shows its count and folds its group.</li><li><b>Password history</b> keeps the last 10 passwords.</li><li>Each login, item and file shows its last use, on any of your devices.</li><li>A login's <b>Use</b> card shows how often you used it, mostly on which device, with a bar per month.</li><li><b>Retire</b> puts aside a login you no longer use. It leaves the list, Get, AutoFill and health on every device, and stays under the <b>Retired</b> sort, tagged with the date it was retired, with <b>Restore</b>.</li><li>If a site uses a text, email, app or security key instead of a code, note it under <b>Other two-factor</b>.</li></ul>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-login-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-login-light.png" alt="A login with its password, one-time code and switches" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-login-dark.png" media="not all"><source srcset="img/ios-login-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-login-light.avif" type="image/avif"><source srcset="img/ios-login-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-login-light.png" alt="A login with its password, one-time code and switches" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -228,7 +229,7 @@
       <h3>How to use</h3>
       <ul><li>The <b>Password health</b> row at the top shows the count.</li><li>Open it to see each problem. <b>Change password on site</b> opens the site.</li><li>Then edit the login with the new password, or let an <a href="#agents">AI agent</a> do it.</li><li>Most-used logins come first.</li><li>Logins not used in six months have <b>Retire</b>.</li><li>A login with <b>Other two-factor</b> set doesn't count as missing 2FA.</li><li>The breach check is off until you turn on <b>Check for breached passwords</b> in Settings.</li></ul>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-health-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-health-light.png" alt="The Password health page listing reused and weak passwords" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-health-dark.png" media="not all"><source srcset="img/ios-health-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-health-light.avif" type="image/avif"><source srcset="img/ios-health-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-health-light.png" alt="The Password health page listing reused and weak passwords" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -244,7 +245,7 @@
       <h3>How to use</h3>
       <ul><li>Switch to Files with the folder icon at the top right.</li><li><b>+</b> adds a file, a photo or a <b>New Folder</b>.</li><li>Drag a file onto a folder, or use <b>Move to</b>.</li><li>A file's page shows a preview: an image, a PDF's first page or a text file's first lines. Tap it to open.</li><li><b>Open</b> previews inside Vulti. <b>Export</b> saves a decrypted copy.</li><li>"Not on this device yet": the file hasn't arrived. Unlock with a device that has it.</li><li>Deleting a file removes it from every device.</li></ul>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-files-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-files-light.png" alt="The Files side with folders" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-files-dark.png" media="not all"><source srcset="img/ios-files-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-files-light.avif" type="image/avif"><source srcset="img/ios-files-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-files-light.png" alt="The Files side with folders" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -260,7 +261,7 @@
       <h3>How to use</h3>
       <ul><li><b>+</b>, then pick the kind.</li><li>A <b>secret key</b> is a private key, an API key or an SSH key: a title, the public key or address, the private key or recovery phrase, a passphrase and notes. A bot gets one only when you allow it.</li><li>Secret fields stay hidden until you tap the eye. Every field has Copy.</li><li>Only a note has a title. Vulti names the rest from their fields, like “ANZ Visa •• 4242” or “AJ Passport AUS”. A card has Bank and Network, and the network is read from the number.</li><li><b>Scan card</b> reads the holder, number and expiry from a photo of the card's front. Add the CVV yourself.</li><li><b>Scan ID</b> reads a driver's licence (front and back, or the barcode on a US or Canadian one), a passport's photo page or an ID card, and fills in its fields. Dates have a date picker.</li><li>The scan's photos stay with the item, in <a href="#files">Files</a> under Scans. Tap one to see them all. A scan on a locked device keeps its photos too; they join the vault with the item at the next unlock.</li><li>On the Wi-Fi form, <b>Scan</b> reads a join code from a router sticker or another phone's Share Wi-Fi.</li><li>A Wi-Fi network has <b>Show QR</b> for another phone to join, and <b>Join</b> on iPhone, Android, Windows and Linux.</li><li><a href="#get">Get</a> finds items while locked. They can go in the decoy, and can be <a href="#sharing">shared</a> to view.</li><li>On a computer, see <b>Fill card</b> in <a href="#autofill">AutoFill</a>.</li><li><b>SSH agent (Mac):</b> turn on Settings, <b>SSH agent</b>, and <code>ssh</code> and <code>git</code> sign through Vulti. Make a key in this Mac's Secure Enclave (one check per signature), or a key two of your devices sign with together: your other device shows <b>Sign once</b>, <b>Allow for 15 minutes</b> or <b>Decline</b>. No device ever holds that key, and the vault keeps only its public key.</li></ul>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-card-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-card-light.png" alt="A payment card in the vault" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-card-dark.png" media="not all"><source srcset="img/ios-card-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-card-light.avif" type="image/avif"><source srcset="img/ios-card-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-card-light.png" alt="A payment card in the vault" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -309,7 +310,7 @@
       <h3>How to use</h3>
       <p><b>Making it.</b> A two-device vault makes one at setup. Otherwise use Settings, Backup and export, <b>Export emergency key</b>, with every device present. A new key replaces the old one; the old picture stops working.</p><ol><li>Choose <b>Picture</b>, or <b>QR code</b> with a passphrase of 8 or more characters.</li><li>For a picture, choose <b>Upload a picture</b> (Photos or Files) or pick from the gallery. Hiding the key takes a few seconds. Any device taking part can pick it. Check that every device shows the same key before going on.</li><li>Save or print it. <b>Choose another picture</b> puts the same key in another picture.</li><li>Choose <b>Check key</b> and give Vulti the copy. A two-device vault says its key is not saved until this passes, or until you tell it the key is saved on your other device. A check on one device counts for all.</li></ol><ul><li>Pick a busy picture with detail and mid tones. A very dark or flat one may be refused: "This picture can't hold the key". The gallery always works.</li><li>A screenshot, a crop, or a phone photo of a print still opens the vault.</li></ul><p>In a <b>one-device vault</b>, <b>Unlock</b> asks for the picture key: <b>Choose your key</b> and give it the picture. If the key is lost, <b>Lost your key? Use your code</b> scans the QR code. If either is lost, Settings, Backup, <b>Make a new code and key</b> replaces both.</p><p><b>Using it.</b> On your remaining device, choose <b>Scan</b> for a QR code, or <b>Choose image</b> for the picture. Enter the passphrase, if any, and the vault name, choose <b>Open</b>, then <b>Add device</b>.</p><p>The picture plus one device opens the vault, so keep it off your devices and any photo library they sync with.</p>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="A picture with the emergency key hidden in it" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-key-dark.png" media="not all"><source srcset="img/ios-key-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-key-light.avif" type="image/avif"><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="A picture with the emergency key hidden in it" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -388,7 +389,7 @@
       <h3>How to use</h3>
       <p><b>You, with the vault unlocked:</b></p><ol><li>Open Settings, <b>Sharing</b>. Under <b>What they get</b>, turn on <b>Everything</b>, a kind, or single entries. Every entry also has a <b>Shared</b> switch.</li><li>Choose <b>Show share code</b>. <b>Copy code</b> or <b>Send code…</b> gives it as text for someone not next to you.</li><li>They choose <b>Scan</b> in Vulti or paste the code, and you confirm with <b>Share</b>.</li></ol><p>For another account on the same computer, use Settings, Sharing, <b>Share</b>. For an AI agent, see <a href="#agents">AI agents</a>.</p><p><b>The other person</b> sees cards, IDs, Wi-Fi networks, SSH keys and files view only: a card without its CVV or PIN, an SSH key's public key only. Photos from scans stay with you. They can Get, AutoFill and add logins, which come back to you, and see each shared login's notes. Shared notes show in Get, and their edits come to you for review. They <a href="#codes">ask for 2FA codes</a>. They can't unlock or browse your vault. <b>Leave</b> removes the shared logins.</p><ul><li>"Shared with" shows each person and whether they're up to date. Tap one to give them something other than everyone else: turn off <b>Same as everyone else</b> and choose. <b>Remove</b> is on their page too.</li><li>Sharing works across networks: the share code carries your devices' address.</li><li><b>Remove</b> stops sharing. Their device deletes what you shared the next time it reaches an unlocked device of yours. Anything they copied stays, so change those passwords if it matters.</li></ul>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="Settings with the Sharing section" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-settings-dark.png" media="not all"><source srcset="img/ios-settings-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-settings-light.avif" type="image/avif"><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="Settings with the Sharing section" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
@@ -470,7 +471,7 @@
       <h3>How to use</h3>
       <ul><li><b>Auto-lock:</b> an unlocked vault locks after 15 minutes idle. There is nothing to set.</li><li><b>Remind me about unsynced passwords:</b> daily while saves are waiting.</li><li><b>This vault:</b> each device, its last sync, and where this one keeps its keys.</li><li><b>Delete vault:</b> type DELETE to remove the vault and its decoy from this device only.</li><li><b>(?)</b> opens a short guide. <b>Got it</b> hides it.</li></ul>
     </div>
-    <div class="iphone"><picture><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="The Settings screen" width="690" height="1500" loading="lazy"></picture></div>
+    <div class="iphone"><picture><source srcset="img/ios-settings-dark.png" media="not all"><source srcset="img/ios-settings-dark.avif" media="(prefers-color-scheme: dark)" type="image/avif"><source srcset="img/ios-settings-light.avif" type="image/avif"><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="The Settings screen" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
