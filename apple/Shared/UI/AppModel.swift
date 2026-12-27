@@ -3677,7 +3677,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Removes every decrypted copy made for a preview: when a preview
-    /// closes, when the vault locks, when the Mac app quits and at app start.
+    /// closes, when the vault locks and at app start.
     nonisolated static func clearPreviews() { try? FileManager.default.removeItem(at: previewDir) }
 
     /// Open: a decrypted copy in the app's temporary directory, for Quick Look.

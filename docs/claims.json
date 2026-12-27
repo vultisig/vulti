@@ -4,10 +4,10 @@
     {
       "claim": "A file's decrypted preview is removed",
       "says": {
-        "docs/SPEC.md": "removed when the preview closes, on lock, when the Mac app quits and at app start"
+        "docs/SPEC.md": "removed when the preview closes, on lock (which closing the Mac's window or quitting does too) and at app start"
       },
       "because": {
-        "apple/Mac/VultiMacApp.swift": "applicationWillTerminate[^}]*AppModel\\.clearPreviews\\(\\)",
+        "apple/Mac/VultiMacApp.swift": "publisher\\(for: NSWindow\\.willCloseNotification\\)[\\s\\S]{0,600}?model\\.lock\\(\\)",
         "apple/Shared/UI/AppModel.swift": "fileDraft = nil\\s+importDraft = nil\\s+Self\\.clearPreviews\\(\\)",
         "apple/Shared/UI/FileViews.swift": "if now == nil \\{ AppModel\\.clearPreviews\\(\\) \\}"
       }
