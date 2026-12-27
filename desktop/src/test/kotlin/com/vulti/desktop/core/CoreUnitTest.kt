@@ -155,6 +155,7 @@ class DesktopStoreTest {
         v.ensureSlots()
         val n = DesktopStore.flat(dir).slotFiles().size
         assertTrue(n in 5..11, "5 to 11 fillers")
+        assertTrue(Vaults(DesktopStore.flat(dir), key).hasNoVault(), "a device that never had a vault still says so once its fillers are made")
         key.authorize(5_000)
         val at = v.locate("home")
         assertTrue(at.isEmpty)
