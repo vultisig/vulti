@@ -39,6 +39,17 @@ object HelpPages {
         fun topic(id: String) = topics.firstOrNull { it.id == id }
     }
 
+    /**
+     * What the browser opens for a link in the pages: an https address, or a
+     * page of the site. Null for any other kind of address: the pages come
+     * from the network, and another app must not be opened by one.
+     */
+    fun address(link: String): String? = when {
+        link.startsWith("https://", ignoreCase = true) -> link
+        link.contains(':') -> null
+        else -> BASE + link
+    }
+
     /** Which page Settings opened. */
     enum class Kind { DOCS, PRIVACY, TERMS }
 

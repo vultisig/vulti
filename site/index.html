@@ -306,10 +306,14 @@ claude mcp add --scope user vulti -- \
           <li>It syncs directly with your devices, from any network, with no account.</li>
         </ul>
         <div class="term"><span class="c"># on the server</span>
-curl -fsSL https://github.com/vultisig/vulti/releases/\
-latest/download/vulti-agent-linux-x64.tar.gz | tar xz
-vulti-agent join '&lt;share code&gt;'
-vulti-agent mcp</div>
+url=https://github.com/vultisig/vulti/\
+releases/latest/download
+curl -fsSLO $url/vulti-agent-linux-x64.tar.gz
+curl -fsSL $url/SHA256SUMS |
+  sha256sum -c --ignore-missing &amp;&amp;
+  tar xzf vulti-agent-linux-x64.tar.gz
+vulti-agent/bin/vulti-agent join '&lt;share code&gt;'
+vulti-agent/bin/vulti-agent mcp</div>
         <ul class="tools"><li>vulti_list</li><li>vulti_get</li><li>vulti_add</li><li>vulti_edit</li><li>vulti_note</li><li>vulti_need_code</li></ul>
       </div>
     </div>
@@ -472,7 +476,7 @@ vulti-agent mcp</div>
     <div class="setups stack">
       <div class="card"><span class="tag">Two devices</span><h3>Shown only with both</h3><p>A code shows only when two of your devices are together, so one device alone never has both factors.</p></div>
       <div class="card"><span class="tag">On request</span><h3>On your other device</h3><p>Ask for a code on one device and it shows on your other device, ready to copy.</p></div>
-      <div class="card"><span class="tag">Sharing</span><h3>Members ask you</h3><p>People and agents you share a login with ask you for its code. You choose Send code or Decline. When you allow a bot a login, its codes for the next 5 minutes go too.</p></div>
+      <div class="card"><span class="tag">Sharing</span><h3>Members ask you</h3><p>People and agents you share a login with ask you for its code. You choose Send code or Decline. When you allow a bot a login on an unlocked device, its codes for the next 5 minutes go too.</p></div>
     </div>
     </div>
     <div><div class="iphone"><picture class="shot"><source srcset="img/ios-code-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-code-light.png" alt="Vulti on a locked iPhone showing the 2FA code for github.com, sent from the other device, with its countdown and Copy" width="690" height="1500" loading="lazy"></picture></div></div>

@@ -97,7 +97,7 @@ Four findings below also describe behaviour that has since changed:
 
 - **B9.** An unlocked vault locks after 15 minutes idle, and there is no setting. The choice of 1, 5 or 15 minutes is gone.
 - **F13 and V-10.** The Android app no longer asks for location.
-- **H7.** From 26.8, allowing a bot a login also sends it that login's 2FA codes for the next five minutes. The prompt says so. An ask to change passwords covers codes for 8 hours, as before, and its prompt now says that too. Later codes ask the owner, and the bot never gets the 2FA secret.
+- **H7.** From 26.8, allowing a bot a login also sends it that login's 2FA codes for the next five minutes. The prompt says so. An ask to change passwords covers codes for 8 hours, as before, and its prompt now says that too. From 26.9 a locked device can allow a login as well, and sends no codes with it. Later codes ask the owner, and the bot never gets the 2FA secret.
 - **H1.** The owner picks 1 hour, 1 day or 1 week for a local agent, not 15 minutes to 2 hours.
 
 Four more, found when the code was read again on 24 December 2026:
@@ -251,7 +251,7 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 | H5 | A bot on a server sees only what you share. | Holds | It is a member. Its keys and logins sit in files on the server, unencrypted, which the docs say. |
 | H6 | The bot's edits wait for your OK. | Holds, with limits | Edits, notes and retiring wait. New logins and labels do not, and see G3. V-04. |
 | H7 | For a 2FA code the bot asks your devices. | Holds | As G4. |
-| H8 | Install: download the release and unpack it. | Holds, with limits | Releases carry no checksum or signature. V-11. |
+| H8 | Install: download the release and unpack it. | Holds, with limits | Releases carry checksums and build attestations. The installers are not signed. V-11. |
 
 ### I. Features and status
 
@@ -313,7 +313,7 @@ Fix: drop the kind words from the locked table, or list this under "Not protecte
 The release workflow uploads installers and `vulti-agent` as they are. The site's install line for a bot pipes the download straight into `tar`. No Apple, Android or extension build runs in CI.
 Where: `.github/workflows/desktop.yml:246-295`.
 Fix: publish SHA-256 sums and build attestations, sign the installers, and check the sum in the install instructions.
-Since 26 December 2026, in 26.9: `SHA256SUMS` and GitHub build attestations for every download, and how to check them in `docs/REMOTE-AGENT.md`. Still open: the installers are not signed, and the install line for a bot does not check what it downloads.
+Since 26 December 2026, in 26.9: `SHA256SUMS` and GitHub build attestations for every download, and how to check them in `docs/REMOTE-AGENT.md`. Since 27 December 2026 the install lines for a bot check the sum before they unpack. The prompt in the Mac and iPhone apps still has the old line. Still open: the installers are not signed.
 
 **V-12. The picture key's robustness is tested only by simulation.** Confirmed.
 "Screenshot, crop, JPEG, or a photo of a print" rests on a simulated JPEG, a simulated print and one crop size. No real printer, camera or JPEG library is in the tests. The one test that hides a key and reads it back is skipped in debug builds, which is how CI runs.
@@ -358,7 +358,7 @@ Fix: tie the grant to one connection, clear open changes on a new grant, and war
 | V-22 | Two extension calls check the rate limit but are not counted by it, and one returns a site's usernames. | `apple/Shared/Core/QuickTier.swift:396-458` | Reported |
 | V-23 | A recorded unlock partial stays useful after a lost device is replaced (the spec says "until the next reshare"). Older, non-hybrid handshakes are still accepted. | `crates/vulti-core/src/unlock.rs:44-61`, `pairing.rs:802-834` | Reported |
 | V-24 | A removed member's saves can still be taken in through a locked device. | `apple/Shared/Core/LockedInbox.swift:795-812`, `AutoSync.swift:1350-1368` | Fixed on 26 December 2026 in 26.9 |
-| V-25 | Help pages: on Apple an image address in the downloaded file is not held to vulti.org; on Android a help link can open any kind of address. Both need vulti.org to be compromised. | `apple/Shared/UI/HelpViews.swift:929-931`, `android/.../ui/HelpScreens.kt:187` | Reported |
+| V-25 | Help pages: on Apple an image address in the downloaded file is not held to vulti.org; on Android a help link can open any kind of address. Both need vulti.org to be compromised. | `apple/Shared/UI/HelpViews.swift:929-931`, `android/.../ui/HelpScreens.kt:187` | The links: fixed on 27 December 2026, for the release after 26.9. The image address on Apple: reported |
 | V-26 | A Mac copy is not marked as a password, so Universal Clipboard and clipboard managers get it. Decrypted previews sit in a temp folder and survive a crash. | `apple/Shared/Core/Clipboard.swift:14-22`, `apple/Shared/UI/AppModel.swift:2014-2033` | The copy: fixed on 26 December 2026 in 26.9. It stays on that Mac, is marked as a password, and goes when the app quits. Previews: unchanged, removed at the next start after a crash |
 | V-28 | Stale lines in the design documents. The spec still names P-256 only among its primitives (10.5), and `docs/PQ-HYBRID.md` opens by saying the hybrid seal is unused. The two site lines first listed here are corrected. | as named | Confirmed |
 | V-29 | Anyone with Vulti's reader can tell a picture is a key, and gallery pictures are the same for everyone. The landing page says only "Nothing in it says Vulti". | `crates/vulti-core/src/picture/hidden/mod.rs:61-66`, `:213-218` | Reported |

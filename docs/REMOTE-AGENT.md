@@ -78,8 +78,12 @@ On Windows the launcher is `bin\vulti-agent.cmd`, and `tar` (built into
 Windows 10 and 11) unpacks it. The bot installs the latest with:
 
 ```sh
-curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz
+curl -fsSLO https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz
+curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/SHA256SUMS | sha256sum --check --ignore-missing && tar xzf vulti-agent-linux-x64.tar.gz
 ```
+
+The second line unpacks it only if its checksum is right. On a Mac, use
+`shasum -a 256` in place of `sha256sum`.
 
 **Check a download.** From 26.9 on, each release has
 `SHA256SUMS` for all its files, and GitHub keeps a signed attestation that

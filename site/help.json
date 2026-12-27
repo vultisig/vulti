@@ -812,9 +812,10 @@
      },
      {
       "ul": [
-       "`curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz` (on ARM: `vulti-agent-linux-arm64.tar.gz`; on a Mac: `vulti-agent-macos-arm64.tar.gz` or `macos-x64`; on Windows: `vulti-agent-windows-x64.tar.gz`, run with `vulti-agent\\bin\\vulti-agent.cmd`)",
-       "`vulti-agent join '<share code>'`",
-       "`vulti-agent mcp`, the MCP server its agent connects to"
+       "`curl -fsSLO https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz` (on ARM: `vulti-agent-linux-arm64.tar.gz`; on a Mac: `vulti-agent-macos-arm64.tar.gz` or `macos-x64`; on Windows: `vulti-agent-windows-x64.tar.gz`, run with `vulti-agent\\bin\\vulti-agent.cmd`)",
+       "`curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/SHA256SUMS | sha256sum --check --ignore-missing && tar xzf vulti-agent-linux-x64.tar.gz`, which unpacks it only if its checksum is right (on a Mac, `shasum -a 256` in place of `sha256sum`)",
+       "`vulti-agent/bin/vulti-agent join '<share code>'`",
+       "`vulti-agent/bin/vulti-agent mcp`, the MCP server its agent connects to"
       ]
      },
      {
@@ -1160,7 +1161,7 @@
     "desc": "What changed in each version of Vulti, newest first.",
     "use": [
      {
-      "p": "Windows, Linux and `vulti-agent` downloads are on [GitHub releases](https://github.com/vultisig/vulti/releases). Android is on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app), where a new version can arrive later."
+      "p": "Windows, Linux and `vulti-agent` downloads are on [GitHub releases](https://github.com/vultisig/vulti/releases). iPhone is on the [App Store](https://apps.apple.com/app/id6851315119) and Android on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app), where a new version can arrive later."
      },
      {
       "h": "26.9 · 26 December 2026"
