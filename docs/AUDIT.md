@@ -97,7 +97,7 @@ Four findings below also describe behaviour that has since changed:
 
 - **B9.** An unlocked vault locks after 15 minutes idle, and there is no setting. The choice of 1, 5 or 15 minutes is gone.
 - **F13 and V-10.** The Android app no longer asks for location.
-- **H7.** From 26.8, allowing a bot a login also sends it that login's 2FA codes for the next five minutes. The prompt says so. An ask to change passwords covers codes for 8 hours, as before, and its prompt now says that too. Later codes ask the owner, and the bot never gets the 2FA secret.
+- **H7.** From 26.8, allowing a bot a login also sends it that login's 2FA codes for the next five minutes. The prompt says so. An ask to change passwords covers codes for 8 hours, as before, and its prompt now says that too. From 26.9 a locked device can allow a login as well, and sends no codes with it. Later codes ask the owner, and the bot never gets the 2FA secret.
 - **H1.** The owner picks 1 hour, 1 day or 1 week for a local agent, not 15 minutes to 2 hours.
 
 Four more, found when the code was read again on 24 December 2026:
