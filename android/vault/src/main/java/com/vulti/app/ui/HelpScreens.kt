@@ -188,8 +188,7 @@ private fun followLink(link: String, a: Actions) = when {
     link.startsWith("#") -> a.openHelp(Kind.DOCS, link.drop(1))
     link == "privacy" -> a.openHelp(Kind.PRIVACY)
     link == "terms" -> a.openHelp(Kind.TERMS)
-    link.contains(':') -> a.openSite(link)
-    else -> a.openSite(HelpPages.BASE + link)
+    else -> HelpPages.address(link)?.let { a.openSite(it) } ?: Unit
 }
 
 /** The topics under their group names, with the line under the title. */

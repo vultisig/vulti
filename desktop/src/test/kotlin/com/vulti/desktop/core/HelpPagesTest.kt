@@ -30,6 +30,13 @@ class HelpPagesTest {
         links.forEach { assertNotNull(h.topic(it.drop(1)), it) }
     }
 
+    @Test fun linksOpenOnlyTheWeb() {
+        assertEquals("https://example.com/a", HelpPages.address("https://example.com/a"))
+        assertEquals("https://vulti.org/audit.html", HelpPages.address("audit.html"))
+        for (bad in listOf("http://example.com", "file:///sdcard/a", "intent://x#Intent;end", "tel:123", "javascript:alert(1)"))
+            assertEquals(null, HelpPages.address(bad), bad)
+    }
+
     @Test fun inlineMarks() {
         assertEquals(listOf(Span("Choose "), Span("Add vault", bold = true), Span(".")), HelpPages.spans("Choose **Add vault**."))
         assertEquals(listOf(Span("see "), Span("Emergency key", link = "#emergency")), HelpPages.spans("see [Emergency key](#emergency)"))

@@ -101,8 +101,7 @@ private fun follow(target: String, a: DesktopActions) = when {
     target.startsWith("#") -> a.openDocs(Kind.DOCS, target.removePrefix("#"))
     target == "privacy" -> a.openDocs(Kind.PRIVACY)
     target == "terms" -> a.openDocs(Kind.TERMS)
-    target.startsWith("https://") || target.startsWith("http://") -> a.openSite(target)
-    else -> a.openSite(HelpPages.BASE + target)
+    else -> HelpPages.address(target)?.let { a.openSite(it) } ?: Unit
 }
 
 /** Docs (the list or a topic), Privacy or Terms. Back: topic, list, then where it was opened. */
