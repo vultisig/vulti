@@ -59,6 +59,13 @@ final class NetLab: TailcatLab, @unchecked Sendable {
     }
     func goOnline(_ name: String) { _ = lock.withLock { offline.remove(name) } }
 
+    /// `name`'s app is closed without a word: its connections go silent, and
+    /// the other ends are never told, whatever `name` closes later.
+    func vanish(_ name: String) {
+        let pipes: [LabPipe] = lock.withLock { live.filter { $0.from == name || $0.to == name }.map(\.pipe) }
+        pipes.forEach { $0.stall(untold: true) }
+    }
+
     /// Fails every live connection of `name` at once (both ends see it closed).
     func cut(_ name: String) {
         let pipes: [LabPipe] = lock.withLock { live.filter { $0.from == name || $0.to == name }.map(\.pipe) }
@@ -139,7 +146,23 @@ final class LabPipe: @unchecked Sendable {
     func end(_ side: Int) -> LabStream { LabStream(pipe: self, side: side) }
 
     /// Nothing more arrives either way, and nothing says so: the other side just went quiet.
-    func stall() { lock.withLock { stalled = true } }
+    func stall(untold: Bool = false) { lock.withLock { stalled = true; if untold { self.untold = true } } }
+
+    /// Stalled for good: a side that closes ends only its own end.
+    private var untold = false
+    private var shut = [false, false]
+    func isShut(_ side: Int) -> Bool { lock.withLock { isClosed || shut[side] } }
+
+    func close(_ side: Int) {
+        let (all, mine): (Bool, OneShot<Data>?) = lock.withLock {
+            guard untold, !isClosed else { return (true, nil) }
+            shut[side] = true
+            ended[side] = true
+            defer { waiting[side] = nil }
+            return (false, waiting[side]?.done)
+        }
+        if all { close() } else { mine?.fail(ProtocolError.unexpected("lab: closed")) }
+    }
 
     func close() {
         let toFail: [OneShot<Data>] = lock.withLock {
@@ -226,12 +249,12 @@ final class LabStream: ByteStream, @unchecked Sendable {
     var direct: Bool? { false }
     func start(timeout: Double) async throws {}
     func write(_ data: Data, final: Bool, completion: @escaping @Sendable (Error?) -> Void) {
-        if pipe.isClosed { completion(ProtocolError.unexpected("lab: closed")); return }
+        if pipe.isShut(side) { completion(ProtocolError.unexpected("lab: closed")); return }
         pipe.send(from: side, data, final: final)
         completion(nil)
     }
     func read(_ count: Int) async throws -> Data { try await pipe.read(side, count) }
-    func cancel() { pipe.close() }
+    func cancel() { pipe.close(side) }
 }
 
 /// A host on the local network that takes the connection and never says a

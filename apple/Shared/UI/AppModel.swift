@@ -1300,6 +1300,8 @@ final class AppModel: ObservableObject {
         // A member asking for a code (SPEC.md 6.30): owner and member side.
         CodeAsks.shared.watch { [weak self] in Task { @MainActor in self?.codeAsksChanged() } }
         CodeAsks.shared.onAsk { [weak self] in Task { @MainActor in self?.dialOwners() } }
+        // (Only while the app looks for devices at all: an ask left waiting starts nothing in the background.)
+        CodeAsks.shared.onWait { [weak self] in Task { @MainActor in if self?.autoSync.browser != nil { self?.dialOwners() } } }
         CodeAsks.shared.onGiven { [weak self] site, member, mark in
             Task { @MainActor in self?.noteCodeGiven(site: site, member: member, mark: mark) }
         }

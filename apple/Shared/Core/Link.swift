@@ -21,6 +21,14 @@ final class Link: @unchecked Sendable {
         /// A pause after each blob piece sent (tests only: makes a transfer
         /// last long enough to do something during it).
         var pieceGap: TimeInterval = 0
+        /// While an ask of its own waits, a member checks that an owner
+        /// device it has a session with is still there after this long with
+        /// nothing from it, not at `lost`: the app may have been closed
+        /// without a word.
+        var askCheck: TimeInterval = 10
+        /// A session that has not answered that check for this long is
+        /// given up, and the device dialed again.
+        var askAnswer: TimeInterval = 6
     }
 
     enum End: Equatable, Sendable {

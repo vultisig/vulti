@@ -3327,6 +3327,8 @@ ask and ignores the rest; it sends `{"t":"code_ask_end","id"}` on its other
 owner sessions, and a device that gets it drops the ask. The code is kept
 in memory only, until `until` (or the next period's end with `next`).
 An ask with no answer after 2 minutes ends as "no answer".
+While it waits, the member dials and checks its sessions as for an ask for
+logins (below).
 
 Unknown messages are ignored, so an older owner device just never shows
 the ask, and an older member never sends one.
