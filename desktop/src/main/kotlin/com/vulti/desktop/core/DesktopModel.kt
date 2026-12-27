@@ -2980,10 +2980,14 @@ class DesktopModel(
 
     override fun retryBreachCheck() { io.execute { vault?.let { refreshHealth(it) }; onMain { publish() } } }
 
-    /** Open site, Change password on site: only a web address (`openSiteUrl` gives https://). */
+    /**
+     * Open site, Change password on site, and a link in a note: a web or mail
+     * address (`openSiteUrl` gives https://). A mail link opens with its
+     * address alone: some mail programs attach a file that its query names.
+     */
     override fun openSite(url: String) {
-        val u = url.trim()
-        if (!u.startsWith("https://", ignoreCase = true) && !u.startsWith("http://", ignoreCase = true)) return
+        var u = com.vulti.notes.NoteMarkdown.openable(url.trim()) ?: return
+        if (u.startsWith("mailto:", ignoreCase = true)) u = u.substringBefore('?')
         try { (config.openUrl ?: platform::open)(u) } catch (e: Exception) { warn("open site", e) }
     }
 

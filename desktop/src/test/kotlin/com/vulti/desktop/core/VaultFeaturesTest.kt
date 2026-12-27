@@ -141,6 +141,9 @@ class VaultFeaturesTest : LoopbackHarness() {
         d.model.openSite("file:///etc/passwd")
         Thread.sleep(100)
         assertEquals(1, d.opened.size)
+        // A mail link in a note: its address, without a file to attach.
+        d.model.openSite("mailto:sam@example.com?attach=/etc/passwd")
+        assertTrue(eventually { d.opened.contains("mailto:sam@example.com") }, "opened ${d.opened}")
 
         // Edit: emptied, the login page is gone and Open site is the site's own page.
         d.model.saveEntry(e.id, "example.com", "alex", "fake-password", "", true, null, "")

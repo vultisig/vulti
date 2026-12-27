@@ -306,10 +306,14 @@ claude mcp add --scope user vulti -- \
           <li>It syncs directly with your devices, from any network, with no account.</li>
         </ul>
         <div class="term"><span class="c"># on the server</span>
-curl -fsSL https://github.com/vultisig/vulti/releases/\
-latest/download/vulti-agent-linux-x64.tar.gz | tar xz
-vulti-agent join '&lt;share code&gt;'
-vulti-agent mcp</div>
+url=https://github.com/vultisig/vulti/\
+releases/latest/download
+curl -fsSLO $url/vulti-agent-linux-x64.tar.gz
+curl -fsSL $url/SHA256SUMS |
+  sha256sum -c --ignore-missing &amp;&amp;
+  tar xzf vulti-agent-linux-x64.tar.gz
+vulti-agent/bin/vulti-agent join '&lt;share code&gt;'
+vulti-agent/bin/vulti-agent mcp</div>
         <ul class="tools"><li>vulti_list</li><li>vulti_get</li><li>vulti_add</li><li>vulti_edit</li><li>vulti_note</li><li>vulti_need_code</li></ul>
       </div>
     </div>
