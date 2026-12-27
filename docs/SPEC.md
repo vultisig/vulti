@@ -858,8 +858,9 @@ minutes; 30 that find something, then one per 2 minutes; refused before the
 user check. Time is the boot clock including sleep, so the date does not
 matter and a restart starts the wait again. Nothing resets the counts, an
 unlock included, so the limit cannot tell a right vault name from a wrong
-one. This binds the app, its AutoFill extension and the browser path. It
-does not bind code that runs as the app on the device.
+one. This binds the app, its AutoFill extension and the browser path, whose
+Edit and Save 2FA code count the login they look up. It does not bind code
+that runs as the app on the device.
 
 **Decoys in the apps.** Apple adds `16 - sites mod 16` decoys; Android pads
 `sites + 4` up to a multiple of 16. Both count registrable domains only, not
