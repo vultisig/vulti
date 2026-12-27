@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Takes the raw Android captures for the Play listing (docs/store/assets/play/raw)
 from the real app, a debug build, on an emulator it starts and stops itself.
-play-shots.sh then puts the captions over them.
+panels/render.mjs then makes the listing pictures from them.
 
-    python3 scripts/shots/android-shots.py && zsh scripts/shots/play-shots.sh   (from the repo root)
+    python3 scripts/shots/android-shots.py && node scripts/shots/panels/render.mjs   (from the repo root)
 
 It sets up a one-device demo vault ("atlas", alex@morgan.example) by pressing
 what a person would, with the logins of patch.py, so both sets show the same
