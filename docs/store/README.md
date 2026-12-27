@@ -11,10 +11,9 @@ store launch, and where each piece is. Copy is in
 Published by Vulti Holdings Limited. Order: Google Play, the Apple App
 Store, then the Chrome Web Store. Every app is `org.vulti.app`. Android
 26.8 (8) is public on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app)
-since 2026-12-26, the day 26.7 (7) came out there first. iPhone 26.7 (7) was sent for review 2026-12-25 and waits for
-Apple, then for the owner to release it. 26.9 (9) goes to
-Apple only once 26.7 is public there, in place of 26.8 (8): a new submission
-before that restarts 26.7's review. Chrome is a draft. Versions go by
+since 2026-12-26, the day 26.7 (7) came out there first. iPhone 26.7 (7) is public
+on the [App Store](https://apps.apple.com/app/id6851315119) since 2026-12-27.
+26.9 (9) comes next there, in place of 26.8 (8). Chrome is a draft. Versions go by
 year and build (26.N is always build N, on every app): the stores launch on
 26.7 (7). A build number is spent once a file is uploaded to a store, even in
 a draft.
@@ -30,7 +29,7 @@ You (Vulti Holdings):
    assessment report. Content rights saved 2026-12-24. App Privacy
    ("Data Not Collected") published the same day. Build 26.1 (1) was
    uploaded 2026-12-24 and is not used; 26.6 (6) was submitted for review
-   the same day and taken out 2026-12-25 for 26.7 (7). The review notes need no Mac: one or two iPhones.
+   the same day and taken out 2026-12-25 for 26.7 (7), public since 2026-12-27. The review notes need no Mac: one or two iPhones.
 2. Review video: done, attached to the review information 2026-12-24
    (assets/app-store/review-video.mp4). Recorded in the iOS Simulator, so
    the camera scan is not shown.
