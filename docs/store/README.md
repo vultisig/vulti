@@ -13,8 +13,8 @@ Store, then the Chrome Web Store. Every app is `org.vulti.app`. Android
 26.8 (8) is public on [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app)
 since 2026-12-26, the day 26.7 (7) came out there first. iPhone 26.7 (7) is public
 on the [App Store](https://apps.apple.com/app/id6851315119) since 2026-12-27.
-26.9 (9) was sent for review there the same day, in place of 26.8 (8), and waits
-for Apple, then for the owner to release it. Chrome is a draft. Versions go by
+26.9 (9) was sent for review on both stores the same day (on Apple's it takes
+the place of 26.8), and waits for approval, then for the owner to release it. Chrome is a draft. Versions go by
 year and build (26.N is always build N, on every app): the stores launch on
 26.7 (7). A build number is spent once a file is uploaded to a store, even in
 a draft.
@@ -83,7 +83,7 @@ only: https://play.google.com/apps/internaltest/4699785822352708338
 Version code 5 (26.1) was discarded unsent; it stays in Play's library, so
 the number is spent. 26.6 (6) was sent for review 2026-12-24 with managed
 publishing on, and approved but not published; 26.7 (7) followed 2026-12-25
-and came out 2026-12-26, then 26.8 (8) the same day. Uploaded builds are in `releases/` in the
+and came out 2026-12-26, then 26.8 (8) the same day. 26.9 (9) was sent for review 2026-12-27. Uploaded builds are in `releases/` in the
 main checkout.
 
 Google signs with three certificates (the first key, its upgraded key and a
@@ -124,7 +124,7 @@ notarized download, not on the Mac App Store.
 | Item | Status | Where |
 |---|---|---|
 | App icon 1024 | ✅ | apple/Phone/Assets.xcassets/AppIcon.appiconset/icon-1024.png (in the build) |
-| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`, and uploaded 2026-12-25; retaken again for 26.9, uploaded 2026-12-27. Designed panels for the next upload, not uploaded yet: assets/app-store/panels/6.3 and 6.9, 8 each |
+| iPhone screenshots | ✅ | assets/app-store/6.3/light (1206 × 2622, the size Apple requires) and 6.9/light (1320 × 2868, optional), 8 each in listing order; dark the same. Retaken 2026-12-24 for 26.7 with `zsh scripts/shots/take.sh`, and uploaded 2026-12-25; retaken again for 26.9. The listing uses the designed panels made from them, assets/app-store/panels/6.3 and 6.9, 8 each, uploaded 2026-12-27 with 26.9. Apple locks the pictures while a version waits for review: changing them means removing it from review and submitting it again |
 | Apple Watch screenshots | ✅ | assets/app-store/watch (416 × 496, Series 12 46 mm), 4 in listing order, retaken for 26.9 and uploaded 2026-12-27. They show the version, so retake them for every release, which `pictures.py` does not ask for: `zsh scripts/shots/watch.sh` |
 | Name, subtitle, promo text, description, keywords | ✏️ | store-listing.md |
 | Category, age rating answers | ✏️ | store-listing.md |
@@ -139,8 +139,8 @@ notarized download, not on the Mac App Store.
 |---|---|---|
 | Package name | ✏️ | `org.vulti.app` (android/vault), as on Apple. Permanent after the first upload; a new Play app, since `com.vulti.app` was the internal test's. (`com.vulti.devicetest` is the test module, android/app, never uploaded) |
 | App icon 512 × 512 | ✅ | assets/play/icon-512.png (from the iOS 1024 icon) |
-| Feature graphic 1024 × 500 | ✅ | assets/play/feature-graphic.png, in the panels' look; not uploaded yet |
-| Phone screenshots (2–8, 9:16) | ✅ | assets/play/panels (6, 1080 × 1920), not uploaded yet. Captures retaken 2026-12-27 for 26.9. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
+| Feature graphic 1024 × 500 | ✅ | assets/play/feature-graphic.png, in the panels' look; uploaded 2026-12-27 with 26.9 |
+| Phone screenshots (2–8, 9:16) | ✅ | assets/play/panels (6, 1080 × 1920), uploaded 2026-12-27 with 26.9. Captures retaken 2026-12-27 for 26.9. Raw emulator captures in assets/play/raw (1080 × 2424: over Play's 2:1 limit, not for upload) |
 | Title, short and full description | ✏️ | store-listing.md |
 | Category, content rating (IARC) answers | ✏️ | store-listing.md |
 | Data safety answers | ✏️ | store-listing.md (Device ID, processed ephemerally) |
