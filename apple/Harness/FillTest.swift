@@ -242,5 +242,44 @@ enum FillTest {
         let asked = auth.count
         let stopped = await thrown { _ = try await tier.find(site: "nothing6.example") } is GetThrottled
         check(stopped && auth.count == asked, "the sixth miss in a row is refused without asking for Face ID")
+
+        // The browser's two saves look a login up as well, so they count too.
+        // None of these gets as far as a save.
+        func browserTier(_ name: String) async throws -> (QuickTier, CountingAuth) {
+            let auth = CountingAuth()
+            let t = QuickTier(url: tmp.appendingPathComponent(name), key: SoftwareQuickKey(), auth: auth,
+                              throttle: GetThrottle(secrets: MemorySecrets(), clock: { 0 }))
+            let grant = try await auth.authenticate(reason: "test")
+            defer { grant.invalidate() }
+            try await t.rebuildShared(entries: ["ann", "bob"].map {
+                EntryList.new(site: "two.example", username: $0, password: "pw-\($0)", quick: true)
+            }, grant: grant)
+            return (t, auth)
+        }
+        let main = phone.store.main
+        let code = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "two.example", account: "ann")
+        let (edits, editAuth) = try await browserTier("limit-edit.bin")
+        for i in 0..<5 {
+            let saved = try await edits.browserEdit(site: "two.example", before: "guess\(i)", username: "x", password: "y", main: main)
+            check(!saved, "an Edit from the browser of a login that isn't here saves nothing (\(i + 1))")
+        }
+        let editsAsked = editAuth.count
+        let editStopped = await thrown {
+            _ = try await edits.browserEdit(site: "two.example", before: "guess6", username: "x", password: "y", main: main)
+        } is GetThrottled
+        check(editStopped && editAuth.count == editsAsked, "after five of them the next is refused without asking for Face ID")
+
+        let (codes, codeAuth) = try await browserTier("limit-code.bin")
+        var picked = 0
+        for _ in 0..<30 {
+            if case .pick(let names)? = try await codes.browserAddCode(site: "two.example", username: "", code: code, main: main),
+               Set(names) == ["ann", "bob"] { picked += 1 }
+        }
+        let codesAsked = codeAuth.count
+        let codeStopped = await thrown {
+            _ = try await codes.browserAddCode(site: "two.example", username: "", code: code, main: main)
+        } is GetThrottled
+        check(picked == 30 && codeStopped && codeAuth.count == codesAsked,
+              "Save 2FA code names a site's usernames 30 times, then is refused without asking for Face ID")
     }
 }
