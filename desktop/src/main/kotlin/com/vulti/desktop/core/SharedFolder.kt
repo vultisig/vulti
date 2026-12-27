@@ -146,13 +146,17 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
         write(Json.write(linkedMapOf("v" to 1, "uid" to uid, "name" to name, "key" to B64.encode(key))).toByteArray(), card(uid))
     }
 
-    /** Every other account's valid card, by name. */
+    /**
+     * Every other account's valid card, by name: the one the system has for
+     * the account, as the one written in the card is that account's own word.
+     * An account the system doesn't know (a deleted one) is left out.
+     */
     fun cards(): List<Card> = names(people).mapNotNull { file ->
         val id = file.removeSuffix(".json").toLongOrNull() ?: return@mapNotNull null
         if ("$id.json" != file || id == uid || id < 0) return@mapNotNull null
         val j = read(card(id), id)?.let { parse(it) } ?: return@mapNotNull null
         if (long(j["v"]) != 1L || long(j["uid"]) != id) return@mapNotNull null
-        val name = cleanName(j["name"] as? String) ?: return@mapNotNull null
+        val name = cleanName(try { accounts.name(id) } catch (e: Exception) { null }) ?: return@mapNotNull null
         val key = try { j.bytes("key") } catch (e: Exception) { return@mapNotNull null }
         if (!isDeviceKey(key)) return@mapNotNull null
         Card(id, name, key)

@@ -212,13 +212,15 @@ struct SharedFolder: Sendable {
         try write(try Wire.json(j), to: card(uid))
     }
 
-    /// Every other account's valid card.
+    /// Every other account's valid card, under the name the system has for
+    /// the account: the one written in the card is that account's own word.
+    /// An account the system doesn't know (a deleted one) is left out.
     func cards() -> [Card] {
         names(people).compactMap { file -> Card? in
             guard file.hasSuffix(".json"), let id = UInt32(file.dropLast(5)), String(id) + ".json" == file,
                   id != uid, let d = read(card(id), from: id), let j = try? Wire.parse(d),
                   (j["v"] as? NSNumber)?.intValue == 1, (j["uid"] as? NSNumber)?.uint32Value == id,
-                  let name = (j["name"] as? String).flatMap(DeviceNames.clean),
+                  let name = accountName(id).flatMap(DeviceNames.clean),
                   let key = try? j.bytes("key"), ShareOps.isDeviceKey(key) else { return nil }
             return Card(uid: id, name: name, key: key)
         }

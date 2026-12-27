@@ -589,7 +589,12 @@ enum ShareTest {
         try Wire.json(["v": 1, "uid": strangerUid, "name": "Fake", "key": Wire.b64(acctKey)]).write(to: fake)
         owners.set(fake, memberUid)
         check(!ownerFolder.cards().contains { $0.uid == strangerUid }, "a card not owned by its account is ignored")
+        owners.set(fake, strangerUid)
+        check(!ownerFolder.cards().contains { $0.uid == strangerUid }, "nor is one of an account the system doesn't know")
         try FileManager.default.removeItem(at: fake)
+        mm.publishCard(name: "Someone Else", key: acctKey)
+        check(ownerFolder.cards().map(\.name) == ["Member Account"], "an account is listed by the system's name for it, not the one in its card")
+        mm.publishCard(name: "Member Account", key: acctKey)
 
         // The owner's Mac, unlocked, with the shared folder.
         let ctx = ShareContext(folder: ownerFolder, from: "Owner Account")
