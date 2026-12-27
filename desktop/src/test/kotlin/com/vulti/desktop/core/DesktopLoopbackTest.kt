@@ -471,6 +471,21 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertTrue(!Files.exists(withNotes.file) && !Files.exists(withNotes.notesFile), "the .notes goes with its .bin")
     }
 
+    @Test fun anAccountIsListedByTheSystemsNameForIt() {
+        if (LocalSocket.isWindows) return
+        val root = Files.createTempDirectory("vshared").resolve("Vulti")
+        val owners = TestOwners()
+        val names = mapOf(7001L to "Owner Account", 7002L to "Member Account")
+        val owner = SharedFolder(root, owners.account(7001, names))
+        val key = com.vulti.desktop.platform.dev.DevPlatform(Files.createTempDirectory("vcard")).deviceKey.publicKey
+        // What a card calls its account is that account's own word.
+        SharedFolder(root, owners.account(7002, names)).writeCard("Someone Else", key)
+        // An account the system doesn't know, such as a deleted one.
+        SharedFolder(root, owners.account(7003, names)).writeCard("Gone Account", key)
+        assertTrue(Files.exists(owner.card(7002)) && Files.exists(owner.card(7003)))
+        assertEquals(listOf(SharedFolder.Card(7002, "Member Account", key)), owner.cards())
+    }
+
     @Test fun sharingWithAnotherAccount() {
         // Accounts on one computer through a shared folder: POSIX owners and modes (Windows has its own, untested here).
         if (LocalSocket.isWindows) return

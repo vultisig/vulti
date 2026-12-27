@@ -235,7 +235,7 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 | # | Original claim | December 4–5 verdict | Original notes |
 |---|---|---|---|
 | G1 | People you share with see those logins and their notes, and can't see the rest of the vault. | Holds | A member gets a sealed package of the shared logins and no key to anything else. The package also carries a count that grows with the whole vault's activity. |
-| G2 | You confirm each share. | Holds | Enforced on the owner's device. The name shown is whatever the other device calls itself (spec issue 30). On a shared Mac the account name shown is also self-chosen. V-21. |
+| G2 | You confirm each share. | Holds | Enforced on the owner's device. The name shown is whatever the other device calls itself (spec issue 30). On a shared computer an account is shown by its system name, for the release after 26.9. V-21. |
 | G3 | Members can update and add logins; a change to an existing login waits for you. | Holds, with limits | A member can also add passkeys, cards, notes and files, which appear without review, and labels apply at once. V-04. |
 | G4 | Members ask for a 2FA code; your devices show Send code and Decline. | Holds | The member gets digits, never the secret. Ten asks an hour per device. Read on iPhone and Mac only. |
 | G5 | Remove stops sharing, but they keep what they have. | Holds, with limits | A removed member's saves can still arrive through a locked device that has not heard of the removal. V-24. |
@@ -356,7 +356,7 @@ Since 27 December 2026, for the release after 26.9: a new grant ends the open ch
 |---|---|---|---|
 | V-19 | Three more ways to tell the real vault from the decoy: the "key not saved" banner, `quick-memo.bin`, and automatic sync. | `apple/Shared/Core/Storage.swift:392`, `QuickTier.swift:189-197`, `AutoSyncModel.swift:140` | Banner confirmed; others reported |
 | V-20 | The apps fetch the relay list and time every relay region whenever they run. The site's policy says Tailscale is involved only when devices are apart. | `apple/Shared/Core/Tailcat.swift:82-97`, `android/.../engine/Tailcat.kt:81-126` | Confirmed |
-| V-21 | On a shared Mac, the account name shown when sharing is chosen by the other account. | `apple/Shared/Core/SharedFolder.swift:188-196` | Reported |
+| V-21 | On a shared Mac, the account name shown when sharing is chosen by the other account. | `apple/Shared/Core/SharedFolder.swift:188-196` | Confirmed, on Windows and Linux too. Fixed on 27 December 2026, for the release after 26.9 |
 | V-22 | Two extension calls check the rate limit but are not counted by it, and one returns a site's usernames. | `apple/Shared/Core/QuickTier.swift:396-458` | Fixed on 27 December 2026, for the release after 26.9 |
 | V-23 | A recorded unlock partial stays useful after a lost device is replaced (the spec says "until the next reshare"). Older, non-hybrid handshakes are still accepted. | `crates/vulti-core/src/unlock.rs:44-61`, `pairing.rs:802-834` | Reported |
 | V-24 | A removed member's saves can still be taken in through a locked device. | `apple/Shared/Core/LockedInbox.swift:795-812`, `AutoSync.swift:1350-1368` | Fixed on 26 December 2026 in 26.9 |
