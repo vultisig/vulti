@@ -1080,6 +1080,49 @@ final class KeptSession: @unchecked Sendable {
         do { try channel.send(m) } catch { finish(bye: false) }
     }
 
+    /// A blob id no file has (`check`).
+    private static let noBlob = String(repeating: "0", count: 64)
+    /// When the other side was last asked whether it is still there, unanswered so far; nil: it answered.
+    private var checkedAt: Date?
+
+    /// Is the owner device still there? Asks for a blob nobody has: every
+    /// host answers `blob_none` at once, locked or not, and says nothing
+    /// else by it. A check not answered yet keeps its time.
+    func check() {
+        let heard = channel.lastReceived
+        lock.withLock { if checkedAt.map({ heard >= $0 }) ?? true { checkedAt = Date() } }
+        send(["t": "blob_want", "ids": [Self.noBlob]])
+    }
+
+    /// An app closed without a word leaves its session open here until
+    /// `Timing.lost`: too long for an ask that waits. So while `asking`, a
+    /// quiet session is checked, and one that does not answer ends
+    /// (`unanswered`, once it has).
+    func check(while asking: @escaping @Sendable () -> Bool, unanswered: @escaping @Sendable () -> Void) {
+        let t = Task.detached { [weak self] in
+            while let self, self.isOpen {
+                try? await Task.sleep(nanoseconds: UInt64(self.timing.tick * 1_000_000_000))
+                guard self.isOpen else { return }
+                guard asking() else { self.lock.withLock { self.checkedAt = nil }; continue }
+                let now = Date(), heard = self.channel.lastReceived
+                let since: Date? = self.lock.withLock {
+                    if let c = self.checkedAt, heard >= c { self.checkedAt = nil }
+                    return self.checkedAt
+                }
+                if let since {
+                    guard now.timeIntervalSince(since) >= self.timing.askAnswer else { continue }
+                    Log.net("auto: no answer from the owner's device")
+                    self.finish(bye: false)
+                    unanswered()
+                    return
+                } else if now.timeIntervalSince(heard) >= self.timing.askCheck {
+                    self.check()
+                }
+            }
+        }
+        lock.withLock { if !ended { tasks.append(t) } }
+    }
+
     /// This side stops (locks, goes to the background): `bye`, then close.
     func close() { finish(bye: true) }
 
@@ -2658,7 +2701,11 @@ final class AutoSyncGuest: @unchecked Sendable {
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session, host: ch.session.peerIdentity(), began: began) else { ch.close(); return }
         session.shown(as: m.from)
-        let asking = asks.registerMember(mark: m.mark, send: { session.send($0) }, isOpen: { session.isOpen })
+        let asking = asks.registerMember(mark: m.mark, send: { msg in
+            session.send(msg)
+            // The ask goes over a session that may have nothing behind it any more.
+            if msg.t == "code_ask" { session.check() }
+        }, isOpen: { session.isOpen })
         let delivered = Box<Bool>()
         let events = self.events
         let host = ch.session.peerIdentity()
@@ -2751,6 +2798,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             pieces.stop()
             self?.drop(token)
         })
+        session.check(while: { asks.isAsking(mark: m.mark) }, unanswered: { asks.lookAgain() })
     }
 }
 

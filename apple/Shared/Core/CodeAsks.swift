@@ -33,6 +33,9 @@ final class CodeAsks: @unchecked Sendable {
     static let shared = CodeAsks(pieces: .shared)
     /// How long an ask is open.
     static let lifetime: TimeInterval = 120
+    /// While an ask waits, the owner devices with no session are dialed this
+    /// often: one just unlocked or opened shows it.
+    static let redial: TimeInterval = 10
     /// Asks taken per member in an hour.
     static let perHour = 10
     /// How long a login found with `ownerCode` may be asked for from the browser.
@@ -138,6 +141,7 @@ final class CodeAsks: @unchecked Sendable {
     private var mine: [String: Mine] = [:]
     private var memberSessions: [UUID: (peer: Peer, mark: String?)] = [:]
     private var dialHook: (@Sendable () -> Void)?
+    private var waitHook: (@Sendable () -> Void)?
     private var askable: [String: Date] = [:]
 
     private static func key(_ host: String, _ username: String, _ mark: String?) -> String {
@@ -155,6 +159,23 @@ final class CodeAsks: @unchecked Sendable {
     /// What the app does when an ask is made, or a locked device sends its
     /// piece for one: dial every device it knows at once.
     func onAsk(_ f: (@Sendable () -> Void)?) { lock.withLock { dialHook = f } }
+
+    /// What the app does while an ask of ours waits, every `redial` seconds
+    /// and when a session stopped answering: look for the owner's devices
+    /// it has no session with, if it is looking for devices at all.
+    func onWait(_ f: (@Sendable () -> Void)?) { lock.withLock { waitHook = f } }
+
+    /// A session with an owner device stopped answering while an ask waits: that device is looked for again.
+    func lookAgain() { lock.withLock { waitHook }?() }
+
+    /// `lookAgain` every `redial` seconds until ask `id` is answered or ends.
+    private func keepLooking(_ id: String) {
+        later(Self.redial) { [weak self] in
+            guard let self, self.anyOpen([id]) else { return }
+            self.lookAgain()
+            self.keepLooking(id)
+        }
+    }
 
     /// A Get here found `username` on `host` with `ownerCode` (the browser
     /// extension's query): it may be asked for (`code-ask`).
@@ -201,6 +222,7 @@ final class CodeAsks: @unchecked Sendable {
             for s in open { s.send(msg) }
         }
         lock.withLock { dialHook }?()
+        keepLooking(id)
         later(Self.lifetime + 0.5) { [weak self] in self?.changed() }
         changed()
         return id
@@ -214,6 +236,9 @@ final class CodeAsks: @unchecked Sendable {
                 .sorted { $0.at < $1.at }.map(\.json)
         }
     }
+
+    /// An ask of ours to the owner of the vault `mark` waits for an answer.
+    func isAsking(mark: String?) -> Bool { !openAsks(mark: mark).isEmpty }
 
     /// Whether any of `ids` is still an open ask here (a member keeps a
     /// session open while the host holds one).

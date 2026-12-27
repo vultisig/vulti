@@ -253,9 +253,68 @@ enum NetLabTest {
         check(await eventually(30) { Connections.shared.waiting.first { $0.key == 3 }?.attempt == .noAnswer },
               "and the Inbox says the Android does not answer")
         auto.stop()
+        try await reopened(lab: lab, owner: (m, nm, big.host))
         big.lock()
         lab.goOnline(a.name)
         for n in [nm, np, na] { n.stop() }
+    }
+
+    /// The owner's app is closed without a word and opened again: the
+    /// member's session with it looks open, with nothing behind it.
+    static func reopened(lab: NetLab, owner: (Device, TailcatNode, UnlockedDevice)) async throws {
+        print("-- net lab: a member asks for a code just after the owner closed and reopened Vulti")
+        let (m, nm, hd) = owner
+        let f = Device("Lab Friend"), nf = lab.node(f.name)
+        _ = await nf.start()
+        let join = try await ShareTest.scan(hd, identity: m.identity, f)
+        guard case .success(.shared) = join.guest else { check(false, "(a member joins: \(join.guest))"); return }
+        var login = EntryList.new(site: "lab-code.example", username: "finn", password: "otp-pw")
+        login.totp = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Lab", account: "finn")
+        try await hd.save(login)
+        try await hd.setShared(login.id, true)
+        f.store.member.rememberMemberTc(nm.address, identity: m.pin)
+        // The owner's own end is over 12 s after it vanished (its pings are off, so only answers keep a session);
+        // the member's timers are the app's.
+        let host = try AutoSyncHost(device: hd, identity: m.identity, from: m.name, advertise: false, loopbackOnly: true,
+                                    timing: Link.Timing(ping: 600, lost: 12, tick: 0.25), tailcat: nm)
+        _ = try await host.start()
+        let key = try f.key.publicKey()
+        let guest = AutoSyncGuest(context: {
+            AutoSyncContext(identity: f.identity, name: f.name, main: f.store.main, ownKey: key, unlocked: nil, tailcat: nf.address)
+        }, events: { _ in })
+        // As in the app: a round of dials a minute, and at once for an ask or while one waits.
+        let dialer = AutoSyncDialer(node: nf, guest: guest, main: f.store.main, after: 0)
+        CodeAsks.shared.onAsk { dialer.round() }
+        CodeAsks.shared.onWait { dialer.round() }
+        defer {
+            CodeAsks.shared.onAsk(nil)
+            CodeAsks.shared.onWait(nil)
+            dialer.stop(); guest.closeAll(); host.stop(); nf.stop()
+        }
+        dialer.start()
+        check(await eventually(15) { guest.openSessions == 1 }, "(the member has a session with the owner's Mac)")
+        let first = CodeAsks.shared.ask(host: "lab-code.example", username: "finn")
+        check(await eventually(10) { CodeAsks.shared.asks().contains { $0.id == first } }, "an ask shows on the owner's Mac")
+        CodeAsks.shared.decline(first)
+        check(await eventually { CodeAsks.shared.status(first)?.state == .declined }, "(answered)")
+        // A session that answers stays, and its device is not dialed again (the owner's others, with no session, are).
+        lab.resetCounts()
+        let kept = CodeAsks.shared.ask(host: "lab-code.example", username: "finn")
+        try await Task.sleep(nanoseconds: 8_000_000_000)
+        check(guest.openSessions == 1 && !lab.dials.contains { $0.from == f.name && $0.to == m.name },
+              "a session that answers is kept while an ask waits")
+        CodeAsks.shared.decline(kept)
+        check(await eventually { CodeAsks.shared.status(kept)?.state == .declined }, "(answered)")
+        lab.vanish(m.name)
+        try await Task.sleep(nanoseconds: 14_000_000_000)
+        check(guest.openSessions == 1, "(the member's session still looks open)")
+        let t = Date()
+        let second = CodeAsks.shared.ask(host: "lab-code.example", username: "finn")
+        let seen = await eventually(40) { CodeAsks.shared.asks().contains { $0.id == second } }
+        check(seen && Date().timeIntervalSince(t) < 15,
+              "the next ask shows in \(secs(Date().timeIntervalSince(t))) (limit 15 s; the lost session would be noticed after 50 s)")
+        CodeAsks.shared.decline(second)
+        check(await eventually { CodeAsks.shared.status(second)?.state == .declined }, "and its answer comes back")
     }
 
     static func secs(_ t: Double) -> String { String(format: "%.1f s", t) }
