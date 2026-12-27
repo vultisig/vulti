@@ -1394,7 +1394,7 @@ dropping one onto the locked app (below, "Files from other apps").
   all your devices".
 - A decrypted copy made for a preview lives only in the app's own
   temporary directory and is removed when the preview closes, when the
-  vault locks and at app start.
+  vault locks, when the Mac app quits and at app start.
 - **Preview**: when the blob is on this device, the detail shows a preview
   under the label: an image (`mime` image/*, or an image extension) small
   enough to fit, a PDF's first page with an edge, or a text file's first

@@ -133,6 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agent?.stop()
         ssh?.stop()
         Clipboard.clearSecret()
+        // Quit with a file open in Quick Look: nothing has closed the preview.
+        AppModel.clearPreviews()
     }
 
     /// Starts or stops the SSH agent as its setting says.
