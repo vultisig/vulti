@@ -337,6 +337,7 @@ The TPM key has an empty authorisation, so any program running as the user can u
 Where: `desktop/.../platform/linux/TpmKeys.kt:21-25`, `desktop/.../platform/PlatformFactory.kt:15-22`, `desktop/.../core/Prefs.kt:13-33`.
 Disclosed: the spec (10.1). The docs page says the key "needs a user check".
 Fix: say so on the docs page, and leave the development platform out of release builds.
+Since 27 December 2026 the docs page says so, and, for the release after 26.9, an installed app ignores `VULTI_DEV`. The rest is unchanged: nothing found lets the TPM ask for the user itself.
 
 **V-16. Android writes the picture key to a cache file when saving it.** Reported; the write was confirmed.
 "Save image" writes the picture to the app's cache folder for the share sheet and deletes it when the screen changes. If the app is killed first, the picture stays on the device beside the part of the key it unlocks.

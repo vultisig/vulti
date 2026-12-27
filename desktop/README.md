@@ -53,7 +53,7 @@ scripts/build-desktop.sh         # core + relay: this Mac, Linux x64/arm64, Wind
 cd desktop
 VULTI_DEV=1 ./gradlew run           # the app on this Mac (data in ~/Library/Application Support/Vulti-Desktop)
 # Windows / Linux cloud VMs: the same flag picks DevPlatform (software keys, unlock without Hello / polkit).
-# Windows data: %LOCALAPPDATA%\Vulti-Desktop-dev. Never set VULTI_DEV on an installed release.
+# Windows data: %LOCALAPPDATA%\Vulti-Desktop-dev. An installed app ignores VULTI_DEV.
 ```
 
 `scripts/build-desktop.sh --host-only` builds only this Mac's parts. The

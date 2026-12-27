@@ -10,9 +10,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * VULTI_DEV=1 is the only development unlock gate. Release / production
- * builds never set it, so Windows Hello and the real OS platform stay in
- * charge.
+ * VULTI_DEV=1 is the only development unlock gate, and a packaged app
+ * ignores it, so Windows Hello and the real OS platform stay in charge.
  */
 class VultiDevTest {
     @Test fun onlyExactOneEnablesDev() {
@@ -23,6 +22,21 @@ class VultiDevTest {
         assertFalse(vultiDevEnabled("true"))
         assertFalse(vultiDevEnabled("yes"))
         assertFalse(vultiDevEnabled("1 "))
+    }
+
+    @Test fun aPackagedAppIgnoresIt() {
+        assertTrue(vultiDevEnabled("1", packaged = false))
+        assertFalse(vultiDevEnabled("1", packaged = true))
+        assertFalse(packagedApp())
+        // What jpackage's launcher sets.
+        System.setProperty("jpackage.app-path", "/opt/vulti/bin/Vulti")
+        try {
+            assertTrue(packagedApp())
+            assertFalse(vultiDevEnabled("1"))
+        } finally {
+            System.clearProperty("jpackage.app-path")
+        }
+        assertTrue(vultiDevEnabled("1"))
     }
 
     @Test fun factorySendsDevToDevPlatformOnWindowsAndLinux() {
