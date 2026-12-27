@@ -173,6 +173,7 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     val hub3 = TestHub("Old Mac").also { it.sendDecoy = false }
     net.fixed += HubCandidate(hub3.name, hub3.address)
     val e = Device("Pixel E", net)
+    check(e.store.slotCount in 5..11 && e.vaults.hasNoVault(), "no vault: a phone that never had one is known to, after the app's first start made its fillers")
     val f = Device("Pixel F", net)
     val fillersE = e.store.slotCount
     check(setupVault(hub3, e, f, "old") && e.store.slotCount == fillersE + 1 && e.decoyStored() == null,

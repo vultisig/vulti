@@ -797,7 +797,7 @@ interface DeviceStore : TailcatStore {
     fun hasSlots(): Boolean
     /** The names of the files in the slots directory (fillers and vaults alike). */
     fun slotNames(): List<String> = emptyList()
-    /** Its main vault was deleted here, so it holds none ([Vaults.hasNoVault]). Not a secret. */
+    /** It never had a vault, or its main vault was deleted here: it holds none ([Vaults.hasNoVault]). Not a secret. */
     fun noVaultMark(): Boolean = false
     fun setNoVaultMark(on: Boolean) {}
     /**
@@ -1349,12 +1349,15 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
     /**
      * The slots directory starts with 5 to 11 decoys, so the number of files
      * never gives the number of vaults (also not "none"). Call at app start.
+     * A home whose slots are made here never held a vault: it is marked so
+     * ([hasNoVault]), as after this its slots no longer say it.
      */
     fun ensureSlots() {
         synchronized(files) {
             if (blocked || files.hasSlots()) return
             val n = 5 + SecureRandom().nextInt(7)
             files.createSlots((1..n).associate { decoyVaultSlot().let { d -> d.tag to d.blob } })
+            files.setNoVaultMark(true)
         }
     }
 
@@ -1608,8 +1611,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
     internal val noVaultMarked: Boolean get() = files.noVaultMark()
 
     /**
-     * Known to hold no vault: it never had one (no slots yet),
-     * or its vault was deleted here. The locked home then shows only Scan
+     * Known to hold no vault: it never had one (no slots yet, or
+     * [ensureSlots] made them), or its vault was deleted here. The locked home then shows only Scan
      * and Add vault: there is nothing to unlock. Not a secret: a device with a
      * vault shows Get, and one with none says "No vault on this device" anyway.
      */
@@ -1691,6 +1694,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
      * sync. An unlock never calls this for another vault.
      */
     fun keepVault(vault: ByteArray, roster: Map<Int, ByteArray>? = null) = synchronized(files) {
+        files.setNoVaultMark(false)
         takeVault(vault)
         if (roster != null) MainRoster.keep(files, vault, roster)
         // A vault just set up holds nothing yet: its copy says so, and the other devices send it what it lacks.

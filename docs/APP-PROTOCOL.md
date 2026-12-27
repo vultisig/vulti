@@ -833,7 +833,8 @@ name. Nothing on the device lists the vaults or their names.
   a vault, and must not try. (These are not the decoy vault, below.)
 - **No vault.** A plain empty file `no-vault` beside `slots` says the device
   holds no vault: written when the main vault is deleted (or everything is,
-  from the decoy vault), removed whenever any vault is saved. No `slots`
+  from the decoy vault) and, on an app that makes `slots` at its first start
+  (Android, Windows and Linux), with them; removed whenever any vault is saved. No `slots`
   directory at all means the same. The locked home then offers only Scan
   and Add vault. A second, non-main vault on the device is then not offered
   Unlock until a vault is saved again.
