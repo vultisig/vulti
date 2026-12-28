@@ -441,7 +441,8 @@ enum AgentTest {
         _ = try await agent.abort(rearmed.id)
         let atEnd = try await given(weak.id, "weak.example")
         await agent.end()
-        check(await held(atEnd) && held(checking), "may be on the site: access ended before the report, it stays")
+        let atEndHeld = await held(atEnd), checkingHeld = await held(checking)
+        check(atEndHeld && checkingHeld, "may be on the site: access ended before the report, it stays")
 
         // Time and lock end access.
         _ = try await agent.requestAccess(reason: "again")
