@@ -185,6 +185,8 @@ enum AgentTest {
         _ = try await agent.arm(rep.id, form: "change")
         let repChange = await agent.fill(host: "weak.example")
         check(repChange?.current == previousPw, "password_index 1: so does the change form's current password")
+        // The extension found no box for the new password.
+        await agent.filled(rep.id, AgentFillReport(username: false, current: false, new: 0, code: false))
         _ = try await agent.abort(rep.id)
         c = await session.contents
         check(!c.pending.contains { $0.record == rep.record }, "abort before the change form: the new password is dropped")
@@ -443,6 +445,7 @@ enum AgentTest {
         await agent.end()
         let atEndHeld = await held(atEnd), checkingHeld = await held(checking)
         check(atEndHeld && checkingHeld, "may be on the site: access ended before the report, it stays")
+        w.answer = AgentChoice(ids: [weak.id], minutes: 30)
 
         // Time and lock end access.
         _ = try await agent.requestAccess(reason: "again")
