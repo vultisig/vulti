@@ -2466,7 +2466,9 @@ same other checks.
   The app writes its account's card at launch when the account has no vault
   of its own, and keeps it current. `name` is that account's own word, so an
   owner's app shows the name the system has for `<uid>` instead, and leaves
-  out an account the system doesn't know. (26.9 and before showed `name`.)
+  out an account the system doesn't know. On Linux that is the login name with
+  the full name after it, as an account may set its own full name there.
+  (26.9 and before showed `name`.)
 - `shares/<uid>/<vault mark>.bin`, owned by the owner's account: the
   package for the member account `<uid>`.
 - `shares/<uid>/<vault mark>.removed`, owned by the owner's account, empty:

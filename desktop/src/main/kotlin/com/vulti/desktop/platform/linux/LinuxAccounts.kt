@@ -33,6 +33,14 @@ object Passwd {
 
     /** The first GECOS field (the full name), or null if empty. */
     fun fullName(gecos: String?): String? = gecos?.substringBefore(',')?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * How an account is shown: its login name, then its full name. An account
+     * may set its own full name on a Linux desktop (AccountsService), so that
+     * alone could be another's; the login name comes first, so a long full
+     * name can't push it out where a name is cut.
+     */
+    fun shown(login: String, full: String?): String = if (full == null || full == login) login else "$login ($full)"
 }
 
 @Suppress("FunctionName")
@@ -53,7 +61,7 @@ internal class LinuxAccounts : Accounts {
         // getpwuid_r sees NSS accounts too (LDAP, systemd-homed); /etc/passwd is the fallback.
         val viaLibc = try { pwuid(uid) } catch (e: Throwable) { null }
         val entry = viaLibc ?: try { Passwd.lookup(String(Files.readAllBytes(Paths.get("/etc/passwd"))), uid) } catch (e: Exception) { null }
-        return entry?.let { (n, full) -> full ?: n }
+        return entry?.let { (login, full) -> Passwd.shown(login, full) }
     }
 
     /**
