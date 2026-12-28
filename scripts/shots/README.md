@@ -25,6 +25,9 @@ matching; its assert names the file and the text to re-anchor.
 It also renders `site/og.png`, the link preview, from `scripts/og-image.html`
 with the new pictures.
 
+The home page shows WebP copies of `site/img`: after retaking a picture, run
+`python3 scripts/site-webp.py`.
+
 `sheet.swift` lays PNGs side by side to review a run:
 `swift scripts/shots/sheet.swift out.jpg a.png b.png …`.
 

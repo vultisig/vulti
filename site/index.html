@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vulti — a private vault on your devices</title>
-<meta name="description" content="Vulti is a private vault for passwords, passkeys, files, notes and 2FA codes. No Vulti account or master password: it opens with two of your own devices.">
+<title>Vulti: password manager with no account or master password</title>
+<meta name="description" content="Vulti is a free, open-source password manager for passwords, passkeys, 2FA codes and files. No account, no master password: two of your own devices open it.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fcfaf6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#12100d" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" href="logo.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Vulti">
-<meta property="og:title" content="Vulti: a private vault on your devices">
+<meta property="og:title" content="Vulti: a password manager on your own devices">
 <meta property="og:description" content="Passwords, passkeys, files and 2FA codes that open with two of your own devices. No Vulti account, no master password. Post-quantum, built for AI agents, open source.">
 <meta property="og:url" content="https://vulti.org/">
 <meta property="og:image" content="https://vulti.org/og.png">
@@ -19,11 +19,61 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Vulti on two iPhones: a private vault on your devices">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Vulti: a private vault on your devices">
+<meta name="twitter:title" content="Vulti: a password manager on your own devices">
 <meta name="twitter:description" content="Passwords, passkeys, files and 2FA codes that open with two of your own devices. No Vulti account, no master password. Post-quantum, built for AI agents, open source.">
 <meta name="twitter:image" content="https://vulti.org/og.png">
 <link rel="canonical" href="https://vulti.org/">
 <link rel="apple-touch-icon" href="logo.png">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://vulti.org/#org",
+   "name": "Vulti Holdings Limited",
+   "url": "https://vulti.org/",
+   "logo": "https://vulti.org/logo.png",
+   "sameAs": [
+    "https://github.com/vultisig/vulti"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://vulti.org/#site",
+   "name": "Vulti",
+   "url": "https://vulti.org/",
+   "publisher": {
+    "@id": "https://vulti.org/#org"
+   }
+  },
+  {
+   "@type": "SoftwareApplication",
+   "name": "Vulti",
+   "alternateName": "Vulti Password Manager",
+   "url": "https://vulti.org/",
+   "image": "https://vulti.org/logo.png",
+   "description": "A free, open-source password manager with no account or master password. The vault lives on your own devices, and two parts of its key open it.",
+   "applicationCategory": "SecurityApplication",
+   "operatingSystem": "iOS 17+, Android 12+, Windows 10, Windows 11, Linux",
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+   },
+   "downloadUrl": [
+    "https://apps.apple.com/app/id6851315119",
+    "https://play.google.com/store/apps/details?id=org.vulti.app",
+    "https://github.com/vultisig/vulti/releases/latest"
+   ],
+   "license": "https://www.apache.org/licenses/LICENSE-2.0",
+   "publisher": {
+    "@id": "https://vulti.org/#org"
+   }
+  }
+ ]
+}
+</script>
 <style>
   :root {
     --bg: #fcfaf6; --panel: #ffffff; --line: #e7dfd2; --text: #231c13; --muted: #6b5f50;
@@ -260,16 +310,16 @@
 
 <div class="wrap intro">
   <div>
-  <a class="new" href="#agents"><b>New</b>Your AI agent can change the passwords you pick</a>
+  <a class="new" href="#agents"><b>New</b>Give a bot only the logins you pick</a>
   <h1>A private vault on your devices, and it syncs automatically.</h1>
-  <p>Vulti keeps your passwords, passkeys, files, notes and 2FA codes, with no Vulti account and no master password.</p>
+  <p>Vulti is a free, open-source password manager. It keeps your passwords, passkeys, files, notes and 2FA codes, with no Vulti account and no master password.</p>
   <p>The vault lives only on your devices: one, two or three of them. It takes two parts of its key to open, so a lost device on its own can't.</p>
   <a class="btn" href="#get">Download</a>
   <a class="link" href="#how">How setup works</a>
   <p class="credit">Built by the <a href="https://vultisig.com">Vultisig</a> team.</p>
   </div>
   <div>
-    <div class="duo"><div class="mac"><div class="lid"><div class="scr"><picture class="shot"><source srcset="img/vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/vault-light.png" alt="Vulti on a Mac: the unlocked vault, logins listed by letter under a Password health row" width="520" height="720" loading="lazy"></picture></div></div><div class="base"></div></div><div class="iphone"><picture class="shot"><source srcset="img/ios-vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-vault-light.png" alt="Vulti on an iPhone showing the same vault" width="690" height="1500" loading="lazy"></picture></div></div>
+    <div class="duo"><div class="mac"><div class="lid"><div class="scr"><picture class="shot"><source srcset="img/vault-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/vault-light.webp" alt="Vulti on a Mac: the unlocked vault, logins listed by letter under a Password health row" width="520" height="720"></picture></div></div><div class="base"></div></div><div class="iphone"><picture class="shot"><source srcset="img/ios-vault-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-vault-light.webp" alt="Vulti on an iPhone showing the same vault" width="690" height="1500"></picture></div></div>
   </div>
 </div>
 
@@ -280,9 +330,10 @@
     <p class="lede">Vulti has an MCP server. Claude Code, Codex, Grok or any MCP client can work with your vault, within limits you set and can end at any time.</p>
     <div class="agents">
       <div class="card">
-        <span class="tag">On your Mac</span>
+        <span class="tag">On your computer</span>
         <h3>Have an agent change your passwords</h3>
         <ul>
+          <li><b>Not out yet:</b> it needs the Vulti extension, which isn't in the browser stores.</li>
           <li>Password health counts weak and reused passwords and gives you one prompt for your agent.</li>
           <li>Vulti asks which logins the agent may change, and for how long: 1 hour, 1 day or 1 week.</li>
           <li><b>No tool hands the agent a password.</b> It drives your browser, and the Vulti extension fills the old and new passwords into that site only. An agent that reads the page can see them there.</li>
@@ -359,12 +410,12 @@ vulti-agent/bin/vulti-agent mcp</div>
   <div class="wrap">
     <h2>The app</h2>
     <div class="gallery">
-      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-locked-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-locked-light.png" alt="Vulti locked on an iPhone: a site field, Get, Scan and Unlock" width="690" height="1500" loading="lazy"></picture></div><h3>Locked</h3><p>Type a site and approve with Face ID to get that site's logins. The + saves a new login without unlocking.</p></div>
-      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-login-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-login-light.png" alt="A login on an iPhone with username, password, one-time code, and Shared and Show in decoy switches" width="690" height="1500" loading="lazy"></picture></div><h3>Logins</h3><p>Password and 2FA code together, with switches to share the login or show it in the decoy.</p></div>
-      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-files-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-files-light.png" alt="The Files side of Vulti on an iPhone: three folders and a file" width="690" height="1500" loading="lazy"></picture></div><h3>Files</h3><p>Documents and photos in folders, synced to your other devices like logins.</p></div>
-      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-card-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-card-light.png" alt="A payment card in Vulti on an iPhone, its number and CVV hidden" width="690" height="1500" loading="lazy"></picture></div><h3>Cards and more</h3><p>Cards, IDs, Wi‑Fi networks, secure notes and SSH keys.</p></div>
-      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-health-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-health-light.png" alt="Password health on an iPhone: reused and weak passwords listed" width="690" height="1500" loading="lazy"></picture></div><h3>Password health</h3><p>Reused, weak and old passwords, each with a link to change it on the site.</p></div>
-      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="Vulti settings on an iPhone: AutoFill, the breach check and sharing" width="690" height="1500" loading="lazy"></picture></div><h3>Settings</h3><p>AutoFill, the breach check, sharing, devices, backup and the emergency key.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-locked-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-locked-light.webp" alt="Vulti locked on an iPhone: a site field, Get, Scan and Unlock" width="690" height="1500" loading="lazy"></picture></div><h3>Locked</h3><p>Type a site and approve with Face ID to get that site's logins. The + saves a new login without unlocking.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-login-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-login-light.webp" alt="A login on an iPhone with username, password, one-time code, and Shared and Show in decoy switches" width="690" height="1500" loading="lazy"></picture></div><h3>Logins</h3><p>Password and 2FA code together, with switches to share the login or show it in the decoy.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-files-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-files-light.webp" alt="The Files side of Vulti on an iPhone: three folders and a file" width="690" height="1500" loading="lazy"></picture></div><h3>Files</h3><p>Documents and photos in folders, synced to your other devices like logins.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-card-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-card-light.webp" alt="A payment card in Vulti on an iPhone, its number and CVV hidden" width="690" height="1500" loading="lazy"></picture></div><h3>Cards and more</h3><p>Cards, IDs, Wi‑Fi networks, secure notes and SSH keys.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-health-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-health-light.webp" alt="Password health on an iPhone: reused and weak passwords listed" width="690" height="1500" loading="lazy"></picture></div><h3>Password health</h3><p>Reused, weak and old passwords, each with a link to change it on the site.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-settings-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.webp" alt="Vulti settings on an iPhone: AutoFill, the breach check and sharing" width="690" height="1500" loading="lazy"></picture></div><h3>Settings</h3><p>AutoFill, the breach check, sharing, devices, backup and the emergency key.</p></div>
     </div>
   </div>
 </section>
@@ -452,7 +503,7 @@ vulti-agent/bin/vulti-agent mcp</div>
       <p>You unlock by typing the vault's name. The right name opens the real vault. Any other name opens a decoy with only the logins you chose for it and, unless you turn it off, your retired ones.</p>
       <p class="muted">The decoy looks the same and Vulti never reports a wrong name, so if you're ever forced to unlock, open the decoy.</p>
     </div>
-    <div><div class="iphone"><picture class="shot"><source srcset="img/ios-unlock-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-unlock-light.png" alt="Vulti on an iPhone asking for the vault name" width="690" height="1500" loading="lazy"></picture></div></div>
+    <div><div class="iphone"><picture class="shot"><source srcset="img/ios-unlock-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-unlock-light.webp" alt="Vulti on an iPhone asking for the vault name" width="690" height="1500" loading="lazy"></picture></div></div>
   </div>
 </section>
 
@@ -464,7 +515,7 @@ vulti-agent/bin/vulti-agent mcp</div>
       <p class="muted">The picture keeps its look, with a little added grain. It still works after a screenshot, a crop, JPEG, or a photo of a print. Nothing in it says Vulti, and on its own it opens nothing.</p>
       <p class="muted">Lose a device? Open the other with the picture and add a replacement. Prefer a code? Use a QR code with a passphrase. A one-device vault gets both: the picture key to open it each time, and a QR code as its backup.</p>
     </div>
-    <div class="pair"><div class="iphone"><picture class="shot"><source srcset="img/ios-keypick-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-keypick-light.png" alt="Vulti on an iPhone: choose a picture to hide the emergency key in, with Upload a picture and a gallery" width="690" height="1500" loading="lazy"></picture></div><div class="iphone"><picture class="shot"><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="Vulti on an iPhone showing a picture with the emergency key hidden in it, with Save image and Save to Files" width="690" height="1500" loading="lazy"></picture></div></div>
+    <div class="pair"><div class="iphone"><picture class="shot"><source srcset="img/ios-keypick-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-keypick-light.webp" alt="Vulti on an iPhone: choose a picture to hide the emergency key in, with Upload a picture and a gallery" width="690" height="1500" loading="lazy"></picture></div><div class="iphone"><picture class="shot"><source srcset="img/ios-key-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.webp" alt="Vulti on an iPhone showing a picture with the emergency key hidden in it, with Save image and Save to Files" width="690" height="1500" loading="lazy"></picture></div></div>
   </div>
 </section>
 
@@ -479,7 +530,7 @@ vulti-agent/bin/vulti-agent mcp</div>
       <div class="card"><span class="tag">Sharing</span><h3>Members ask you</h3><p>People and agents you share a login with ask you for its code. You choose Send code or Decline. When you allow a bot a login on an unlocked device, its codes for the next 5 minutes go too.</p></div>
     </div>
     </div>
-    <div><div class="iphone"><picture class="shot"><source srcset="img/ios-code-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-code-light.png" alt="Vulti on a locked iPhone showing the 2FA code for github.com, sent from the other device, with its countdown and Copy" width="690" height="1500" loading="lazy"></picture></div></div>
+    <div><div class="iphone"><picture class="shot"><source srcset="img/ios-code-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/ios-code-light.webp" alt="Vulti on a locked iPhone showing the 2FA code for github.com, sent from the other device, with its countdown and Copy" width="690" height="1500" loading="lazy"></picture></div></div>
   </div>
 </section>
 
@@ -542,12 +593,12 @@ vulti-agent/bin/vulti-agent mcp</div>
       <table>
         <thead><tr><th></th><th class="v">Vulti</th><th>iCloud Keychain</th><th>1Password</th><th>Bitwarden</th></tr></thead>
         <tbody>
-          <tr class="hl"><td>AI agents</td><td class="v">Any MCP client changes the passwords you pick, filled in by the extension; a bot on a server uses only the logins you share</td><td>Apple's own agent changes passwords (iOS 27 beta); no outside agents</td><td>Claude and Browserbase sign in without seeing passwords</td><td>Experimental MCP server</td></tr>
+          <tr class="hl"><td>AI agents</td><td class="v">A bot on a server uses only the logins you share. With the extension (not out yet), any MCP client changes the passwords you pick</td><td>Apple's own agent for changing passwords is announced, not out; no outside agents</td><td>Agents it supports, such as Claude and ChatGPT, sign in without seeing passwords</td><td>MCP server, offered for testing</td></tr>
           <tr><td>What unlocks it</td><td class="v">Two of your devices, or one device and a key</td><td>Device passcode</td><td>Account password</td><td>Master password</td></tr>
           <tr><td>Where the vault is stored</td><td class="v">Only on your devices</td><td>Apple's servers</td><td>1Password's servers</td><td>Bitwarden's servers, or your own</td></tr>
           <tr><td>Account needed</td><td class="v">No</td><td>Yes</td><td>Yes, paid</td><td>Yes</td></tr>
           <tr><td>If you lose devices</td><td class="v">Any two remaining parts (devices or the emergency key) bring in a replacement</td><td>Apple account recovery</td><td>Emergency Kit and account password</td><td>Master password</td></tr>
-          <tr><td>Post-quantum</td><td class="v">Vault, records, pairing and sync, all hybrid</td><td>Not stated for Keychain</td><td>Web connections and ML-DSA passkeys</td><td>Not yet</td></tr>
+          <tr><td>Post-quantum</td><td class="v">Vault, records, pairing and sync, all hybrid</td><td>Not stated for Keychain</td><td>Web connections and ML-DSA passkeys</td><td>Web connections, and signatures for new accounts</td></tr>
           <tr><td>Decoy vault</td><td class="v">Yes</td><td>No</td><td>No</td><td>No</td></tr>
           <tr><td>Open source</td><td class="v">Yes</td><td>No</td><td>No</td><td>Yes</td></tr>
         </tbody>

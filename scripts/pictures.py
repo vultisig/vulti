@@ -119,6 +119,11 @@ def lint(data):
             wrong.append(f"{name}: never recorded: scripts/pictures.py taken {name}")
     for pattern in data["not_screens"]:
         listed.update(ROOT.glob(pattern))
+    for copy in sorted((ROOT / "site/img").glob("*.webp")):  # the home page's copies (scripts/site-webp.py)
+        png = copy.with_suffix(".png")
+        listed.add(copy)
+        if not png.exists() or hashlib.sha256(png.read_bytes()).hexdigest().encode() not in copy.read_bytes():
+            wrong.append(f"{copy.relative_to(ROOT)} is not a copy of its PNG: run scripts/site-webp.py")
     for folder in FOLDERS:
         wrong += [f"{f.relative_to(ROOT)} is not in scripts/shots/pictures.json"
                   for f in sorted((ROOT / folder).rglob("*")) if f.suffix.lower() in KINDS and f not in listed]

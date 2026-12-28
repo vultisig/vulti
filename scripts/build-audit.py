@@ -68,7 +68,7 @@ def main():
     title = lines[0].lstrip("# ").strip()
     intro = next(l for l in lines[1:] if l.strip())
     rest = lines[lines.index(intro) + 1:]
-    desc = html.escape(intro, quote=True)
+    desc = "An AI-assisted check of what Vulti says about its security against its code: what holds, what holds with limits, and what is open. Not an independent audit."
     page = f"""<!doctype html>
 <html lang="en">
 <head>

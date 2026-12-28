@@ -1,0 +1,35 @@
+# Vulti
+
+> Vulti is a free, open-source (Apache 2.0) password manager with no account, no master password and no hosted vault. The vault lives on one, two or three of your own devices, and any two parts of its key open it. It has not had an independent security audit.
+
+It keeps logins, passkeys, 2FA codes, files, payment cards, IDs, Wi-Fi networks, secure notes and SSH keys. Devices sync directly with each other, or through relays run by Tailscale or n0 that carry only encrypted traffic but see network addresses. Published by Vulti Holdings Limited.
+
+## Install
+
+- iPhone (iOS 17+): [App Store](https://apps.apple.com/app/id6851315119)
+- Android 12+: [Google Play](https://play.google.com/store/apps/details?id=org.vulti.app)
+- Windows 10 and 11, Linux (x64, arm64), and `vulti-agent` for servers: [latest release](https://github.com/vultisig/vulti/releases/latest)
+- Not out yet: the Mac app, and the extension for Chrome, Edge, Brave and Firefox.
+
+## How it opens
+
+- Three devices: any two of them.
+- Two devices: both, or one with the emergency key (a picture or a QR code).
+- One device: the device with its picture key, or with its QR code and passphrase.
+- Phone and watch: the phone with its watch, or with a QR code and passphrase. The watch never holds the vault.
+
+## Limits
+
+- Losing two parts of the key loses the vault. A forgotten vault name can't be recovered. There is no account recovery.
+- Malware on an unlocked device can read the whole vault.
+- A bot on a server sees the passwords of the logins it is allowed to use. It can't see the rest of the vault.
+- Passkeys don't work on Windows, Linux, or Android before 14.
+
+## Pages
+
+- [Home](https://vulti.org/): features, setup, a comparison with iCloud Keychain, 1Password and Bitwarden, and downloads
+- [Docs](https://vulti.org/docs.html): how to use each feature and how it works, with the changelog
+- [AI agents](https://vulti.org/docs.html#agents): giving a bot on a server its own logins over MCP
+- [Claims audit](https://vulti.org/audit.html): an AI-assisted check of these claims against the code
+- [Privacy](https://vulti.org/privacy.html) and [terms](https://vulti.org/terms.html)
+- [Source code](https://github.com/vultisig/vulti) and [design](https://github.com/vultisig/vulti/blob/main/docs/SPEC.md)
