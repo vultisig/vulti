@@ -403,6 +403,46 @@ enum AgentTest {
         check(await agent.fill(host: "weak.example")?.new == stays.new, "asked again: a login still allowed goes on")
         _ = try await agent.abort(stays.id)
 
+        // A password a page was given may be on the site before the
+        // extension says so: however the change ends, it stays for the user.
+        func given(_ id: String, _ host: String) async throws -> AgentRotations.Rotation {
+            let r = try await agent.start(loginId: id, style: style)
+            _ = try await agent.arm(r.id, form: "change")
+            check(await agent.fill(host: host)?.new == r.new, "may be on the site: the page gets it (\(host))")
+            return r
+        }
+        func held(_ r: AgentRotations.Rotation) async -> Bool {
+            await session.contents.pending.contains { $0.record == r.record }
+        }
+        w.answer = AgentChoice(ids: [weak.id, twofa.id, fine.id], minutes: 30)
+        _ = try await agent.requestAccess(reason: "again")
+        let noWord = try await given(weak.id, "weak.example")
+        let noWordEnd = try await agent.abort(noWord.id)
+        check(await held(noWord) && noWordEnd.keptForReview, "may be on the site: aborted before the report, it stays")
+        let rearmed = try await given(weak.id, "weak.example")
+        _ = try await agent.arm(rearmed.id, form: "login")
+        let overRearmed = await failure { _ = try await agent.start(loginId: weak.id, style: style) }
+        check(await held(rearmed) && overRearmed?.contains("has filled a form") == true,
+              "may be on the site: armed again with no report, a new change does not drop it")
+        let checking = try await given(twofa.id, "twofa.example")
+        await agent.filled(checking.id, AgentFillReport(username: false, current: true, new: 2, code: false))
+        _ = try await agent.arm(checking.id, form: "login")
+        let overChecking = await failure { _ = try await agent.start(loginId: twofa.id, style: style) }
+        check(await held(checking) && overChecking?.contains("has filled a form") == true,
+              "may be on the site: while its sign-in is checked, a new change does not drop it")
+        let noBox = try await given(fine.id, "fine.example")
+        await agent.filled(noBox.id, AgentFillReport(username: false, current: false, new: 0, code: false))
+        _ = try await agent.abort(noBox.id)
+        check(await !held(noBox), "the extension found no box for it: dropped")
+        let leftOut = try await given(fine.id, "fine.example")
+        w.answer = AgentChoice(ids: [weak.id, twofa.id], minutes: 30)
+        _ = try await agent.requestAccess(reason: "again")
+        check(await held(leftOut), "may be on the site: left out before the report, it stays")
+        _ = try await agent.abort(rearmed.id)
+        let atEnd = try await given(weak.id, "weak.example")
+        await agent.end()
+        check(await held(atEnd) && held(checking), "may be on the site: access ended before the report, it stays")
+
         // Time and lock end access.
         _ = try await agent.requestAccess(reason: "again")
         w.now = w.now.addingTimeInterval(31 * 60)

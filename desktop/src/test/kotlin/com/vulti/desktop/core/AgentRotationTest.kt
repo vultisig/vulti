@@ -414,6 +414,48 @@ class AgentRotationTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /** A password a page was given may be on the site before the extension says so: however the change ends, it stays for the user. */
+    @Test fun aPasswordTheSiteMayHaveIsNeverDropped() {
+        val (d, a, _) = newVault()
+        val sites = listOf("end.example", "asked.example", "abort.example", "again.example", "check.example", "empty.example")
+        for (site in sites) d.add(site, "me", "password-$site")
+        fun id(site: String) = login(d.state.entries, site)!!.id
+        fun fill(host: String) = BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to host), d.model.browserActions, fromBrowser = true)["fill"]
+        fun say(rotation: String, new: Long) = BrowserRequests.handle(mapOf("type" to "agent-filled", "rotation" to rotation,
+            "filled" to mapOf("current_password" to (new > 0), "new_password_fields" to new)), d.model.browserActions)
+        fun start(site: String) = tool(d, "vulti_start_rotation", mapOf("login_id" to id(site)))["rotation_id"] as String
+        fun arm(rotation: String, form: String = "change") = tool(d, "vulti_arm_fill", mapOf("rotation_id" to rotation, "form" to form))
+        fun given(site: String) = start(site).also { arm(it); assertNotNull(fill(site), site) }
+        fun kept() = d.state.pending.map { it.host }.toSet()
+        requestAccess(d) { ask -> ask.logins.map { it.id }.toSet() }
+
+        // Aborted before the extension's report.
+        val aborted = tool(d, "vulti_abort_rotation", mapOf("rotation_id" to given("abort.example")))
+        assertEquals("kept in Review for the user", aborted["new_password"])
+        // Armed again with no report, then a new change of the same login.
+        val again = given("again.example")
+        arm(again, "login")
+        assertTrue(toolError(d, "vulti_start_rotation", mapOf("login_id" to id("again.example"))).contains("has filled a form"))
+        // In the change form, then armed to check the sign-in: the same.
+        val check = given("check.example")
+        say(check, 2)
+        arm(check, "login")
+        assertTrue(toolError(d, "vulti_start_rotation", mapOf("login_id" to id("check.example"))).contains("has filled a form"))
+        // The extension found no box for it: the site can't have it.
+        val empty = given("empty.example")
+        say(empty, 0)
+        assertEquals("dropped", tool(d, "vulti_abort_rotation", mapOf("rotation_id" to empty))["new_password"])
+        // Left out by a new answer, and at the end of access, before the report.
+        given("asked.example")
+        requestAccess(d) { sites.map(::id).toSet() - id("asked.example") }
+        given("end.example")
+        d.model.endAgent()
+        d.await("ended") { it.agentGrant == null }
+        d.await("the empty one dropped") { s -> s.pending.none { it.host == "empty.example" } }
+        assertEquals(sites.toSet() - "empty.example", kept())
+        lockBoth(d, a)
+    }
+
     /** Access given again without a login: its open change can't be filled or finished any more. */
     @Test fun aNewAnswerEndsTheChangesItLeavesOut() {
         val (d, a, _) = newVault()
