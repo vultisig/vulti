@@ -40,7 +40,7 @@ object Passwd {
      * alone could be another's; the login name comes first, so a long full
      * name can't push it out where a name is cut.
      */
-    fun shown(login: String, full: String?): String = if (full == null || full == login) login else "$login ($full)"
+    fun display(login: String, full: String?): String = if (full == null || full == login) login else "$login ($full)"
 }
 
 @Suppress("FunctionName")
@@ -61,7 +61,7 @@ internal class LinuxAccounts : Accounts {
         // getpwuid_r sees NSS accounts too (LDAP, systemd-homed); /etc/passwd is the fallback.
         val viaLibc = try { pwuid(uid) } catch (e: Throwable) { null }
         val entry = viaLibc ?: try { Passwd.lookup(String(Files.readAllBytes(Paths.get("/etc/passwd"))), uid) } catch (e: Exception) { null }
-        return entry?.let { (login, full) -> Passwd.shown(login, full) }
+        return entry?.let { (login, full) -> Passwd.display(login, full) }
     }
 
     /**
