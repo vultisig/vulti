@@ -1,0 +1,137 @@
+namespace hero
+
+// Shared symbols keep the two paths and four setups consistent at every size.
+fn symbols() -> str {
+    let html = "<svg aria-hidden='true' width='0' height='0' style='position:absolute'><defs>"
+    for (name, path) in [
+        ("agent","M12 3v3M10 3h4M4 10q0-4 4-4h8q4 0 4 4v6q0 4-4 4H8q-4 0-4-4zM2 11v4m20-4v4M9 11v2m6-2v2m-5 3h4"),
+        ("vault","M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM12 13a2 2 0 1 0 0-4 2 2 0 1 0 0 4v3"),
+        ("extension","M4 5h5a3 3 0 1 1 6 0h4v5a3 3 0 1 1 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6z"),
+        ("site","M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18"),
+        ("server","M3 4h18v7H3zM3 14h18v6H3zM6 7.5h.5M6 17h.5M11 7.5h7M11 17h7"),
+        ("laptop","M4 17V5h16v12M2 17h20l-2 3H4z"),
+        ("phone","M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2M11 19h2M11 5h2"),
+        ("tablet","M6 2h12q2 0 2 2v16q0 2-2 2H6q-2 0-2-2V4q0-2 2-2M11 19h2"),
+        ("watch","M8 5l1-3h6l1 3M8 19l1 3h6l1-3M5 9q0-4 4-4h6q4 0 4 4v6q0 4-4 4H9q-4 0-4-4zM12 9v3l2 1"),
+        ("photo","M3 4h18v16H3zM3 16l6-6 5 5 3-3 4 4M15 8h1"),
+        ("qr","M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4m-7 4h3m4 0h.01"),
+        ("key","M13 11a5.5 5.5 0 1 0-1-3l-10 10v4h4v-3h3v-3h2zM17 7h.1"),
+        ("local","M2 9q10-9 20 0M5 13q7-7 14 0M8 16q4-4 8 0M12 20h.01"),
+        ("relay","M3 7h17l-4-4m5 14H4l4 4"),
+        ("router","M4 12V4m16 8V4M2 13h20v7H2zM6 16.5h.1m3 0h.1M14 16.5h4M8 6q4-4 8 0M10 9q2-2 4 0"),
+        ("cell","M4 20v-3m5 3v-7m5 7V9m5 11V4")
+    ] {
+        html.push("<symbol id='ic-$name' viewBox='0 0 24 24'><path d='$path'/></symbol>")
+    }
+    html.push("</defs></svg>")
+    html
+}
+
+fn glyph(icon: str) -> str {
+    "<svg class='glyph' aria-hidden='true'><use href='#ic-$icon'/></svg>"
+}
+
+fn routes(server: bool) -> str {
+    let hidden = if server { " hidden" } else { "" }
+    let html = "<div class='route'$hidden><div class='hops'>"
+    let mac = [("agent","AI agent","MCP","Your agent asks to change passwords. You choose the logins and the time limit."),
+               ("vault","Vulti","Fill","Vulti saves the new password first, so you can recover it if the change stops."),
+               ("extension","Extension","Submit","The extension fills the old and new passwords only on the selected site. The agent can read the filled page."),
+               ("site","Website","","The agent submits the change in your browser. MCP never returns the passwords.")]
+    let bot = [("laptop","Your devices","Sync","Choose logins to share and give the bot a share code. You can revoke access anytime."),
+               ("server","vulti-agent","MCP","Only the shared logins sync to the server. The bot needs your approval for edits."),
+               ("agent","Server bot","Sign in","The bot receives shared credentials over MCP and can read them. It asks your devices for a 2FA code."),
+               ("site","Website","","The bot signs in with the shared login. The rest of your vault stays private.")]
+    let steps = if server { bot } else { mac }
+    let i = 0i32
+    for (name,label,link,description) in steps {
+        let on = if i == 0 { "true" } else { "false" }
+        html.push("<button class='hop' aria-pressed='$on' data-detail='$description'><span class='orb'>")
+        html.push(glyph(name))
+        html.push("</span>$label</button>")
+        if i < 3 { html.push("<div class='wire' aria-hidden='true'><span>$link</span></div>") }
+        i += 1
+    }
+    html.push("</div></div>")
+    html
+}
+
+fn agent_visual() -> str {
+    let html = symbols()
+    html.push(r##"<figure class="visual trace" aria-label="Agent access walkthrough">
+    <div class="segments" role="group" aria-label="Agent location">
+      <button aria-pressed="true">On your Mac</button><button aria-pressed="false">On a server</button>
+    </div>"##)
+    html.push(routes(false))
+    html.push(routes(true))
+    html.push(r##"<figcaption><button aria-label="Previous step">←</button><div><small>01 / 04</small><p></p></div><button aria-label="Next step">→</button></figcaption></figure>"##)
+    html
+}
+
+fn sync_visual() -> str {
+    let html = r##"<figure class="visual network" data-route="nearby" aria-labelledby="vulti-sync">
+    <h3 id="vulti-sync">Vulti</h3>
+    <div class="segments" role="group" aria-label="Vulti connection type">
+      <button aria-pressed="true" data-route="nearby" data-note="Nearby devices sync directly through your local router.">Nearby</button>
+      <button aria-pressed="false" data-route="remote" data-note="On different networks, devices try Tailscale’s tailcat and iroh in parallel for a direct encrypted link.">Remote</button>
+      <button aria-pressed="false" data-route="relay" data-note="When a direct link fails, a relay forwards encrypted traffic. It sees addresses and traffic volume, but can’t read your changes.">Relay</button>
+    </div>"##
+    html.push(sync_map(false))
+    html.push(r##"<figcaption><p>Nearby devices sync directly through your local router.</p><button class="send">Sync a change</button></figcaption>
+    </figure>
+    <figure class="visual network" data-route="cloud" aria-labelledby="other-sync">
+      <h3 id="other-sync">Other Password Managers</h3>
+      <p class="cloud-note">Some providers store a copy of your vault on their servers. <strong>Vulti never does.</strong></p>"##)
+    html.push(sync_map(true))
+    html.push(r##"<figcaption><p>In this example, the computer uploads the vault to the provider’s server. The phone downloads it from there.</p><button class="send">Replay example</button></figcaption>
+    </figure>"##)
+    html
+}
+
+fn sync_map(cloud: bool) -> str {
+    let brand = if cloud { "CLOUD" } else { "VULTI" }
+    let bend = if cloud { "0" } else { "100" }
+    let html = "<div class='network-map'>
+      <div class='terminal'><div class='display'><b>$brand</b>"
+    html.push(glyph("vault"))
+    html.push("</div><strong>Computer</strong><small></small></div><div class='bridge'>")
+    html.push("<svg class='link-line' viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'>
+      <polyline points='0,50 50,$bend 100,50'/>
+      <polyline class='packet' pathLength='100' points='0,50 50,$bend 100,50'/>
+    </svg>")
+    for (mode, icon, name) in [
+        ("nearby","router","Router"), ("remote","site","Internet"),
+        ("relay","local","Wi-Fi"), ("relay","relay","Relay"), ("relay","cell","5G"),
+        ("cloud","server","Cloud server")
+    ] {
+        if (mode == "cloud") != cloud { continue }
+        let hidden = if cloud || mode == "nearby" { "" } else { " hidden" }
+        html.push("<span class='station' data-mode='$mode' data-icon='$icon'$hidden><span class='orb'>")
+        html.push(glyph(icon))
+        html.push("</span><span>$name</span></span>")
+    }
+    html.push("</div><div class='terminal'><div class='display'><b>$brand</b>")
+    html.push(glyph("vault"))
+    html.push("</div><strong>Phone</strong><small></small></div></div>")
+    html
+}
+
+fn unlock_visual() -> str {
+    r##"<div class="visual unlock">
+      <div class="dial" aria-hidden="true">
+        <svg viewBox="0 0 100 100">
+          <circle class="ticks" cx="50" cy="50" r="47" pathLength="120"/>
+          <circle class="gauge" cx="50" cy="50" r="41" pathLength="100"/>
+          <path class="shackle" d="M40 48V39a10 10 0 0 1 20 0v9"/>
+          <path fill="currentColor" fill-rule="evenodd" d="M37 46h26q4 0 4 4v17q0 4-4 4H37q-4 0-4-4V50q0-4 4-4M48 59a4 4 0 1 1 4 0v5h-4z"/>
+        </svg>
+      </div>
+      <strong role="status">Vault locked</strong>
+      <p aria-live="polite">Select two parts to open the sample vault.</p>
+      <div class="parts" role="group" aria-label="Available parts">
+        <button aria-pressed="false"><svg class="glyph" aria-hidden="true"><use/></svg><span></span></button>
+        <button aria-pressed="false"><svg class="glyph" aria-hidden="true"><use/></svg><span></span></button>
+        <button aria-pressed="false"><svg class="glyph" aria-hidden="true"><use/></svg><span></span></button>
+      </div>
+    </div>"##
+}

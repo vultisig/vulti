@@ -1,0 +1,34 @@
+namespace hero
+
+// Each stop drives the same two Blood devices. Only the story is static.
+fn chapter(n: i32, id: str, title: str, body: str, extra: str) -> str {
+    let html = "<article id='$id' data-chapter='$n'><small>0${n+1} / 05</small><h2>$title</h2><p>$body</p>"
+    if extra.len > 0 { html.push("<details><summary>How it works</summary><p>$extra</p></details>") }
+    html.push("</article>\n")
+    html
+}
+
+fn tour() -> str {
+    let html = r##"<section id="look" aria-label="Live Vulti walkthrough">
+  <div class="walk">
+    <div class="stage">
+      <div class="devices"><span class="loading">Loading Vulti…</span></div>
+      <div class="controls">
+        <span role="status">Scroll to explore</span>
+        <button class="take" disabled>Try it</button>
+        <button class="swap" hidden>Switch device</button>
+        <button class="replay" disabled>Restart</button>
+        <a href="demo/">Full demo ↗</a>
+      </div>
+      <small>Sample devices only. Never enter real passwords.</small>
+    </div>
+    <div class="story">
+"##
+    html.push(chapter(0,"pair","Pair your devices","Create a vault on your computer. Scan its code with your phone to link them. Scroll to watch them pair.",""))
+    html.push(chapter(1,"key","Keep a spare key","With two devices, save an emergency key separately. Choose a picture or a passphrase-protected QR code. The key and one device can add a replacement.","Use your own photo or a gallery image. A little grain hides the key with no visible Vulti mark. It survives screenshots, crops, JPEG compression and photos of prints. Alone, it opens nothing. Single-device vaults use a picture key and backup QR code."))
+    html.push(chapter(2,"sync","Save once. Sync directly.","Logins, cards, IDs and Wi-Fi sync even while locked. Try it and open Files for secure notes.",""))
+    html.push(chapter(3,"twofa","Two devices, one code","Request a login on the locked computer. Approve on the phone to reveal the code.","Keep codes with their logins and require both devices to reveal them. For shared logins, approve or decline requests from people and agents."))
+    html.push(chapter(4,"decoy","The decoy vault","Your vault name opens the real vault. Any other name opens a lookalike without an error. Select Try it to enter a name.","A decoy shows only logins you choose and, by default, retired ones. The demo vault is named Demo."))
+    html.push("    </div>\n  </div>\n</section>\n")
+    html
+}
