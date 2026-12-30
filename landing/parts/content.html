@@ -82,7 +82,7 @@ vulti-agent mcp</div>
       <li><details><summary><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg></span>Password generator</summary><p>Generates passwords of two to five random words and shows how long each would take to guess.</p></details></li>
       <li><details><summary><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span>Import and backup</summary><p>Import a CSV from Apple Passwords, Safari or Chrome, or straight from Apple's Passwords app, and 2FA codes from Google Authenticator and other 2FA apps. Encrypted backups that only your vault opens, and a CSV export if you want to leave.</p></details></li>
       <li><details><summary><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>Post-quantum encryption</summary><p>Every new vault and all sync are hybrid, classical and post-quantum, so they stay closed even if today's elliptic curves are broken by a quantum computer or by new math. <a href="#quantum">How it works</a></p></details></li>
-      <li><details><summary><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span>Open source</summary><p>The apps, the browser extension and the cryptography are public under the Apache 2.0 licence. Every platform uses the same Rust core. <a href="docs.html#components">What's inside</a></p></details></li>
+      <li><details><summary><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span>Open source</summary><p>The apps, the browser extension and the cryptography are public under the Apache 2.0 licence. The live demo runs on the <a href="https://github.com/vultisig/vulti-blood">Blood core</a>. <a href="docs.html#components">What's inside</a></p></details></li>
     </ul>
   </div>
 </section>
@@ -206,6 +206,7 @@ vulti-agent mcp</div>
       <li>While locked, browser fill and AutoFill support only single-device 2FA codes.</li>
       <li>A one-device vault needs a key each time it opens, and if that device is lost only a backup brings the passwords back.</li>
       <li>The Windows and Linux apps are checked in CI, not on real machines.</li>
+      <li><b>Formal verification is partial.</b> <a href="https://github.com/vultisig/vulti/tree/main/verification">Lean proofs</a> cover a model of how Vulti splits and reconstructs the vault key. <a href="https://github.com/vultisig/vulti-blood/tree/main/verification">Blood checks</a> cover selected operations, including pairing and unlocking. Neither proves the security of the entire app.</li>
       <li>Vulti has not had an independent security audit. An AI review of what these pages claim, checked against the code, is public: <a href="audit.html">claims audit</a>.</li>
     </ul>
   </div>
