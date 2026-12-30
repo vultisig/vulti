@@ -1,0 +1,1 @@
+Package { name: "landing", version: "0.1.0", ffi: Ffi { symbols: ["angle", "radius", "reveal", "period", "travel", "scrub"] } }

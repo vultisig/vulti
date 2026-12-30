@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<!-- Generated with sh landing/build.sh. Edit landing/hero and landing/parts. -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vulti — a private vault on your devices</title>
+<meta name="description" content="Vulti is a private vault for passwords, passkeys, files, notes and 2FA codes. No Vulti account or master password: it opens with two of your own devices.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#100e0b">
+<link rel="icon" type="image/svg+xml" href="mark.svg">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Vulti">
+<meta property="og:title" content="Vulti: a private vault on your devices">
+<meta property="og:description" content="Passwords, passkeys, files and 2FA codes that open with two of your own devices. No Vulti account, no master password. Post-quantum, built for AI agents, open source.">
+<meta property="og:url" content="https://vulti.org/">
+<meta property="og:image" content="https://vulti.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Vulti on two iPhones: a private vault on your devices">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Vulti: a private vault on your devices">
+<meta name="twitter:description" content="Passwords, passkeys, files and 2FA codes that open with two of your own devices. No Vulti account, no master password. Post-quantum, built for AI agents, open source.">
+<meta name="twitter:image" content="https://vulti.org/og.png">
+<link rel="canonical" href="https://vulti.org/">
+<link rel="apple-touch-icon" href="logo.png">
+<style>
+  :root { --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 0 24px; }
+  a { color: var(--gold); }
+  p, h1, h2, h3, ul { margin: 0; }
+  h1 { font-size: 34px; line-height: 1.2; letter-spacing: -0.02em; }
+  h2 { font-size: 24px; line-height: 1.25; letter-spacing: -0.015em; margin-bottom: 18px; }
+  h3 { font-size: 17px; line-height: 1.35; }
+  section { padding: 44px 0; border-top: 1px solid var(--line); }
+  .muted { color: var(--muted); }
+
+  header { padding: 22px 0; }
+  header .wrap { display: flex; justify-content: space-between; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); text-decoration: none; }
+  .brand img { width: 30px; height: 30px; }
+  header nav { display: flex; gap: 22px; font-size: 15px; }
+  header nav a { color: var(--muted); text-decoration: none; }
+  header nav a:hover { color: var(--text); }
+
+  .intro { padding-top: 40px; padding-bottom: 52px; }
+  .intro h1 { margin-bottom: 18px; }
+  .intro p { font-size: 20px; line-height: 1.55; max-width: 680px; }
+  .intro p + p { margin-top: 14px; font-size: 17px; color: var(--muted); }
+  .btn { display: inline-block; margin-top: 26px; margin-right: 14px; padding: 11px 20px; border-radius: 9px; background: var(--gold); color: var(--bg); font-weight: 600; text-decoration: none; font-size: 16px; }
+  .link { font-size: 16px; }
+  .intro p.credit { margin-top: 26px; font-size: 14px; color: var(--muted); }
+
+  .intro { display: grid; grid-template-columns: 1.1fr 1fr; gap: 48px; align-items: center; }
+  .ic svg, .fi svg { stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+  figure { margin: 0; }
+  /* decoy */
+  .split { display: grid; grid-template-columns: 1fr 340px; gap: 48px; align-items: center; }
+  .split p + p { margin-top: 12px; }
+
+  .list { list-style: none; padding: 0; display: grid; gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+  .list li:last-child { border-bottom: 0; }
+  .list b { font-weight: 600; }
+  .fi { color: var(--gold); padding-top: 2px; } .fi svg { width: 22px; height: 22px; display: block; }
+  .get { display: flex; gap: 22px; align-items: center; } .get img { width: 84px; height: 84px; flex: 0 0 auto; }
+
+  ol.steps { padding-left: 22px; display: grid; gap: 12px; margin: 0; }
+  ol.steps li::marker { color: var(--gold); font-weight: 600; }
+  ol.steps b { font-weight: 600; }
+
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; min-width: 660px; font-size: 15px; }
+  th, td { text-align: left; padding: 13px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-weight: 600; font-size: 14px; }
+  td { color: var(--muted); }
+  td:first-child { color: var(--text); font-weight: 600; }
+  tr.hl td { border-bottom: 2px solid var(--gold); }
+  tr.hl td:first-child { color: var(--gold); }
+  tr.hl td.v { color: var(--text); font-weight: 600; }
+  td.v, th.v { background: var(--gold-bg); color: var(--text); }
+
+  ul.plain { padding-left: 20px; display: grid; gap: 8px; color: var(--muted); }
+  ul.plain b { color: var(--text); font-weight: 600; }
+  .plats { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 4px; padding: 0; list-style: none; }
+  .plats li { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; font-size: 14.5px; }
+  .plats li a { margin-left: 8px; }
+  .platnote { margin: 14px 0 8px; font-size: 14.5px; color: var(--muted); }
+
+  footer { border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 14px; color: var(--muted); }
+  .footrow { display: flex; flex-wrap: wrap; gap: 6px 22px; justify-content: space-between; } .footrow nav { display: flex; gap: 18px; } .footrow a { color: var(--muted); }
+  /* agents */
+  .new { display: inline-block; margin-bottom: 16px; padding: 5px 12px; border: 1px solid var(--gold); border-radius: 99px; background: var(--gold-bg); color: var(--text); font-size: 14px; text-decoration: none; }
+  .new b { color: var(--gold); font-weight: 600; margin-right: 6px; }
+  .lede { font-size: 19px; line-height: 1.55; max-width: 720px; }
+  .agents { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 26px; }
+  .card { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 22px; min-width: 0; }
+  .card .tag { font: 12px/1 var(--mono); color: var(--gold); letter-spacing: .04em; text-transform: uppercase; }
+  .card h3 { font-size: 20px; margin: 10px 0 12px; }
+  .card ul { padding-left: 20px; display: grid; gap: 8px; color: var(--muted); font-size: 16px; }
+  .card ul b { color: var(--text); font-weight: 600; }
+  .setups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin: 0 0 40px; }
+  .setups .card p { margin: 0; color: var(--muted); font-size: 16px; }
+  .lede + .setups { margin-top: 28px; }
+  .choose { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 24px 0 16px; }
+  .pick { position: relative; font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 18px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+  .pick:hover { border-color: var(--gold); }
+  .pick .ln { color: var(--muted); font-size: 14px; line-height: 1.35; }
+  .pick .pics { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .pick .si { width: 30px; height: 30px; fill: currentColor; }
+  .pick .sp { width: 13px; height: 13px; fill: currentColor; opacity: .7; }
+  .pick.rec .pics { color: var(--gold); }
+  .pick.on { border: 2px solid var(--gold); background: color-mix(in srgb, var(--gold) 16%, var(--panel)); padding: 17px 11px; }
+  .setdetail { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 20px 22px; margin: 0 0 28px; }
+  .setinfo h3 { margin: 0 0 10px; font-size: 19px; }
+  .setinfo .tagr { font: 11px/1 var(--mono); padding: 3px 7px; border-radius: 99px; background: var(--gold-bg); color: var(--gold); vertical-align: middle; margin-left: 6px; }
+  .setinfo ul { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 6px; color: var(--muted); }
+  .setinfo .caveat { margin: 0; padding: 10px 14px; border-left: 3px solid var(--gold); background: var(--gold-bg); border-radius: 0 8px 8px 0; font-size: 15px; }
+  @media (max-width: 760px) { .choose { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .pick .ln { font-size: 13px; } .pick .si { width: 24px; height: 24px; } }
+  .setups.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setups.stack { grid-template-columns: 1fr; gap: 12px; margin-bottom: 0; }
+  .setups.stack .card { padding: 16px 20px; }
+  .setups.stack .card h3 { margin: 6px 0 4px; font-size: 18px; }
+  @media (max-width: 800px) { .setups, .setups.two { grid-template-columns: 1fr; } }
+  .term { margin-top: 16px; border-radius: 10px; background: #15120e; color: #efe6d8; font: 12.5px/1.6 var(--mono); padding: 14px 16px; overflow-x: auto; white-space: pre; }
+  .term .c { color: #9c8f7c; } .term .p { color: #e3b46f; }
+  .card .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; padding: 0; list-style: none; }
+  .card .tools li { font: 12px/1 var(--mono); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; color: var(--muted); background: var(--bg); }
+  .examples { margin-top: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 20px 22px; }
+  .examples h3 { font-size: 17px; margin-bottom: 12px; }
+  .ex { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 28px; }
+  .ex li { border-left: 2px solid var(--gold); padding: 2px 0 2px 12px; font-size: 15px; color: var(--muted); }
+  .ex q { display: block; color: var(--text); font-size: 16px; }
+  .ex .k { font: 11.5px/1 var(--mono); color: var(--gold); text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
+  /* The locked home grid continues behind Download. */
+  html { overflow-x: clip; }
+  .intro { position: relative; isolation: isolate; }
+  #get::before { content: ""; position: absolute; z-index: -1; pointer-events: none;
+    left: calc(50% - 50vw); right: calc(50% - 50vw);
+    background-image: linear-gradient(to right, var(--lattice) 1px, transparent 1px), linear-gradient(to bottom, var(--lattice) 1px, transparent 1px);
+    background-size: 40px 40px; }
+
+  #get { position: relative; isolation: isolate; }
+  #get::before { top: -1px; bottom: 0; background-position: center top;
+    -webkit-mask-image: radial-gradient(ellipse 60% 100% at center top, #000 40%, transparent 100%); mask-image: radial-gradient(ellipse 60% 100% at center top, #000 40%, transparent 100%); }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  @media (max-width: 860px) { .agents, .ex, .intro, .split { grid-template-columns: 1fr; } }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 16px; }
+    h1 { font-size: 28px; }
+    .intro p { font-size: 18px; }
+    header nav a:not(:last-child) { display: none; }
+    .get { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+<link rel="stylesheet" href="orbit.css">
+<link rel="stylesheet" href="diagrams.css">
+<script defer src="orbit.js"></script>
+<script defer src="diagrams.js"></script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://vulti.org/#org",
+   "name": "Vulti Holdings Limited",
+   "url": "https://vulti.org/",
+   "logo": "https://vulti.org/logo.png",
+   "sameAs": [
+    "https://github.com/vultisig/vulti"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://vulti.org/#site",
+   "name": "Vulti",
+   "url": "https://vulti.org/",
+   "publisher": {
+    "@id": "https://vulti.org/#org"
+   }
+  },
+  {
+   "@type": "SoftwareApplication",
+   "name": "Vulti",
+   "alternateName": "Vulti Password Manager",
+   "url": "https://vulti.org/",
+   "image": "https://vulti.org/logo.png",
+   "description": "A free, open-source password manager with no account or master password. The vault lives on your own devices, and two parts of its key open it.",
+   "applicationCategory": "SecurityApplication",
+   "operatingSystem": "macOS 14+, iOS 17+, Android 12+, Windows 10, Windows 11, Linux",
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+   },
+   "downloadUrl": [
+    "https://apps.apple.com/app/id6851315119",
+    "https://play.google.com/store/apps/details?id=org.vulti.app",
+    "https://github.com/vultisig/vulti/releases/latest"
+   ],
+   "license": "https://www.apache.org/licenses/LICENSE-2.0",
+   "publisher": {
+    "@id": "https://vulti.org/#org"
+   }
+  }
+ ]
+}
+</script>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="mark.svg" alt="">Vulti</a>
+    <nav>
+      <a href="#look">Try it</a>
+      <a href="#features">Features</a>
+      <a href="#agents">Agents</a>
+      <a href="#how">Setup</a>
+      <a href="#compare">Compare</a>
+      <a href="docs.html">Docs</a>
+      <a href="#get">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">

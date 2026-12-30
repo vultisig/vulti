@@ -90,3 +90,24 @@ th { font-weight: 600; }
 }
 .feature ol + ul, .feature ul + ol { margin-top: 10px; }
 .feature code { overflow-wrap: anywhere; }
+
+header {
+  background: radial-gradient(ellipse at 75% 0%, color-mix(in srgb,var(--gold) 13%,transparent), transparent 75%),
+    linear-gradient(90deg, color-mix(in srgb,var(--gold) 6%,transparent) 1px,transparent 1px) center/52px 52px,
+    linear-gradient(color-mix(in srgb,var(--gold) 6%,transparent) 1px,transparent 1px) center/52px 52px;
+}
+.brand { text-transform:uppercase; letter-spacing:.14em; }
+header nav { align-items:center; }
+header nav a:last-child { border:1px solid var(--gold); border-radius:32px; color:var(--gold); padding:6px 16px; }
+header nav a:last-child:hover { background:var(--gold-bg); }
+footer nav { flex-wrap:wrap; }
+@media(max-width:480px) {
+  header nav { gap:10px; font-size:14px; }
+  header nav a:last-child { padding:5px 10px; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  header a { transition:color .25s,background-color .25s; }
+  h1 { animation:enter .55s ease-out; }
+  @keyframes enter { from { opacity:0; transform:translateY(12px); } }
+}
+@media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }

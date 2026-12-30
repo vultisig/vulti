@@ -1,0 +1,52 @@
+namespace hero
+pub fn main() -> u8 { provide { std.sys.SystemStdio, std.sys.SystemFs } { render() } }
+fn render() -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+    let page = try { std.sys.Fs.read_text("parts/header.html")? } catch { _ => return 1u8 }
+    page.push(hero())
+    for part in ["content", "footer"] {
+        let fragment = try { std.sys.Fs.read_text("parts/$part.html")? } catch { _ => return 1u8 }
+        if part == "content" {
+            page.push(fragment.replace("{{tour}}", tour())
+                .replace("{{agent}}", agent_visual())
+                .replace("{{sync}}", sync_visual())
+                .replace("{{unlock}}", unlock_visual()))
+        } else { page.push(fragment) }
+    }
+    try { std.sys.Stdio.write_out(page)? } catch { _ => return 1u8 }
+    0u8
+}
+
+fn hero() -> str {
+    let html = r##"<div class="wrap intro">
+  <div class="copy">
+    <h1>Your vault.<br><span>Your devices.</span></h1>
+    <p>Sync passwords, passkeys, notes, files and 2FA codes. No Vulti account. No master password.</p>
+    <div class="actions">
+      <a class="btn" href="#get"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download Vulti</a>
+      <a class="link" href="#look">Try it live <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></a>
+    </div>
+  </div>
+  <div class="orbit" aria-hidden="true">
+    <div class="track"></div><div class="track"></div><div class="track"></div>
+    <div class="core">
+      <svg viewBox="0 0 100 100">
+        <defs><linearGradient id="metal" x2=".35" y2="1"><stop stop-color="#ffebae"/><stop offset=".48" stop-color="#efbe70"/><stop offset="1" stop-color="#bd813b"/></linearGradient></defs>
+        <path fill="url(#metal)" fill-rule="evenodd" d="M50 10 84 22V46C84 68 70 84 50 92 30 84 16 68 16 46V22Z M46 51a8 8 0 1 1 8 0l2 13H44Z"/>
+      </svg>
+    </div>
+"##
+    let glyphs: [str; 7] = [
+        "M14 11a5 5 0 1 0-1-3L3 18v3h4v-3h3v-3zM17 7h.1",
+        "M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3m-4 4v3",
+        "M10 3 6 21M18 3l-4 18M4 9h17M3 15h17",
+        "M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M8 8v2m8-2v2m-4-1v4h-1m-3 2q4 4 8 0",
+        "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM2 10h20M6 15h4",
+        "M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h5",
+        "M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3q4 1 4 5"
+    ]
+    for path in glyphs {
+        html.push("    <div class='planet'><svg viewBox='0 0 24 24'><path d='$path'/></svg></div>\n")
+    }
+    html.push("  </div>\n</div>\n")
+    html
+}

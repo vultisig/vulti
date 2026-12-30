@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<!-- Nothing but this folder's own files is ever asked for. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+<title>Vulti: a demo in your browser</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="demo.css?v=b10de1d3">
+<script type="module" src="demo.js?v=b10de1d3-2"></script>
+</head>
+<body>
+<header>
+  <h1>Vulti demo</h1>
+  <p id="plain">A demo with made-up data. It keeps nothing: reload and it is gone. Do not type real passwords.</p>
+  <label>Language of the app <select id="tongue"><option value="en">English</option><option value="de" lang="de">Deutsch</option><option value="es" lang="es">Español</option><option value="fr" lang="fr">Français</option><option value="it" lang="it">Italiano</option><option value="ja" lang="ja">日本語</option><option value="ko" lang="ko">한국어</option><option value="nl" lang="nl">Nederlands</option><option value="pl" lang="pl">Polski</option><option value="pt-BR" lang="pt-BR">Português (Brasil)</option><option value="zh-Hans" lang="zh-Hans">简体中文</option></select></label>
+  <button id="morephone" type="button" hidden>Add a phone</button>
+  <button id="restart" type="button">Restart demo</button>
+</header>
+<p id="news" class="heard" role="status"></p>
+<main>
+  <section id="guide" aria-label="Guide" hidden>
+    <div id="where"><span id="count"></span><ol id="dots"></ol></div>
+    <div id="step"><h2 id="title"></h2><p id="say"></p></div>
+    <div id="acts"><button id="show" type="button">Show me</button><button id="skip" type="button" class="quiet">Hide guide</button></div>
+  </section>
+  <nav id="tabs" aria-label="Device">
+    <button type="button" data-to="laptop">Laptop</button><button type="button" data-to="phone">Phone</button><button type="button" data-to="phone2" hidden>Phone 2</button><button type="button" data-to="watch">Watch</button>
+  </nav>
+  <section id="stage" aria-label="Devices">
+    <p id="loading" role="status">Loading the demo…</p>
+    <figure id="laptop" aria-label="Laptop" class="device" hidden><div class="lid"><div class="screen"><canvas></canvas><i class="lights" aria-hidden="true"></i></div></div><div class="base" aria-hidden="true"></div><div class="under"></div><figcaption>Laptop</figcaption></figure>
+    <figure id="phone" aria-label="Phone" class="device" hidden><div class="shell"><div class="screen"><canvas></canvas></div></div><div class="under"></div><figcaption>Phone</figcaption></figure>
+    <figure id="phone2" aria-label="Phone 2" class="device" hidden><div class="shell"><div class="screen"><canvas></canvas></div></div><div class="under"></div><figcaption>Phone 2</figcaption></figure>
+    <button id="ghost" type="button" tabindex="-1" aria-hidden="true" hidden><b>+</b>Phone 2: add</button>
+    <div id="side">
+    <figure id="watch" aria-label="Watch, a sketch" class="device" hidden><div class="strap" aria-hidden="true"></div><div class="case"><div class="screen"><canvas></canvas></div></div><div class="strap" aria-hidden="true"></div><div class="under"></div><figcaption>Watch <em>a sketch</em></figcaption></figure>
+    <button id="more" type="button" class="quiet" tabindex="-1" aria-hidden="true" hidden>Add a phone</button>
+    </div>
+  </section>
+  <figure id="help" aria-label="Vulti Help" class="device" hidden><div class="lid"><div class="screen"><canvas></canvas></div></div><div class="under"><button id="helpclose" type="button" class="quiet">Close help</button></div></figure>
+  <figure id="fill" aria-label="AutoFill" class="device" hidden><div class="screen"><canvas></canvas></div><div class="under"></div></figure>
+  <details id="around">
+    <summary>What a computer does around the app</summary>
+    <p>Stand-ins: a page has no system of its own that could tell the app these things. <label>On <select aria-label="Which device"></select></label></p>
+    <ul></ul>
+  </details>
+  <details id="programs">
+    <summary>Other programs on the laptop</summary>
+    <p>A website with the browser's extension, AutoFill, an AI agent and ssh. The websites and programs are this page's own; the answers are the app's.</p>
+    <nav aria-label="Program"></nav>
+    <div class="pane"></div>
+  </details>
+  <section id="shelf" aria-labelledby="shelfname" hidden>
+    <h2 id="shelfname">Saved in this demo</h2>
+    <p>What a device saved, downloaded for you too. Give it back to a device by its button, or drag it there. Gone with Restart or a reload.</p>
+    <ul></ul>
+  </section>
+</main>
+<footer>
+  <p id="wayout">What you type goes to the device you pressed. By keyboard: Escape, then Tab, leaves a device for the page. In the app, Escape also goes back or closes.</p>
+  <p>The Vulti Mac app's own screens, an experiment, built to WebAssembly. A phone runs the same Mac screens in a phone's size. The devices talk only inside this page. The fingerprint check always says yes, and the watch is a picture of what one does. Not the product, and not reviewed: do not judge or trust its security by this page.</p>
+  <p id="build">Build b10de1d3, app 9585768a, 2026-12-27 18:12 UTC</p>
+</footer>
+</body>
+</html>
