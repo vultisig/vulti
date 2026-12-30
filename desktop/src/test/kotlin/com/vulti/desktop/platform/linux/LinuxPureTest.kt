@@ -146,6 +146,16 @@ class LinuxPureTest {
         assertNull(Passwd.lookup(text, 1002))
     }
 
+    /** An account can set its own full name, so the login name always shows, also where a name is cut. */
+    @Test fun accountIsShownByItsLoginName() {
+        assertEquals("ann (Ann Smith)", Passwd.display("ann", "Ann Smith"))
+        assertEquals("bob (Ann Smith)", Passwd.display("bob", "Ann Smith"))
+        assertEquals("bob", Passwd.display("bob", null))
+        assertEquals("bob", Passwd.display("bob", "bob"))
+        val cut = com.vulti.desktop.core.SharedFolder.cleanName(Passwd.display("bob", "Ann Smith " + "x".repeat(100)))
+        assertTrue(cut!!.startsWith("bob (Ann Smith"))
+    }
+
     @Test fun lockDecisions() {
         val s = LockDecision.SESSION_INTERFACE
         assertTrue(LockDecision.onPropertiesChanged(s, mapOf("LockedHint" to true)))
