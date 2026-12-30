@@ -72,8 +72,8 @@ fn sync_visual() -> str {
     let html = r##"<figure class="visual network" data-route="nearby" aria-labelledby="vulti-sync">
     <h3 id="vulti-sync">Vulti</h3>
     <div class="segments" role="group" aria-label="Vulti connection type">
-      <button aria-pressed="true" data-route="nearby" data-note="Nearby devices sync directly through your local router.">Nearby</button>
-      <button aria-pressed="false" data-route="remote" data-note="On different networks, devices try Tailscale’s tailcat and iroh in parallel for a direct encrypted link.">Remote</button>
+      <button aria-pressed="true" data-route="nearby" data-note="Nearby devices sync directly through your local router.">Local</button>
+      <button aria-pressed="false" data-route="remote" data-note="On different networks, devices try Tailscale’s tailcat and iroh in parallel for a direct encrypted link.">Direct</button>
       <button aria-pressed="false" data-route="relay" data-note="When a direct link fails, a relay forwards encrypted traffic. It sees addresses and traffic volume, but can’t read your changes.">Relay</button>
     </div>"##
     html.push(sync_map(false))
