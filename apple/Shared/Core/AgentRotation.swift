@@ -238,6 +238,15 @@ actor AgentRotations {
         /// have it now. Until then the site still has the old one. Kept
         /// across later arms (a sign-in to check the new password).
         var changeFilled = false
+        /// The extension was given its new password for a change form and has
+        /// not said yet what it filled.
+        var awaitingReport = false
+        /// Armed again with no word about such a fill: what became of it is
+        /// never known.
+        var unreported = false
+        /// Its new password is, or may be, in a site's change form: the site
+        /// may have it, so it is never dropped, only settled.
+        var siteMayHave: Bool { changeFilled || awaitingReport || unreported }
         /// Aborted after its change form had the new password: the pending
         /// save stays in Review for the user (the site may have it).
         var keptForReview = false
@@ -392,17 +401,20 @@ actor AgentRotations {
     /// `startedBefore`) that never went into a change form.
     private func dropUnfilled(in s: VaultSession?, startedBefore: Date = .distantFuture) async {
         guard let s else { return }
-        for (id, r) in rotations where r.open && !r.changeFilled && r.startedAt < startedBefore {
-            await dropNew([r], in: s)
-            rotations[id]?.state = .aborted
-            rotations[id]?.armedUntil = nil
+        // Ended before their passwords go (each drop waits, and a page may
+        // ask meanwhile): none can be given to a page in between.
+        let gone = rotations.values.filter { $0.open && !$0.siteMayHave && $0.startedAt < startedBefore }
+        for r in gone {
+            rotations[r.id]?.state = .aborted
+            rotations[r.id]?.armedUntil = nil
         }
+        await dropNew(gone, in: s)
     }
 
     /// Discards the new passwords that never went into a change form; one
     /// that did stays a pending save.
     private func dropNew(_ from: [Rotation], in s: VaultSession) async {
-        for r in from where r.holds && !r.changeFilled {
+        for r in from where r.holds && !r.siteMayHave {
             if let p = await s.contents.pending.first(where: { $0.record == r.record }) { try? await s.resolve(p, .reject) }
         }
     }
@@ -742,13 +754,18 @@ actor AgentRotations {
         guard index < all.count, !all[index].isEmpty else { throw AgentFailure("This login has no password at that index in its history.") }
         let current = all[index]
         for (id, r) in rotations where r.entryId == loginId && r.open && r.check { rotations[id]?.state = .aborted }
-        for (id, r) in rotations where r.entryId == loginId && r.holds {
-            // A form was filled: the site may have the new password already.
-            guard r.state != .filled else {
-                throw AgentFailure("Rotation \(id) for this login has filled a form: commit or abort it first.")
+        let earlier = rotations.values.filter { $0.entryId == loginId && $0.holds }
+        for r in earlier {
+            // A form was filled, now or before a later arm: the site may
+            // have the new password already.
+            guard r.state != .filled, !r.siteMayHave else {
+                throw AgentFailure("Rotation \(r.id) for this login has filled a form: commit or abort it first.")
             }
-            try await settle(id, .reject, in: s)
+            // Not armed while it is dropped: no page gets its password now.
+            rotations[r.id]?.state = .started
+            rotations[r.id]?.armedUntil = nil
         }
+        for r in earlier { try await settle(r.id, .reject, in: s) }
         let password = try style.generate()
         var proposal = EntryList.new(site: entry.host, username: entry.username, password: password, quick: entry.quick)
         proposal.host = entry.host
@@ -882,6 +899,8 @@ actor AgentRotations {
         r.armedUntil = clock().addingTimeInterval(Self.armSeconds)
         r.report = nil
         r.askedFrom = []
+        r.unreported = r.unreported || r.awaitingReport
+        r.awaitingReport = false
         rotations[id] = r
         return r
     }
@@ -917,6 +936,7 @@ actor AgentRotations {
         // (`filled`): a step with no usable password field yet (one still
         // drawing in, a username-first sign-in) does not spend it.
         r.state = .filled
+        r.awaitingReport = r.form == "change" && !r.check
         rotations[r.id] = r
         var code: String?
         if r.form == "login", let totp = entries.first(where: { $0.id == r.entryId })?.totp {
@@ -942,6 +962,8 @@ actor AgentRotations {
         if report.new > 0 && !r.check { r.changeFilled = true }
         guard r.state == .filled else { rotations[id] = r; return }
         r.report = report
+        // (What the page did after a fill is a later word on one already reported.)
+        if report.after == nil { r.awaitingReport = false }
         if r.check, report.current {
             r.state = .done
             r.armedUntil = nil
@@ -990,8 +1012,13 @@ actor AgentRotations {
             rotations[id]?.armedUntil = nil
             return try rotation(id)
         }
-        // The change form had it: the site may have it, so it is not dropped.
-        if r.changeFilled, await s.contents.pending.contains(where: { $0.record == r.record }) {
+        // Not armed from here on: no page gets a password that is about to be dropped.
+        if !r.siteMayHave {
+            rotations[id]?.state = .started
+            rotations[id]?.armedUntil = nil
+        }
+        // A change form had it, or may have: the site may have it, so it is not dropped.
+        if r.siteMayHave, await s.contents.pending.contains(where: { $0.record == r.record }) {
             var kept = r
             kept.state = .aborted
             kept.armedUntil = nil

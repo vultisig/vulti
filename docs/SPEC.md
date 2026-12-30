@@ -2659,7 +2659,12 @@ kept in a history, 6.15), and a retired login can be restored (6.28).
    `vulti_abort_rotation` resolves it as `Reject`, unless a change form
    already had the new password: then the site may have it, so the
    rotation ends as aborted, the pending save stays in Review for the user
-   (flagged, below), and the result says so (`kept_for_review`). If the user or another
+   (flagged, below), and the result says so (`kept_for_review`). The same
+   holds from the moment the extension is given the new password for a
+   change form until it reports that no box took it, and for good if it
+   never reports: ending access, a new answer, a new rotation of the login
+   and the 15-minute limit drop only a new password no page can have.
+   If the user or another
    device already settled it, commit succeeds only if the login has the new
    password. Abort then fails if the user kept the new password: the
    rotation ends as aborted, and the agent is told plainly that Vulti now
@@ -2696,8 +2701,9 @@ password never went into a change form (a `change` fill that filled a new
 field) is discarded (`Reject`) when the grant ends (End,
 `vulti_end_session`, its time, another vault), when the vault locks, and
 when it has been open 15 minutes: its agent stopped, and the site still has
-the old password. One that filled a change form stays a pending save for
-the user to settle, since the site may have the new password.
+the old password. One that filled a change form, or whose fill was never
+reported, stays a pending save for the user to settle, since the site may
+have the new password.
 
 **The extension's side.** The content script tells the background worker
 when the number of password fields in the top frame changes; the worker

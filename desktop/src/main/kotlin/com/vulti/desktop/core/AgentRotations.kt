@@ -200,6 +200,10 @@ class AgentRotations(
         val startedAt: Long = 0,
         /** Its new password went into a site's change form: the site may have it now. Kept across later arms. */
         val changeFilled: Boolean = false,
+        /** The extension was given its new password for a change form and has not said yet what it filled. */
+        val awaitingReport: Boolean = false,
+        /** Armed again with no word about such a fill: what became of it is never known. */
+        val unreported: Boolean = false,
         /** Aborted after its change form had the new password: the pending save stays in Review (the site may have it). */
         val keptForReview: Boolean = false,
         /** A sign-in check (vulti_check_signin): one login fill with a password Vulti holds, nothing to commit. */
@@ -208,6 +212,8 @@ class AgentRotations(
         val open: Boolean get() = state == State.STARTED || state == State.ARMED || state == State.FILLED
         /** Holds the login: no other change to it while open. */
         val holds: Boolean get() = open && !check
+        /** Its new password is, or may be, in a site's change form: the site may have it, so it is never dropped, only settled. */
+        val siteMayHave: Boolean get() = changeFilled || awaitingReport || unreported
 
         val json: JsonObject get() = buildMap {
             put("rotation_id", id); put("login_id", entryId); put("site", host); put("username", username)
@@ -330,14 +336,17 @@ class AgentRotations(
 
     /** Discards the new password of each open rotation (begun before [startedBefore]) that never went into a change form. */
     private fun dropUnfilled(s: VaultSession, startedBefore: Long = Long.MAX_VALUE) {
-        val gone = synchronized(lock) { rotations.values.filter { it.open && !it.changeFilled && it.startedAt < startedBefore } }
+        // Ended before their passwords go: none can be given to a page in between.
+        val gone = synchronized(lock) {
+            rotations.values.filter { it.open && !it.siteMayHave && it.startedAt < startedBefore }
+                .onEach { rotations[it.id] = it.copy(state = State.ABORTED, armedUntil = null) }
+        }
         dropNew(s, gone)
-        synchronized(lock) { for (r in gone) rotations[r.id] = r.copy(state = State.ABORTED, armedUntil = null) }
     }
 
     /** Discards the new passwords of [from] that never went into a change form; one that did stays a pending save. */
     private fun dropNew(s: VaultSession, from: List<Rotation>) {
-        for (r in from) if (r.holds && !r.changeFilled)
+        for (r in from) if (r.holds && !r.siteMayHave)
             s.contents.pending.firstOrNull { it.record == r.record }?.let { runCatching { s.resolve(it, SaveResolution.Reject) } }
     }
 
@@ -559,13 +568,14 @@ class AgentRotations(
         if (current.isNullOrEmpty()) throw AgentFailure("This login has no password at that index in its history.")
         val earlier = synchronized(lock) {
             rotations.values.filter { it.entryId == loginId && it.open && it.check }.forEach { rotations[it.id] = it.copy(state = State.ABORTED, armedUntil = null) }
-            rotations.values.filter { it.entryId == loginId && it.holds }
+            rotations.values.filter { it.entryId == loginId && it.holds }.onEach { r ->
+                // A form was filled, now or before a later arm: the site may have the new password already.
+                if (r.state == State.FILLED || r.siteMayHave) throw AgentFailure("Rotation ${r.id} for this login has filled a form: commit or abort it first.")
+                // Not armed while it is dropped: no page gets its password now.
+                rotations[r.id] = r.copy(state = State.STARTED, armedUntil = null)
+            }
         }
-        for (r in earlier) {
-            // A form was filled: the site may have the new password already.
-            if (r.state == State.FILLED) throw AgentFailure("Rotation ${r.id} for this login has filled a form: commit or abort it first.")
-            settle(r.id, commit = false, s)
-        }
+        for (r in earlier) settle(r.id, commit = false, s)
         val password = style.generate()
         val t = (clock() / 1000).toULong()
         // A locked Add for the same site and username: its Update changes only the password.
@@ -659,13 +669,16 @@ class AgentRotations(
     /** The next form on the login's site gets filled, once, within two minutes. */
     fun arm(id: String, form: String): Rotation {
         granted()
-        val r = rotation(id)
-        if (!r.open) throw AgentFailure("That rotation is ${r.state.word}.")
-        if (r.check) throw AgentFailure("That is a sign-in check: call vulti_check_signin again.")
-        if (form != "login" && form != "change") throw AgentFailure("form is \"login\" or \"change\".")
-        val armed = r.copy(form = form, state = State.ARMED, armedUntil = clock() + ARM_MS, report = null, askedFrom = emptyList())
-        synchronized(lock) { rotations[id] = armed }
-        return armed
+        synchronized(lock) {
+            val r = rotation(id)
+            if (!r.open) throw AgentFailure("That rotation is ${r.state.word}.")
+            if (r.check) throw AgentFailure("That is a sign-in check: call vulti_check_signin again.")
+            if (form != "login" && form != "change") throw AgentFailure("form is \"login\" or \"change\".")
+            val armed = r.copy(form = form, state = State.ARMED, armedUntil = clock() + ARM_MS, report = null, askedFrom = emptyList(),
+                awaitingReport = false, unreported = r.unreported || r.awaitingReport)
+            rotations[id] = armed
+            return armed
+        }
     }
 
     /**
@@ -692,7 +705,7 @@ class AgentRotations(
             }
             // The arm stays until the extension says a password went in
             // ([filled]): a step with no usable password field yet does not spend it.
-            r.copy(state = State.FILLED).also { rotations[it.id] = it }
+            r.copy(state = State.FILLED, awaitingReport = r.form == "change" && !r.check).also { rotations[it.id] = it }
         }
         val code = if (r.form == "login") s.contents.entries.firstOrNull { it.id == r.entryId }?.totp?.let {
             try { uniffi.vulti_ffi.totpCode(it, (now / 1000).toULong()).code } catch (e: Exception) { null }
@@ -710,23 +723,27 @@ class AgentRotations(
         // whenever the report comes: the site may have it.
         val r = if (report.new > 0 && !r0.check) r0.copy(changeFilled = true) else r0
         if (r.state != State.FILLED) { rotations[id] = r; return }
+        // (What the page did after a fill is a later word on one already reported.)
+        val awaiting = r.awaitingReport && report.after != null
         if (r.check && report.current) { rotations[id] = r.copy(report = report, state = State.DONE, armedUntil = null); return }
         // No password went in: armed again for the rest of its two minutes, for the sign-in's next step.
         val again = !report.current && report.new == 0 && (r.armedUntil ?: 0) > clock()
         val changed = r.changeFilled
-        rotations[id] = if (again) r.copy(report = report, state = State.ARMED, changeFilled = changed)
-            else r.copy(report = report, armedUntil = null, changeFilled = changed)
+        rotations[id] = if (again) r.copy(report = report, state = State.ARMED, changeFilled = changed, awaitingReport = awaiting)
+            else r.copy(report = report, armedUntil = null, changeFilled = changed, awaitingReport = awaiting)
     }
 
     fun status(id: String): Rotation {
         granted()
-        val r = rotation(id)
-        if (r.state == State.ARMED && (r.armedUntil ?: 0) <= clock()) {
-            val back = r.copy(state = State.STARTED, armedUntil = null)
-            synchronized(lock) { rotations[id] = back }
-            return back
+        synchronized(lock) {
+            val r = rotation(id)
+            if (r.state == State.ARMED && (r.armedUntil ?: 0) <= clock()) {
+                val back = r.copy(state = State.STARTED, armedUntil = null)
+                rotations[id] = back
+                return back
+            }
+            return r
         }
-        return r
     }
 
     fun commit(id: String): Rotation {
@@ -743,14 +760,16 @@ class AgentRotations(
 
     fun abort(id: String): Rotation {
         val (s, _) = granted()
-        val r = rotation(id)
-        if (!r.open) throw AgentFailure("That rotation is ${r.state.word}.")
-        if (r.check) {
-            synchronized(lock) { rotations[id] = r.copy(state = State.ABORTED, armedUntil = null) }
-            return rotation(id)
+        val r = synchronized(lock) {
+            val r = rotation(id)
+            if (!r.open) throw AgentFailure("That rotation is ${r.state.word}.")
+            // Not armed from here on: no page gets a password that is about to be dropped.
+            if (r.check || !r.siteMayHave) rotations[id] = r.copy(state = if (r.check) State.ABORTED else State.STARTED, armedUntil = null)
+            r
         }
-        // The change form had it: the site may have it, so it is not dropped.
-        if (r.changeFilled && s.contents.pending.any { it.record == r.record }) {
+        if (r.check) return rotation(id)
+        // A change form had it, or may have: the site may have it, so it is not dropped.
+        if (r.siteMayHave && s.contents.pending.any { it.record == r.record }) {
             val kept = r.copy(state = State.ABORTED, armedUntil = null, keptForReview = true)
             synchronized(lock) { rotations[id] = kept }
             return kept
